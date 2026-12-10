@@ -11,6 +11,7 @@ import {
   TIMESTEP,
 } from '../config';
 import { getMobAttackTokens, resetMobAttackTokens, setMobAttackTokens } from '../ai/MobBrain';
+import { isThinkingSource, type SimView, type ThinkingIntentSource } from '../ai/SimView';
 import type { IIntentSource } from '../contracts';
 import { createSimRngSet, type SimRng, type SimRngSet } from '../core/rng';
 import { ALL_POWERUP_IDS, assertMatchConfig, isVersus, type MatchConfig } from '../match/MatchConfig';
@@ -121,6 +122,10 @@ export class GameplayScreen implements Screen {
   private stage: BuiltStage | null = null;
   private players: Player[] = [];
   private sidekicks: (Sidekick | null)[] = [];
+  /** Slots driven by a computer-controlled fighter, in slot order. */
+  private readonly thinkers: { slot: number; source: ThinkingIntentSource }[] = [];
+  /** One view object, refilled for each thinker each step. */
+  private simView: SimView | null = null;
   private hud: Hud | null = null;
   private damageNumbers: DamageNumbers | null = null;
   private particles: Particles | null = null;
@@ -260,10 +265,12 @@ export class GameplayScreen implements Screen {
     const sources = this.opts.intentSources ?? [this.opts.intentSource ?? game.input];
     this.players = [];
     this.sidekicks = [];
+    this.thinkers.length = 0;
     for (let i = 0; i < match.players.length; i += 1) {
       const setup = match.players[i]!;
       const def = characterById(setup.characterId);
       const source = sources[i] ?? game.input;
+      if (isThinkingSource(source)) this.thinkers.push({ slot: i, source });
       const player = new Player(def, source);
       player.setTeam(setup.teamId);
       player.slotIndex = i;
@@ -347,6 +354,19 @@ export class GameplayScreen implements Screen {
       this.waveSpawner.onWaveCleared = () => this.pickupManager?.vacuumAll();
     }
 
+    this.simView = {
+      frame: 0,
+      dt: TIMESTEP,
+      slot: 0,
+      mode: match.mode,
+      stage: stageDef,
+      players: this.players,
+      mobs: this.mobs,
+      boss: null,
+      projectiles: projectileManager,
+      crates: this.powerupSpawner,
+    };
+
     this.cameraRig.setBounds(stageDef.blast.left, stageDef.blast.right, stageDef.blast.bottom);
     this.hitUnsub = game.events.on('hit', ({ pos, damage, kb }) => {
       this.particles?.burst(pos.x, pos.y, COLOR_NEON_YELLOW, Math.min(28, 8 + damage * 3), 5 + kb * 0.22);
@@ -390,6 +410,8 @@ export class GameplayScreen implements Screen {
     this.bossSpawned = false;
     for (let i = 0; i < this.players.length; i += 1) this.players[i]!.dispose();
     this.players = [];
+    this.thinkers.length = 0;
+    this.simView = null;
     this.mobPool?.dispose();
     this.mobPool = null;
     this.projectileManager?.dispose();
@@ -466,6 +488,7 @@ export class GameplayScreen implements Screen {
       this.updateBossSpawn(game, dt);
     }
 
+    this.runThinkers(dt);
     for (let i = 0; i < this.players.length; i += 1) {
       const player = this.players[i]!;
       if (player.alive) player.update(ctx, dt);
@@ -534,6 +557,21 @@ export class GameplayScreen implements Screen {
     }
 
     if (!simPhase.resimulating) this.updateViewTail(game, dt, stage);
+  }
+
+  /** Computer-controlled fighters look at the stage and set their intents for this step. */
+  private runThinkers(dt: number): void {
+    const view = this.simView;
+    if (!view || this.thinkers.length === 0) return;
+    view.frame = this.matchState.frame;
+    view.dt = dt;
+    view.mobs = this.mobs;
+    view.boss = this.boss?.alive ? this.boss : null;
+    for (let i = 0; i < this.thinkers.length; i += 1) {
+      const thinker = this.thinkers[i]!;
+      view.slot = thinker.slot;
+      thinker.source.think(view);
+    }
   }
 
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
