@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HEAL_ORB_AMOUNT, PLAYER_STOCKS, RAGE_MULT, RESPAWN_INVULN, SHIELD_HITS } from '../config';
 import type { IIntentSource } from '../contracts';
+import { events } from '../core/events';
 import type { AttackDef, CharacterDef, PowerupDef, WeaponDef } from '../data/types';
 import { simPhase } from '../net/simPhase';
 import type { SimRegistry, StateIO } from '../net/snapshots';
@@ -163,6 +164,11 @@ export class Player extends Fighter {
     this.koReset(offsetX === 0 ? point : { x: point.x + offsetX, y: point.y });
     this.invulnTimer = RESPAWN_INVULN;
     this.damage = 0;
+    events.emit('respawn', {
+      slot: this.slotIndex,
+      pos: { x: this.body.pos.x, y: this.body.pos.y },
+      color: this.def.palette.glow,
+    });
   }
 
   override digestInto(out: number[]): void {

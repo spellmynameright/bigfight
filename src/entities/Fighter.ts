@@ -141,6 +141,8 @@ export class Fighter extends Entity {
   private slashWaveFired = false;
   private comboResetTimer = 0;
   private wasGroundedForStep = false;
+  /** Downward speed entering this step. Only read by the `land` event (view), so it is not snapshotted. */
+  private fallSpeedForStep = 0;
   private hitFlashTimer = 0;
   private freezeTimer = 0;
 
@@ -334,6 +336,7 @@ export class Fighter extends Entity {
     }
 
     this.wasGroundedForStep = this.body.grounded;
+    this.fallSpeedForStep = Math.max(0, -this.body.vel.y);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.hurtbox.enabled = !this.isInvulnerable;
 
@@ -393,6 +396,12 @@ export class Fighter extends Entity {
 
     const landed = !this.wasGroundedForStep && this.body.grounded;
     if (landed) {
+      events.emit('land', {
+        isPlayer: this.faction === 'player',
+        pos: { x: this.body.pos.x, y: this.body.pos.y },
+        speed: this.fallSpeedForStep,
+        hard: this.state === 'launched',
+      });
       this.jumpsUsed = 0;
       this.body.fastFalling = false;
       if (!simPhase.resimulating) {
@@ -712,7 +721,11 @@ export class Fighter extends Entity {
       this.jumpsUsed = 1;
       this.state = 'jump';
       this.stateTime = 0;
-      events.emit('jump', { isPlayer: this.faction === 'player' });
+      events.emit('jump', {
+        isPlayer: this.faction === 'player',
+        pos: { x: this.body.pos.x, y: this.body.pos.y },
+        air: false,
+      });
       return true;
     }
     if (this.jumpsUsed < this.def.jumps) {
@@ -721,7 +734,11 @@ export class Fighter extends Entity {
       this.jumpsUsed += 1;
       this.state = 'jump';
       this.stateTime = 0;
-      events.emit('jump', { isPlayer: this.faction === 'player' });
+      events.emit('jump', {
+        isPlayer: this.faction === 'player',
+        pos: { x: this.body.pos.x, y: this.body.pos.y },
+        air: true,
+      });
       return true;
     }
     return false;
@@ -767,6 +784,7 @@ export class Fighter extends Entity {
     this.state = 'attack';
     this.comboResetTimer = 0;
     this.alreadyHit.clear();
+    this.emitAttackStart(index, false);
   }
 
   private startWeaponAbility(weapon: WeaponDef): void {
@@ -781,6 +799,19 @@ export class Fighter extends Entity {
     this.comboResetTimer = 0;
     this.weaponCooldown = weapon.cooldown;
     this.alreadyHit.clear();
+    this.emitAttackStart(0, true);
+  }
+
+  private emitAttackStart(combo: number, weapon: boolean): void {
+    events.emit('attackStart', {
+      isPlayer: this.faction === 'player',
+      slot: this.slotIndex,
+      pos: { x: this.body.pos.x, y: this.body.pos.y + this.body.height * 0.55 },
+      facing: this.facing,
+      combo,
+      weapon,
+      color: this.def.palette.accent,
+    });
   }
 
   private endAttack(): void {

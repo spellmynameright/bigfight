@@ -27,7 +27,7 @@ import { bossById } from '../data/enemies';
 import { levelById } from '../data/levels';
 import { sidekickById } from '../data/sidekicks';
 import { stageById } from '../data/stages';
-import type { BossDef, LevelDef, MaterialId, Vec2 } from '../data/types';
+import type { BlastZone, BossDef, LevelDef, MaterialId, Vec2 } from '../data/types';
 import { weaponById } from '../data/weapons';
 import type { Game } from '../Game';
 import { unlockedPowerupIds } from '../progression';
@@ -502,7 +502,7 @@ export class GameplayScreen implements Screen {
     this.combatTargets.length = 0;
     for (let i = 0; i < this.liveFighters.length; i += 1) this.combatTargets.push(this.liveFighters[i]!);
     projectileManager.collectDestructibleTargets(this.combatTargets);
-    hitResolver.resolve(this.combatTargets);
+    hitResolver.resolve(this.combatTargets, stage.def.blast);
 
     pickupManager.update(ctx, dt, this.players);
     if (!this.levelEnding) powerupSpawner.update(ctx, dt, this.players);
@@ -837,7 +837,15 @@ export class GameplayScreen implements Screen {
     if (x >= blast.left && x <= blast.right && y >= blast.bottom && y <= blast.top) return;
 
     const pos = { x, y };
-    game.events.emit('ko', { pos, isPlayer: true, color: fighter.def.palette.glow });
+    game.events.emit('ko', {
+      pos,
+      isPlayer: true,
+      color: fighter.def.palette.glow,
+      slot: index,
+      stocksLeft: Math.max(0, fighter.stocks - 1),
+      side: blastSide(blast, x, y),
+      dir: travelDir(fighter.body.vel),
+    });
     game.events.emit('screenShake', { amount: 1.35 });
     particles.koExplosion(x, y, fighter.def.palette.glow);
     fighter.beginKo();
@@ -905,7 +913,15 @@ export class GameplayScreen implements Screen {
     if (x >= blast.left && x <= blast.right && y >= blast.bottom && y <= blast.top) return;
 
     const pos = { x, y };
-    game.events.emit('ko', { pos, isPlayer: false, color: mob.def.palette.glow });
+    game.events.emit('ko', {
+      pos,
+      isPlayer: false,
+      color: mob.def.palette.glow,
+      slot: -1,
+      stocksLeft: 0,
+      side: blastSide(blast, x, y),
+      dir: travelDir(mob.body.vel),
+    });
     game.events.emit('screenShake', { amount: 1.1 });
     particles.koExplosion(x, y, mob.def.palette.glow);
     // Launched mobs die OUTSIDE the stage — rain their loot down onto the
@@ -1345,4 +1361,16 @@ function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
   } else {
     material.dispose();
   }
+}
+
+function blastSide(blast: BlastZone, x: number, y: number): 'left' | 'right' | 'top' | 'bottom' {
+  if (x < blast.left) return 'left';
+  if (x > blast.right) return 'right';
+  return y > blast.top ? 'top' : 'bottom';
+}
+
+/** Unit travel direction for the KO event (view-only); straight up when still. */
+function travelDir(vel: Vec2): Vec2 {
+  const speed = Math.sqrt(vel.x * vel.x + vel.y * vel.y);
+  return speed > 0.001 ? { x: vel.x / speed, y: vel.y / speed } : { x: 0, y: 1 };
 }

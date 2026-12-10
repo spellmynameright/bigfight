@@ -54,6 +54,7 @@ export class SettingsScreen implements Screen {
       game.save.settings.shake ? 'SCREEN SHAKE: ON' : 'SCREEN SHAKE: OFF',
       () => {
         game.save.settings.shake = !game.save.settings.shake;
+        game.save.settings.shakeAmount = game.save.settings.shake ? 1 : 0;
         game.persist();
         shakeBtn.textContent = game.save.settings.shake ? 'SCREEN SHAKE: ON' : 'SCREEN SHAKE: OFF';
       },

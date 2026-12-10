@@ -1,14 +1,20 @@
 import {
-  HITSTOP_BASE,
-  HITSTOP_MAX,
-  HITSTOP_PER_DAMAGE,
+  COLOR_NEON_YELLOW,
+  HITSTOP_BASE_FRAMES,
+  HITSTOP_FRAMES_PER_DAMAGE,
+  HITSTOP_LAUNCH_BONUS_FRAMES,
+  HITSTOP_LETHAL_FRAMES,
+  HITSTOP_MAX_FRAMES,
   LAUNCH_THRESHOLD,
+  TIMESTEP,
 } from '../config';
-import { events } from '../core/events';
+import { events, type HitTier } from '../core/events';
 import { clamp, degToRad } from '../core/math';
 import { atan2 } from '../core/simmath';
+import type { BlastZone } from '../data/types';
 import { aabbOverlap } from '../physics/collision';
 import { computeKnockback, hitstunFor, launchVelocity, resolveAngleDeg } from './knockback';
+import { predictsRingOut } from './lethal';
 import type { ActiveHitbox, FighterLike, Rect } from './types';
 
 const hitboxes: ActiveHitbox[] = [];
@@ -23,6 +29,21 @@ type ResolvedHitbox = ActiveHitbox & {
   onResolvedHit?: () => void;
   stopAfterHit?: boolean;
 };
+/** Optional fields the event payload reads off whatever took part in the hit. */
+type Described = {
+  slotIndex?: number;
+  def?: { palette?: { accent?: number } };
+  body: { grounded?: boolean; gravityScale?: number };
+};
+
+/** Frames both sides freeze for a hit. */
+export function hitstopFrames(damage: number, launched: boolean, lethal: boolean): number {
+  if (lethal) return HITSTOP_LETHAL_FRAMES;
+  const frames =
+    Math.round(HITSTOP_BASE_FRAMES + damage * HITSTOP_FRAMES_PER_DAMAGE) +
+    (launched ? HITSTOP_LAUNCH_BONUS_FRAMES : 0);
+  return clamp(frames, HITSTOP_BASE_FRAMES, HITSTOP_MAX_FRAMES);
+}
 
 export class HitResolver {
   /**
@@ -39,7 +60,8 @@ export class HitResolver {
     hitboxes.push(hitbox);
   }
 
-  resolve(targets: readonly FighterLike[]): void {
+  /** `blast` lets a launch be judged as a ring-out; without it no hit is lethal. */
+  resolve(targets: readonly FighterLike[], blast: BlastZone | null = null): void {
     for (let hitboxIndex = 0; hitboxIndex < hitboxes.length; hitboxIndex += 1) {
       const hitbox = hitboxes[hitboxIndex];
       if (hitbox === undefined) continue;
@@ -64,10 +86,15 @@ export class HitResolver {
           shieldedVictim.shieldHits = Math.max(0, (shieldedVictim.shieldHits ?? 0) - 1);
           shieldedVictim.onShieldBlocked?.();
           events.emit('hit', {
-            pos: { x, y },
+            ...describeHit(hitbox, victim, x, y),
             damage: 0,
             kb: 0,
-            victimIsPlayer: victim.faction === 'player',
+            dir: { x: hitbox.attacker.facing, y: 0 },
+            tier: 0,
+            launched: false,
+            lethal: false,
+            stopFrames: 0,
+            blocked: true,
           });
           events.emit('screenShake', { amount: 0.08 });
           if (notifyResolvedHit(hitbox)) break;
@@ -96,19 +123,36 @@ export class HitResolver {
         const effectiveKb = kbImmune ? 0 : kb;
         const hitstun = hitstunFor(effectiveKb);
         const launched = effectiveKb > LAUNCH_THRESHOLD;
-        const hitstop = clamp(
-          HITSTOP_BASE + damage * HITSTOP_PER_DAMAGE,
-          0,
-          HITSTOP_MAX,
-        );
+        // Only a match fighter's ring-out earns the long hold; a wave of mobs
+        // flying off the stage must not stall the fight.
+        const victimInfo = victim as unknown as Described;
+        const ringOut =
+          launched &&
+          blast !== null &&
+          predictsRingOut(victim.body, hitstun, blast, victimInfo.body.gravityScale ?? 1);
+        const lethal = ringOut && (victimInfo.slotIndex ?? -1) >= 0;
+        const stopFrames = hitstopFrames(damage, launched, lethal);
+        const hitstop = hitstopSeconds(stopFrames);
         hitbox.attacker.hitstopTimer = Math.max(hitbox.attacker.hitstopTimer, hitstop);
         victim.hitstopTimer = Math.max(victim.hitstopTimer, hitstop);
 
+        const tier: HitTier = ringOut ? 3 : launched ? 2 : damage >= 6 ? 1 : 0;
+        const speed = Math.sqrt(
+          victim.body.vel.x * victim.body.vel.x + victim.body.vel.y * victim.body.vel.y,
+        );
+        const moved = !kbImmune && speed > 0.001;
         events.emit('hit', {
-          pos: { x, y },
+          ...describeHit(hitbox, victim, x, y),
           damage,
           kb: effectiveKb,
-          victimIsPlayer: victim.faction === 'player',
+          dir: moved
+            ? { x: victim.body.vel.x / speed, y: victim.body.vel.y / speed }
+            : { x: hitbox.attacker.facing, y: 0 },
+          tier,
+          launched,
+          lethal: ringOut,
+          stopFrames,
+          blocked: false,
         });
         if (effectiveKb > 10) {
           events.emit('screenShake', { amount: effectiveKb * 0.02 });
@@ -145,6 +189,27 @@ function overlaps(a: Rect, b: Rect): boolean {
 
 function overlapCenter(aMin: number, aMax: number, bMin: number, bMax: number): number {
   return (Math.max(aMin, bMin) + Math.min(aMax, bMax)) * 0.5;
+}
+
+/** Timer value that freezes a fighter for exactly `frames` updates. */
+export function hitstopSeconds(frames: number): number {
+  return (frames - 0.5) * TIMESTEP;
+}
+
+/** The parts of a hit event that do not depend on how hard it landed. */
+function describeHit(hitbox: ActiveHitbox, victim: FighterLike, x: number, y: number) {
+  const attackerInfo = hitbox.attacker as unknown as Described;
+  const victimInfo = victim as unknown as Described;
+  return {
+    pos: { x, y },
+    victimIsPlayer: victim.faction === 'player',
+    attackerIsPlayer: hitbox.faction === 'player',
+    victimSlot: victimInfo.slotIndex ?? -1,
+    attackerSlot: attackerInfo.slotIndex ?? -1,
+    victimPos: { x: victim.body.pos.x, y: victim.body.pos.y + victim.body.height * 0.5 },
+    victimGrounded: victimInfo.body.grounded === true,
+    color: attackerInfo.def?.palette?.accent ?? COLOR_NEON_YELLOW,
+  };
 }
 
 function notifyResolvedHit(hitbox: ActiveHitbox): boolean {

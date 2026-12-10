@@ -13,7 +13,24 @@ function defaults(): SaveData {
     ownedSidekicks: [],
     equippedSidekick: null,
     levelsBeaten: 0,
-    settings: { muted: false, quality: 'auto', shake: true, controlsSeen: false },
+    settings: {
+      muted: false,
+      quality: 'auto',
+      shake: true,
+      controlsSeen: false,
+      shakeAmount: 1,
+      flashes: true,
+      reducedMotion: false,
+      volMusic: 0.75,
+      volSfx: 0.85,
+      volVoice: 0.9,
+      monoAudio: false,
+      camera: 'dynamic',
+      haptics: true,
+      stick: 'floating',
+      touchScale: 1,
+      damageNumbers: true,
+    },
   };
 }
 
@@ -61,6 +78,10 @@ export function loadSave(): SaveData {
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     // Merge over defaults so new fields added later never come back undefined.
     const base = defaults();
+    // A save from before the shake slider carries only the on/off switch.
+    if (parsed.settings && parsed.settings.shake === false && parsed.settings.shakeAmount === undefined) {
+      parsed.settings.shakeAmount = 0;
+    }
     return sanitize({
       ...base,
       ...parsed,
@@ -95,6 +116,28 @@ function sanitize(save: SaveData): SaveData {
   for (const starter of ['rustyPistol', 'practiceSword']) {
     if (!save.craftedWeapons.includes(starter)) save.craftedWeapons.push(starter);
   }
+  const settings = save.settings;
+  const fresh = defaults().settings;
+  const flag = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+  settings.muted = flag(settings.muted, fresh.muted);
+  settings.controlsSeen = flag(settings.controlsSeen, fresh.controlsSeen);
+  settings.flashes = flag(settings.flashes, fresh.flashes);
+  settings.reducedMotion = flag(settings.reducedMotion, fresh.reducedMotion);
+  settings.monoAudio = flag(settings.monoAudio, fresh.monoAudio);
+  settings.haptics = flag(settings.haptics, fresh.haptics);
+  settings.damageNumbers = flag(settings.damageNumbers, fresh.damageNumbers);
+  if (settings.quality !== 'auto' && settings.quality !== 'mobile' && settings.quality !== 'high') {
+    settings.quality = fresh.quality;
+  }
+  if (settings.camera !== 'dynamic' && settings.camera !== 'steady') settings.camera = fresh.camera;
+  if (settings.stick !== 'floating' && settings.stick !== 'fixed') settings.stick = fresh.stick;
+  settings.shakeAmount = num(settings.shakeAmount, fresh.shakeAmount, 0, 1);
+  settings.shake = settings.shakeAmount > 0;
+  settings.volMusic = num(settings.volMusic, fresh.volMusic, 0, 1);
+  settings.volSfx = num(settings.volSfx, fresh.volSfx, 0, 1);
+  settings.volVoice = num(settings.volVoice, fresh.volVoice, 0, 1);
+  settings.touchScale = num(settings.touchScale, fresh.touchScale, 0.8, 1.4);
+
   if (
     save.equippedSidekick !== null &&
     (typeof save.equippedSidekick !== 'string' ||

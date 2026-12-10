@@ -404,9 +404,32 @@ export interface SidekickDef {
 export interface SaveSettings {
   muted: boolean;
   quality: 'auto' | 'mobile' | 'high';
+  /** Master switch for camera shake; false whenever shakeAmount is 0. */
   shake: boolean;
   /** Desktop first-run: the HOW TO PLAY page was shown before the first fight. */
   controlsSeen: boolean;
+  /** Camera shake strength, 0 (off) to 1 (full). */
+  shakeAmount: number;
+  /** Bright impact flashes on fighters and sparks. Off dims them to a soft tint. */
+  flashes: boolean;
+  /** Menus cut instead of sliding, and the camera stops punching in on big hits. */
+  reducedMotion: boolean;
+  /** Bus volumes, 0 to 1. */
+  volMusic: number;
+  volSfx: number;
+  volVoice: number;
+  /** Fold stereo to mono so a panned hit is never lost on one ear. */
+  monoAudio: boolean;
+  /** `steady` keeps the whole stage in frame and never moves. */
+  camera: 'dynamic' | 'steady';
+  /** Phone vibration on big hits, where the browser supports it. */
+  haptics: boolean;
+  /** Touch stick: appears under the thumb, or stays in one place. */
+  stick: 'floating' | 'fixed';
+  /** Touch control size multiplier, 0.8 to 1.4. */
+  touchScale: number;
+  /** Floating damage numbers over hits. */
+  damageNumbers: boolean;
 }
 
 export interface SaveData {

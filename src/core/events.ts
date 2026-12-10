@@ -7,10 +7,24 @@ import type { AnnouncerId } from '../audio/announcer';
  */
 export interface GameEvents {
   /** Any successful hit. intensity ≈ damage dealt; pos = impact point. */
-  hit: { pos: Vec2; damage: number; kb: number; victimIsPlayer: boolean };
+  hit: HitEvent;
   /** A fighter crossed a blast zone. */
-  ko: { pos: Vec2; isPlayer: boolean; color: number };
-  jump: { isPlayer: boolean };
+  ko: KoEvent;
+  jump: { isPlayer: boolean; pos: Vec2; air: boolean };
+  /** A fighter touched down. speed = downward speed at contact (units/s). */
+  land: { isPlayer: boolean; pos: Vec2; speed: number; hard: boolean };
+  /** A melee swing or weapon ability began. combo is 0-2 for the 3-hit string. */
+  attackStart: {
+    isPlayer: boolean;
+    slot: number;
+    pos: Vec2;
+    facing: -1 | 1;
+    combo: number;
+    weapon: boolean;
+    color: number;
+  };
+  /** A match fighter came back after a KO. */
+  respawn: { slot: number; pos: Vec2; color: number };
   shoot: { kind: string; pos: Vec2 };
   explosion: { pos: Vec2; radius: number };
   /** Player picked up gold/materials. */
@@ -28,6 +42,54 @@ export interface GameEvents {
   music: { mood: 'menu' | 'battle' | 'boss' | 'victory' | 'defeat' | 'off' };
   announce: { id: AnnouncerId };
   screenShake: { amount: number };
+}
+
+/**
+ * How hard a hit landed, for sound and effects:
+ * 0 light flinch, 1 solid flinch, 2 launch, 3 launch predicted to ring out.
+ */
+export type HitTier = 0 | 1 | 2 | 3;
+
+export interface HitEvent {
+  /** Impact point (overlap of hitbox and hurtbox). */
+  pos: Vec2;
+  damage: number;
+  /** Launch speed applied, 0 when blocked or knockback-immune. */
+  kb: number;
+  victimIsPlayer: boolean;
+  attackerIsPlayer: boolean;
+  /** Match slot 0-3, or -1 for mobs, bosses and projectiles without an owner slot. */
+  victimSlot: number;
+  attackerSlot: number;
+  /** Centre of the victim's body. */
+  victimPos: Vec2;
+  /** Unit vector the victim was sent along (attacker facing when not moved). */
+  dir: Vec2;
+  tier: HitTier;
+  launched: boolean;
+  /** The launch is predicted to cross a blast line before the victim can act. */
+  lethal: boolean;
+  /** Sim frames both sides stay frozen. 0 for a shield block. */
+  stopFrames: number;
+  /** A shield ate the hit (damage and kb are 0). */
+  blocked: boolean;
+  victimGrounded: boolean;
+  /** Attacker accent colour, or the neutral spark colour when it has none. */
+  color: number;
+}
+
+export interface KoEvent {
+  pos: Vec2;
+  isPlayer: boolean;
+  color: number;
+  /** Match slot 0-3, or -1 for mobs. */
+  slot: number;
+  /** Stocks left after this KO (0 = out). Always 0 for mobs. */
+  stocksLeft: number;
+  /** Which blast line was crossed. */
+  side: 'left' | 'right' | 'top' | 'bottom';
+  /** Unit travel direction at the moment of the KO. */
+  dir: Vec2;
 }
 
 type Handler<T> = (payload: T) => void;
