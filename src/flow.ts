@@ -1,3 +1,4 @@
+import { events } from './core/events';
 import type { Game } from './Game';
 import { LEVELS, levelById } from './data/levels';
 import type { MaterialId } from './data/types';
@@ -137,4 +138,5 @@ function handleLevelEnd(
       onRetry: () => startLevel(game, result.levelId, characterId, weaponId),
     }),
   );
+  if (firstClear) events.emit('ui', { kind: 'levelUp' });
 }

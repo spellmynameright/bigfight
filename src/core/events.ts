@@ -1,4 +1,4 @@
-import type { MaterialId, PowerupId, Vec2 } from '../data/types';
+import type { MaterialId, PowerupId, StageTheme, Vec2 } from '../data/types';
 import type { AnnouncerId } from '../audio/announcer';
 
 /**
@@ -21,6 +21,7 @@ export interface GameEvents {
     facing: -1 | 1;
     combo: number;
     weapon: boolean;
+    weaponId?: string;
     color: number;
   };
   /** A match fighter came back after a KO. */
@@ -29,6 +30,7 @@ export interface GameEvents {
   explosion: { pos: Vec2; radius: number };
   /** Player picked up gold/materials. */
   loot: { gold: number; material?: MaterialId };
+  crateLanded: { pos: Vec2 };
   powerup: { id: PowerupId; pos: Vec2 };
   waveCleared: { wave: number; totalWaves: number };
   levelCleared: { levelId: number };
@@ -37,10 +39,15 @@ export interface GameEvents {
   bossDefeated: { name: string };
   bossHp: { frac: number };
   /** UI blips. */
-  ui: { kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' };
-  /** Music mood change request. */
-  music: { mood: 'menu' | 'battle' | 'boss' | 'victory' | 'defeat' | 'off' };
-  announce: { id: AnnouncerId };
+  ui: { kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' | 'reward' | 'medal' | 'levelUp' };
+  /** Music mood change request. Battle provides the stage and local perspective. */
+  music: {
+    mood: 'menu' | 'battle' | 'boss' | 'victory' | 'defeat' | 'results' | 'off';
+    theme?: StageTheme;
+    localSlot?: number;
+    panExtent?: number;
+  };
+  announce: { id: AnnouncerId; follow?: AnnouncerId };
   screenShake: { amount: number };
 }
 

@@ -1,4 +1,5 @@
 import { events } from '../core/events';
+import { namedAnnouncement } from '../audio/announcer';
 import type { Game } from '../Game';
 import { pick, rand } from '../core/math';
 import { CHARACTERS, characterById } from '../data/characters';
@@ -65,6 +66,8 @@ export class CharacterSelectScreen implements Screen {
     }, 'bf-button bf-button-yellow', bar);
     button('PICK WEAPON ▶', () => {
       events.emit('ui', { kind: 'confirm' });
+      const call = namedAnnouncement(this.selectedId);
+      if (call) events.emit('announce', { id: call });
       this.callbacks.onPick(this.selectedId);
     }, 'bf-button bf-button-green bf-button-big', bar);
 

@@ -31,7 +31,7 @@ export class Game {
     const canvas = document.getElementById('game') as HTMLCanvasElement;
     this.renderer = new Renderer(canvas, this.save.settings.quality);
     this.input = new InputManager();
-    this.audio = new AudioEngine();
+    this.audio = new AudioEngine(() => this.save.settings);
     this.audio.setMuted(this.save.settings.muted);
     // Debug handle for console inspection (harmless in production).
     (window as unknown as { bigfight: Game }).bigfight = this;
@@ -58,6 +58,7 @@ export class Game {
         const now = performance.now();
         const frameDt = Math.min((now - this.lastRenderMs) / 1000, MAX_FRAME_DELTA);
         this.lastRenderMs = now;
+        this.audio.syncSettings();
         this.screens.render(alpha);
         this.renderer.render(frameDt);
       },

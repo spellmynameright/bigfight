@@ -116,6 +116,7 @@ class PowerupSlot {
       if (this.vy < -4.5) this.vy = -4.5;
       this.y += this.vy * dt;
       this.checkGround(ctx, prevY);
+      if (this.grounded) events.emit('crateLanded', { pos: { x: this.x, y: this.y } });
     } else {
       this.groundedTimer += dt;
       this.vy = 0;

@@ -1,3 +1,4 @@
+import { addAudioControls } from '../audio/controls';
 import type { Game } from '../Game';
 import { resetSave } from '../core/save';
 import { button, el, uiRoot } from '../ui/dom';
@@ -35,6 +36,7 @@ export class SettingsScreen implements Screen {
       col,
     );
 
+    addAudioControls(game, col);
     const qualities: ('auto' | 'mobile' | 'high')[] = ['auto', 'mobile', 'high'];
     const qualityBtn = button(
       `GRAPHICS: ${game.save.settings.quality.toUpperCase()}`,

@@ -810,6 +810,7 @@ export class Fighter extends Entity {
       facing: this.facing,
       combo,
       weapon,
+      weaponId: weapon ? this.equippedWeapon?.id : undefined,
       color: this.def.palette.accent,
     });
   }

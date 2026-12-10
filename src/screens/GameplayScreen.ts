@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { winnerAnnouncement } from '../audio/announcer';
 import {
   COLOR_NEON_CYAN,
   COLOR_NEON_GREEN,
@@ -384,7 +385,12 @@ export class GameplayScreen implements Screen {
 
     if (DEBUG) this.createDebug(game);
     game.input.setGameplayControlsActive(true);
-    game.events.emit('music', { mood: 'battle' });
+    game.events.emit('music', {
+      mood: 'battle',
+      theme: stageDef.theme,
+      localSlot: this.localSlot,
+      panExtent: Math.max(-stageDef.blast.left, stageDef.blast.right) * 0.72,
+    });
   }
 
   /** Versus: per-slot spawn table (mirrored defaults if a stage lacks one). */
@@ -937,7 +943,13 @@ export class GameplayScreen implements Screen {
     this.levelWon = true;
     this.levelEndTimer = CLEAR_BEAT_SECONDS;
     this.pickupManager?.vacuumAll();
-    game.events.emit('music', { mood: 'victory' });
+    const topSlot = end.placements[0]!;
+    const freeForAll = this.match.mode === 'ffa';
+    const winner = freeForAll ? winnerAnnouncement(topSlot) : undefined;
+    const won = freeForAll ? topSlot === this.localSlot
+      : this.match.players[topSlot]?.teamId === this.match.players[this.localSlot]?.teamId;
+    game.events.emit('announce', { id: 'ann_game', follow: winner });
+    game.events.emit('music', { mood: won ? 'victory' : 'defeat' });
   }
 
   private checkMobBlast(game: Game, mob: Mob): void {

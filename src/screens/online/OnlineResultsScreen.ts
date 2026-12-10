@@ -62,7 +62,8 @@ export class OnlineResultsScreen implements Screen {
       actions,
     );
     button('EXIT ONLINE', () => this.callbacks.onExitOnline(), 'bf-button', actions);
-    events.emit('music', { mood: won ? 'victory' : 'defeat' });
+    events.emit('music', { mood: 'results' });
+    if (localGold > 0) events.emit('ui', { kind: 'reward' });
   }
 
   /** Guests cannot move the room; make the host handoff explicit. */

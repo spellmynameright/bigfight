@@ -1,3 +1,4 @@
+import { addAudioControls } from '../audio/controls';
 import { events } from '../core/events';
 import type { Game } from '../Game';
 import type { MatchConfig } from '../match/MatchConfig';
@@ -256,6 +257,7 @@ export class NetMatchScreen implements Screen {
       'bf-button',
       col,
     );
+    addAudioControls(game, col);
     const endGame = button(
       'END GAME',
       () => {

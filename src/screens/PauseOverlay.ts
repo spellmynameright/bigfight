@@ -1,3 +1,4 @@
+import { addAudioControls } from '../audio/controls';
 import { events } from '../core/events';
 import type { Game } from '../Game';
 import { button, el, uiRoot } from '../ui/dom';
@@ -43,6 +44,7 @@ export class PauseOverlay implements Screen {
       'bf-button',
       col,
     );
+    addAudioControls(game, col);
     button('QUIT TO MAP', () => this.callbacks.onQuit(), 'bf-button bf-button-red', col);
     events.emit('ui', { kind: 'confirm' });
   }

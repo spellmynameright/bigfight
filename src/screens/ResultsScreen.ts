@@ -84,7 +84,10 @@ export class ResultsScreen implements Screen {
       button('RETRY', () => this.callbacks.onRetry(), 'bf-button bf-button-green', col);
       button('LEVEL MAP', () => this.callbacks.onContinue(), 'bf-button', col);
     }
-    events.emit('music', { mood: r.won ? 'victory' : 'defeat' });
+    events.emit('music', { mood: 'results' });
+    if (r.goldEarned > 0 || Object.values(r.materialsEarned).some(count => count > 0)) {
+      events.emit('ui', { kind: 'reward' });
+    }
   }
 
   exit(): void {

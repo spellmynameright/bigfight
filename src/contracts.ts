@@ -94,5 +94,6 @@ export interface IRenderer {
 export interface IAudio {
   /** Audio reacts to the event bus; this surface is just user settings. */
   setMuted(muted: boolean): void;
+  syncSettings(): void;
   readonly muted: boolean;
 }
