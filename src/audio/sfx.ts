@@ -1,695 +1,238 @@
-import type { GameEvents } from '../core/events';
-import { clamp } from '../core/math';
+import type { HitEvent } from '../core/events';
+import type { Vec2 } from '../data/types';
+import { clamp, mulberry32 } from '../core/math';
 
-type UiKind = GameEvents['ui']['kind'];
-type SourceNode = AudioBufferSourceNode | OscillatorNode;
+type Tone = { from: number; to: number; length: number; gain: number; at?: number; type?: OscillatorType; attack?: number };
+type Noise = { from: number; to: number; length: number; gain: number; q?: number; at?: number; attack?: number };
+type Cue = { peak: number; tones?: Tone[]; noise?: Noise[] };
 
-const MIN_GAIN = 0.0001;
-const TAIL_SECONDS = 0.04;
+const tone = (from: number, to: number, length: number, gain: number, at = 0, type: OscillatorType = 'sine', attack = 0.003): Tone =>
+  ({ from, to, length, gain, at, type, attack });
+const air = (from: number, to: number, length: number, gain: number, q = 1, at = 0, attack = 0.003): Noise =>
+  ({ from, to, length, gain, q, at, attack });
+const bells = (notes: readonly number[], step: number, length: number, peak: number): Cue => ({
+  peak,
+  tones: notes.flatMap((hz, i) => [
+    tone(hz, hz, length, 0.13, i * step),
+    tone(hz * 2.76, hz * 2.76, length * 0.45, 0.035, i * step),
+  ]),
+});
+const rush = (from: number, to: number, length: number, hz: number, peak: number): Cue => ({
+  peak,
+  noise: [air(from, to, length, 0.2, 1.25, 0, 0.018)],
+  tones: [tone(hz, hz * 0.65, length * 0.78, 0.05, 0.006, 'triangle', 0.012)],
+});
+const blast = (duration: number, peak: number, final = false): Cue => ({
+  peak,
+  noise: [air(2500, 370, duration * 0.75, 0.42), air(950, 175, duration, 0.48, 0.8, 0.008)],
+  tones: [
+    tone(390, 145, duration * 0.62, 0.42, 0, 'triangle'),
+    tone(132, 49, duration * 0.7, 0.26, 0.006),
+    ...(final ? [tone(580, 301, duration * 0.8, 0.22, 0.035, 'sawtooth'),
+      tone(840, 430, duration - 0.08, 0.15, 0.08, 'triangle')] : []),
+  ],
+});
 
-/**
- * Disposable procedural SFX synths built from Web Audio nodes.
- */
-export class Sfx {
-  private readonly noiseBuffer: AudioBuffer;
+export const cues = {
+  swing0: rush(520, 1450, 0.095, 220, 0.14),
+  swing1: rush(1900, 740, 0.11, 280, 0.15),
+  swing2: rush(910, 2770, 0.14, 245, 0.17),
+  weapon: rush(650, 2800, 0.16, 330, 0.17),
+  prime: rush(4200, 1500, 0.08, 370, 0.15),
+  primeHeavy: rush(390, 1180, 0.16, 183, 0.18),
+  chargeElectric: rush(2350, 4110, 0.14, 660, 0.18),
+  chargeMagic: rush(550, 2090, 0.18, 552, 0.18),
+  chargeFire: rush(580, 1610, 0.22, 205, 0.17),
+  bullet: { ...rush(3300, 690, 0.08, 175, 0.24), tones: [tone(520, 124, 0.059, 0.18, 0, 'triangle')] },
+  slash: rush(830, 5270, 0.16, 360, 0.21),
+  laser: { peak: 0.22, tones: [tone(1860, 480, 0.18, 0.2, 0, 'sawtooth'), tone(1110, 370, 0.16, 0.14)] },
+  rocket: rush(290, 2050, 0.31, 94, 0.25),
+  shockwave: blast(0.23, 0.29),
+  bomb: rush(365, 920, 0.22, 140, 0.23),
+  mine: bells([394, 695, 470], 0.038, 0.075, 0.19),
+  bolt: { peak: 0.22, noise: [air(4100, 1800, 0.13, 0.19, 1.8)], tones: [tone(1510, 210, 0.12, 0.10, 0, 'square')] },
+  orb: bells([420, 592, 851], 0.028, 0.12, 0.20),
+  flame: rush(350, 1190, 0.40, 103, 0.24),
+  freeze: bells([1980, 1480, 990], 0.036, 0.15, 0.21),
+  feather: rush(410, 3050, 0.18, 510, 0.17),
+  shield: {
+    peak: 0.42,
+    noise: [air(3900, 1600, 0.022, 0.11, 2)],
+    tones: [tone(1092, 993, 0.13, 0.21), tone(1714, 1626, 0.084, 0.12), tone(536, 412, 0.07, 0.20)],
+  },
+  mobKo: blast(0.37, 0.67),
+  stockKo: blast(0.55, 0.85),
+  finalKo: blast(0.8, 0.98, true),
+  explosion: blast(0.47, 0.52),
+  jump: { peak: 0.15, noise: [air(850, 1250, 0.07, 0.035)], tones: [tone(290, 690, 0.12, 0.15, 0, 'triangle')] },
+  doubleJump: { peak: 0.18, tones: [tone(410, 870, 0.12, 0.17, 0, 'triangle'), tone(650, 1240, 0.14, 0.11, 0.032)] },
+  land: rush(920, 300, 0.069, 225, 0.15),
+  hardLand: rush(1470, 365, 0.11, 195, 0.24),
+  respawn: bells([440, 659, 880, 1320], 0.043, 0.16, 0.27),
+  pickup: bells([782, 1175], 0.035, 0.092, 0.19),
+  powerup: bells([494, 622, 831, 988], 0.046, 0.19, 0.33),
+  crate: { peak: 0.29, noise: [air(1010, 370, 0.07, 0.28, 2)], tones: [tone(347, 130, 0.09, 0.26, 0, 'triangle')] },
+  waveClear: bells([523, 740, 932, 1047], 0.060, 0.24, 0.39),
+  bossIn: {
+    peak: 0.57,
+    noise: [air(380, 1600, 0.64, 0.25, 1.4, 0, 0.05)],
+    tones: [tone(190, 137, 0.70, 0.32, 0, 'sawtooth', 0.08), tone(307, 208, 0.62, 0.16, 0.08, 'triangle', 0.03)],
+  },
+  bossOut: { ...blast(0.65, 0.56, true), tones: [tone(724, 83, 0.62, 0.38, 0, 'triangle'), tone(1117, 340, 0.29, 0.16, 0.08)] },
+  clear: bells([392, 494, 587, 784, 988], 0.072, 0.22, 0.40),
+  fail: bells([586, 494, 369], 0.089, 0.20, 0.33),
+  move: bells([610], 0, 0.049, 0.13),
+  confirm: bells([435, 726], 0.031, 0.098, 0.21),
+  back: bells([510, 342], 0.044, 0.093, 0.17),
+  buy: bells([740, 932, 1385], 0.043, 0.092, 0.24),
+  error: bells([311, 277], 0.068, 0.078, 0.19),
+  unlock: bells([554, 695, 827, 1244], 0.062, 0.17, 0.27),
+  reward: bells([943, 1047], 0.043, 0.077, 0.17),
+  medal: bells([601, 817, 1027], 0.057, 0.174, 0.25),
+  levelUp: bells([390, 587, 784, 1174], 0.075, 0.178, 0.29),
+} satisfies Record<string, Cue>;
 
-  /**
-   * Creates a synth bank routed into the provided SFX bus.
-   */
-  constructor(
-    private readonly ctx: AudioContext,
-    private readonly bus: GainNode,
-  ) {
-    this.noiseBuffer = this.createNoiseBuffer();
+type CueName = keyof typeof cues;
+type HitName = `hit${HitEvent['tier']}-${0 | 1 | 2}`;
+export type SoundId = CueName | HitName;
+
+const starts: Record<string, CueName> = {
+  rustyPistol: 'prime', practiceSword: 'swing2', laserRifle: 'chargeElectric', rocketLauncher: 'primeHeavy',
+  energyKatana: 'weapon', thunderHammer: 'primeHeavy', stickyBomb: 'swing0', mineLayer: 'prime',
+  lightningStaff: 'chargeElectric', freezeWand: 'chargeMagic', fireWave: 'chargeFire',
+  blackHoleOrb: 'chargeMagic', magmaCannon: 'chargeFire', frostSaber: 'weapon',
+};
+
+export function weaponStart(weaponId?: string): CueName {
+  return weaponId ? starts[weaponId] ?? 'weapon' : 'weapon';
+}
+
+const shots: Record<string, CueName> = {
+  bullet: 'bullet', gun: 'bullet', slash: 'slash', laser: 'laser', rocket: 'rocket',
+  shockwave: 'shockwave', bomb: 'bomb', mine: 'mine', bolt: 'bolt', orb: 'orb',
+  flame: 'flame', freeze: 'freeze', feather: 'feather',
+};
+
+export function projectileSound(kind: string): CueName {
+  return shots[kind] ?? 'orb';
+}
+
+export function stereoPosition(pos: Vec2, extent: number): number {
+  return clamp(pos.x / extent, -1, 1) * 0.70;
+}
+
+const impactBody = [0.022, 0.042, 0.066, 0.079];
+const impactPeaks = [0.32, 0.45, 0.59, 0.73];
+
+function impact(tier: HitEvent['tier'], variant: number): Cue {
+  const body = impactBody[tier]!;
+  const scale = 1 + 0.081 * (variant - 1);
+  const noise = [air(3750 * scale, 1130, 0.015, 0.38, 1.2, 0, 0.0006),
+    air(1540 * scale, 570, body, 0.31 + tier * 0.025, 1.1)];
+  const tones = [tone(730 * scale, 309, body, 0.25, 0.001, 'triangle', 0.0015)];
+  if (tier >= 1) tones.push(tone(508 * scale, 230, body, 0.20, 0.002));
+  if (tier >= 2) tones.push(tone(219 * scale, 83, body, 0.30, 0.002));
+  if (tier === 3) {
+    noise.push(air(1750, 570, 0.19, 0.122, 1.5, 0.027));
+    tones.push(tone(391, 216, 0.18, 0.075, 0.034, 'triangle', 0.01));
   }
+  return { noise, tones, peak: impactPeaks[tier]! };
+}
 
-  /**
-   * Impact burst whose weight scales with damage.
-   */
-  hit(intensity: number): number {
-    if (!this.canSchedule()) return 0;
+function hitHash(hit: HitEvent): number {
+  let hash = 2166136261;
+  for (const value of [hit.pos.x, hit.pos.y, hit.dir.x, hit.dir.y, hit.damage, hit.kb, hit.attackerSlot, hit.victimSlot]) {
+    hash = Math.imul(hash ^ Math.round(value * 128), 16777619);
+  }
+  return hash >>> 0;
+}
 
-    const amount = clamp(intensity, 0, 25);
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.06 + amount * 0.0035;
-    const noise = this.createNoiseSource();
-    const noiseFilter = this.ctx.createBiquadFilter();
-    const noiseGain = this.ctx.createGain();
-    const square = this.ctx.createOscillator();
-    const squareGain = this.ctx.createGain();
-    const sources: SourceNode[] = [noise, square];
-    const nodes: AudioNode[] = [noiseFilter, noiseGain, squareGain];
+export function hitPlayback(hit: HitEvent): { id: SoundId; rate: number } {
+  const hash = hitHash(hit);
+  const variedRate = 0.94 + ((hash >>> 8) % 127) / 1000;
+  if (hit.blocked) return { id: 'shield', rate: variedRate };
+  const variant = (hash % 3) as 0 | 1 | 2;
+  const rate = Math.max(variedRate, (impactBody[hit.tier]! + 0.002) * 60 / Math.max(1, hit.stopFrames));
+  return { id: `hit${hit.tier}-${variant}`, rate };
+}
 
-    noiseFilter.type = 'bandpass';
-    noiseFilter.Q.setValueAtTime(6, when);
-    noiseFilter.frequency.setValueAtTime(800, when);
-    noiseFilter.frequency.exponentialRampToValueAtTime(300, when + duration);
-    this.envelope(noiseGain.gain, when, 0.1 + amount * 0.014, 0.004, duration);
-    noise.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.bus);
+const BAKE_RATE = 32_000;
+const FADE_TAIL = 0.006;
 
-    square.type = 'square';
-    square.frequency.setValueAtTime(300, when);
-    square.frequency.exponentialRampToValueAtTime(80, when + duration);
-    this.envelope(squareGain.gain, when, 0.04 + amount * 0.006, 0.003, duration * 0.9);
-    square.connect(squareGain);
-    squareGain.connect(this.bus);
+const recipes = (): [SoundId, Cue][] => {
+  const bank = Object.entries(cues) as [CueName, Cue][];
+  const hits: [HitName, Cue][] = [];
+  for (const tier of [0, 1, 2, 3] as const) {
+    for (const variant of [0, 1, 2] as const) hits.push([`hit${tier}-${variant}`, impact(tier, variant)]);
+  }
+  return [...bank, ...hits];
+};
 
-    if (amount >= 10) {
-      const thump = this.ctx.createOscillator();
-      const thumpGain = this.ctx.createGain();
-      thump.type = 'sine';
-      thump.frequency.setValueAtTime(55, when);
-      this.envelope(thumpGain.gain, when, 0.18, 0.006, 0.16);
-      thump.connect(thumpGain);
-      thumpGain.connect(this.bus);
-      sources.push(thump);
-      nodes.push(thumpGain);
-      thump.start(when);
-      thump.stop(when + 0.16 + TAIL_SECONDS);
+function envelope(param: AudioParam, start: number, length: number, level: number, attack = 0.003): void {
+  param.setValueAtTime(0, start);
+  param.linearRampToValueAtTime(level, start + attack);
+  param.exponentialRampToValueAtTime(0.0001, start + length - 0.001);
+  param.linearRampToValueAtTime(0, start + length);
+}
+
+let baked: Promise<Map<SoundId, AudioBuffer>> | undefined;
+
+export function bakeEffects(): Promise<Map<SoundId, AudioBuffer>> {
+  return baked ??= renderEffects();
+}
+
+async function renderEffects(): Promise<Map<SoundId, AudioBuffer>> {
+  let cursor = 0;
+  const clips = recipes().map(([name, cue]) => {
+    const layers = [...(cue.noise ?? []), ...(cue.tones ?? [])];
+    const length = Math.ceil(BAKE_RATE * (Math.max(...layers.map(layer => (layer.at ?? 0) + layer.length)) + FADE_TAIL));
+    const start = cursor;
+    cursor += length + Math.ceil(BAKE_RATE * 0.025);
+    return { name, cue, start, length };
+  });
+  const offline = new OfflineAudioContext(1, cursor, BAKE_RATE);
+  const noise = offline.createBuffer(1, BAKE_RATE * 4, BAKE_RATE);
+  const rng = mulberry32(0x7086);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = rng() * 2 - 1;
+  for (const { cue, start } of clips) {
+    const at = start / BAKE_RATE;
+    for (const layer of cue.tones ?? []) {
+      const when = at + (layer.at ?? 0);
+      const source = offline.createOscillator();
+      source.type = layer.type ?? 'sine';
+      source.frequency.setValueAtTime(layer.from, when);
+      source.frequency.exponentialRampToValueAtTime(layer.to, when + layer.length);
+      const gain = offline.createGain();
+      envelope(gain.gain, when, layer.length, layer.gain, layer.attack);
+      source.connect(gain).connect(offline.destination);
+      source.start(when);
+      source.stop(when + layer.length);
     }
-
-    this.cleanup(sources, nodes);
-    noise.start(when, Math.random() * 0.5);
-    noise.stop(when + duration + TAIL_SECONDS);
-    square.start(when);
-    square.stop(when + duration + TAIL_SECONDS);
-    return duration + 0.18;
-  }
-
-  /**
-   * KO blast with an explosion body and rising triad sting.
-   */
-  ko(): number {
-    if (!this.canSchedule()) return 0;
-
-    const baseDuration = this.explode();
-    const when = this.ctx.currentTime + 0.03;
-    const duration = 0.35;
-    const freqs = [400, 500, 600] as const;
-    const sources: SourceNode[] = [];
-    const nodes: AudioNode[] = [];
-
-    for (let i = 0; i < freqs.length; i += 1) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const startFreq = freqs[i] ?? 400;
-      osc.type = 'sawtooth';
-      osc.detune.setValueAtTime((i - 1) * 8, when);
-      osc.frequency.setValueAtTime(startFreq, when);
-      osc.frequency.exponentialRampToValueAtTime(startFreq * 3, when + duration);
-      this.envelope(gain.gain, when, 0.06, 0.02, duration);
-      osc.connect(gain);
-      gain.connect(this.bus);
-      sources.push(osc);
-      nodes.push(gain);
-      osc.start(when);
-      osc.stop(when + duration + TAIL_SECONDS);
-    }
-
-    this.cleanup(sources, nodes);
-    return Math.max(baseDuration, duration + 0.08);
-  }
-
-  /**
-   * Quiet upward jump portamento.
-   */
-  jump(): number {
-    return this.simpleTone('sine', 250, 600, 0.12, 0.045);
-  }
-
-  /**
-   * Weapon fire palette keyed by projectile kind.
-   */
-  shoot(kind: string): number {
-    const normalized = kind.toLowerCase();
-    if (normalized === 'gun' || normalized === 'bullet') return this.shootGun();
-    if (normalized === 'laser') return this.shootLaser();
-    if (normalized === 'rocket' || normalized === 'bomb') return this.shootWhoosh();
-    if (normalized === 'feather') return this.shootFeather();
-    if (normalized === 'slash') return this.shootSlash();
-    if (normalized === 'flame') return this.shootFlame();
-    if (normalized === 'shockwave') return this.shootThunder();
-    if (normalized === 'bolt') return this.shootZap();
-    if (normalized === 'freeze') return this.shootFreeze();
-    return this.shootMagic();
-  }
-
-  /** Electric zap: buzzy sawtooth crackle diving down with noise fizz. */
-  private shootZap(): number {
-    if (!this.canSchedule()) return 0;
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.18;
-    const saw = this.ctx.createOscillator();
-    const sawGain = this.ctx.createGain();
-    saw.type = 'sawtooth';
-    saw.frequency.setValueAtTime(1400, when);
-    saw.frequency.exponentialRampToValueAtTime(180, when + duration);
-    sawGain.gain.setValueAtTime(0.0001, when);
-    sawGain.gain.exponentialRampToValueAtTime(0.12, when + 0.008);
-    sawGain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-    const fizz = this.createNoiseSource();
-    const fizzFilter = this.ctx.createBiquadFilter();
-    const fizzGain = this.ctx.createGain();
-    fizzFilter.type = 'highpass';
-    fizzFilter.frequency.setValueAtTime(3000, when);
-    fizzGain.gain.setValueAtTime(0.0001, when);
-    fizzGain.gain.exponentialRampToValueAtTime(0.07, when + 0.01);
-    fizzGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.12);
-    saw.connect(sawGain);
-    sawGain.connect(this.bus);
-    fizz.connect(fizzFilter);
-    fizzFilter.connect(fizzGain);
-    fizzGain.connect(this.bus);
-    this.cleanup([saw, fizz], [sawGain, fizzFilter, fizzGain]);
-    saw.start(when);
-    saw.stop(when + duration + TAIL_SECONDS);
-    fizz.start(when, Math.random() * 0.5);
-    fizz.stop(when + 0.14 + TAIL_SECONDS);
-    return duration;
-  }
-
-  /** Ice crystallize: three quick descending glassy chimes. */
-  private shootFreeze(): number {
-    if (!this.canSchedule()) return 0;
-    const when = this.ctx.currentTime + 0.001;
-    const freqs = [1980, 1480, 990];
-    for (let i = 0; i < freqs.length; i += 1) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const start = when + i * 0.05;
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freqs[i]!, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.09, start + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
-      osc.connect(gain);
-      gain.connect(this.bus);
-      this.cleanup([osc], [gain]);
-      osc.start(start);
-      osc.stop(start + 0.2 + TAIL_SECONDS);
-    }
-    return 0.3;
-  }
-
-  /** Airy "shwip" for sword slash waves: fast bandpass noise sweep upward. */
-  private shootSlash(): number {
-    if (!this.canSchedule()) return 0;
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.14;
-    const noise = this.createNoiseSource();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-    filter.type = 'bandpass';
-    filter.Q.setValueAtTime(1.6, when);
-    filter.frequency.setValueAtTime(900, when);
-    filter.frequency.exponentialRampToValueAtTime(4200, when + duration);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.exponentialRampToValueAtTime(0.11, when + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([noise], [filter, gain]);
-    noise.start(when, Math.random() * 0.5);
-    noise.stop(when + duration + TAIL_SECONDS);
-    return duration;
-  }
-
-  /** Fire whoosh: rising filtered roar with a crackle tail. */
-  private shootFlame(): number {
-    if (!this.canSchedule()) return 0;
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.4;
-    const noise = this.createNoiseSource();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-    filter.type = 'bandpass';
-    filter.Q.setValueAtTime(0.9, when);
-    filter.frequency.setValueAtTime(320, when);
-    filter.frequency.exponentialRampToValueAtTime(1500, when + duration * 0.6);
-    filter.frequency.exponentialRampToValueAtTime(700, when + duration);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.exponentialRampToValueAtTime(0.16, when + 0.06);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([noise], [filter, gain]);
-    noise.start(when, Math.random() * 0.4);
-    noise.stop(when + duration + TAIL_SECONDS);
-    return duration;
-  }
-
-  /** Thunder crack for hammer shockwaves: instant snap + deep rolling boom. */
-  private shootThunder(): number {
-    if (!this.canSchedule()) return 0;
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.55;
-    // Snap: short bright noise burst.
-    const snap = this.createNoiseSource();
-    const snapFilter = this.ctx.createBiquadFilter();
-    const snapGain = this.ctx.createGain();
-    snapFilter.type = 'highpass';
-    snapFilter.frequency.setValueAtTime(2400, when);
-    snapGain.gain.setValueAtTime(0.0001, when);
-    snapGain.gain.exponentialRampToValueAtTime(0.2, when + 0.006);
-    snapGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.08);
-    snap.connect(snapFilter);
-    snapFilter.connect(snapGain);
-    snapGain.connect(this.bus);
-    // Boom: low rumble sweeping down + sub thump.
-    const boom = this.createNoiseSource();
-    const boomFilter = this.ctx.createBiquadFilter();
-    const boomGain = this.ctx.createGain();
-    boomFilter.type = 'lowpass';
-    boomFilter.frequency.setValueAtTime(900, when);
-    boomFilter.frequency.exponentialRampToValueAtTime(120, when + duration);
-    boomGain.gain.setValueAtTime(0.0001, when);
-    boomGain.gain.exponentialRampToValueAtTime(0.22, when + 0.03);
-    boomGain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
-    boom.connect(boomFilter);
-    boomFilter.connect(boomGain);
-    boomGain.connect(this.bus);
-    const sub = this.ctx.createOscillator();
-    const subGain = this.ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(70, when);
-    sub.frequency.exponentialRampToValueAtTime(38, when + 0.3);
-    subGain.gain.setValueAtTime(0.0001, when);
-    subGain.gain.exponentialRampToValueAtTime(0.24, when + 0.02);
-    subGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.35);
-    sub.connect(subGain);
-    subGain.connect(this.bus);
-    this.cleanup([snap, boom, sub], [snapFilter, snapGain, boomFilter, boomGain, subGain]);
-    snap.start(when, Math.random() * 0.5);
-    snap.stop(when + 0.1 + TAIL_SECONDS);
-    boom.start(when, Math.random() * 0.3);
-    boom.stop(when + duration + TAIL_SECONDS);
-    sub.start(when);
-    sub.stop(when + 0.4 + TAIL_SECONDS);
-    return duration;
-  }
-
-  /**
-   * Full procedural explosion.
-   */
-  explode(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.6;
-    const noise = this.createNoiseSource();
-    const filter = this.ctx.createBiquadFilter();
-    const noiseGain = this.ctx.createGain();
-    const sub = this.ctx.createOscillator();
-    const subGain = this.ctx.createGain();
-
-    filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2, when);
-    filter.frequency.setValueAtTime(2000, when);
-    filter.frequency.exponentialRampToValueAtTime(100, when + duration);
-    this.envelope(noiseGain.gain, when, 0.55, 0.01, duration);
-
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(55, when);
-    sub.frequency.exponentialRampToValueAtTime(36, when + 0.28);
-    this.envelope(subGain.gain, when, 0.24, 0.006, 0.32);
-
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(this.bus);
-    sub.connect(subGain);
-    subGain.connect(this.bus);
-
-    this.cleanup([noise, sub], [filter, noiseGain, subGain]);
-    noise.start(when, Math.random() * 0.35);
-    noise.stop(when + duration + TAIL_SECONDS);
-    sub.start(when);
-    sub.stop(when + 0.32 + TAIL_SECONDS);
-    return duration + TAIL_SECONDS;
-  }
-
-  /**
-   * Bright ascending pickup arpeggio.
-   */
-  pickup(): number {
-    if (!this.canSchedule()) return 0;
-    this.scheduleArp([660, 880, 1320], 0.03, 0.05, 0.055);
-    return 0.13;
-  }
-
-  /**
-   * Major arpeggio with high sparkle tones.
-   */
-  powerup(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    this.scheduleArp([440, 550, 660, 880], 0.045, 0.08, 0.07);
-    const sparkles = [1760, 2349, 2637] as const;
-    for (let i = 0; i < sparkles.length; i += 1) {
-      this.scheduleTone({
-        type: 'sine',
-        startFreq: sparkles[i] ?? 1760,
-        endFreq: (sparkles[i] ?? 1760) * 1.2,
-        when: when + 0.08 + i * 0.025,
-        duration: 0.06,
-        peak: 0.035,
-        attack: 0.006,
-      });
-    }
-    return 0.28;
-  }
-
-  /**
-   * Compact two-note wave-clear fanfare.
-   */
-  waveClear(): number {
-    if (!this.canSchedule()) return 0;
-    this.scheduleArp([784, 1047], 0.08, 0.12, 0.075);
-    return 0.24;
-  }
-
-  /**
-   * Distorted low boss roar with noise rumble.
-   */
-  bossRoar(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.8;
-    const roar = this.ctx.createOscillator();
-    const shaper = this.ctx.createWaveShaper();
-    const roarGain = this.ctx.createGain();
-    const noise = this.createNoiseSource();
-    const noiseFilter = this.ctx.createBiquadFilter();
-    const noiseGain = this.ctx.createGain();
-
-    roar.type = 'sawtooth';
-    roar.frequency.setValueAtTime(80, when);
-    roar.frequency.exponentialRampToValueAtTime(45, when + duration);
-    shaper.curve = this.distortionCurve(1.8);
-    shaper.oversample = '2x';
-    this.envelope(roarGain.gain, when, 0.26, 0.03, duration);
-
-    noiseFilter.type = 'lowpass';
-    noiseFilter.frequency.setValueAtTime(300, when);
-    noiseFilter.frequency.exponentialRampToValueAtTime(90, when + duration);
-    this.envelope(noiseGain.gain, when, 0.22, 0.04, duration);
-
-    roar.connect(shaper);
-    shaper.connect(roarGain);
-    roarGain.connect(this.bus);
-    noise.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.bus);
-
-    this.cleanup([roar, noise], [shaper, roarGain, noiseFilter, noiseGain]);
-    roar.start(when);
-    roar.stop(when + duration + TAIL_SECONDS);
-    noise.start(when, Math.random() * 0.2);
-    noise.stop(when + duration + TAIL_SECONDS);
-    return duration + TAIL_SECONDS;
-  }
-
-  /**
-   * Short UI blips with distinct interaction colors.
-   */
-  ui(kind: UiKind): number {
-    switch (kind) {
-      case 'move':
-        return this.simpleTone('sine', 440, 440, 0.04, 0.035);
-      case 'confirm':
-        return this.simpleTone('sine', 660, 880, 0.06, 0.05);
-      case 'back':
-        return this.simpleTone('triangle', 330, 220, 0.07, 0.04);
-      case 'buy':
-        if (!this.canSchedule()) return 0;
-        this.scheduleArp([880, 1320], 0.04, 0.06, 0.055);
-        return 0.12;
-      case 'error':
-        return this.simpleTone('square', 150, 145, 0.12, 0.06);
-      case 'unlock':
-        if (!this.canSchedule()) return 0;
-        this.scheduleArp([660, 880, 1320], 0.04, 0.08, 0.06);
-        return 0.18;
+    for (const layer of cue.noise ?? []) {
+      const when = at + (layer.at ?? 0);
+      const source = offline.createBufferSource();
+      source.buffer = noise;
+      const filter = offline.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = layer.q ?? 1;
+      filter.frequency.setValueAtTime(layer.from, when);
+      filter.frequency.exponentialRampToValueAtTime(layer.to, when + layer.length);
+      const gain = offline.createGain();
+      envelope(gain.gain, when, layer.length, layer.gain, layer.attack);
+      source.connect(filter).connect(gain).connect(offline.destination);
+      source.start(when, rng() * 2, layer.length);
     }
   }
-
-  private shootGun(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.03;
-    const square = this.ctx.createOscillator();
-    const squareGain = this.ctx.createGain();
-    const click = this.createNoiseSource();
-    const clickFilter = this.ctx.createBiquadFilter();
-    const clickGain = this.ctx.createGain();
-
-    square.type = 'square';
-    square.frequency.setValueAtTime(220, when);
-    this.envelope(squareGain.gain, when, 0.08, 0.002, duration);
-    clickFilter.type = 'highpass';
-    clickFilter.frequency.setValueAtTime(3500, when);
-    this.envelope(clickGain.gain, when, 0.08, 0.001, 0.025);
-
-    square.connect(squareGain);
-    squareGain.connect(this.bus);
-    click.connect(clickFilter);
-    clickFilter.connect(clickGain);
-    clickGain.connect(this.bus);
-
-    this.cleanup([square, click], [squareGain, clickFilter, clickGain]);
-    square.start(when);
-    square.stop(when + duration + TAIL_SECONDS);
-    click.start(when, Math.random() * 0.5);
-    click.stop(when + 0.025 + TAIL_SECONDS);
-    return 0.08;
+  const rendered = (await offline.startRendering()).getChannelData(0);
+  const bank = new Map<SoundId, AudioBuffer>();
+  for (const { name, cue, start, length } of clips) {
+    const buffer = offline.createBuffer(1, length, BAKE_RATE);
+    const output = buffer.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(rendered[start + i]!));
+    for (let i = 0; i < length; i++) output[i] = rendered[start + i]! * cue.peak / peak;
+    bank.set(name, buffer);
   }
-
-  private shootLaser(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.15;
-    const osc = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(900, when);
-    osc.frequency.exponentialRampToValueAtTime(300, when + duration);
-    filter.type = 'lowpass';
-    filter.Q.setValueAtTime(10, when);
-    filter.frequency.setValueAtTime(1800, when);
-    filter.frequency.exponentialRampToValueAtTime(500, when + duration);
-    this.envelope(gain.gain, when, 0.09, 0.004, duration);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([osc], [filter, gain]);
-    osc.start(when);
-    osc.stop(when + duration + TAIL_SECONDS);
-    return duration + TAIL_SECONDS;
-  }
-
-  private shootWhoosh(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.16;
-    const noise = this.createNoiseSource();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    filter.type = 'bandpass';
-    filter.Q.setValueAtTime(1.8, when);
-    filter.frequency.setValueAtTime(1400, when);
-    filter.frequency.exponentialRampToValueAtTime(240, when + duration);
-    this.envelope(gain.gain, when, 0.11, 0.012, duration);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([noise], [filter, gain]);
-    noise.start(when, Math.random() * 0.4);
-    noise.stop(when + duration + TAIL_SECONDS);
-    return duration + TAIL_SECONDS;
-  }
-
-  private shootMagic(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.14;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(500, when);
-    osc.frequency.exponentialRampToValueAtTime(900, when + duration);
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(18, when);
-    lfoGain.gain.setValueAtTime(20, when);
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.detune);
-    this.envelope(gain.gain, when, 0.075, 0.01, duration);
-
-    osc.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([osc, lfo], [gain, lfoGain]);
-    osc.start(when);
-    osc.stop(when + duration + TAIL_SECONDS);
-    lfo.start(when);
-    lfo.stop(when + duration + TAIL_SECONDS);
-    return duration + TAIL_SECONDS;
-  }
-
-  private shootFeather(): number {
-    if (!this.canSchedule()) return 0;
-
-    const when = this.ctx.currentTime + 0.001;
-    const duration = 0.08;
-    const noise = this.createNoiseSource();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(1800, when);
-    filter.frequency.exponentialRampToValueAtTime(800, when + duration);
-    this.envelope(gain.gain, when, 0.035, 0.01, duration);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([noise], [filter, gain]);
-    noise.start(when, Math.random() * 0.6);
-    noise.stop(when + duration + TAIL_SECONDS);
-    return duration + TAIL_SECONDS;
-  }
-
-  private simpleTone(
-    type: OscillatorType,
-    startFreq: number,
-    endFreq: number,
-    duration: number,
-    peak: number,
-  ): number {
-    if (!this.canSchedule()) return 0;
-    this.scheduleTone({
-      type,
-      startFreq,
-      endFreq,
-      when: this.ctx.currentTime + 0.001,
-      duration,
-      peak,
-      attack: Math.min(0.01, duration * 0.25),
-    });
-    return duration + TAIL_SECONDS;
-  }
-
-  private scheduleArp(
-    freqs: readonly number[],
-    stepSeconds: number,
-    noteSeconds: number,
-    peak: number,
-  ): void {
-    const when = this.ctx.currentTime + 0.001;
-    for (let i = 0; i < freqs.length; i += 1) {
-      this.scheduleTone({
-        type: 'triangle',
-        startFreq: freqs[i] ?? 660,
-        endFreq: freqs[i] ?? 660,
-        when: when + i * stepSeconds,
-        duration: noteSeconds,
-        peak,
-        attack: 0.006,
-      });
-    }
-  }
-
-  private scheduleTone(options: {
-    type: OscillatorType;
-    startFreq: number;
-    endFreq: number;
-    when: number;
-    duration: number;
-    peak: number;
-    attack: number;
-  }): void {
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = options.type;
-    osc.frequency.setValueAtTime(options.startFreq, options.when);
-    osc.frequency.exponentialRampToValueAtTime(options.endFreq, options.when + options.duration);
-    this.envelope(gain.gain, options.when, options.peak, options.attack, options.duration);
-    osc.connect(gain);
-    gain.connect(this.bus);
-    this.cleanup([osc], [gain]);
-    osc.start(options.when);
-    osc.stop(options.when + options.duration + TAIL_SECONDS);
-  }
-
-  private envelope(
-    param: AudioParam,
-    when: number,
-    peak: number,
-    attack: number,
-    duration: number,
-  ): void {
-    const safePeak = Math.max(MIN_GAIN, peak);
-    param.cancelScheduledValues(when);
-    param.setValueAtTime(MIN_GAIN, when);
-    param.exponentialRampToValueAtTime(safePeak, when + attack);
-    param.exponentialRampToValueAtTime(MIN_GAIN, when + duration);
-  }
-
-  private createNoiseBuffer(): AudioBuffer {
-    const length = this.ctx.sampleRate;
-    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i += 1) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    return buffer;
-  }
-
-  private createNoiseSource(): AudioBufferSourceNode {
-    const source = this.ctx.createBufferSource();
-    source.buffer = this.noiseBuffer;
-    return source;
-  }
-
-  private cleanup(sources: SourceNode[], nodes: AudioNode[]): void {
-    let remaining = sources.length;
-    for (const source of sources) {
-      source.onended = () => {
-        source.disconnect();
-        remaining -= 1;
-        if (remaining > 0) return;
-        for (const node of nodes) node.disconnect();
-      };
-    }
-  }
-
-  private distortionCurve(amount: number): Float32Array<ArrayBuffer> {
-    const samples = 1024;
-    const buffer = new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT);
-    const curve = new Float32Array(buffer);
-    for (let i = 0; i < samples; i += 1) {
-      const x = (i * 2) / samples - 1;
-      curve[i] = ((1 + amount) * x) / (1 + amount * Math.abs(x));
-    }
-    return curve;
-  }
-
-  private canSchedule(): boolean {
-    return this.ctx.state === 'running';
-  }
+  return bank;
 }

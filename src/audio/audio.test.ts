@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { HitEvent } from '../core/events';
+import { Announcer } from './announcer';
+import { AudioEngine } from './AudioEngine';
+import { seamlessLoop, trackFor } from './music';
+import { hitPlayback, projectileSound, stereoPosition, weaponStart } from './sfx';
+import { SfxVoices, SFX_LIMIT } from './voices';
+import { WEAPONS } from '../data/weapons';
+
+class Param {
+  value = 1;
+  cancelAndHoldAtTime(): void {}
+  cancelScheduledValues(): void {}
+  linearRampToValueAtTime(value: number): void { this.value = value; }
+  setValueAtTime(value: number): void { this.value = value; }
+}
+class Node {
+  readonly gain = new Param();
+  readonly pan = new Param();
+  readonly playbackRate = new Param();
+  readonly frequency = new Param();
+  readonly Q = new Param();
+  readonly threshold = new Param();
+  readonly knee = new Param();
+  readonly ratio = new Param();
+  readonly attack = new Param();
+  readonly release = new Param();
+  startAt: number | undefined;
+  stopped: number | undefined;
+  disconnected = false;
+  onended: (() => void) | null = null;
+  buffer: AudioBuffer | null = null;
+  connect(to: Node): Node { return to; }
+  disconnect(): void { this.disconnected = true; }
+  start(at = 0): void { this.startAt = at; }
+  stop(at = 0): void { this.stopped = at; }
+}
+class Buffer {
+  private readonly channels: Float32Array[];
+  constructor(readonly numberOfChannels: number, readonly length: number, readonly sampleRate: number) {
+    this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+  }
+  getChannelData(channel: number): Float32Array { return this.channels[channel]!; }
+}
+class Context extends EventTarget {
+  static instances: Context[] = [];
+  state = 'suspended';
+  currentTime = 1;
+  sampleRate = 48000;
+  destination = new Node();
+  gains: Node[] = [];
+  sources: Node[] = [];
+  compressors: Node[] = [];
+  resumes = 0;
+  constructor(readonly options?: AudioContextOptions) {
+    super();
+    Context.instances.push(this);
+  }
+  createGain(): Node { const node = new Node(); this.gains.push(node); return node; }
+  createDynamicsCompressor(): Node { const node = new Node(); this.compressors.push(node); return node; }
+  createBufferSource(): Node { const node = new Node(); this.sources.push(node); return node; }
+  createStereoPanner(): Node { return new Node(); }
+  createBiquadFilter(): Node { return new Node(); }
+  createBuffer(...args: ConstructorParameters<typeof Buffer>): Buffer { return new Buffer(...args); }
+  async resume(): Promise<void> { this.resumes++; this.changeState('running'); }
+  async suspend(): Promise<void> { this.changeState('suspended'); }
+  changeState(state: string): void { this.state = state; this.dispatchEvent(new Event('statechange')); }
+}
+const node = (): GainNode => new Node() as unknown as GainNode;
+const buffer = (): AudioBuffer => new Buffer(1, 8000, 48000) as unknown as AudioBuffer;
+
+function hit(tier: HitEvent['tier'], stopFrames: number, blocked = false): HitEvent {
+  return {
+    pos: { x: 8.1, y: 2.3 }, dir: { x: 0.9, y: 0.1 }, damage: 5 + 4 * tier, kb: 5 * tier,
+    victimIsPlayer: true, attackerIsPlayer: true, victimSlot: 2, attackerSlot: 1,
+    victimPos: { x: 8.2, y: 2.9 }, tier, launched: tier >= 2, lethal: tier === 3,
+    stopFrames, blocked, victimGrounded: true, color: 2,
+  };
+}
+
+test('hit variants survive copied events and use the hitstop budget', () => {
+  const jab = hit(0, 2);
+  assert.deepEqual(hitPlayback(jab), hitPlayback(structuredClone(jab)));
+  const variants = new Set(Array.from({ length: 16 }, (_, i) => hitPlayback({ ...jab, pos: { x: i / 8, y: 2.3 } }).id));
+  assert.equal(variants.size, 3);
+  assert.match(hitPlayback(jab).id, /^hit0-[0-2]$/);
+  assert.equal(hitPlayback(hit(0, 0, true)).id, 'shield');
+  assert.ok(hitPlayback(hit(2, 3)).rate >= 0.068 * 60 / 3);
+  assert.ok(hitPlayback(hit(2, 8)).rate < hitPlayback(hit(2, 3)).rate);
+});
+
+test('the weapon roster maps to prepared cues and world position pans with a stage bound', () => {
+  for (const weapon of WEAPONS) {
+    assert.ok(weaponStart(weapon.id) !== 'weapon' || ['energyKatana', 'frostSaber'].includes(weapon.id), weapon.id);
+  }
+  assert.notEqual(projectileSound('laser'), projectileSound('rocket'));
+  assert.equal(stereoPosition({ x: 20, y: 3 }, 10), 0.7);
+  assert.ok(stereoPosition({ x: -4, y: 0 }, 12) < 0);
+});
+
+test('voices reject lower priority and steal the oldest from the weakest priority', () => {
+  const ctx = new Context();
+  const voices = new SfxVoices(ctx as unknown as AudioContext, node());
+  for (let i = 0; i < SFX_LIMIT; i++) voices.play(buffer(), i < 2 ? 1 : 2, 1, 0, 1);
+  voices.play(buffer(), 0, 1, 0, 1);
+  assert.equal(ctx.sources.length, SFX_LIMIT);
+  voices.play(buffer(), 5, 0.7, -0.4, 0.98);
+  assert.equal(ctx.sources[0]?.stopped, 1.004);
+  assert.equal(ctx.sources[1]?.stopped, undefined);
+  assert.equal(ctx.sources[ctx.sources.length - 1]?.startAt, 1.004);
+  assert.equal(ctx.sources[ctx.sources.length - 1]?.playbackRate.value, 0.98);
+  voices.clear();
+  assert.ok(ctx.sources.every(source => source.disconnected));
+});
+
+test('music selects per-theme tracks and blends the seam without a discontinuity', () => {
+  assert.equal(trackFor({ mood: 'battle', theme: 'cavern' }), 'cavern');
+  assert.equal(trackFor({ mood: 'battle', theme: 'ice' }), 'ice');
+  assert.equal(trackFor({ mood: 'results' }), 'results');
+  const ctx = new Context();
+  const input = new Buffer(1, 1000, 1000);
+  for (let i = 0; i < input.length; i++) input.getChannelData(0)[i] = 2 * i / input.length - 1;
+  const loop = seamlessLoop(ctx as unknown as BaseAudioContext, input as unknown as AudioBuffer);
+  const samples = loop.getChannelData(0);
+  assert.ok(samples.length < input.length);
+  assert.ok(Math.abs(samples[0]! - samples[samples.length - 1]!) < 0.003);
+});
+
+test('announcer serializes a follow-up, suppresses repeats and clears stale loads', async () => {
+  const ctx = new Context();
+  const drain = async () => { await Promise.resolve(); await Promise.resolve(); };
+  let release: ((clip: AudioBuffer) => void) | undefined;
+  const announcer = new Announcer(ctx as unknown as AudioContext, node(), () => true,
+    async (_ctx, id) => id === 'ann_1' ? new Promise(resolve => { release = resolve; }) : buffer());
+  announcer.play('ann_game', 'ann_player-1');
+  await drain();
+  assert.equal(ctx.sources.length, 1);
+  announcer.play('ann_game');
+  ctx.sources[0]?.onended?.();
+  await drain();
+  assert.equal(ctx.sources.length, 2);
+  ctx.sources[1]?.onended?.();
+  ctx.currentTime += 0.8;
+  announcer.play('ann_game');
+  await drain();
+  assert.equal(ctx.sources.length, 2);
+  announcer.play('ann_1');
+  announcer.clear();
+  release?.(buffer());
+  await drain();
+  assert.equal(ctx.sources.length, 2);
+});
+
+test('audio unlock is gesture-bound, reapplied after interruption, and honors live bus controls', async () => {
+  const win = Object.assign(new EventTarget(), { setInterval: () => 0 });
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  const session = { type: 'auto' };
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  for (const [name, value] of Object.entries({ window: win, document: doc, navigator: { audioSession: session }, AudioContext: Context })) {
+    originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+  try {
+    Context.instances.length = 0;
+    const settings = { volMusic: 0.75, volSfx: 0.85, volVoice: 0.9, monoAudio: false, muted: false };
+    const engine = new AudioEngine(() => settings);
+    engine.syncSettings();
+    assert.equal(Context.instances.length, 0);
+    win.dispatchEvent(new Event('touchend'));
+    await Promise.resolve();
+    const ctx = Context.instances[0]!;
+    assert.equal(ctx.state, 'running');
+    assert.equal(session.type, 'playback');
+    assert.equal(ctx.options?.sampleRate, undefined);
+    assert.equal(ctx.compressors.length, 1);
+    assert.equal(ctx.sources[0]?.buffer?.length, 1);
+    Object.assign(settings, { volMusic: 0.3, volSfx: 0.4, volVoice: 0.5, monoAudio: true, muted: true });
+    engine.syncSettings();
+    assert.deepEqual(ctx.gains.slice(0, 7).map(gain => gain.gain.value), [0, 1, 0, 1, 0.4, 0.3, 0.5]);
+
+    ctx.changeState('interrupted');
+    win.dispatchEvent(new Event('click'));
+    await Promise.resolve();
+    assert.equal(ctx.state, 'running');
+    assert.equal(ctx.sources.length, 2);
+
+    ctx.changeState('suspended');
+    win.dispatchEvent(new Event('keydown'));
+    await Promise.resolve();
+    assert.equal(ctx.state, 'running');
+    assert.equal(ctx.sources.length, 3);
+    assert.equal(Context.instances.length, 1);
+
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(ctx.state, 'suspended');
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+    assert.equal(ctx.state, 'running');
+    assert.equal(ctx.resumes, 4);
+  } finally {
+    for (const [name, original] of originals) {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});

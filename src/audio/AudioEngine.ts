@@ -1,260 +1,273 @@
 import type { IAudio } from '../contracts';
-import type { GameEvents } from '../core/events';
-import { events } from '../core/events';
+import { events, type GameEvents } from '../core/events';
+import type { SaveSettings, Vec2 } from '../data/types';
+import { Announcer, namedAnnouncement } from './announcer';
 import { Music } from './music';
-import { Sfx } from './sfx';
-import { getAnnouncerBuffer, type AnnouncerId } from './announcer';
+import { bakeEffects, hitPlayback, projectileSound, stereoPosition, weaponStart, type SoundId } from './sfx';
+import { SfxVoices } from './voices';
 
-type Mood = GameEvents['music']['mood'];
-type SfxPriority = 'normal' | 'ui';
-type WebAudioWindow = Window & {
-  webkitAudioContext?: typeof AudioContext;
-};
+type AudioSettings = Pick<SaveSettings, 'volMusic' | 'volSfx' | 'volVoice' | 'monoAudio' | 'muted'>;
+type WebAudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
+type PlaybackNavigator = Navigator & { audioSession?: { type: string } };
 
-const MAX_SFX_VOICES = 8;
-const UI_SOFT_CAP = 6;
-const MASTER_RAMP_SECONDS = 0.05;
+const MOVEMENT = 0;
+const SWING = 1;
+const UI = 2;
+const HIT = 3;
+const LOCAL_HIT = 4;
+const KO = 5;
 
-/**
- * Lazy Web Audio implementation for all procedural game audio.
- */
+const masterLevel = 0.60;
+const gestures = ['touchend', 'click', 'keydown'] as const;
+
+function ramp(param: AudioParam, value: number, now: number): void {
+  const current = param.value;
+  param.cancelScheduledValues(now);
+  param.setValueAtTime(current, now);
+  param.linearRampToValueAtTime(value, now + 0.025);
+}
+
 export class AudioEngine implements IAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private sfx: Sfx | null = null;
+  private stereo: GainNode | null = null;
+  private mono: GainNode | null = null;
+  private sfx: GainNode | null = null;
+  private voice: GainNode | null = null;
+  private effects: Map<SoundId, AudioBuffer> | null = null;
+  private voices: SfxVoices | null = null;
   private music: Music | null = null;
-  private voiceBus: GainNode | null = null;
-  private voiceSource: AudioBufferSourceNode | null = null;
-  private voiceRequest = 0;
+  private announcer: Announcer | null = null;
+  private mix: AudioSettings | null = null;
   private _muted = false;
-  private unlockComplete = false;
-  private activeSfxVoices = 0;
-  private pendingMood: Mood = 'off';
+  private unlocked = false;
+  private needsGesture = true;
+  private pausedForVisibility = false;
+  private pendingMusic: GameEvents['music'] = { mood: 'off' };
+  private localSlot = 0;
+  private panExtent = 13;
 
-  private readonly handleUnlockGesture = (): void => {
-    void this.unlock();
-  };
-
-  private readonly handleVisibilityChange = (): void => {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state === 'closed') return;
-
-    if (document.visibilityState === 'hidden') {
-      if (ctx.state === 'running') void ctx.suspend().catch(() => undefined);
-      return;
-    }
-
-    void ctx
-      .resume()
-      .then(() => {
-        if (ctx.state === 'running') this.finishUnlock();
-      })
-      .catch(() => undefined);
-  };
-
-  /**
-   * Subscribes to game events and installs one-shot browser audio unlock hooks.
-   */
-  constructor() {
+  constructor(private readonly settings: () => AudioSettings) {
     if (typeof window !== 'undefined') {
-      window.addEventListener('pointerdown', this.handleUnlockGesture, { capture: true, passive: true });
-      window.addEventListener('keydown', this.handleUnlockGesture, { capture: true });
+      for (const gesture of gestures) window.addEventListener(gesture, this.unlock, { capture: true, passive: true });
+      // A mouse press can replace the title before its click is dispatched.
+      window.addEventListener('pointerdown', event => {
+        if (event.pointerType === 'mouse') this.unlock();
+      }, { capture: true, passive: true });
     }
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      document.addEventListener('visibilitychange', this.visibilityChanged);
     }
-
+    if (typeof OfflineAudioContext !== 'undefined') {
+      void bakeEffects().then(buffers => { this.effects = buffers; }).catch(() => undefined);
+    }
     this.subscribeToEvents();
   }
 
-  /**
-   * True when all output is ramped to silence.
-   */
   get muted(): boolean {
     return this._muted;
   }
 
-  /**
-   * Ramps master output without clicks and remembers the user's setting.
-   */
   setMuted(muted: boolean): void {
     this._muted = muted;
-    const master = this.master;
-    const ctx = this.ctx;
-    if (!ctx || !master) return;
+    if (this.master && this.ctx) ramp(this.master.gain, muted ? 0 : masterLevel, this.ctx.currentTime);
+    if (muted) this.dropOneShots();
+  }
 
-    const target = muted ? 0 : 1;
-    if (ctx.state !== 'running') {
-      master.gain.value = target;
-      return;
-    }
+  syncSettings(): void {
+    const settings = this.settings();
+    const old = this.mix;
+    if (this._muted !== settings.muted && old?.muted !== settings.muted) this.setMuted(settings.muted);
+    const ctx = this.ctx;
+    if (!ctx || !this.music || !this.sfx || !this.voice || !this.stereo || !this.mono) return;
 
     const now = ctx.currentTime;
-    master.gain.cancelScheduledValues(now);
-    master.gain.setValueAtTime(master.gain.value, now);
-    master.gain.linearRampToValueAtTime(target, now + MASTER_RAMP_SECONDS);
+    if (old?.volMusic !== settings.volMusic) ramp(this.music.bus.gain, settings.volMusic, now);
+    if (old?.volSfx !== settings.volSfx) ramp(this.sfx.gain, settings.volSfx, now);
+    if (old?.volVoice !== settings.volVoice) ramp(this.voice.gain, settings.volVoice, now);
+    if (old?.monoAudio !== settings.monoAudio) {
+      ramp(this.stereo.gain, settings.monoAudio ? 0 : 1, now);
+      ramp(this.mono.gain, settings.monoAudio ? 1 : 0, now);
+    }
+    if (!old || old.muted !== settings.muted || old.volMusic !== settings.volMusic
+      || old.volSfx !== settings.volSfx || old.volVoice !== settings.volVoice || old.monoAudio !== settings.monoAudio) {
+      this.mix = { ...settings };
+    }
   }
 
   private subscribeToEvents(): void {
-    events.on('hit', ({ damage }) => {
-      this.playSfx('normal', (sfx) => sfx.hit(damage));
+    events.on('hit', hit => {
+      if (!this.canPlay()) return;
+      const { id, rate } = hitPlayback(hit);
+      const local = hit.attackerSlot === this.localSlot || hit.victimSlot === this.localSlot;
+      this.sound(id, local ? LOCAL_HIT : HIT, hit.victimPos, 1, rate);
+      if (!hit.blocked && hit.tier >= 2) this.music?.duck(hit.tier === 3 ? 3 : 2);
     });
-    events.on('ko', () => {
-      this.playSfx('normal', (sfx) => sfx.ko());
+    events.on('ko', ({ pos, slot, stocksLeft }) => {
+      this.sound(slot < 0 ? 'mobKo' : stocksLeft === 0 ? 'finalKo' : 'stockKo', KO, pos);
+      if (this.canPlay()) this.music?.duck('ko');
+      if (slot === this.localSlot && stocksLeft === 1) this.announcer?.play('ann_final-stock');
     });
-    events.on('jump', () => {
-      this.playSfx('normal', (sfx) => sfx.jump());
+    events.on('jump', ({ pos, air, isPlayer }) => this.sound(air ? 'doubleJump' : 'jump', MOVEMENT, pos, isPlayer ? 1 : 0.6));
+    events.on('land', ({ pos, speed, hard, isPlayer }) => {
+      const strength = Math.min(1, 0.50 + speed / 24);
+      this.sound(hard ? 'hardLand' : 'land', MOVEMENT, pos, strength * (isPlayer ? 1 : 0.64));
     });
-    events.on('shoot', ({ kind }) => {
-      this.playSfx('normal', (sfx) => sfx.shoot(kind));
+    events.on('attackStart', ({ pos, combo, weapon, weaponId }) => {
+      const start = combo >= 2 ? 'swing2' : combo === 1 ? 'swing1' : 'swing0';
+      this.sound(weapon ? weaponStart(weaponId) : start, SWING, pos);
     });
-    events.on('explosion', () => {
-      this.playSfx('normal', (sfx) => sfx.explode());
+    events.on('respawn', ({ pos }) => this.sound('respawn', UI, pos));
+    events.on('shoot', ({ kind, pos }) => this.sound(projectileSound(kind), SWING, pos));
+    events.on('explosion', ({ pos }) => this.sound('explosion', HIT, pos));
+    events.on('loot', () => this.sound('pickup', MOVEMENT));
+    events.on('powerup', ({ pos }) => this.sound('powerup', UI, pos));
+    events.on('crateLanded', ({ pos }) => this.sound('crate', MOVEMENT, pos));
+    events.on('waveCleared', ({ wave, totalWaves }) => {
+      this.sound('waveClear', UI);
+      if (wave < totalWaves) this.announcer?.play('ann_wave-clear');
     });
-    events.on('loot', () => {
-      this.playSfx('normal', (sfx) => sfx.pickup());
+    events.on('ui', ({ kind }) => this.sound(kind, UI));
+    events.on('bossSpawned', ({ name }) => {
+      this.sound('bossIn', HIT);
+      this.announcer?.play('ann_boss-incoming', namedAnnouncement(name));
+      this.setMood({ mood: 'boss' });
     });
-    events.on('powerup', () => {
-      this.playSfx('normal', (sfx) => sfx.powerup());
-    });
-    events.on('waveCleared', () => {
-      this.playSfx('normal', (sfx) => sfx.waveClear());
-    });
-    events.on('ui', ({ kind }) => {
-      this.playSfx('ui', (sfx) => sfx.ui(kind));
-    });
-    events.on('bossSpawned', () => {
-      this.playSfx('normal', (sfx) => sfx.bossRoar());
-      this.setMood('boss');
-    });
-    events.on('music', ({ mood }) => {
-      this.setMood(mood);
-    });
-    events.on('announce', ({ id }) => {
-      this.playAnnouncer(id);
-    });
+    events.on('bossDefeated', () => this.sound('bossOut', HIT));
+    events.on('music', request => this.setMood(request));
+    events.on('announce', ({ id, follow }) => this.announcer?.play(id, follow));
     events.on('levelCleared', () => {
-      this.setMood('victory');
+      this.sound('clear', HIT);
+      this.setMood({ mood: 'victory' });
+      this.announcer?.play('ann_victory');
     });
     events.on('levelFailed', () => {
-      this.setMood('defeat');
+      this.sound('fail', HIT);
+      this.setMood({ mood: 'defeat' });
+      this.announcer?.play('ann_try-again');
     });
   }
 
-  private playSfx(priority: SfxPriority, play: (sfx: Sfx) => number): void {
-    const ctx = this.ctx;
-    const sfx = this.sfx;
-    if (!ctx || !sfx || ctx.state !== 'running') return;
-    if (this.activeSfxVoices >= MAX_SFX_VOICES) return;
-    if (priority === 'ui' && this.activeSfxVoices >= UI_SOFT_CAP) return;
-
-    this.activeSfxVoices += 1;
-    const duration = Math.max(0.03, play(sfx));
-    window.setTimeout(() => {
-      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
-    }, (duration + 0.12) * 1000);
+  private setMood(request: GameEvents['music']): void {
+    this.pendingMusic = request;
+    this.localSlot = request.localSlot ?? this.localSlot;
+    this.panExtent = Math.max(1, request.panExtent ?? this.panExtent);
+    if (!this.needsGesture && !this.pausedForVisibility) this.music?.setMood(request);
   }
 
-  private setMood(mood: Mood): void {
-    this.pendingMood = mood;
-    if (!this.music || !this.ctx || this.ctx.state !== 'running') return;
-    this.music.setMood(mood);
+  private sound(id: SoundId, priority: number, pos?: Vec2, gain = 1, rate = 1): void {
+    if (!this.canPlay()) return;
+    const buffer = this.effects?.get(id);
+    if (buffer) this.voices?.play(buffer, priority, gain, pos ? stereoPosition(pos, this.panExtent) : 0, rate);
   }
 
-  private playAnnouncer(id: AnnouncerId): void {
-    const ctx = this.ctx;
-    const bus = this.voiceBus;
-    if (!ctx || !bus || ctx.state !== 'running') return;
-    const request = ++this.voiceRequest;
-    void getAnnouncerBuffer(ctx, id).then((buffer) => {
-      if (request !== this.voiceRequest || ctx.state !== 'running') return;
-      try {
-        this.voiceSource?.stop();
-      } catch {
-        // A completed source may already be stopped.
-      }
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(bus);
-      source.onended = () => {
-        if (this.voiceSource === source) this.voiceSource = null;
-        source.disconnect();
-      };
-      this.voiceSource = source;
-      source.start();
-    }).catch(() => undefined);
+  private canPlay(): boolean {
+    return this.ctx?.state === 'running' && !this.needsGesture && !this.pausedForVisibility && !this._muted;
+  }
+
+  private dropOneShots(): void {
+    this.voices?.clear();
+    this.announcer?.clear();
   }
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
-    if (typeof window === 'undefined') return null;
-
     const win = window as WebAudioWindow;
-    const AudioContextCtor = typeof AudioContext !== 'undefined' ? AudioContext : win.webkitAudioContext;
-    if (!AudioContextCtor) return null;
+    const Audio = typeof AudioContext === 'undefined' ? win.webkitAudioContext : AudioContext;
+    if (!Audio) return null;
+    const session = (navigator as PlaybackNavigator).audioSession;
+    if (session) {
+      try { session.type = 'playback'; } catch { /* Some browsers restrict session types. */ }
+    }
 
-    const ctx = new AudioContextCtor({ latencyHint: 'interactive' });
+    const ctx = new Audio({ latencyHint: 'interactive' });
     const master = ctx.createGain();
-    const sfxBus = ctx.createGain();
-    const musicBus = ctx.createGain();
-    const voiceBus = ctx.createGain();
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -9;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.075;
 
-    master.gain.value = this._muted ? 0 : 1;
-    sfxBus.gain.value = 0.9;
-    musicBus.gain.value = 0.55;
-    voiceBus.gain.value = 0.95;
+    const sum = ctx.createGain();
+    const stereo = ctx.createGain();
+    const mono = ctx.createGain();
+    mono.channelCount = 1;
+    mono.channelCountMode = 'explicit';
+    mono.channelInterpretation = 'speakers';
+    const settings = this.settings();
+    stereo.gain.value = settings.monoAudio ? 0 : 1;
+    mono.gain.value = settings.monoAudio ? 1 : 0;
+    sum.connect(stereo).connect(limiter);
+    sum.connect(mono).connect(limiter);
+    master.gain.value = this._muted ? 0 : masterLevel;
+    limiter.connect(master).connect(ctx.destination);
 
-    sfxBus.connect(master);
-    musicBus.connect(master);
-    voiceBus.connect(master);
-    master.connect(ctx.destination);
+    const sfx = ctx.createGain();
+    const music = ctx.createGain();
+    const voice = ctx.createGain();
+    sfx.gain.value = settings.volSfx;
+    music.gain.value = settings.volMusic;
+    voice.gain.value = settings.volVoice;
+    sfx.connect(sum);
+    music.connect(sum);
+    voice.connect(sum);
 
     this.ctx = ctx;
     this.master = master;
-    this.sfx = new Sfx(ctx, sfxBus);
-    this.music = new Music(ctx, musicBus);
-    this.voiceBus = voiceBus;
-
+    this.stereo = stereo;
+    this.mono = mono;
+    this.sfx = sfx;
+    this.voice = voice;
+    this.music = new Music(ctx, music);
+    this.voices = new SfxVoices(ctx, sfx);
+    this.announcer = new Announcer(ctx, voice, () => this.canPlay());
+    this.announcer.warmCountdown();
+    this.syncSettings();
+    ctx.addEventListener('statechange', () => {
+      if (ctx.state === 'running' || this.pausedForVisibility) return;
+      this.needsGesture = true;
+      this.dropOneShots();
+    });
     return ctx;
   }
 
-  private async unlock(): Promise<void> {
+  private readonly unlock = (): void => {
+    if (document.hidden || (this.unlocked && !this.needsGesture && this.ctx?.state === 'running')) return;
     const ctx = this.ensureContext();
     if (!ctx || ctx.state === 'closed') return;
+    this.pausedForVisibility = false;
+    void ctx.resume().then(() => this.resumed(ctx), () => undefined);
+    const pulse = ctx.createBufferSource();
+    pulse.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    pulse.connect(ctx.destination);
+    pulse.onended = () => pulse.disconnect();
+    pulse.start();
+    // A click handler further down the same event path may emit a menu cue.
+    this.resumed(ctx);
+  };
 
-    this.playUnlockPulse(ctx);
-    try {
-      await ctx.resume();
-    } catch {
+  private resumed(ctx: AudioContext): void {
+    if (document.hidden || ctx.state !== 'running') return;
+    this.unlocked = true;
+    this.needsGesture = false;
+    this.music?.setMood(this.pendingMusic);
+  }
+
+  private readonly visibilityChanged = (): void => {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+    if (document.hidden) {
+      this.pausedForVisibility = ctx.state === 'running' && !this.needsGesture;
+      this.dropOneShots();
+      if (this.pausedForVisibility) void ctx.suspend().catch(() => undefined);
       return;
     }
-
-    if (ctx.state === 'running') this.finishUnlock();
-  }
-
-  private playUnlockPulse(ctx: AudioContext): void {
-    const source = ctx.createBufferSource();
-    const gain = ctx.createGain();
-    source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-    gain.gain.value = 0;
-    source.connect(gain);
-    gain.connect(this.master ?? ctx.destination);
-    source.onended = () => {
-      source.disconnect();
-      gain.disconnect();
-    };
-    source.start(0);
-  }
-
-  private finishUnlock(): void {
-    if (this.unlockComplete) return;
-    this.unlockComplete = true;
-
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', this.handleUnlockGesture, true);
-      window.removeEventListener('keydown', this.handleUnlockGesture, true);
-    }
-
-    if (this.pendingMood !== 'off') this.music?.setMood(this.pendingMood);
-  }
+    if (!this.pausedForVisibility || this.needsGesture) return;
+    void ctx.resume().then(() => {
+      if (document.hidden) return;
+      this.pausedForVisibility = false;
+      this.resumed(ctx);
+    }, () => { this.pausedForVisibility = false; this.needsGesture = true; });
+  };
 }
