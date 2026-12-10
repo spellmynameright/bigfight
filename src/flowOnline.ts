@@ -1,5 +1,6 @@
 import type { MatchResultSummary } from '../shared/protocol';
 import type { Game } from './Game';
+import { LEVELS } from './data/levels';
 import { versusGoldFor } from './match/rules';
 import {
   OnlineSession,
@@ -11,6 +12,7 @@ import type { VersusEndResult } from './screens/GameplayScreen';
 import { NetMatchScreen } from './screens/NetMatchScreen';
 import { OnlineLobbyScreen } from './screens/online/OnlineLobbyScreen';
 import { OnlineResultsScreen } from './screens/online/OnlineResultsScreen';
+import { preloadStage, stageDecoded } from './stages/plates';
 
 /**
  * Owns one OnlineSession across browser, loadout, waiting room, match, results,
@@ -115,6 +117,13 @@ class OnlineFlow {
 
   private handleState(state: OnlineState): void {
     this.state = state;
+    // The room's stage decodes while it waits, so the match opens on its backdrop.
+    const settings = state.room?.settings;
+    if (settings) {
+      const level = LEVELS.find((entry) => entry.id === settings.levelId);
+      const stageId = settings.mode === 'ffa' || settings.mode === 'teams' ? settings.stageId : level?.stageId;
+      if (stageId && !stageDecoded(stageId)) void preloadStage(stageId).catch(() => undefined);
+    }
     // Host migration can happen after a device has locally finished. The new
     // host takes over both result submission and the requested lobby return.
     this.submitResultIfHost();

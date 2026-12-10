@@ -583,6 +583,7 @@ export class GameplayScreen implements Screen {
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
   private updateViewTail(game: Game, dt: number, stage: BuiltStage): void {
     this.updateCamera(stage);
+    stage.update(dt, game.save.settings);
     this.particles?.update(dt);
     this.trails?.update(dt);
     this.damageNumbers?.update(dt);

@@ -15,6 +15,7 @@ import { ResultsScreen, type LevelResult } from './screens/ResultsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TitleScreen } from './screens/TitleScreen';
 import { WeaponSelectScreen } from './screens/WeaponSelectScreen';
+import { preloadStage, stageDecoded } from './stages/plates';
 
 /**
  * Screen navigation in one place. Every screen gets callbacks from here, so
@@ -61,6 +62,9 @@ export function goLevelMap(game: Game): void {
 }
 
 export function goCharacterSelect(game: Game, levelId: number): void {
+  // The backdrop decodes while fighter and weapon are picked. A failed load
+  // only leaves the painted stand-in, so it is not an error here.
+  void preloadStage(levelById(levelId).stageId).catch(() => undefined);
   game.screens.replace(
     new CharacterSelectScreen({
       onPick: (characterId) => goWeaponSelect(game, levelId, characterId),
@@ -78,7 +82,30 @@ export function goWeaponSelect(game: Game, levelId: number, characterId: string)
   );
 }
 
+/** Longest a fight start waits on its backdrop; after that the painted stand-in shows until it arrives. */
+const BACKDROP_WAIT_MS = 1500;
+
+/** Opens a fight once its backdrop is decoded, so the first frame already shows it. */
 export function startLevel(
+  game: Game,
+  levelId: number,
+  characterId: string,
+  weaponId: string,
+): void {
+  const stageId = levelById(levelId).stageId;
+  if (stageDecoded(stageId)) {
+    openLevel(game, levelId, characterId, weaponId);
+    return;
+  }
+  const from = game.screens.top;
+  const timeout = new Promise<void>((resolve) => setTimeout(resolve, BACKDROP_WAIT_MS));
+  void Promise.race([preloadStage(stageId).catch(() => undefined), timeout]).then(() => {
+    // Leaving the screen meanwhile (Back, or a second press) cancels this start.
+    if (game.screens.top === from) openLevel(game, levelId, characterId, weaponId);
+  });
+}
+
+function openLevel(
   game: Game,
   levelId: number,
   characterId: string,
