@@ -1,12 +1,14 @@
 /**
- * WebGL renderer for BIG FIGHT. Owns the Three renderer, scene, camera, and
- * (on the high tier) the bloom composer. Resolves a quality tier, tracks a
- * rolling frame-time average, and — in 'auto' mode — permanently drops to the
- * mobile tier if the device can't hold the target frame time.
+ * WebGL renderer for BIG FIGHT. Owns the Three renderer, scene, camera and,
+ * on the high tier, the post chain (HDR scene, bloom, final grade) and the key
+ * light's shadow map. Resolves a quality tier, tracks a rolling frame-time
+ * average and, in 'auto' mode, permanently drops to the mobile tier if the
+ * device can't hold the target frame time. Warms shaders at fight start and
+ * pauses the game behind a card while the browser has taken the GPU context.
  */
 import * as THREE from 'three';
 import type { IRenderer, QualityTier } from '../contracts';
-import type { SaveSettings } from '../data/types';
+import type { SaveSettings, StageTheme } from '../data/types';
 import {
   CAM_FOV,
   COLOR_BG,
@@ -15,10 +17,27 @@ import {
   AUTO_QUALITY_FRAME_MS,
 } from '../config';
 import { Bloom } from './Bloom';
-import { ARENA_BACKGROUND, ARENA_PRESENTATION, addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from './presentation';
+import { ContextLossCard } from './contextLoss';
+import { attachGlow } from './GlowSprites';
+import { gradeFor } from './grade';
+import {
+  ARENA_BACKGROUND, ARENA_PRESENTATION, KEY_LIGHT_NAME, addPresentationEnvironment, addPresentationLights,
+  configurePresentationRenderer, forgetPresentationEnvironment,
+} from './presentation';
+import { blobShown, fitShadowCamera, receiverBounds } from './shadows';
+import { warmUp } from './warmup';
 
 /** Window over which frame time is averaged for the auto-downgrade check. */
 const SAMPLE_WINDOW_S = 5;
+
+/**
+ * What each tier draws. High: HDR scene, bloom, the final grade pass and the
+ * key light's shadow map. Mobile: straight to the canvas with ground blobs.
+ */
+export function tierFeatures(tier: QualityTier): { postChain: boolean; shadowMap: boolean } {
+  const high = tier === 'high';
+  return { postChain: high, shadowMap: high };
+}
 
 export class Renderer implements IRenderer {
   readonly scene: THREE.Scene;
@@ -27,6 +46,14 @@ export class Renderer implements IRenderer {
 
   private readonly renderer: THREE.WebGLRenderer;
   private bloom: Bloom | null = null;
+  private readonly keyLight: THREE.DirectionalLight | null;
+  private readonly contextCard = new ContextLossCard();
+  private theme: StageTheme | null = null;
+  /** True while the key light's shadow map is drawing the ground shadows. */
+  private shadowsLive = false;
+  private lost = false;
+  /** A zero-size weapon glow, so warm-up covers glows that arrive with a crate. */
+  private glowProbe: THREE.Sprite | null = null;
 
   /** Requested mode; `tier` is the resolved/active tier. */
   private mode: SaveSettings['quality'];
@@ -43,34 +70,48 @@ export class Renderer implements IRenderer {
     this.mode = quality;
     this._tier = Renderer.resolveTier(quality);
 
+    // The mobile tier draws straight to the canvas, so the canvas carries the
+    // antialiasing. It stays on for the high tier too (which draws the scene
+    // into its own multisampled target) because a context cannot gain it
+    // later, and the tier can drop to mobile mid-session.
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: this._tier === 'high',
+      antialias: true,
       powerPreference: 'high-performance',
       stencil: false,
     });
     const background = ARENA_PRESENTATION ? ARENA_BACKGROUND : COLOR_BG;
     this.renderer.setClearColor(background, 1);
     configurePresentationRenderer(this.renderer);
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     if (ARENA_PRESENTATION) this.scene.background = new THREE.Color(background);
     this.scene.fog = new THREE.FogExp2(background, 0.006);
 
-    addPresentationLights(this.scene);
+    const lights = addPresentationLights(this.scene);
+    this.keyLight = (lights.getObjectByName(KEY_LIGHT_NAME) as THREE.DirectionalLight | undefined) ?? null;
     addPresentationEnvironment(this.scene, this.renderer);
 
     this.camera = new THREE.PerspectiveCamera(CAM_FOV, 1, 0.1, 200);
     this.camera.position.set(0, 0, 22);
     this.camera.lookAt(0, 0, 0);
 
-    // Size the renderer + camera before the bloom chain reads the buffer size.
+    canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+
+    // Size the renderer + camera before the post chain reads the buffer size.
     this.onResize();
-    if (this._tier === 'high') this.buildBloom();
+    this.applyTierState();
   }
 
   get tier(): QualityTier {
     return this._tier;
+  }
+
+  /** True between the browser taking the GPU context and giving it back. */
+  get contextLost(): boolean {
+    return this.lost;
   }
 
   /** 'auto' → mobile on touch devices, else high. */
@@ -85,6 +126,30 @@ export class Renderer implements IRenderer {
     if (q === 'auto') this.downgraded = false;
     const next = Renderer.resolveTier(q);
     if (next !== this._tier) this.applyTier(next);
+  }
+
+  /**
+   * The stage a fight is on (null for menus): picks the colour grade and fits
+   * the shadow map to the surfaces that receive shadows. Call after the stage
+   * is in the scene.
+   */
+  setStageTheme(theme: StageTheme | null): void {
+    this.theme = theme;
+    this.bloom?.setGrade(gradeFor(theme));
+    this.fitShadows();
+  }
+
+  /**
+   * Compiles every program the scene can draw, then draws one frame with
+   * everything shown, so the first hit, weapon effect or boss attack does not
+   * stall on a shader. Await it before the fight is shown, or let it run under
+   * the countdown.
+   */
+  warmUp(): Promise<void> {
+    if (this.lost) return Promise.resolve();
+    this.fitShadows();
+    this.glowProbe ??= attachGlow(new THREE.Group(), 0xffffff, 0);
+    return warmUp(this.renderer, this.scene, this.camera, this.bloom?.sceneTarget ?? null, () => this.draw(), [this.glowProbe]);
   }
 
   render(dt: number): void {
@@ -110,12 +175,16 @@ export class Renderer implements IRenderer {
       this.frameCount = 0;
       this.elapsedS = 0;
     }
+    if (this.lost) return;
+    this.draw();
+  }
 
-    if (this._tier === 'high' && this.bloom) {
-      this.bloom.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+  private draw(): void {
+    // Characters' ground blobs give way to the real shadow while it is drawn.
+    blobShown.value = this.shadowsLive ? 0 : 1;
+    if (this._tier === 'high' && this.bloom) this.bloom.render();
+    else this.renderer.render(this.scene, this.camera);
+    blobShown.value = 1;
   }
 
   onResize(): void {
@@ -129,22 +198,55 @@ export class Renderer implements IRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.bloom?.setSize(w, h);
-  }
-
-  private buildBloom(): void {
-    if (!this.bloom) this.bloom = new Bloom(this.renderer, this.scene, this.camera);
+    this.bloom?.setSize();
   }
 
   private applyTier(tier: QualityTier): void {
     this._tier = tier;
-    if (tier === 'high') {
-      this.buildBloom();
+    // Re-derive DPR cap + buffer sizes for the new tier, then the chain and shadows.
+    this.onResize();
+    this.applyTierState();
+  }
+
+  /** Builds or drops the post chain and the shadow map for the active tier. */
+  private applyTierState(): void {
+    const features = tierFeatures(this._tier);
+    if (features.postChain) {
+      if (!this.bloom) this.bloom = new Bloom(this.renderer, this.scene, this.camera);
+      this.bloom.setGrade(gradeFor(this.theme));
     } else if (this.bloom) {
       this.bloom.dispose();
       this.bloom = null;
     }
-    // Re-derive DPR cap + buffer sizes (and bloom size) for the new tier.
-    this.onResize();
+    this.renderer.shadowMap.enabled = features.shadowMap;
+    this.fitShadows();
   }
+
+  /** High tier only: aim the key light's shadow at whatever receives shadows now. */
+  private fitShadows(): void {
+    const key = this.keyLight;
+    if (!key) return;
+    const live = tierFeatures(this._tier).shadowMap && fitShadowCamera(key, receiverBounds(this.scene));
+    key.castShadow = live;
+    this.shadowsLive = live;
+  }
+
+  private readonly handleContextLost = (): void => {
+    // three's own listener has already asked the browser to give the context back.
+    this.lost = true;
+    this.contextCard.show();
+  };
+
+  private readonly handleContextRestored = (): void => {
+    // three rebuilt its GL state; GPU-made content (the reflection map, the
+    // post chain's targets) is redrawn from scratch.
+    forgetPresentationEnvironment(this.renderer);
+    addPresentationEnvironment(this.scene, this.renderer);
+    this.bloom?.dispose();
+    this.bloom = null;
+    this.applyTierState();
+    this.lost = false;
+    this.contextCard.hide();
+    void this.warmUp();
+  };
 }

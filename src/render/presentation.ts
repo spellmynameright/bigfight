@@ -27,6 +27,12 @@ export function addPresentationEnvironment(scene: THREE.Scene, renderer: THREE.W
   scene.environmentIntensity = 0.65;
 }
 
+/** After the GPU context comes back the reflection map is empty: drop it so the next call draws it again. */
+export function forgetPresentationEnvironment(renderer: THREE.WebGLRenderer): void {
+  environments.get(renderer)?.dispose();
+  environments.delete(renderer);
+}
+
 export type PresentationFamily = 'fighter' | 'weapon' | 'enemy' | 'boss' | 'stage' | 'prop';
 type Surface = 'matte' | 'satin' | 'metal' | 'energy' | 'glass';
 type FinishUniforms = {
@@ -34,6 +40,7 @@ type FinishUniforms = {
   arenaShine: THREE.IUniform<number>;
   arenaRim: THREE.IUniform<number>;
   arenaMetal: THREE.IUniform<number>;
+  arenaCap: THREE.IUniform<number>;
 };
 
 const finishes = new WeakMap<THREE.MeshToonMaterial, FinishUniforms>();
@@ -77,6 +84,11 @@ export function excludeFromLuminanceBloom(material: THREE.MeshStandardMaterial):
   material.needsUpdate = true;
 }
 
+/** The light that casts the high tier's shadow map; `Renderer` finds it by this name. */
+export const KEY_LIGHT_NAME = 'presentation-key';
+/** Light brighter than this is an effect; ordinary toon paint is held at it so it never blooms. */
+const PAINT_CAP = 1;
+
 /** A warm key defines form while cool fill keeps shaded faces readable. */
 export function addPresentationLights(scene: THREE.Scene): THREE.Group {
   const lights = new THREE.Group();
@@ -89,7 +101,14 @@ export function addPresentationLights(scene: THREE.Scene): THREE.Group {
   } else {
     const sky = new THREE.HemisphereLight(0xc3deff, 0x475269, 0.7);
     const key = new THREE.DirectionalLight(0xffebd4, 3.1);
+    key.name = KEY_LIGHT_NAME;
     key.position.set(-7, 13, 12);
+    // Shadows stay off until the renderer's tier and the stage ask for them.
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.radius = 2.5;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.03;
+    lights.add(key.target);
     const fill = new THREE.DirectionalLight(0xa2caff, 0.65);
     fill.position.set(10, 4, 8);
     const rim = new THREE.DirectionalLight(0xb0d8ff, 1.2);
@@ -107,7 +126,7 @@ export function applyToonPresentation(material: THREE.MeshToonMaterial, family: 
   if (!uniforms) {
     uniforms = {
       arenaGloss: { value: 28 }, arenaShine: { value: 0.18 },
-      arenaRim: { value: 0.085 }, arenaMetal: { value: 0 },
+      arenaRim: { value: 0.085 }, arenaMetal: { value: 0 }, arenaCap: { value: PAINT_CAP },
     };
     finishes.set(material, uniforms);
     const previousCompile = material.onBeforeCompile;
@@ -122,6 +141,7 @@ export function applyToonPresentation(material: THREE.MeshToonMaterial, family: 
         uniform float arenaShine;
         uniform float arenaRim;
         uniform float arenaMetal;
+        uniform float arenaCap;
       `).replace('#include <opaque_fragment>', `
         vec3 arenaView = normalize(vViewPosition);
         vec3 arenaKey = normalize((viewMatrix * vec4(-7.0, 13.0, 12.0, 0.0)).xyz);
@@ -134,15 +154,19 @@ export function applyToonPresentation(material: THREE.MeshToonMaterial, family: 
         float arenaTop = smoothstep(-0.45, 0.6, normal.y);
         outgoingLight += mix(diffuseColor.rgb, vec3(0.55, 0.72, 1.0), 0.6)
           * arenaEdge * arenaTop * arenaRim;
+        outgoingLight = min(outgoingLight, vec3(arenaCap));
         #include <opaque_fragment>
       `);
     };
-    material.customProgramCacheKey = () => `${baseKey}:arena-finish-v1`;
+    material.customProgramCacheKey = () => `${baseKey}:arena-finish-v2`;
     material.dithering = true;
     material.needsUpdate = true;
   }
 
-  const values = SURFACES[surfaceFor(material, family)];
+  const surface = surfaceFor(material, family);
+  const values = SURFACES[surface];
+  // Glowing surfaces keep their HDR light so bloom can find them.
+  uniforms.arenaCap.value = surface === 'energy' ? 65504 : PAINT_CAP;
   uniforms.arenaGloss.value = values[0];
   uniforms.arenaShine.value = values[1];
   uniforms.arenaRim.value = values[2];
