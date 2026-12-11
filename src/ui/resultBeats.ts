@@ -374,3 +374,117 @@ export const LEVEL_FLIP = 0.55;
 
 /** Seconds the fighter points take to fill the bar before a level up card turns into the level up. */
 export const XP_FILL = 0.9;
+
+/**
+ * The beats as the show plays them: every trophy is one beat (cups landing on
+ * one shelf), and more than two unlocks of one kind are one beat; everything
+ * else plays alone. The order stays the beats' own.
+ */
+export function showSteps(beats: readonly Beat[]): Beat[][] {
+  const steps: Beat[][] = [];
+  const unlockKinds = new Map<string, number>();
+  for (const beat of beats) if (beat.type === 'unlock') unlockKinds.set(beat.picture.kind, (unlockKinds.get(beat.picture.kind) ?? 0) + 1);
+  let trophies: Beat[] | null = null;
+  const grouped = new Map<string, Beat[]>();
+  for (const beat of beats) {
+    if (beat.type === 'trophy') {
+      if (!trophies) {
+        trophies = [];
+        steps.push(trophies);
+      }
+      trophies.push(beat);
+      continue;
+    }
+    if (beat.type === 'unlock' && (unlockKinds.get(beat.picture.kind) ?? 0) > 2) {
+      let group = grouped.get(beat.picture.kind);
+      if (!group) {
+        group = [];
+        grouped.set(beat.picture.kind, group);
+        steps.push(group);
+      }
+      group.push(beat);
+      continue;
+    }
+    steps.push([beat]);
+  }
+  return steps;
+}
+
+/** How the show is paced, in seconds. */
+export const SHOW_TIME = {
+  /** The band in the fighter's colour crossing the screen. */
+  wipe: 0.3,
+  /** When the first beat arrives, after the title has landed. */
+  first: 0.55,
+  /** From one beat leaving to the next arriving: the last beat is mostly on its way. */
+  gap: 0.15,
+  /** A beat travelling into its chip (14 frames). */
+  leave: 14 / 60,
+  /** A chip popping in where its beat landed. */
+  pop: 0.2,
+  /** Between new stars slamming in. */
+  star: 0.18,
+  /** The longest gap between cups landing on the shelf (8 frames). */
+  cup: 8 / 60,
+  /** The fighter points filling the bar before the first level up. */
+  fill: 0.5,
+  /** The longest each further level takes to fill and burst. */
+  level: 0.35,
+  /** The longest the show may run. */
+  most: 12,
+} as const;
+
+/** The longest each kind of beat may hold, by the design. */
+export const STEP_MOST: Record<Beat['type'], number> = {
+  loot: 1.6,
+  xp: 2.2,
+  mastery: 2.2,
+  stars: 1.0,
+  record: 0.8,
+  trophy: 1.5,
+  unlock: 2.0,
+};
+
+/** Seconds a step of the show holds, from arriving to leaving for its chip. */
+export function stepSeconds(step: readonly Beat[]): number {
+  const beat = step[0]!;
+  switch (beat.type) {
+    case 'loot':
+      return 1.0;
+    case 'xp':
+      return 1.0;
+    case 'mastery': {
+      const fill = beat.xp ? SHOW_TIME.fill : 0;
+      return Math.min(STEP_MOST.mastery, fill + 0.3 + levelPace(beat.steps.length) * beat.steps.length + 0.15);
+    }
+    case 'stars':
+      return Math.min(STEP_MOST.stars, 0.2 + Math.max(1, beat.kinds.length) * SHOW_TIME.star + 0.15);
+    case 'record':
+      return 0.7;
+    case 'trophy':
+      return Math.min(STEP_MOST.trophy, 0.3 + cupPace(step.length) * step.length + 0.35);
+    case 'unlock':
+      return step.length > 1 ? 1.6 : 1.4;
+  }
+}
+
+/** Seconds each level gained takes in one continuous level beat: shorter when there are many. */
+export function levelPace(levels: number): number {
+  return Math.min(SHOW_TIME.level, (STEP_MOST.mastery - SHOW_TIME.fill - 0.6) / Math.max(1, levels));
+}
+
+/** Seconds between cups landing on the shelf: closer when there are many, never under 4 frames. */
+export function cupPace(cups: number): number {
+  return Math.max(4 / 60, Math.min(SHOW_TIME.cup, (STEP_MOST.trophy - 0.65) / Math.max(1, cups)));
+}
+
+/**
+ * Seconds from the fight's last frame to the last chip settling, played
+ * through without a press. `pace` shortens every hold (a loss moves on
+ * sooner); `stays` is a last step that stays in place instead of leaving.
+ */
+export function showSeconds(steps: readonly (readonly Beat[])[], pace = 1, stays = 0): number {
+  if (steps.length === 0) return SHOW_TIME.first + stays;
+  const holds = steps.reduce((sum, step) => sum + stepSeconds(step) * pace, 0);
+  return SHOW_TIME.first + holds + (steps.length - 1) * SHOW_TIME.gap + SHOW_TIME.leave + 4 / 60 + SHOW_TIME.pop + (stays > 0 ? SHOW_TIME.gap + stays : 0);
+}

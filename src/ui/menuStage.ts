@@ -14,6 +14,7 @@ import { poseAttack, poseFightStance, poseIdle, type Pose } from '../rigs/poses'
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { RAISE_TIME, showBow, showRaise, showVictory } from '../show/poses';
 import { MOTION } from './motion';
+import { PoseFollow, springNumber } from './poseFollow';
 
 /**
  * Live fighters inside a menu's layout. One see-through WebGL canvas is
@@ -52,15 +53,33 @@ export interface StageFighterOptions {
   fidget?: boolean;
   /** Seconds before this fighter pops in, so a line of fighters arrives one by one. */
   delay?: number;
+  /**
+   * Stands in place and in pose from the first frame, as the fight left
+   * them: no pop-in, and the first frame is the pose itself, not a blend
+   * from standing.
+   */
+  already?: boolean;
 }
 
 /**
  * A one-off move a fighter plays, then goes back to how they stand.
  * `hit` is their three-hit string. `victory` is the fight's own winning
  * moment (arm or weapon up, facing us), so a results screen can carry on
- * from the fight's last beat.
+ * from the fight's last beat. `hop` is a few happy hops on the spot, in
+ * whatever pose they hold.
  */
-export type StageAct = 'dance' | 'cheer' | 'hit' | 'victory';
+export type StageAct = 'dance' | 'cheer' | 'hit' | 'victory' | 'hop';
+
+/** The joint of an approved rig that holds the weapon (rigs/ApprovedRig.ts). */
+const HAND_JOINT = 'approved-wrist-right';
+/** Hops a cheer adds when the fighter is already celebrating, and the seconds they take. */
+const CHEER_HOPS = 2;
+const CHEER_HOP_SECONDS = 0.6;
+
+/** Seconds one hop takes, about; a hop act is a whole number of hops. */
+const HOP_SECONDS = 0.3;
+/** How high a hop goes, in the fighter's own units. */
+const HOP_HEIGHT = 0.22;
 
 /** Seconds between idle flourishes, and how long one lasts. */
 const FIDGET_EVERY = [5.5, 8.5] as const;
@@ -72,6 +91,8 @@ const QUIET_STEP = 1 / 30;
 const FOV = 26;
 /** Fighters are framed as if they were this tall, so every fighter looks the same size. */
 const FRAME_HEIGHT = 2.35;
+/** One loop of the fight's victory move (the rig's victory study). */
+const VICTORY_LOOP_SECONDS = 2.8;
 const DPR_CAP = 2;
 
 let shared: THREE.WebGLRenderer | null = null;
@@ -92,6 +113,8 @@ class StageFighter {
   readonly rig: Rig;
   private weapon: THREE.Group | null = null;
   private reachOfWeapon = 0;
+  /** Where the weapon goes over a loop of the victory, measured once (see `victoryReach`). */
+  private reachOfVictory: THREE.Vector3[] | null = null;
   private readonly plinth: THREE.Group | null;
   private readonly materials: THREE.Material[] = [];
   private t: number;
@@ -101,6 +124,15 @@ class StageFighter {
   private readonly facing: number;
   /** 0 to 1 while the fighter pops in. */
   private appear = 0;
+  /** The next frame takes its pose whole, without following on from the last. */
+  private snap = false;
+  /** The body as drawn, following the pose it is given (see PoseFollow). */
+  private readonly body = new PoseFollow();
+  /** The lift and turn a dance or a hop gives the whole body, as drawn, and their speeds: they follow like the joints. */
+  private drawnBob = 0;
+  private bobSpeed = 0;
+  private drawnSpin = 0;
+  private spinSpeed = 0;
   /** Seconds left before popping in. */
   private wait = 0;
   /** A one-off move playing, with the seconds since it began and how long it lasts. */
@@ -137,11 +169,41 @@ class StageFighter {
       this.holder.add(this.plinth);
     }
     this.setWeapon(opts.weaponId ?? null);
-    this.appear = calm ? 1 : 0;
-    this.wait = calm ? 0 : Math.max(0, opts.delay ?? 0);
+    this.appear = calm || opts.already ? 1 : 0;
+    this.wait = calm || opts.already ? 0 : Math.max(0, opts.delay ?? 0);
     if (this.wait > 0) this.holder.scale.setScalar(0.0001);
+    this.snap = opts.already ?? false;
     this.fidget = opts.fidget ?? false;
     this.fidgetIn = FIDGET_EVERY[0] + (this.t % 1) * (FIDGET_EVERY[1] - FIDGET_EVERY[0]);
+    // Already standing: the very first frame drawn shows the pose, never the rig at rest.
+    if (opts.already) this.update(0, calm);
+  }
+
+  /**
+   * Carries on from the same fighter in another look: the same moment of the
+   * same move, drawn whole from the first frame, so a change of look never
+   * jumps the body.
+   */
+  carryOn(from: StageFighter, calm: boolean): void {
+    this.t = from.t;
+    this.act = from.act ? { ...from.act } : null;
+    this.fidgetIn = from.fidgetIn;
+    this.appear = 1;
+    this.wait = 0;
+    this.drawnBob = from.drawnBob;
+    this.bobSpeed = from.bobSpeed;
+    this.drawnSpin = from.drawnSpin;
+    this.spinSpeed = from.spinSpeed;
+    // The same body in other clothes: every joint takes the place and speed
+    // it has in the old look this frame, and goes on from there.
+    this.body.carryFrom(
+      from.body,
+      PoseFollow.jointsOf(this.rig.root, this.rig.weaponSocket),
+      PoseFollow.jointsOf(from.rig.root, from.rig.weaponSocket),
+      this.rig.root,
+      from.rig.root,
+    );
+    this.update(0, calm);
   }
 
   /** Plays a one-off move: a dance for `seconds`, or a short cheer. Calm holds a still victory pose instead. */
@@ -172,6 +234,49 @@ class StageFighter {
     return this.weapon;
   }
 
+  /**
+   * Where the weapon goes over one whole loop of the victory, in the
+   * fighter's own units (feet at the origin, before the stage's scale and
+   * place): posed at each tenth of a second, the corners of the weapon's box
+   * read back at each, then the body put back exactly as it was drawn. A
+   * weapon held out at the side reaches far past the body, and only the rig
+   * knows how far. Empty without a weapon.
+   */
+  victoryReach(): THREE.Vector3[] {
+    if (!this.weapon) return [];
+    if (this.reachOfVictory) return this.reachOfVictory;
+    const saved: Array<[THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3]> = [];
+    this.rig.root.traverse((node) => {
+      saved.push([node, node.position.clone(), node.quaternion.clone(), node.scale.clone()]);
+    });
+    const place = this.holder.position.clone();
+    const size = this.holder.scale.clone();
+    // Read in the fighter's own units, standing settled: no pop, hop or spin.
+    this.holder.position.set(0, 0, 0);
+    this.holder.scale.setScalar(1);
+    this.rig.root.position.y = 0;
+    this.rig.root.rotation.y = this.facing;
+    const corners: THREE.Vector3[] = [];
+    const part = new THREE.Box3();
+    for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.1) {
+      this.rig.setPose(showVictory(RAISE_TIME + t), 1);
+      this.holder.updateMatrixWorld(true);
+      part.setFromObject(this.weapon);
+      if (part.isEmpty()) continue;
+      for (const x of [part.min.x, part.max.x]) for (const y of [part.min.y, part.max.y]) for (const z of [part.min.z, part.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    }
+    for (const [node, position, quaternion, scale] of saved) {
+      node.position.copy(position);
+      node.quaternion.copy(quaternion);
+      node.scale.copy(scale);
+    }
+    this.holder.position.copy(place);
+    this.holder.scale.copy(size);
+    this.holder.updateMatrixWorld(true);
+    this.reachOfVictory = corners;
+    return corners;
+  }
+
   /** The longest side of the weapon in hand, in the fighter's own units (0 with none). */
   weaponLength(): number {
     return this.reachOfWeapon;
@@ -184,6 +289,7 @@ class StageFighter {
       this.weapon = null;
     }
     this.reachOfWeapon = 0;
+    this.reachOfVictory = null;
     if (!weaponId) return;
     this.weapon = buildWeaponModel(weaponById(weaponId));
     this.rig.weaponSocket.add(this.weapon);
@@ -202,7 +308,14 @@ class StageFighter {
     }
     this.t += dt;
     this.appear = Math.min(1, this.appear + dt / 0.38);
-    const blend = 1 - Math.exp(-14 * dt);
+    const snapped = this.snap;
+    this.snap = false;
+    // The pose to follow; `hard` puts the body on it at once: calm motion holds still poses, and changes them in place.
+    let target: Pose | null = null;
+    const hard = snapped || calm;
+    const aim = (pose: Pose) => {
+      target = pose;
+    };
     let bob = 0;
     let spin = 0;
     if (this.fidget && !calm && !this.act && this.appear >= 1) {
@@ -213,59 +326,94 @@ class StageFighter {
       }
     }
     const act = this.act;
+    // Already celebrating, a cheer is a couple of hops while the celebration carries on as it was: starting it
+    // over would drop the arm, and a turn it makes (a twirl, a pistol spun in the hand) would jump.
+    const peak = act !== null && (act.kind === 'cheer' || act.kind === 'victory') && this.pose === 'victory';
     if (act) {
       act.age += dt;
       if (act.age >= act.seconds) this.act = null;
     }
-    if (act && act.kind === 'cheer' && !calm) {
-      // Up over the raise, a beat held, then the idle blends back in.
-      this.rig.setPose(showRaise(act.age), act.age > act.seconds - 0.3 ? blend * 0.5 : blend);
-    } else if (act && act.kind === 'hit' && !calm) {
-      this.rig.setPose(comboPose(this.characterId, act.age), blend);
-    } else if (act && act.kind === 'victory' && !calm) {
+    let hops = 0;
+    let hopSeconds = 0;
+    if (act?.kind === 'hop' && !calm) [hops, hopSeconds] = [Math.max(1, Math.round(act.seconds / HOP_SECONDS)), act.seconds];
+    else if (act?.kind === 'cheer' && peak && !calm) [hops, hopSeconds] = [CHEER_HOPS, Math.min(act.seconds, CHEER_HOP_SECONDS)];
+    if (act && hops > 0 && act.age < hopSeconds) {
+      // Each hop leaves and lands at rest (a sine squared), so it never jolts.
+      const x = (act.age / hopSeconds) * hops;
+      bob = HOP_HEIGHT * Math.sin(Math.PI * (x % 1)) ** 2 / 0.6;
+    }
+    // Under a hop, or a cheer while celebrating, the pose the fighter holds carries on.
+    const move = act?.kind === 'hop' || peak ? null : act;
+    if (move && move.kind === 'cheer' && !calm) {
+      // Up over the raise, a beat held, then the stance eases back in.
+      aim(showRaise(move.age));
+    } else if (move && move.kind === 'hit' && !calm) {
+      aim(comboPose(this.characterId, move.age));
+    } else if (move && move.kind === 'victory' && !calm) {
       // Picks up where the fight's own ending left the fighter: arm or weapon already up, facing us.
-      this.rig.setPose(showVictory(RAISE_TIME + act.age), blend);
-    } else if (act && act.kind === 'dance' && !calm) {
+      aim(showVictory(RAISE_TIME + move.age));
+    } else if (move && move.kind === 'dance' && !calm) {
       const dance = danceFor(this.characterId);
-      this.rig.setPose(dance.pose(act.age), blend);
-      bob = dance.bob?.(act.age) ?? 0;
-      spin = dance.spin?.(act.age) ?? 0;
-    } else if (act && calm) {
+      aim(dance.pose(move.age));
+      bob = dance.bob?.(move.age) ?? 0;
+      spin = dance.spin?.(move.age) ?? 0;
+    } else if (move && calm) {
       // Calm holds one still frame: the last hit landing, or the victory pose.
-      this.rig.setPose(act.kind === 'hit' ? comboPose(this.characterId, comboSeconds(this.characterId) - 0.2) : showVictory(RAISE_TIME), 1);
+      aim(move.kind === 'hit' ? comboPose(this.characterId, comboSeconds(this.characterId) - 0.2) : showVictory(RAISE_TIME));
     } else if ((this.pose === 'win' || this.pose === 'victory') && calm) {
-      this.rig.setPose(showVictory(RAISE_TIME), 1);
+      aim(showVictory(RAISE_TIME));
     } else if (this.pose === 'victory') {
-      this.rig.setPose(showVictory(RAISE_TIME + this.t), blend);
+      aim(showVictory(RAISE_TIME + this.t));
     } else if (this.pose === 'goodSport') {
-      this.rig.setPose(showBow(calm ? 1 : this.t), blend);
+      aim(showBow(calm ? 1 : this.t));
     } else if ((this.pose === 'dance' || this.pose === 'win') && !calm) {
       const dance = danceFor(this.characterId);
-      this.rig.setPose(dance.pose(this.t), blend);
+      aim(dance.pose(this.t));
       bob = dance.bob?.(this.t) ?? 0;
       spin = dance.spin?.(this.t) ?? 0;
     } else if (this.pose === 'idle') {
-      this.rig.setPose(poseIdle(calm ? 0 : this.t), blend);
+      aim(poseIdle(calm ? 0 : this.t));
     } else {
-      this.rig.setPose(poseFightStance(calm ? 0.4 : this.t), blend);
+      aim(poseFightStance(calm ? 0.4 : this.t));
+    }
+    if (target) {
+      this.rig.setPose(target, 1);
+      this.body.follow(PoseFollow.jointsOf(this.rig.root, this.rig.weaponSocket), dt, hard);
+      // The rig then keeps the feet down and the face crisp on the body as drawn. It sets the
+      // hand that holds the weapon straight to its pose; it follows like the other joints.
+      this.rig.setPose(target, 0);
+      const hand = this.rig.root.getObjectByName(HAND_JOINT);
+      if (hand) this.body.redraw(hand);
     }
     this.rig.update(dt);
     // Pop in with a small overshoot, then stand still on the plinth.
     const e = this.appear;
     const pop = e >= 1 ? 1 : 1 + Math.sin(e * Math.PI) * 0.08 - (1 - e) * (1 - e) * 0.25;
-    this.rig.root.position.y = bob * 0.6;
-    this.rig.root.rotation.y = this.facing + spin * 0.5;
+    // A hop is its own smooth curve; a dance's lift and turn are followed like its pose,
+    // so a dance that ends mid-turn turns back instead of snapping round.
+    if (snapped) {
+      [this.drawnBob, this.bobSpeed, this.drawnSpin, this.spinSpeed] = [bob, 0, spin, 0];
+    } else {
+      if (hops > 0) {
+        this.bobSpeed = dt > 0 ? (bob - this.drawnBob) / dt : this.bobSpeed;
+        this.drawnBob = bob;
+      } else [this.drawnBob, this.bobSpeed] = springNumber(this.drawnBob, this.bobSpeed, bob, dt);
+      [this.drawnSpin, this.spinSpeed] = springNumber(this.drawnSpin, this.spinSpeed, spin, dt);
+    }
+    this.rig.root.position.y = this.drawnBob * 0.6;
+    this.rig.root.rotation.y = this.facing + this.drawnSpin * 0.5;
     this.holder.scale.setScalar(this.base * pop);
   }
 
   /**
-   * True while the fighter only breathes: standing, idling or bowing, with
-   * nothing to pop in and no move playing. Calm motion is always quiet.
+   * True while the fighter only breathes: standing or idling, with nothing
+   * to pop in and no move playing. Calm motion is always quiet. A good sport
+   * waves, claps or bows, so is drawn every frame.
    */
   quiet(calm: boolean): boolean {
     if (calm) return true;
     if (this.wait > 0 || this.appear < 1 || this.act) return false;
-    return this.pose === 'stance' || this.pose === 'idle' || this.pose === 'goodSport';
+    return this.pose === 'stance' || this.pose === 'idle';
   }
 
   dispose(): void {
@@ -341,9 +489,19 @@ export class MenuStage {
    * canvas is exactly its box, as it always was.
    */
   private readonly drawsPast: boolean;
+  /** How high over the plinth the fit keeps in frame, as a share of the frame height (room for a raised weapon). */
+  private readonly headRoom: number;
+  /**
+   * True when the fit keeps every weapon inside the window through the whole
+   * victory, measured from the rig (see `victoryReach`), moving the team over
+   * before making it smaller: a row of fighters reaching the screen's sides.
+   */
+  private readonly weaponsInside: boolean;
 
-  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean; fitStand?: boolean; drawsPast?: boolean }) {
+  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean; fitStand?: boolean; drawsPast?: boolean; headRoom?: number; weaponsInside?: boolean }) {
     this.calm = opts.calm;
+    this.weaponsInside = opts.weaponsInside ?? false;
+    this.headRoom = opts.headRoom ?? 0.88;
     this.fitStand = opts.fitStand ?? false;
     this.drawsPast = opts.drawsPast ?? false;
     this.span = opts.span ?? 2.2;
@@ -366,8 +524,15 @@ export class MenuStage {
         if (opts.pose) old.pose = opts.pose;
         return;
       }
+      // The same fighter in another look carries on from where they were.
+      const fighter = new StageFighter(characterId, opts, this.calm);
+      if (old.characterId === characterId) fighter.carryOn(old, this.calm);
       old.dispose();
-      this.fighters.splice(at, 1);
+      this.fighters.splice(at, 1, fighter);
+      this.scene.add(fighter.holder);
+      this.width = 0;
+      this.moved = true;
+      return;
     }
     const fighter = new StageFighter(characterId, opts, this.calm);
     this.scene.add(fighter.holder);
@@ -575,6 +740,9 @@ export class MenuStage {
    */
   private fitAll(centerY: number, distance: number): void {
     const points: THREE.Vector3[] = [];
+    // Only how far to each side: a weapon raised over the head may still reach up past the
+    // box (the head room above is for that, and the canvas draws past the box).
+    const sides: THREE.Vector3[] = [];
     let middle = 0;
     for (const fighter of this.fighters) {
       const s = fighter.base;
@@ -584,11 +752,14 @@ export class MenuStage {
       points.push(
         new THREE.Vector3(x - Math.max(1.1 * p, 0.9 * s), -0.2 * s, 0), new THREE.Vector3(x + Math.max(1.1 * p, 0.9 * s), -0.2 * s, 0),
         new THREE.Vector3(x - 0.7 * p, -0.37 * s, 1.08 * p), new THREE.Vector3(x + 0.7 * p, -0.37 * s, 1.08 * p),
-        new THREE.Vector3(x, -0.37 * s, 1.1 * p), new THREE.Vector3(x, FRAME_HEIGHT * 0.88 * s, 0),
+        new THREE.Vector3(x, -0.37 * s, 1.1 * p), new THREE.Vector3(x, FRAME_HEIGHT * this.headRoom * s, 0),
       );
+      // A weapon held out to the side through the victory stays inside too.
+      if (this.weaponsInside && fighter.pose === 'victory') for (const corner of fighter.victoryReach()) sides.push(new THREE.Vector3(x + corner.x * s, corner.y * s, corner.z * s));
     }
     const ndc = new THREE.Vector3();
-    const margin = 0.03;
+    // A row that keeps its weapons inside measures them exactly, so it needs less to spare.
+    const margin = this.weaponsInside ? 0.012 : 0.03;
     for (let pass = 0; pass < 6; pass += 1) {
       this.aim(middle, centerY, distance);
       let minX = Infinity;
@@ -602,8 +773,15 @@ export class MenuStage {
         minY = Math.min(minY, ndc.y);
         maxY = Math.max(maxY, ndc.y);
       }
+      for (const point of sides) {
+        ndc.copy(point).project(this.camera);
+        minX = Math.min(minX, ndc.x);
+        maxX = Math.max(maxX, ndc.x);
+      }
       const viewH = 2 * Math.tan((this.camera.fov * Math.PI) / 360) * distance;
       centerY += ((minY + maxY) / 2) * (viewH / 2);
+      // Sideways too: a weapon held out on one side moves the team over, rather than shrinking it.
+      if (this.weaponsInside) middle += ((minX + maxX) / 2) * ((viewH * this.camera.aspect) / 2);
       const grow = Math.max((maxX - minX) / (2 - margin * 2), (maxY - minY) / (2 - margin * 2));
       distance *= grow;
     }

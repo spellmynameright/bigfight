@@ -1180,6 +1180,13 @@ body.bf-aiming {
 }
 @keyframes bf-hero-glow { to { opacity: 0.75; scale: 1.04; } }
 .bf-hub-hero-stage { position: absolute; inset: -6% -12% 0; pointer-events: none; }
+/* A squarer screen (a tablet held flat) draws the hero taller in the same column: the
+   column widens a little and the hero stands left of its middle, so a dancing arm stays
+   off the Campaign card. */
+@media (min-height: 501px) and (max-aspect-ratio: 3/2) {
+  .bf-hub-hero { flex-basis: 31%; }
+  .bf-hub-hero-stage { inset: -6% -6% 0 -16%; }
+}
 .bf-hub-hero-poke {
   position: absolute;
   inset: 0 6% calc(var(--btn-h) * 1.7);
@@ -1434,7 +1441,7 @@ body.bf-aiming {
   appearance: none;
   position: absolute;
   z-index: 1;
-  width: max(44px, 8.4cqh);
+  width: max(44px, 8.4cqh, 6.7dvh);
   aspect-ratio: 1;
   translate: -50% -50%;
   display: grid;

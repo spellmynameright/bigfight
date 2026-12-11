@@ -5,7 +5,8 @@
 //   node scripts/menu-shots.mjs --base http://127.0.0.1:4328/bigfight/ --out /tmp/menus
 //
 // Options:
-//   --sizes 1920x1080,1280x720,844x390,667x375   viewports (phones get touch)
+//   --sizes 1920x1080,1280x720,1180x820,1180x660,844x390,667x375
+//                                                 viewports (phones and the 1180 wide tablets get touch)
 //   --states fresh,mid,all                        save states to show
 //   --screens title,hub,map,mapcard,fighter,weapon,market,sidekicks,results,lose,settings,backup,online,onlinefighter,onlineweapon,onlinewait,onlineresults
 //                                                 (the online screens run on a stand-in session: nothing is sent anywhere)
@@ -23,6 +24,11 @@
 //                                                 first clear with two fighter levels and an unlock, or a loss), then the
 //                                                 whole results show; <out>/film-<desk|phone>-<walk>-marks.json holds
 //                                                 when the fight's end began and when results opened
+//   --walk show [--case first,plain,big,loss]     with --film: the level-clear show stepped one frame at a time at 60 fps, at
+//                                                 every --sizes, from the fight's end to the buttons: a first clear of level 1
+//                                                 (a fighter level, every star, a new best, four trophies), a win with
+//                                                 nothing new, a first clear with three fighter levels and an unlock, a loss
+//                                                 (<out>/film-<size>-show-<case>.mp4 and -marks.json)
 //   --walk chest|board|level|look|break|howto     with --film: one prize's moment (a chest opened, the board's look,
 //                                                 a level gained, a look lit up), a break arriving, or How To Play's
 //                                                 three tabs (<out>/film-<desk|phone>-<walk>.mp4)
@@ -61,13 +67,16 @@ const filmWalk = args.get('--walk');
 // The story row's chest on the trophy board, pressed by the prize flows and the chest film.
 const CHEST = '.bf-trophy-row[data-row="story"] .bf-shelf-prize [data-prize="story"]';
 const MOMENT_WALKS = ['chest', 'board', 'level', 'look', 'break', 'howto'];
-if (filmWalk !== undefined && !['journey', 'pages', 'front', 'win', 'loss', ...MOMENT_WALKS].includes(filmWalk)) {
-  console.error(`unknown walk ${filmWalk}: the walks are journey, pages, front, win, loss, ${MOMENT_WALKS.join(', ')}`);
+if (filmWalk !== undefined && !['journey', 'pages', 'front', 'win', 'loss', 'show', ...MOMENT_WALKS].includes(filmWalk)) {
+  console.error(`unknown walk ${filmWalk}: the walks are journey, pages, front, win, loss, show, ${MOMENT_WALKS.join(', ')}`);
   process.exit(2);
 }
-const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
+// A tablet held sideways: touch and a sharp screen like a phone, the room of a small laptop.
+const TABLETS = ['1180x820', '1180x660'];
+const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,1180x820,1180x660,844x390,667x375').split(',').map((text) => {
   const [width, height] = text.split('x').map(Number);
-  return { name: text, width, height, phone: width < 1000 };
+  const phone = width < 1000;
+  return { name: text, width, height, phone, touch: phone || TABLETS.includes(text) };
 });
 const states = (args.get('--states') ?? 'fresh,mid,all').split(',');
 const PAGE_SCREENS = ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild', 'lesson', 'trophies',
@@ -89,7 +98,9 @@ else {
   browser = await launchBrowser();
   try {
     if (flags.has('--skins')) await captureLooks(sizes[0]);
-    else if (film) await recordFilm(film === 'phone' ? sizes.find((s) => s.phone) ?? { name: '844x390', width: 844, height: 390, phone: true } : sizes.find((s) => !s.phone) ?? { name: '1920x1080', width: 1920, height: 1080, phone: false });
+    else if (film && filmWalk === 'show') {
+      for (const size of sizes) for (const kase of (args.get('--case') ?? 'first,plain,big,loss').split(',')) await recordShowFilm(size, kase);
+    } else if (film) await recordFilm(film === 'phone' ? sizes.find((s) => s.phone) ?? { name: '844x390', width: 844, height: 390, phone: true } : sizes.find((s) => !s.phone) ?? { name: '1920x1080', width: 1920, height: 1080, phone: false });
     else {
       for (const size of sizes) {
         for (const state of states) await shootState(size, state);
@@ -113,11 +124,11 @@ if (check) {
 async function openPage(size, state) {
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
-    deviceScaleFactor: size.phone ? 2 : 1,
-    hasTouch: size.phone,
-    isMobile: size.phone,
+    deviceScaleFactor: size.touch ? 2 : 1,
+    hasTouch: size.touch,
+    isMobile: size.touch,
   });
-  if (size.phone) await context.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+  if (size.touch) await context.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
   const page = await context.newPage();
   page.on('pageerror', (error) => {
     faults.push(`${size.name} ${state}: page error ${error.stack ?? error.message}`);
@@ -529,7 +540,7 @@ async function shootState(size, state) {
         // the finished screen shows every reward as one row of chips, and the buttons.
         await key(page, 'Space');
         await page.waitForTimeout(120);
-        if (!(await page.evaluate(() => [...document.querySelectorAll('.bf-show-chips')].some((row) => row.dataset.done !== undefined)))) await key(page, 'Space');
+        if (!(await page.evaluate(() => [...document.querySelectorAll('.bf-show-chips, .bf-rs-chips')].some((row) => row.dataset.done !== undefined)))) await key(page, 'Space');
         await page.waitForTimeout(900);
         measured = `${screen}-done`;
         await page.screenshot({ path: join(out, `${size.name}-${state}-${measured}.png`) });
@@ -1441,7 +1452,7 @@ async function showChecks(page, size, screen) {
  * it) anywhere inside the window. One frame is drawn and read back.
  */
 async function stageChecks(page, size, screen) {
-  const read = await page.evaluate(() => {
+  const read = await page.evaluate((sweep) => {
     const stage = window.__bf.game.screens.top?.stage;
     if (!stage?.fighters?.length || !stage.host?.isConnected) return null;
     const canvas = stage.host.querySelector('canvas.bf-stage-canvas');
@@ -1509,10 +1520,36 @@ async function stageChecks(page, size, screen) {
       if (fighter.plinth) fighter.plinth.visible = true;
     }
     if (stage.buddy) stage.buddy.holder.visible = true;
+    // A team stands whole inside the window through its whole victory loop: a weapon held out
+    // at the end of the row may not run off the screen's side or top. The canvas draws past its
+    // box, so the window's own edge is where such a cut shows.
+    let past = null;
+    if (sweep) {
+      past = { left: 0, right: 0, top: 0 };
+      for (let frame = 0; frame < 180; frame += 1) {
+        stage.update(1 / 60);
+        if (frame % 4 !== 0) continue;
+        const image = grab();
+        const painted = (x, y) => image.data[(y * image.width + x) * 4 + 3] > 40;
+        const toX = (px) => Math.round((px - rect.left) * sx);
+        const toY = (py) => Math.round((py - rect.top) * sy);
+        const rows = [Math.max(0, toY(0)), Math.min(image.height - 1, toY(innerHeight))];
+        const cols = [Math.max(0, toX(0)), Math.min(image.width - 1, toX(innerWidth))];
+        for (let x = 0; x <= Math.min(image.width - 1, toX(2)); x += 1) {
+          for (let y = rows[0]; y <= rows[1]; y += 2) if (painted(x, y)) { past.left = Math.max(past.left, Math.round(2 - (rect.left + x / sx))); break; }
+        }
+        for (let x = image.width - 1; x >= Math.max(0, toX(innerWidth - 2)); x -= 1) {
+          for (let y = rows[0]; y <= rows[1]; y += 2) if (painted(x, y)) { past.right = Math.max(past.right, Math.round(rect.left + x / sx - (innerWidth - 2))); break; }
+        }
+        for (let y = 0; y <= Math.min(image.height - 1, toY(2)); y += 1) {
+          for (let x = cols[0]; x <= cols[1]; x += 2) if (painted(x, y)) { past.top = Math.max(past.top, Math.round(2 - (rect.top + y / sy))); break; }
+        }
+      }
+    }
     stage.moved = true;
     stage.render();
-    return { cuts, heights };
-  });
+    return { cuts, heights, past };
+  }, ['coopresults', 'cooplose'].includes(screen));
   if (!read) return [];
   const found = read.cuts.map((side) => `the live fighters' drawing is cut at its ${side} edge`);
   // Online co-op: the whole team large, at least 45% of the height on a big screen and 40% on a phone.
@@ -1520,6 +1557,7 @@ async function stageChecks(page, size, screen) {
     const floor = size.phone ? 0.4 : 0.45;
     const small = read.heights.filter((height) => height < floor);
     if (small.length) found.push(`co-op fighters stand ${read.heights.map((height) => `${Math.round(height * 100)}%`).join(', ')} of the height, under ${Math.round(floor * 100)}%`);
+    for (const [side, over] of Object.entries(read.past ?? {})) if (over > 0) found.push(`a co-op fighter runs ${over}px off the window's ${side} edge during the victory`);
   }
   return found;
 }
@@ -1879,10 +1917,11 @@ async function runFlows(size) {
     ['arrive-whole', arriveWholeFlow],
     ['press-sounds', pressSoundsFlow],
     ['handover', handoverFlow],
+    ['show-motion', (page, found) => showMotionFlow(page, found, size)],
   ];
   for (const [name, flow] of checks) {
     if (args.has('--flow') && !args.get('--flow').split(',').includes(name)) continue;
-    const state = name === 'hub' || name.startsWith('lesson') ? 'fresh' : ['results', 'map', 'market'].includes(name) ? 'mid' : 'all';
+    const state = name === 'hub' || name.startsWith('lesson') || name === 'show-motion' ? 'fresh' : ['results', 'map', 'market'].includes(name) ? 'mid' : 'all';
     const found = [];
     let evidence;
     browser = await launchBrowser();
@@ -1908,8 +1947,8 @@ async function waitForFight(page) {
 async function finishResults(page) {
   await page.waitForFunction(() => document.querySelector('.bf-results-screen'));
   await key(page, 'Space');
-  if (!(await page.evaluate(() => [...document.querySelectorAll('.bf-show-chips')].some((row) => row.dataset.done !== undefined)))) await key(page, 'Space');
-  await page.waitForFunction(() => [...document.querySelectorAll('.bf-show-chips')].some((row) => row.dataset.done !== undefined));
+  if (!(await page.evaluate(() => [...document.querySelectorAll('.bf-show-chips, .bf-rs-chips')].some((row) => row.dataset.done !== undefined)))) await key(page, 'Space');
+  await page.waitForFunction(() => [...document.querySelectorAll('.bf-show-chips, .bf-rs-chips')].some((row) => row.dataset.done !== undefined));
   await page.locator('.bf-results-actions button').first().waitFor();
 }
 
@@ -2067,7 +2106,7 @@ async function offlineFlow(page, mode) {
   if (mode === 'bossRush') assert(finished.stored.records.bossRushFrames > 0 && finished.stored.records.bossRushBest === 5, 'Boss Rush record did not bank');
   await finishResults(page);
   // The fight's points are one chip: on their own, or with the level they reached.
-  assert(await page.locator('.bf-show-chips .bf-show-chip', { hasText: /\d XP/ }).count() === 1, 'Results did not show the payout');
+  assert(await page.locator('.bf-rs-chips .bf-rs-chip-level:not(.bf-rs-chip-waiting)').count() === 1, 'Results did not show the payout');
   const resultsPicture = join(out, `flow-${mode}-results.png`);
   await page.evaluate(() => {
     const { game } = window.__bf;
@@ -3050,7 +3089,7 @@ async function resultsFlow(page, found) {
     const { applyFight } = await import('/bigfight/src/progress/apply.ts');
     const { levelById } = await import('/bigfight/src/data/levels.ts');
     const { parFramesForLevel } = await import('/bigfight/src/progress/medals.ts');
-    const { payoutBeats, beatSound } = await import('/bigfight/src/ui/resultBeats.ts');
+    const { payoutBeats, beatSound, showSteps } = await import('/bigfight/src/ui/resultBeats.ts');
     const { modeRoute } = await import('/bigfight/src/ui/modeRoutes.ts');
     const { events } = await import('/bigfight/src/core/events.ts');
     const { menuConfirm } = await import('/bigfight/src/input/menuKeys.ts');
@@ -3074,21 +3113,33 @@ async function resultsFlow(page, found) {
     const paidBefore = save.gold;
     g.save = save;
     const beats = payoutBeats(payouts, (mode) => Boolean(modeRoute(mode)));
-    // Each beat's own sound; stars one per star; a level beat one per level it flips through.
-    const want = beats.flatMap((beat) => (beat.type === 'stars' ? beat.kinds.map(() => 'medal')
+    // Each step's own sound (every trophy is one step, more than two unlocks of one kind are one);
+    // stars one per star; a level beat one per level it flips through.
+    const want = showSteps(beats).flatMap(([beat]) => (beat.type === 'stars' ? beat.kinds.map(() => 'medal')
       : beat.type === 'mastery' ? beat.steps.map(() => 'levelUp') : [beatSound(beat)].filter(Boolean)));
+    // The chips the end shows: one for each kind of prize, never more than six.
+    const chipsWanted = new Set(beats.flatMap((beat) => {
+      if (beat.type === 'loot') return [beat.gold > 0 ? 'gold' : null, Object.values(beat.materials).some((n) => n > 0) || beat.gold <= 0 ? 'loot' : null];
+      if (beat.type === 'mastery') return [beat.gold > 0 ? 'gold' : null, Object.values(beat.materials).some((n) => n > 0) ? 'loot' : null, 'level'];
+      if (beat.type === 'trophy') return [beat.gold > 0 ? 'gold' : null, 'trophies'];
+      return [{ xp: 'level', stars: 'stars', record: beats.some((b) => b.type === 'stars') ? 'stars' : 'best', unlock: 'unlocks' }[beat.type]];
+    }).filter(Boolean)).size;
     // The sounds beats make as they land; a count-up's ticks and other menu sounds are not beats.
     const beatKinds = ['reward', 'medal', 'trophy', 'levelUp', 'unlock'];
     const heard = [];
     const off = events.on('ui', (event) => { if (beatKinds.includes(event.kind)) heard.push(event.kind); });
     const loud = () => heard.length;
-    const onStage = () => document.querySelector('.bf-show-card:not(.bf-show-leaving)')?.dataset.beat ?? null;
-    const ended = () => [...document.querySelectorAll('.bf-show-chips')].some((row) => row.dataset.done !== undefined);
+    const onStage = () => {
+      const on = g.screens.top?.on;
+      return on && !on.leaving ? on.box.dataset.beat : null;
+    };
+    const ended = () => [...document.querySelectorAll('.bf-rs-chips')].some((row) => row.dataset.done !== undefined);
+    const chipCount = () => document.querySelectorAll('.bf-rs-chips > .bf-rs-chip:not(.bf-rs-chip-waiting)').length;
     const buttons = () => [...document.querySelectorAll('.bf-results-actions button')].map((b) => b.textContent.trim());
     const key = (code, key) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }));
     // A tap on the stage beside the fighter, away from every button.
     const tap = () => {
-      const spot = document.querySelector('.bf-show-spot');
+      const spot = document.querySelector('.bf-rs-spot');
       const box = spot.getBoundingClientRect();
       spot.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, composed: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, pointerId: 1, isPrimary: true }));
     };
@@ -3164,7 +3215,7 @@ async function resultsFlow(page, found) {
           press();
           skip.endedAfterFirst = ended();
           skip.navsAfterFirst = navs;
-          skip.chipsAfterFirst = document.querySelectorAll('.bf-show-chips > .bf-show-chip').length;
+          skip.chipsAfterFirst = chipCount();
           skip.purseAfterFirst = Number((document.querySelector('.bf-results-purse .bf-counter-value')?.textContent ?? '').replace(/\D/g, ''));
           skip.purseFinal = window.__bf.game.save.gold;
           // The next press: Enter's own click is the browser's, so the keys press with J.
@@ -3173,10 +3224,11 @@ async function resultsFlow(page, found) {
           resolve(elapsed);
           return;
         }
-        if (skipAt !== null && skip.first === undefined && elapsed > skipAt) {
+        // The first tap waits for a beat on stage: between two beats there is nothing to skip.
+        if (skipAt !== null && skip.first === undefined && elapsed > skipAt && onStage()) {
           skip.first = elapsed;
           skip.stageBefore = onStage();
-          skip.chipsBefore = document.querySelectorAll('.bf-show-chips > .bf-show-chip').length;
+          skip.chipsBefore = chipCount();
           skip.heardBefore = loud();
           tap();
           skip.stageAfter = onStage();
@@ -3195,6 +3247,8 @@ async function resultsFlow(page, found) {
       tick();
     });
     const elapsed = await done;
+    // The skip hint sinks away over a few frames once the show is over.
+    await new Promise((resolve) => setTimeout(resolve, 400));
     off();
     skip.wearingAtEnd = g.screens.top?.wearing === g.save.skins.kaze;
     if (skip.frame0) skip.placeAtEnd = [...document.querySelectorAll('.bf-results-actions button')].map(placeOf);
@@ -3206,13 +3260,14 @@ async function resultsFlow(page, found) {
       elapsed,
       paidBefore,
       saveGold: g.save.gold,
-      chips: document.querySelectorAll('.bf-show-chips > .bf-show-chip:not(.bf-show-chip-waiting)').length,
-      rows: document.querySelectorAll('.bf-show-chips').length,
-      cards: [...document.querySelectorAll('.bf-show-card')].filter((card) => card.getClientRects().length > 0).length,
+      chips: chipCount(),
+      chipsWanted,
+      rows: document.querySelectorAll('.bf-rs-chips').length,
+      cards: [...document.querySelectorAll('.bf-rs-beat:not(.bf-rs-beat-tip) [data-piece]')].filter((piece) => piece.getClientRects().length > 0 && getComputedStyle(piece).visibility !== 'hidden').length,
       hint: Boolean(document.querySelector('.bf-results-skip')),
       title: document.querySelector('.bf-results-title')?.textContent ?? '',
       actions: [...document.querySelectorAll('.bf-results-actions button')].map((b) => b.textContent.trim()),
-      stars: document.querySelectorAll('.bf-show-chip-stars').length,
+      stars: document.querySelectorAll('.bf-rs-chip-stars').length,
       keep: Boolean(document.querySelector('.bf-results-keep')),
       tip: document.querySelector('.bf-results-tip-text')?.textContent ?? '',
       navs,
@@ -3227,7 +3282,7 @@ async function resultsFlow(page, found) {
   if (!full.skip.wearingAtEnd) found.push('the fighter ends the show in a look that is not their own');
   if (!full.beats.includes('stars') || !full.beats.includes('mastery')) found.push(`first clear beats missing stars or level-up: ${full.beats.join(',')}`);
   if (JSON.stringify(full.heard) !== JSON.stringify(full.want)) found.push(`sounds ${full.heard.join(',')} but beats want ${full.want.join(',')}`);
-  if (full.chips !== full.beats.length || full.rows !== 1) found.push(`the end shows ${full.chips} chips in ${full.rows} rows for ${full.beats.length} beats`);
+  if (full.chips !== full.chipsWanted || full.chips > 6 || full.rows !== 1) found.push(`the end shows ${full.chips} chips in ${full.rows} rows for ${full.chipsWanted} kinds of prize`);
   if (full.cards !== 0) found.push(`${full.cards} beat cards still shown at the end`);
   if (full.hint) found.push('skip hint still shown at the end');
   if (full.paidBefore !== full.saveGold) found.push(`the show changed the gold: ${full.paidBefore} before, ${full.saveGold} after`);
@@ -3261,7 +3316,7 @@ async function resultsFlow(page, found) {
       if (!e.endedAfterFirst) found.push(`${how}: the first press did not finish the show`);
       if (e.navsAfterFirst !== 0) found.push(`${how}: the first press went on before the pay was shown`);
       if (e.purseAfterFirst !== e.purseFinal) found.push(`${how}: the first press left the purse at ${e.purseAfterFirst}, not ${e.purseFinal}`);
-      if (e.chipsAfterFirst !== early.beats.length) found.push(`${how}: the first press left ${e.chipsAfterFirst} of ${early.beats.length} prizes in the row`);
+      if (e.chipsAfterFirst !== early.chipsWanted) found.push(`${how}: the first press left ${e.chipsAfterFirst} of ${early.chipsWanted} prizes in the row`);
       if (e.navsAfterSecond !== 1) found.push(`${how}: the second press went ${e.navsAfterSecond} times, not once`);
     }
     if (early.paidBefore !== early.saveGold) found.push(`${how}: pressing mid-show changed the gold`);
@@ -3281,7 +3336,7 @@ async function resultsFlow(page, found) {
     if (s.heardAfterSecond - s.heardBeforeSecond > 1) found.push(`the second press played ${s.heardAfterSecond - s.heardBeforeSecond} sounds, expected one at most`);
     if (skip.elapsed - s.first > 1500) found.push(`the skips took ${Math.round(skip.elapsed - s.first)} ms to finish the show`);
   }
-  if (skip.chips !== skip.beats.length) found.push(`after the skips the row shows ${skip.chips} of ${skip.beats.length} beats`);
+  if (skip.chips !== skip.chipsWanted) found.push(`after the skips the row shows ${skip.chips} of ${skip.chipsWanted} prizes`);
   if (skip.paidBefore !== skip.saveGold) found.push('skipping changed the gold');
   if (skip.navs !== 0) found.push('a skip tap also pressed a button');
 
@@ -3698,9 +3753,603 @@ async function resultsWalk(page, won) {
   if (won && levels.length < 2) throw new Error(`the win gained ${levels.length} fighter levels, not two`);
   const unlocks = await page.evaluate(() => window.__bf.game.screens.top.beats.filter((beat) => beat.type === 'unlock').length);
   if (won && unlocks < 1) throw new Error('the win unlocked nothing');
-  await page.waitForFunction(() => [...document.querySelectorAll('.bf-show-chips')].some((row) => row.dataset.done !== undefined), null, { timeout: 40000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.bf-rs-chips')].some((row) => row.dataset.done !== undefined), null, { timeout: 40000 });
   await page.waitForTimeout(3000);
   return page.evaluate(() => window.__filmMarks);
+}
+
+// ---- The level-clear show, frame by frame ----
+//
+// The four cases of the show are real fights ended by the game's own ending,
+// then the results stepped one frame at a time with the game's loop stopped,
+// so every frame is the same whoever runs it and however busy the machine
+// is. Each frame records every piece of the results screen (its box, how
+// solid it is, whether it or a box around it is moving), the fighter's move
+// and where its joints are drawn. `showMotionFaults` reads the record:
+//   - nothing arrives in one frame: an entrance takes at least 8 frames and
+//     swells to 1.05 to 1.15 times its size before it settles;
+//   - nothing that has settled jumps: a piece at rest never moves or resizes
+//     by more than 1 px in a frame unless it moves itself;
+//   - nothing vanishes: a piece leaves by travelling for at least 10 frames;
+//   - two things never start within 3 frames of each other;
+//   - a beat on stage never covers the title, the purse, a chip or a button;
+//   - the fighter answers every beat within 6 frames, moves in more than one
+//     way, and never snaps between poses: no joint moves more than 3.5% of
+//     the window's height in one frame and then stops dead or turns back,
+//     its step changing by more than 3.5% of the height in a frame (a
+//     blended move carries on, each step most of the one before);
+//   - each beat holds no longer than the design gives it, and the whole show
+//     ends inside its budget;
+//   - beat headlines and numbers are large enough at this size, and the end
+//     is at most six chips that can be read.
+
+/** What each case is: the save it starts from, the level, and how the fight ends. */
+function showCases() {
+  return {
+  // A first clear of level 1 on a new save, as the owner played it: a fighter
+  // level, every star, a new best time and four trophies.
+  first: { level: 1, characterId: 'volt', weaponId: 'rustyPistol', won: true, kos: 20, mobKos: 0, budget: 7, setup: () => {} },
+  // Level 1 again with the smallest fighter, every star and a faster time already held: gold and fighter points, nothing new.
+  plain: { level: 1, characterId: 'shade', weaponId: 'rustyPistol', won: true, kos: 0, mobKos: 0, budget: 12, setup: (save) => {
+    save.levelsBeaten = 1;
+    save.purchasedCharacters.push('shade');
+    save.medals['1'] = { clear: true, noKo: true, fast: true, bestFrames: 60 };
+  } },
+  // The first clear of level 3 (it opens Rumble Road), three fighter levels in one fight.
+  big: { level: 3, characterId: 'kaze', weaponId: 'rustyPistol', won: true, kos: 70, mobKos: 30, budget: 12, setup: (save) => {
+    save.levelsBeaten = 2;
+    save.mastery.kaze = 59;
+    save.medals['1'] = { clear: true, noKo: true, fast: true, bestFrames: 1800 };
+    save.medals['2'] = { clear: true, noKo: false, fast: false, bestFrames: 0 };
+  } },
+  // Level 1 lost: the last life falls off the stage.
+  loss: { level: 1, characterId: 'volt', weaponId: 'rustyPistol', won: false, budget: 12, setup: () => {} },
+  };
+}
+
+/** The beat area's headline and number floors (px): 28 and 34 at 667x375, 44 and 56 at 1180x660, 64 and 80 at 1920x1080. */
+function beatFloors(size) {
+  const h = Math.min(size.height, size.width * (1080 / 1920));
+  const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+  if (h <= 660) return { title: lerp(28, 44, (h - 375) / 285), number: lerp(34, 56, (h - 375) / 285) };
+  return { title: lerp(44, 64, (h - 660) / 420), number: lerp(56, 80, (h - 660) / 420) };
+}
+
+/** Puts the case's save in place and starts its real fight, the loop still running until the fight is live. */
+async function startShowCase(page, kase, calm = false) {
+  const spec = showCases()[kase];
+  await page.evaluate(async ({ spec, calm, setupText }) => {
+    const g = window.__bf.game;
+    const { freshSave } = await import('/bigfight/src/core/save.ts');
+    const save = freshSave();
+    save.settings.controlsSeen = true;
+    save.settings.reducedMotion = calm;
+    // eslint-disable-next-line no-new-func
+    new Function('save', `(${setupText})(save)`)(save);
+    Object.assign(g.save, save);
+    window.__bf.flow.startLevel(g, spec.level, spec.characterId, spec.weaponId);
+  }, { spec: { ...spec, setup: undefined }, calm, setupText: spec.setup.toString() });
+  await page.waitForFunction(() => {
+    const top = window.__bf.game.screens.top;
+    return top instanceof window.__bf.GameplayScreen && top.players?.[0]?.alive;
+  }, null, { timeout: 20000 });
+  await page.waitForTimeout(3200);
+  await page.evaluate(() => {
+    const g = window.__bf.game;
+    g.stop();
+    window.__showStep = () => {
+      g.input.update();
+      g.screens.update(1 / 60);
+      g.audio.syncSettings();
+      g.screens.render(0);
+      g.renderer.render(1 / 60);
+    };
+  });
+}
+
+/** Ends the fight the game's own way: the level cleared, or the last life dropped off the stage. */
+async function endShowCase(page, kase) {
+  const spec = showCases()[kase];
+  await page.evaluate(({ spec }) => {
+    const g = window.__bf.game;
+    const top = g.screens.top;
+    if (spec.won) {
+      top.matchState.slots[0].mobKos = spec.mobKos;
+      top.matchState.slots[0].kos = spec.kos;
+      top.beginLevelCleared(g);
+      window.__showPush = () => {};
+    } else {
+      // One life left, and it falls; the drop is pushed again on every frame until the fight is over.
+      top.players[0].stocks = 1;
+      window.__showPush = () => {
+        const now = g.screens.top;
+        const player = now?.players?.[0];
+        const blast = now?.stage?.def?.blast;
+        if (player?.alive && blast) {
+          player.body.pos.y = blast.bottom - 6;
+          player.body.vel.y = -20;
+        }
+      };
+    }
+  }, { spec: { ...spec, setup: undefined } });
+}
+
+/** Installs the per-frame sampler of the results screen. */
+async function installShowSampler(page) {
+  await page.evaluate(() => {
+    let next = 1;
+    let lastJoints = null;
+    let lastSteps = null;
+    const id = (node) => (node.__rid ??= next++);
+    const tracked = '.bf-rs-head > *, .bf-results-purse, .bf-rs-chip, [data-piece]:not(.bf-rs-beat), .bf-results-actions button, .bf-results-skip';
+    window.__showSample = () => {
+      const g = window.__bf.game;
+      const top = g.screens.top;
+      const root = document.querySelector('#ui .bf-rs');
+      if (top?.constructor?.name !== 'ResultsScreen' || !root) return { results: false };
+      const moving = new Map();
+      const isMoving = (node) => {
+        if (moving.has(node)) return moving.get(node);
+        let result = false;
+        if (node !== root && node.parentElement) {
+          const style = node.style;
+          result = Boolean(style.transform || (style.opacity && style.opacity !== '1'))
+            || node.getAnimations().some((animation) => animation.playState === 'running')
+            || isMoving(node.parentElement);
+        }
+        moving.set(node, result);
+        return result;
+      };
+      const opacityOf = (node) => {
+        let opacity = 1;
+        for (let at = node; at && at !== document.body; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
+        return opacity;
+      };
+      const items = [];
+      const nodes = [...root.querySelectorAll(tracked)];
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        const opacity = opacityOf(node);
+        const shown = rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && opacity >= 0.05 && !node.closest('.bf-rs-chip-waiting');
+        let up = 0;
+        for (let at = node.parentElement; at && at !== root; at = at.parentElement) {
+          if (at.__rid && nodes.includes(at)) { up = at.__rid; break; }
+        }
+        const name = node.dataset.piece ?? node.dataset.chip ?? (node.matches('button') ? node.textContent.trim() : node.className.split(' ').find((part) => part.startsWith('bf-')) ?? node.tagName);
+        items.push({
+          id: id(node), up, name, shown,
+          r: [rect.left, rect.top, rect.width, rect.height].map((n) => Math.round(n * 10) / 10),
+          o: Math.round(opacity * 100) / 100,
+          m: isMoving(node),
+          l: Boolean(node.closest('[data-leaves]')),
+          kind: node.matches('.bf-rs-chip') ? 'chip' : node.matches('button') ? 'button' : node.closest('.bf-rs-beat') ? 'beat' : node.closest('.bf-rs-head') ? 'head' : node.matches('.bf-results-purse') ? 'purse' : 'other',
+        });
+      }
+      const on = top.on;
+      // Sizes of the beat on stage, read only once it stands whole.
+      let sizes = null;
+      if (on && !on.leaving && !isMoving(on.box)) {
+        const px = (selector) => [...on.box.querySelectorAll(selector)].filter((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden').map((node) => parseFloat(getComputedStyle(node).fontSize));
+        sizes = { beat: on.box.dataset.beat, title: px('.bf-rs-title'), number: px('.bf-rs-num') };
+      }
+      // The fighter: their move, and where their joints are drawn (window px).
+      const stage = top.stage;
+      const fighter = stage?.fighters?.[0];
+      const act = fighter?.act ? { kind: fighter.act.kind, age: Math.round(fighter.act.age * 1000) / 1000 } : null;
+      let jump = 0;
+      let jumped = '';
+      if (fighter && stage.width > 1) {
+        const host = stage.host.getBoundingClientRect();
+        const joints = [];
+        stage.scene.updateMatrixWorld(true);
+        const drawn = (node) => {
+          for (let at = node; at; at = at.parent) if (!at.visible) return false;
+          return true;
+        };
+        // The rig's joints are groups, its parts meshes: where each drawn one
+        // is, named by its path from the stage's holder, so the same joint of
+        // a fighter rebuilt in another look is compared with itself.
+        const walk = (node, path) => {
+          const seen = new Map();
+          for (const child of node.children) {
+            const name = child.name || child.type;
+            const nth = seen.get(name) ?? 0;
+            seen.set(name, nth + 1);
+            const key = `${path}/${name}${nth ? `:${nth}` : ''}`;
+            if ((child.isGroup || child.isMesh) && !child.isSkinnedMesh && drawn(child)) {
+              const world = child.getWorldPosition(child.position.clone());
+              const point = stage.project(world.x, world.y, world.z);
+              if (point) joints.push([host.left + point.x, host.top + point.y, key]);
+            }
+            walk(child, key);
+          }
+        };
+        walk(fighter.holder, '');
+        // A snap is a big step that goes nowhere after it: a joint that moves
+        // far in one frame and on the next stops dead or turns back at once (a
+        // pose put down whole, a turn applied raw). A blended move carries on
+        // in the same direction, each step most of the one before, and one
+        // that turns round slows first.
+        const steps = new Map();
+        if (lastJoints) {
+          const before = new Map(lastJoints.map((joint) => [joint[2], joint]));
+          for (const joint of joints) {
+            const was = before.get(joint[2]);
+            if (!was) continue;
+            const step = [joint[0] - was[0], joint[1] - was[1]];
+            steps.set(joint[2], step);
+            const last = lastSteps?.get(joint[2]);
+            if (!last) continue;
+            const size = Math.hypot(last[0], last[1]);
+            if (size < 1) continue;
+            const onward = (step[0] * last[0] + step[1] * last[1]) / size;
+            const change = Math.hypot(step[0] - last[0], step[1] - last[1]);
+            if (onward < 0.4 * size && change > 0.035 * innerHeight && size > jump) {
+              jump = size;
+              jumped = `${joint[2].split('/').slice(-2).join('/')} (${last.map(Math.round).join(',')} then ${step.map(Math.round).join(',')} px)`;
+            }
+          }
+        }
+        lastJoints = joints;
+        lastSteps = steps;
+      }
+      const row = root.querySelector('.bf-rs-chips');
+      const spot = root.querySelector('.bf-rs-spot')?.getBoundingClientRect();
+      return {
+        results: true,
+        spot: spot ? [spot.left, spot.top, spot.width, spot.height].map(Math.round) : null,
+        items,
+        beat: on ? { name: on.box.dataset.beat, leaving: on.leaving } : null,
+        sizes,
+        act,
+        pose: fighter?.pose ?? null,
+        jump: Math.round((jump / innerHeight) * 10000) / 10000,
+        jumped,
+        done: row?.dataset.done !== undefined,
+        flying: top.flying,
+      };
+    };
+  });
+}
+
+/**
+ * Plays a case from the fight's end to the buttons, one frame at a time.
+ * `shoot(frame)` is called after each frame is drawn (the films take their
+ * pictures there). Returns the results' frames and the frame they opened on.
+ */
+async function stepShowCase(page, kase, { calm = false, shoot = null, lead = 0, tail = 60 } = {}) {
+  await startShowCase(page, kase, calm);
+  await installShowSampler(page);
+  for (let f = 0; f < lead; f += 1) {
+    await page.evaluate(() => window.__showStep());
+    if (shoot) await shoot(f);
+  }
+  await endShowCase(page, kase);
+  const frames = [];
+  let doneAt = -1;
+  for (let f = lead; f < lead + 60 * 40; f += 1) {
+    const sample = await page.evaluate(() => {
+      window.__showPush();
+      window.__showStep();
+      return window.__showSample();
+    });
+    if (shoot) await shoot(f);
+    if (!sample.results) continue;
+    frames.push(sample);
+    if (sample.done && sample.flying === 0 && doneAt < 0) doneAt = frames.length - 1;
+    if (doneAt >= 0 && frames.length - 1 - doneAt >= tail) break;
+  }
+  const summary = await page.evaluate(() => {
+    const top = window.__bf.game.screens.top;
+    return { won: top.options?.header?.won, payouts: top.options?.payouts?.map((p) => p.kind), steps: top.steps?.map((step) => (step.kind === 'tip' ? 'tip' : step.beats.map((beat) => beat.type).join('+'))) };
+  });
+  return { frames, doneAt, summary };
+}
+
+/** Every rule of movement, read from one case's frames. */
+function showMotionFaults(frames, { size, calm, budget, doneAt }) {
+  const out = [];
+  if (frames.length === 0) return ['the results never opened'];
+  const byId = new Map();
+  frames.forEach((frame, f) => {
+    for (const item of frame.items) {
+      if (!byId.has(item.id)) byId.set(item.id, { name: item.name, up: item.up, kind: item.kind, at: new Array(frames.length).fill(null) });
+      byId.get(item.id).at[f] = item;
+    }
+  });
+  const shownAt = (track, f) => Boolean(track.at[f]?.shown);
+  const same = (a, b, room) => a.r.every((n, i) => Math.abs(n - b.r[i]) <= room);
+  const firstShown = (track) => track.at.findIndex((item) => item?.shown);
+  const starts = [];
+  for (const [rid, track] of byId) {
+    const fs = firstShown(track);
+    if (fs < 0) continue;
+    // Entrances. A piece shown on the first frame was there behind the wipe; a
+    // piece shown in the same frame as the piece around it arrives with it.
+    const parent = track.up ? byId.get(track.up) : null;
+    const withParent = parent && firstShown(parent) === fs;
+    if (fs > 0 && !withParent) {
+      starts.push({ f: fs, what: `${track.name} arrives` });
+      if (!calm) {
+        let settled = -1;
+        for (let f = fs; f < frames.length; f += 1) {
+          const item = track.at[f];
+          if (!item?.shown || item.l) break;
+          if (!item.m) { settled = f; break; }
+        }
+        if (settled < 0) {
+          if (!track.at.slice(fs).some((item) => item?.l)) out.push(`${track.name} arrives at frame ${fs} and never settles`);
+        } else {
+          const final = track.at[settled].r;
+          let peak = 0;
+          for (let f = fs; f <= settled; f += 1) {
+            const r = track.at[f].r;
+            peak = Math.max(peak, r[2] / Math.max(1, final[2]), r[3] / Math.max(1, final[3]));
+          }
+          if (settled - fs < 8) out.push(`${track.name} arrives in ${settled - fs} frames (frame ${fs}), under 8`);
+          if (peak < 1.05 || peak > 1.15) out.push(`${track.name} swells to ${peak.toFixed(3)} of its size as it arrives (frame ${fs}), not 1.05 to 1.15`);
+        }
+      }
+    }
+    // Leaving, jumping and vanishing.
+    let leaveAt = -1;
+    for (let f = 1; f < frames.length; f += 1) {
+      const now = track.at[f];
+      const was = track.at[f - 1];
+      if (now?.l && leaveAt < 0 && was?.shown && !was.l) {
+        leaveAt = f;
+        if (!(parent && parent.at[f]?.l && !parent.at[f - 1]?.l)) starts.push({ f, what: `${track.name} leaves` });
+      }
+      if (was?.shown && was.o >= 0.5 && !now?.shown) {
+        if (leaveAt < 0) out.push(`${track.name} vanishes in one frame at frame ${f}`);
+        else if (f - leaveAt < 10) out.push(`${track.name} leaves in ${f - leaveAt} frames (frame ${leaveAt}), under 10`);
+      }
+      if (f >= 2) {
+        const before = track.at[f - 2];
+        const rest = was?.shown && before?.shown && !was.m && !before.m && !was.l && same(was, before, 0.5);
+        if (rest && now?.shown && !now.m && !now.l && !same(now, was, 1)) {
+          out.push(`${track.name} jumps at frame ${f}: ${was.r.join(',')} to ${now.r.join(',')}`);
+        }
+      }
+      if (calm && was?.shown && now?.shown && was.m && now.m) {
+        const dx = Math.abs(now.r[0] + now.r[2] / 2 - (was.r[0] + was.r[2] / 2));
+        const dy = Math.abs(now.r[1] + now.r[3] / 2 - (was.r[1] + was.r[3] / 2));
+        if (dx > 1 || dy > 1) out.push(`with calm motion ${track.name} travels at frame ${f}`);
+      }
+    }
+  }
+  if (!calm) {
+    starts.sort((a, b) => a.f - b.f);
+    for (let i = 1; i < starts.length; i += 1) {
+      if (starts[i].f - starts[i - 1].f < 3) out.push(`two things start ${starts[i].f - starts[i - 1].f} frames apart at frame ${starts[i].f}: ${starts[i - 1].what}, ${starts[i].what}`);
+    }
+  }
+  // A beat on stage never covers the head, the purse, a chip or a button.
+  const overlap = (a, b) => Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]) > 2 && Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]) > 2;
+  const covered = new Set();
+  frames.forEach((frame, f) => {
+    const beat = frame.items.filter((item) => item.kind === 'beat' && item.shown && !item.l && !item.up);
+    const others = frame.items.filter((item) => item.shown && ['head', 'purse', 'chip', 'button'].includes(item.kind));
+    for (const a of beat) for (const b of others) {
+      const key = `${a.name}/${b.name}`;
+      if (!covered.has(key) && overlap(a.r, b.r)) {
+        covered.add(key);
+        out.push(`the ${a.name} beat covers ${b.name} at frame ${f}: ${a.r.map(Math.round).join(',')} over ${b.r.map(Math.round).join(',')} (the beat area ${frame.spot?.join(',')})`);
+      }
+    }
+  });
+  // The fighter answers every beat within 6 frames and never snaps between poses.
+  const arrivals = [];
+  frames.forEach((frame, f) => {
+    if (frame.beat && !frame.beat.leaving && frames[f - 1]?.beat?.name !== frame.beat.name) arrivals.push({ f, name: frame.beat.name });
+  });
+  const actStarts = [];
+  frames.forEach((frame, f) => {
+    const was = frames[f - 1]?.act;
+    if (frame.act && (!was || frame.act.kind !== was.kind || frame.act.age < was.age)) actStarts.push(f);
+  });
+  if (!calm) {
+    for (const arrival of arrivals) {
+      if (!actStarts.some((f) => f >= arrival.f && f - arrival.f <= 6)) out.push(`the fighter does not answer the ${arrival.name} beat within 6 frames (frame ${arrival.f})`);
+    }
+    const kinds = new Set(frames.map((frame) => frame.act?.kind).filter(Boolean));
+    if (arrivals.length >= 2 && kinds.size < 2) out.push(`the fighter moves only one way through the show: ${[...kinds].join(', ') || 'nothing'}`);
+    const snap = frames.slice(1).reduce((best, frame, f) => (frame.jump > best.jump ? { jump: frame.jump, f: f + 1, what: frame.jumped, act: frame.act ? `${frame.act.kind} at ${frame.act.age} s` : frame.pose } : best), { jump: 0 });
+    if (snap.jump > 0.035) out.push(`the fighter snaps: ${snap.what} moves ${(snap.jump * 100).toFixed(1)}% of the window's height in one frame, then stops or turns back at once (frame ${snap.f}, ${snap.act})`);
+  }
+  // Each beat holds no longer than the design gives it; the show ends in its budget.
+  const most = { loot: 1.6, xp: 2.2, mastery: 2.2, stars: 1.0, record: 0.8, trophy: 1.5, unlock: 2.0 };
+  for (const arrival of arrivals) {
+    const left = frames.findIndex((frame, f) => f > arrival.f && (!frame.beat || frame.beat.leaving || frame.beat.name !== arrival.name));
+    const hold = ((left < 0 ? frames.length : left) - arrival.f) / 60;
+    if (most[arrival.name] && hold > most[arrival.name] + 1 / 60) out.push(`the ${arrival.name} beat holds ${hold.toFixed(2)} s, over ${most[arrival.name]} s`);
+  }
+  if (doneAt < 0) out.push('the show never ended');
+  else if (doneAt / 60 > budget) out.push(`the show takes ${(doneAt / 60).toFixed(2)} s, over its ${budget} s`);
+  // Headlines and numbers large enough, on every beat at rest.
+  const floors = beatFloors(size);
+  const smallest = new Map();
+  for (const frame of frames) {
+    if (!frame.sizes) continue;
+    const seen = smallest.get(frame.sizes.beat) ?? { title: Infinity, number: Infinity };
+    seen.title = Math.min(seen.title, ...frame.sizes.title);
+    seen.number = Math.min(seen.number, ...frame.sizes.number);
+    smallest.set(frame.sizes.beat, seen);
+  }
+  for (const [beat, seen] of smallest) {
+    if (seen.title < floors.title - 0.5) out.push(`the ${beat} beat's headline is ${seen.title.toFixed(1)}px, under ${floors.title.toFixed(1)}px`);
+    if (seen.number !== Infinity && seen.number < floors.number - 0.5) out.push(`the ${beat} beat's number is ${seen.number.toFixed(1)}px, under ${floors.number.toFixed(1)}px`);
+  }
+  if (!calm && arrivals.length > 0 && smallest.size === 0) out.push('no beat stood whole long enough to be read');
+  return { faults: out, arrivals, starts: starts.length, doneAt };
+}
+
+/** The end of the show, at rest: at most six chips that can be read, nothing overlapping, the fighter whole and large. */
+async function showEndChecks(page, size) {
+  const read = await page.evaluate(({ phone }) => {
+    const out = [];
+    const root = document.querySelector('#ui .bf-rs');
+    if (!root) return { faults: ['no results screen'] };
+    const shown = (node) => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && Number(getComputedStyle(node).opacity) > 0.05;
+    const chips = [...root.querySelectorAll('.bf-rs-chips > .bf-rs-chip')].filter(shown);
+    const rows = new Set(chips.map((chip) => {
+      const box = chip.getBoundingClientRect();
+      return Math.round((box.top + box.height / 2) / 8);
+    }));
+    if (chips.length > 6) out.push(`the end shows ${chips.length} chips, over six`);
+    if (rows.size > 1) out.push(`the chips stand on ${rows.size} lines`);
+    const waiting = root.querySelectorAll('.bf-rs-chip-waiting').length;
+    if (waiting) out.push(`${waiting} chips never filled`);
+    const floorIcon = phone ? 20 : 32;
+    const floorNumber = phone ? 14 : 22;
+    const sizes = [];
+    for (const chip of chips) {
+      const iconNode = chip.querySelector('.bf-rs-chip-icon, .bf-rs-chip-face, .bf-rs-chip-star, .bf-show-chip-thumb, .bf-show-chip-icon, img, svg');
+      const icon = iconNode ? iconNode.getBoundingClientRect().height : 0;
+      const value = chip.querySelector('.bf-rs-chip-value');
+      const number = value ? parseFloat(getComputedStyle(value).fontSize) : parseFloat(getComputedStyle(chip).fontSize);
+      sizes.push({ chip: chip.dataset.chip, icon: Math.round(icon), number: Math.round(number) });
+      if (icon < floorIcon - 0.5) out.push(`the ${chip.dataset.chip} chip's picture is ${icon.toFixed(0)}px, under ${floorIcon}px`);
+      if (number < floorNumber - 0.5) out.push(`the ${chip.dataset.chip} chip's number is ${number.toFixed(0)}px, under ${floorNumber}px`);
+      const box = chip.getBoundingClientRect();
+      if (box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1) out.push(`the ${chip.dataset.chip} chip is off the screen`);
+    }
+    const beats = [...root.querySelectorAll('.bf-rs-beat:not(.bf-rs-beat-tip)')].filter((node) => [...node.querySelectorAll('[data-piece]')].some(shown));
+    if (beats.length) out.push(`the end still shows ${beats.length} beat${beats.length === 1 ? '' : 's'}`);
+    const pieces = [
+      ...[...root.querySelectorAll('.bf-rs-head > *')].filter(shown).map((node) => [node.className.split(' ')[0], node]),
+      ...[...root.querySelectorAll('.bf-results-purse')].filter(shown).map((node) => ['purse', node]),
+      ...chips.map((node) => [`chip ${node.dataset.chip}`, node]),
+      ...[...root.querySelectorAll('.bf-results-actions button')].filter(shown).map((node) => [node.textContent.trim(), node]),
+      ...[...root.querySelectorAll('.bf-results-tip')].filter(shown).map((node) => ['tip', node]),
+    ];
+    for (let i = 0; i < pieces.length; i += 1) {
+      for (let j = i + 1; j < pieces.length; j += 1) {
+        const a = pieces[i][1].getBoundingClientRect();
+        const b = pieces[j][1].getBoundingClientRect();
+        const wide = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (wide > 2 && high > 2) out.push(`at the end ${pieces[i][0]} overlaps ${pieces[j][0]} by ${wide.toFixed(0)}x${high.toFixed(0)}px`);
+      }
+    }
+    if (!root.querySelector('.bf-results-actions button')) out.push('the end has no buttons');
+    return { faults: out, sizes };
+  }, { phone: size.phone });
+  return read;
+}
+
+/** The fighter on the results: whole, uncut by any edge, and large (55% of the height, 45% on a phone). */
+async function showStandChecks(page, size) {
+  const found = await stageChecks(page, size, 'results');
+  const height = await page.evaluate(() => {
+    const stage = window.__bf.game.screens.top?.stage;
+    const canvas = stage?.host?.querySelector('canvas.bf-stage-canvas');
+    if (!canvas) return null;
+    const fighter = stage.fighters[0];
+    const plinth = fighter.plinth;
+    if (plinth) plinth.visible = false;
+    stage.moved = true;
+    stage.render();
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext('2d');
+    context.drawImage(canvas, 0, 0);
+    const { data, width, height: rows } = context.getImageData(0, 0, copy.width, copy.height);
+    let top = -1;
+    let bottom = -1;
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < width; x += 2) {
+        if (data[(y * width + x) * 4 + 3] > 40) {
+          if (top < 0) top = y;
+          bottom = y;
+          break;
+        }
+      }
+    }
+    if (plinth) plinth.visible = true;
+    stage.moved = true;
+    stage.render();
+    const rect = canvas.getBoundingClientRect();
+    const sy = rect.height / rows;
+    if (top < 0) return 0;
+    return (Math.min(innerHeight, rect.top + bottom * sy) - Math.max(0, rect.top + top * sy)) / innerHeight;
+  });
+  const floor = size.phone ? 0.45 : 0.55;
+  if (height === null) found.push('no fighter drawn on the results');
+  else if (height < floor) found.push(`the fighter stands ${Math.round(height * 100)}% of the height, under ${Math.round(floor * 100)}%`);
+  return { faults: found, height };
+}
+
+/** The four cases, and his case with calm motion, each played through frame by frame and read. */
+async function showMotionFlow(page, found, size) {
+  const evidence = {};
+  const cases = [...Object.keys(showCases()).map((kase) => [kase, false]), ['first', true]];
+  for (const [kase, calm] of cases) {
+    const name = calm ? `${kase}-calm` : kase;
+    const { frames, doneAt, summary } = await stepShowCase(page, kase, { calm });
+    const spec = showCases()[kase];
+    if (summary.won !== spec.won) found.push(`${name}: the fight ended in a ${summary.won ? 'win' : 'loss'}`);
+    const read = showMotionFaults(frames, { size, calm, budget: spec.budget, doneAt });
+    for (const fault of read.faults ?? read) found.push(`${name}: ${fault}`);
+    const end = await showEndChecks(page, size);
+    for (const fault of end.faults) found.push(`${name} end: ${fault}`);
+    const stand = await showStandChecks(page, size);
+    for (const fault of stand.faults) found.push(`${name} stand: ${fault}`);
+    evidence[name] = {
+      steps: summary.steps,
+      seconds: doneAt >= 0 ? +(doneAt / 60).toFixed(2) : null,
+      arrivals: read.arrivals?.map((arrival) => `${arrival.name}@${arrival.f}`),
+      starts: read.starts,
+      snap: +Math.max(...frames.slice(1).map((frame) => frame.jump)).toFixed(4),
+      fighter: stand.height === null ? null : +stand.height.toFixed(3),
+      chips: end.sizes,
+    };
+    // Each case starts from its own page, so nothing of one case is left in the next.
+    page.reloadExpected = true;
+    await page.reload();
+    page.reloadExpected = false;
+    await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
+    await page.evaluate(() => (window.__menuShotsPage = true));
+  }
+  return evidence;
+}
+
+/**
+ * A film of one case of the show at 60 frames a second, taken one stepped
+ * frame at a time: half a second of the fight, its end, and the results to
+ * a second and a half after the last chip settles. Writes
+ * <out>/film-<size>-show-<case>.mp4 and, beside it, -marks.json with the
+ * second the results open.
+ */
+async function recordShowFilm(size, kase) {
+  const { context, page } = await openPage(size, 'fresh');
+  const tag = `film-${size.name}-show-${kase}`;
+  const frames = join(out, `${tag}-frames`);
+  rmSync(frames, { recursive: true, force: true });
+  mkdirSync(frames, { recursive: true });
+  const shoot = (f) => page.screenshot({ path: join(frames, `${String(f).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 90 });
+  const lead = 30;
+  const { frames: shown, doneAt, summary } = await stepShowCase(page, kase, { shoot, lead, tail: 90 });
+  await context.close();
+  const mp4 = join(out, `${tag}.mp4`);
+  const run = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', '60', '-i', join(frames, '%05d.jpg'), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos:in_range=pc:out_range=tv,format=yuv420p', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
+  if (run.status !== 0) throw new Error('ffmpeg failed');
+  // The results open on the first frame after the fight's own ending finishes.
+  const marks = { end: lead / 60, results: null, done: null, steps: summary.steps };
+  const opened = await countFrames(frames) - shown.length;
+  marks.results = +(opened / 60).toFixed(3);
+  if (doneAt >= 0) marks.done = +((opened + doneAt) / 60).toFixed(3);
+  // When each beat comes on stage, for pictures of one beat handing to the next.
+  marks.beats = shown.flatMap((frame, f) => (frame.beat && !frame.beat.leaving && shown[f - 1]?.beat?.name !== frame.beat.name ? [{ name: frame.beat.name, at: +((opened + f) / 60).toFixed(3), frame: opened + f }] : []));
+  writeFileSync(mp4.replace(/\.mp4$/, '-marks.json'), `${JSON.stringify(marks)}\n`);
+  console.log(`film ${mp4} marks ${JSON.stringify(marks)}`);
+}
+
+async function countFrames(dir) {
+  const { readdirSync } = await import('node:fs');
+  return readdirSync(dir).filter((name) => name.endsWith('.jpg')).length;
 }
 
 async function recordFilm(size) {
