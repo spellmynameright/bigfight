@@ -90,7 +90,7 @@ async function versusPass() {
   assert((await host.page.locator('body').innerText()).includes('BACK TO SAME ROOM'), 'host results missing rematch');
   assert((await guest.page.locator('body').innerText()).includes('BACK TO SAME ROOM'), 'guest results missing rematch');
 
-  await host.page.getByText('BACK TO SAME ROOM', { exact: true }).click();
+  await pressMoving(buttonText(host.page, 'BACK TO SAME ROOM'));
   await Promise.all([waitForTop(host.page, 'OnlineLobbyScreen'), waitForTop(guest.page, 'OnlineLobbyScreen')]);
   const rematchText = await guest.page.locator('body').innerText();
   assert(rematchText.includes('BATTLE LOBBY'), 'guest did not follow host to same room');
