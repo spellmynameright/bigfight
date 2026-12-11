@@ -2,7 +2,6 @@ import { events } from '../core/events';
 import type { Game } from '../Game';
 import { el, uiRoot } from '../ui/dom';
 import { calmMotion, menuButton, topBar } from '../ui/menuKit';
-import { pageHeading, pagePanel } from '../ui/pageCards';
 import '../ui/pages.css';
 import { ControlsScreen } from './ControlsScreen';
 import type { Screen } from './Screen';
@@ -22,11 +21,11 @@ export class PauseOverlay implements Screen {
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
     document.documentElement.classList.toggle('bf-calm', calmMotion(game));
+    // No sheet: the fight stays in sight behind a light shade.
     const root = this.root = uiRoot('bf-menu bf-pages bf-pause');
-    const panel = pagePanel(root, 'bf-pause-panel');
     const resume = () => game.screens.pop();
-    topBar(panel, { title: 'PAUSED' });
-    const body = el('div', 'bf-pause-body', panel);
+    topBar(root, { title: 'PAUSED' });
+    const body = el('div', 'bf-pause-body', root);
     const main = el('div', 'bf-pause-main', body);
     const resumeButton = menuButton('RESUME', resume, { tone: 'go', size: 'lg', parent: main });
     resumeButton.dataset.back = '';
@@ -40,7 +39,7 @@ export class PauseOverlay implements Screen {
     }
     menuButton('QUIT FIGHT', this.callbacks.onQuit, { tone: 'hot', size: 'lg', parent: main });
     const side = el('section', 'bf-pause-sound', body);
-    pageHeading(side, 'Sound');
+    el('h2', 'bf-setup-heading', side).textContent = 'Sound';
     const change = () => {
       game.audio.syncSettings();
       game.persist();

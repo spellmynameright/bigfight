@@ -10,11 +10,15 @@ import { unlockedCharacters } from '../progression';
 import { el } from '../ui/dom';
 import { HUB_MODES } from '../ui/hubModes';
 import { icon } from '../ui/icons';
-import { formatClock, menuButton, menuRoot, topBar } from '../ui/menuKit';
-import { launchMetres, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
-import { pageBadge, pageHeading, pageImage, pagePanel, pageText } from '../ui/pageCards';
-import type { HubSceneId } from '../ui/hubScenes';
-import { bossShot, characterPortrait, enemyShot, fighterShot, hubScene, photoInto } from '../ui/portraits';
+import { calmMotion, formatClock, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { MenuStage } from '../ui/menuStage';
+import { launchMetres, ROAD_PLACES, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
+import { pictureSvg, WILD_PICTURES } from '../ui/pagePictures';
+import {
+  bossFootprint, changeWorld, fighterFootprint, heartRow, pictureCard, sceneBadge, standing, warmPictures, worldUrls,
+} from '../ui/pageScene';
+import { bossShot, characterPortrait, enemyShot, fighterShot, photoInto } from '../ui/portraits';
+import type { PlateTheme } from '../stages/plates';
 import type { Screen } from './Screen';
 import '../ui/pages.css';
 
@@ -35,11 +39,25 @@ const ROAD_STOPS = {
   boss: 'Final Fight',
 } as const;
 
+const SKILLS = [
+  { value: 2, label: 'Easy', stars: 1 },
+  { value: 4, label: 'Medium', stars: 2 },
+  { value: 7, label: 'Hard', stars: 3 },
+] as const;
+
+/** Each mode's own world, behind its page. Quick Battle and Endless show the picked stage. */
+const WORLDS: Record<OfflineMode, PlateTheme> = {
+  quick: 'rooftop', endless: 'rooftop', road: 'peak', bossRush: 'volcano', launch: 'launch', wild: 'ghostship',
+};
+warmPictures([...new Set(Object.values(WORLDS))].flatMap(worldUrls));
+
 export const ROAD_DIFFICULTY: RoadRequest['difficulty'] = 'normal';
 
 export class ModeSetupScreen implements Screen {
   private root: HTMLElement | null = null;
+  private stage: MenuStage | null = null;
   private resizeWild: (() => void) | undefined;
+  private placeFlags: (() => void) | undefined;
 
   constructor(
     private readonly mode: OfflineMode,
@@ -52,137 +70,239 @@ export class ModeSetupScreen implements Screen {
     game.input.setGameplayControlsActive(false);
     const { mode, picks } = this;
     const { save } = game;
+    const calm = calmMotion(game);
     const art = HUB_MODES.find(({ id }) => id === mode)!;
     const root = this.root = menuRoot(game, `bf-pages bf-setup bf-setup-${mode}`, art.theme);
     root.dataset.setup = mode;
     root.style.setProperty('--page-accent', art.color);
+    if (mode === 'quick' || mode === 'endless') this.keepOpenStage(save);
+    changeWorld(root, mode === 'quick' || mode === 'endless' ? stageById(picks.stageId).theme : WORLDS[mode], true);
     topBar(root, { title: MODES[mode].name, onBack: this.onBack });
 
-    const body = el('div', 'bf-page-body bf-setup-body', root);
-    const board = pagePanel(body, 'bf-setup-board');
-    const side = pagePanel(body, 'bf-setup-side');
-    const footer = el('div', 'bf-page-actions', root);
+    const body = el('div', 'bf-setup-body', root);
+    const world = el('div', 'bf-setup-world', body);
+    world.dataset.scene = '';
+    const badges = el('div', 'bf-setup-badges', body);
+    el('p', 'bf-setup-line', badges).textContent = MODES[mode].description;
+    const footer = el('div', 'bf-page-actions bf-setup-actions', root);
+    const fighterId = picks.characterId ?? 'volt';
 
-    pageText(side, MODES[mode].description);
-    if (mode === 'quick' || mode === 'endless') this.stages(board, save);
     if (mode === 'quick') {
-      pageBadge(side, 'trophy', 'Best', winsInARow(save.records.quickBest));
-      this.options(side, 'Computer player', [{ value: 2, label: 'Easy' }, { value: 4, label: 'Medium' }, { value: 7, label: 'Hard' }], 'cpu');
-      this.options(side, 'Lives', Array.from({ length: MODE_TUNING.maxStocks }, (_, index) => ({ value: index + 1, label: String(index + 1) })), 'stocks');
+      sceneBadge(badges, 'trophy', 'Best', winsInARow(save.records.quickBest));
+      this.versus(world, game, fighterId);
+      const side = el('div', 'bf-setup-side', body);
+      this.skill(side);
+      this.lives(side);
+      this.stages(footer, save, root, calm);
     } else if (mode === 'endless') {
       const best = picks.characterId ? save.records.endless[picks.characterId] : Math.max(0, ...Object.values(save.records.endless));
-      pageBadge(side, 'trophy', 'Best wave', best ? String(best) : 'Play to set a best');
-      pageBadge(side, 'heart', 'Lives to start', String(MODE_TUNING.endless.startingStocks));
+      sceneBadge(badges, 'trophy', 'Best wave', best ? String(best) : 'None yet');
+      const lives = sceneBadge(badges, 'heart', 'Lives to start', String(MODE_TUNING.endless.startingStocks));
+      heartRow(lives, MODE_TUNING.endless.startingStocks);
+      this.horde(world, game, fighterId);
+      this.stages(footer, save, root, calm);
     } else if (mode === 'road') {
-      this.road(board, save);
       const best = picks.characterId ? save.records.road[picks.characterId] : Math.max(0, ...Object.values(save.records.road));
-      pageBadge(side, 'trophy', 'Best road score', best ? (best / 10).toFixed(1) : 'Play to set a best');
+      sceneBadge(badges, 'trophy', 'Best road score', best ? (best / 10).toFixed(1) : 'None yet');
+      this.road(world, save, fighterId);
     } else if (mode === 'bossRush') {
-      this.bosses(board, save);
-      pageBadge(side, 'clock', 'Best time', save.records.bossRushFrames
-        ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'Play to set a best');
-      pageBadge(side, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest));
+      sceneBadge(badges, 'clock', 'Best time', save.records.bossRushFrames
+        ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'None yet');
+      sceneBadge(badges, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest));
+      this.bosses(world, save, fighterId);
     } else if (mode === 'wild') {
-      this.wild(board, footer, save);
-      pageBadge(side, 'trophy', 'Fights won', `${save.wild.length} / ${wildChoices(save).length}`);
-    } else if (mode === 'launch') {
-      this.launch(board, side, save);
+      sceneBadge(badges, 'trophy', 'Fights won', `${save.wild.length} of ${wildChoices(save).length}`);
+      this.wild(world, footer, save);
+    } else {
+      this.launch(world, badges, save);
     }
     if (picks.characterId && (mode === 'road' || mode === 'endless')) {
       const fighter = unlockedCharacters(save).find(({ id }) => id === picks.characterId);
-      if (fighter) pageBadge(side, 'crown', fighter.name);
-    }
-
-    if (mode !== 'launch') {
-      const piece = art.art[0]!;
-      const photo = () => piece.kind === 'scene' ? hubScene(piece.id as HubSceneId)
-        : piece.kind === 'fighter' ? fighterShot(piece.id)
-        : piece.kind === 'boss' ? bossShot(bossById(piece.id).id) : enemyShot(piece.id);
-      pageImage(side, art.theme, photo).classList.add('bf-setup-mode-art');
+      if (fighter) sceneBadge(badges, 'crown', 'Fighter', fighter.name);
     }
 
     menuButton('PICK FIGHTER ▶', () => {
       events.emit('ui', { kind: 'confirm' });
       this.onNext();
-    }, { tone: 'go', size: 'lg', parent: footer });
+    }, { tone: 'go', size: 'lg', parent: footer, className: 'bf-setup-go' });
   }
 
-  private stages(board: HTMLElement, save: SaveData): void {
+  /** A stage that is not open yet is never the pick. */
+  private keepOpenStage(save: SaveData): void {
     const rows = stageChoices(save);
     if (!rows.some(({ stage, open }) => open && stage.id === this.picks.stageId)) {
       this.picks.stageId = rows.find(({ open }) => open)!.stage.id;
     }
-    pageHeading(board, 'Pick a stage');
-    const grid = el('div', 'bf-page-grid bf-stage-choices', board);
-    const buttons: HTMLButtonElement[] = [];
-    for (const { stage, open, hint } of rows) {
-      const node = el('button', 'bf-page-tile', grid);
-      node.type = 'button';
-      this.choice(node, stage.id, !open, this.picks.stageId, () => {
-        this.picks.stageId = stage.id;
-        this.markChoice(buttons, stage.id);
-      });
-      pageImage(node, stage.theme);
-      this.tileWords(node, stage.name, '', hint);
-      buttons.push(node);
+  }
+
+  /** The picked stage's painting fills the page; the cards change it. */
+  private stages(footer: HTMLElement, save: SaveData, root: HTMLElement, calm: boolean): void {
+    const strip = el('div', 'bf-setup-strip', footer);
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', 'Pick a stage');
+    const cards: HTMLElement[] = [];
+    for (const { stage, open, hint } of stageChoices(save)) {
+      const card = pictureCard(strip, { name: stage.name, theme: stage.theme, locked: !open, hint }, 'bf-stage-card');
+      card.dataset.pick = stage.id;
+      if (open) {
+        card.addEventListener('click', () => {
+          this.picks.stageId = stage.id;
+          events.emit('ui', { kind: 'move' });
+          this.markChoice(cards, stage.id);
+          changeWorld(root, stage.theme, calm);
+        });
+      }
+      cards.push(card);
+    }
+    this.markChoice(cards, this.picks.stageId);
+  }
+
+  /** You against a computer player whose face you meet in the fight. */
+  private versus(world: HTMLElement, game: Game, fighterId: string): void {
+    const host = el('div', 'bf-setup-hero', world);
+    host.dataset.scene = '';
+    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4 });
+    this.stage.fighter(fighterId, { x: -0.55, turn: 0.55, pose: 'stance', ring: true, skin: game.save.skins[fighterId] });
+    el('b', 'bf-setup-vs', world).textContent = 'VS';
+    const cpu = el('div', 'bf-setup-cpu', world);
+    cpu.dataset.scene = '';
+    const shadow = el('img', 'bf-setup-cpu-photo', cpu);
+    shadow.alt = '';
+    photoInto(shadow, () => fighterShot('grim'));
+    el('b', 'bf-setup-cpu-mark', cpu).textContent = '?';
+  }
+
+  /** You against the waves: the enemies they are made of. */
+  private horde(world: HTMLElement, game: Game, fighterId: string): void {
+    const host = el('div', 'bf-setup-hero', world);
+    host.dataset.scene = '';
+    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4 });
+    this.stage.fighter(fighterId, { x: -0.55, turn: 0.55, pose: 'stance', ring: true, skin: game.save.skins[fighterId] });
+    const crowd = el('div', 'bf-setup-crowd', world);
+    for (const enemy of ['skeleton', 'slime', 'ghost', 'miniEagle']) {
+      const photo = el('img', `bf-setup-foe bf-setup-foe-${enemy}`, crowd);
+      photo.alt = '';
+      photo.dataset.scene = '';
+      photoInto(photo, () => enemyShot(enemy));
     }
   }
 
-  private options(parent: HTMLElement, label: string, values: readonly { value: number; label: string }[], key: 'cpu' | 'stocks'): void {
-    pageHeading(parent, label);
-    const group = el('div', 'bf-page-options', parent);
+  private skill(parent: HTMLElement): void {
+    el('h2', 'bf-setup-heading', parent).textContent = 'Computer player';
+    const group = el('div', 'bf-setup-skills', parent);
     group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', label);
-    const buttons = values.map(({ value, label }) => {
-      const button = menuButton(label, () => {
-        this.picks[key] = value;
-        this.markChoice(buttons, String(value));
+    group.setAttribute('aria-label', 'Computer player');
+    group.dataset.option = 'cpu';
+    const cards: HTMLElement[] = SKILLS.map(({ value, label, stars }) => {
+      const card = pictureCard(group, { name: label, drawing: Array.from({ length: 3 }, (_, i) => pictureSvg(i < stars ? 'star' : 'starEmpty')).join('') }, 'bf-skill-card');
+      card.dataset.pick = String(value);
+      card.addEventListener('click', () => {
+        this.picks.cpu = value;
         events.emit('ui', { kind: 'move' });
-      }, { tone: 'plain', size: 'lg', parent: group });
-      button.dataset.pick = String(value);
+        this.markChoice(cards, String(value));
+      });
+      return card;
+    });
+    this.markChoice(cards, String(this.picks.cpu));
+  }
+
+  /** Lives as hearts: press the third heart for three lives. */
+  private lives(parent: HTMLElement): void {
+    const heading = el('h2', 'bf-setup-heading', parent);
+    const group = el('div', 'bf-setup-lives', parent);
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Lives');
+    group.dataset.option = 'stocks';
+    const buttons = Array.from({ length: MODE_TUNING.maxStocks }, (_, index) => {
+      const count = index + 1;
+      const button = el('button', 'bf-life', group);
+      button.type = 'button';
+      button.dataset.pick = String(count);
+      button.setAttribute('aria-label', `${count} ${count === 1 ? 'life' : 'lives'}`);
+      icon('heart', '', button);
+      el('span', 'bf-life-number', button).textContent = String(count);
+      button.addEventListener('click', () => {
+        this.picks.stocks = count;
+        events.emit('ui', { kind: 'move' });
+        show();
+      });
       return button;
     });
-    group.dataset.option = key;
-    this.markChoice(buttons, String(this.picks[key]));
+    const show = () => {
+      heading.textContent = `Lives: ${this.picks.stocks}`;
+      for (const button of buttons) {
+        const count = Number(button.dataset.pick);
+        button.classList.toggle('bf-life-on', count <= this.picks.stocks);
+        button.setAttribute('aria-pressed', String(count === this.picks.stocks));
+      }
+    };
+    show();
   }
 
-  private road(board: HTMLElement, save: SaveData): void {
-    pageHeading(board, 'Six stops');
-    const road = el('ol', 'bf-page-grid bf-road-stops', board);
+  /** The road across the world, its six stops as places along it, your fighter at the start. */
+  private road(world: HTMLElement, save: SaveData, fighterId: string): void {
+    const road = el('div', 'bf-road', world);
+    road.dataset.scene = '';
+    road.innerHTML = `<svg class="bf-road-path" viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M20 370C160 380 170 250 300 260S470 380 560 300 700 150 820 170 950 90 990 60" fill="none" stroke="#1d1236" stroke-width="58" stroke-linecap="round"/>
+      <path d="M20 370C160 380 170 250 300 260S470 380 560 300 700 150 820 170 950 90 990 60" fill="none" stroke="#e8c48a" stroke-width="44" stroke-linecap="round"/>
+      <path d="M20 370C160 380 170 250 300 260S470 380 560 300 700 150 820 170 950 90 990 60" fill="none" stroke="#fff8ec" stroke-width="5" stroke-dasharray="18 22" stroke-linecap="round"/></svg>`;
+    const walker = el('img', 'bf-road-walker', road);
+    walker.alt = '';
+    photoInto(walker, () => fighterShot(fighterId));
     const bosses = LEVELS.filter(({ bossId, id }) => bossId && id <= save.levelsBeaten);
     const last = bosses[bosses.length - 1];
-    const artwork = ['rooftop', 'cavern', 'graveyard', 'ghostship', 'peak', 'finale'];
+    const stops = el('ol', 'bf-road-stops', road);
     MODE_TUNING.road.legs.forEach(({ kind, stocks }, index) => {
-      const tile = el('li', 'bf-page-tile bf-road-stop', road);
-      pageImage(tile, stageById(artwork[index]!).theme);
-      el('span', 'bf-road-number', tile).textContent = String(index + 1);
-      const name = kind === 'boss' && last?.bossId ? bossById(last.bossId).name : ROAD_STOPS[kind];
-      this.tileWords(tile, name, `${stocks} lives`);
+      const boss = kind === 'boss' && last?.bossId ? last.bossId : undefined;
+      const stop = pictureCard(stops, {
+        tag: 'li',
+        name: boss ? bossById(boss).name : ROAD_STOPS[kind],
+        theme: ROAD_PLACES[index],
+        photo: boss ? () => bossShot(boss) : undefined,
+        drawing: boss ? undefined : pictureSvg(kind === 'ffa' ? 'threeOnOne' : kind === 'team' ? 'pad' : kind === 'rival' ? 'skull' : 'flag'),
+      }, `bf-road-stop bf-road-stop-${index + 1}`);
+      el('span', 'bf-road-number', stop).textContent = String(index + 1);
+      heartRow(stop.querySelector('.bf-pic-words')!, stocks);
     });
   }
 
-  private bosses(board: HTMLElement, save: SaveData): void {
-    pageHeading(board, 'Boss line-up');
-    const grid = el('ol', 'bf-page-grid bf-boss-line', board);
+  /** The bosses stand in a line at their true sizes, with your fighter for scale. */
+  private bosses(world: HTMLElement, save: SaveData, fighterId: string): void {
+    const line = el('ol', 'bf-boss-line', world);
+    line.dataset.scene = '';
     const bosses = LEVELS.flatMap((level) => level.bossId ? [{ level, id: level.bossId }] : []);
     const lineup = [...bosses, bosses[bosses.length - 1]!];
+    const prints = [fighterFootprint(fighterId), ...lineup.map(({ id }) => bossFootprint(id))];
+    const tallest = Math.max(...prints.map(({ height }) => height));
+    // Each spot gives back a fifth of a unit on each side, so the figures stand close.
+    const across = prints.reduce((sum, { side }) => sum + side - 0.4, 0);
+    line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / ${across.toFixed(3)}))`);
+    const you = el('li', 'bf-boss-spot bf-boss-you', line);
+    standing(you, () => fighterShot(fighterId), fighterFootprint(fighterId), 'var(--unit)');
+    el('span', 'bf-boss-plaque', you).textContent = 'You';
     lineup.forEach(({ level, id }, index) => {
       const locked = level.id > save.levelsBeaten;
-      const tile = el('li', `bf-page-tile${locked ? ' bf-page-locked' : ''}`, grid);
-      pageImage(tile, stageById(level.stageId).theme, () => bossShot(id));
-      this.tileWords(tile, index < bosses.length ? bossById(id).name : `${bossById(id).name} Again`,
-        locked ? `Beat level ${level.id}.` : index < bosses.length ? '' : 'Even stronger!');
+      const again = index >= bosses.length;
+      const spot = el('li', `bf-boss-spot${locked ? ' bf-boss-locked' : ''}`, line);
+      standing(spot, () => bossShot(id), bossFootprint(id), 'var(--unit)');
+      el('span', 'bf-boss-number', spot).textContent = String(index + 1);
+      const plaque = el('span', 'bf-boss-plaque', spot);
+      el('b', '', plaque).textContent = again ? `${bossById(id).name} Again` : bossById(id).name;
+      if (locked) el('span', '', plaque).textContent = `Beat level ${level.id}.`;
+      else if (again) el('span', '', plaque).textContent = 'Even stronger!';
     });
   }
 
-  private wild(board: HTMLElement, footer: HTMLElement, save: SaveData): void {
+  /** Six posters to a page, each the silly rule of one wild fight. */
+  private wild(world: HTMLElement, footer: HTMLElement, save: SaveData): void {
     const choices = wildChoices(save);
     if (!choices.some(({ fight, open }) => open && fight.id === this.picks.wildId)) {
       this.picks.wildId = choices.find(({ open }) => open)!.fight.id;
     }
-    pageHeading(board, 'Pick a wild fight');
-    const grid = el('div', 'bf-page-grid bf-wild-choices', board);
-    const compact = matchMedia('(max-height: 520px)');
+    const wall = el('div', 'bf-wild-wall', world);
+    wall.setAttribute('role', 'group');
+    wall.setAttribute('aria-label', 'Pick a wild fight');
     const pageSize = 6;
     let index = Math.floor(choices.findIndex(({ fight }) => fight.id === this.picks.wildId) / pageSize);
     const pager = el('div', 'bf-wild-pager', footer);
@@ -193,80 +313,133 @@ export class ModeSetupScreen implements Screen {
     next.setAttribute('aria-label', 'More wild fights');
     const show = (page: number) => {
       index = page;
-      const start = compact.matches ? index * pageSize : 0;
-      const end = compact.matches ? start + pageSize : choices.length;
+      const start = index * pageSize;
+      const end = Math.min(choices.length, start + pageSize);
       count.textContent = `${start + 1} to ${end} of ${choices.length}`;
       previous.disabled = start === 0;
       next.disabled = end === choices.length;
-      if (!previous.disabled && next === document.activeElement && next.disabled) previous.focus();
-      if (!next.disabled && previous === document.activeElement && previous.disabled) next.focus();
-      grid.replaceChildren();
-      const buttons: HTMLButtonElement[] = [];
+      if (previous.disabled && previous === document.activeElement) next.focus();
+      if (next.disabled && next === document.activeElement) previous.focus();
+      wall.replaceChildren();
+      const cards: HTMLElement[] = [];
       for (const { fight, open, hint, won } of choices.slice(start, end)) {
-        const node = el('button', 'bf-page-tile', grid);
-        node.type = 'button';
-        this.choice(node, fight.id, !open, this.picks.wildId, () => {
-          this.picks.wildId = fight.id;
-          this.markChoice(buttons, fight.id);
-        });
-        pageImage(node, stageById(fight.stageId).theme);
-        this.tileWords(node, fight.name, fight.description, hint);
-        if (won) icon('check', 'bf-tile-status', node);
-        buttons.push(node);
+        const boss = 'boss' in fight ? fight.boss : undefined;
+        const card = pictureCard(wall, {
+          name: fight.name,
+          line: fight.description,
+          theme: stageById(fight.stageId).theme,
+          photo: boss ? () => bossShot(boss) : undefined,
+          drawing: pictureSvg(WILD_PICTURES[fight.id] ?? 'dice'),
+          locked: !open,
+          hint,
+        }, `bf-wild-poster${boss ? ' bf-wild-boss' : ''}`);
+        card.dataset.pick = fight.id;
+        if (won) el('span', 'bf-wild-won', card).textContent = 'WON!';
+        if (open) {
+          card.addEventListener('click', () => {
+            this.picks.wildId = fight.id;
+            events.emit('ui', { kind: 'move' });
+            this.markChoice(cards, fight.id);
+          });
+        }
+        cards.push(card);
       }
+      this.markChoice(cards, this.picks.wildId);
     };
     this.resizeWild = () => show(index);
     show(index);
   }
 
-  onResize(): void { this.resizeWild?.(); }
+  onResize(): void {
+    this.resizeWild?.();
+    this.placeFlags?.();
+  }
 
-  private launch(board: HTMLElement, side: HTMLElement, save: SaveData): void {
-    pageHeading(board, 'Best throws');
-    const bag = pageImage(side, 'launch', () => enemyShot('trainingBag'));
-    bag.classList.add('bf-launch-bag');
-    const grid = el('ul', 'bf-page-grid bf-launch-records', board);
-    for (const fighter of unlockedCharacters(save)) {
-      const tile = el('li', 'bf-page-tile bf-launch-fighter', grid);
-      const portrait = el('img', 'bf-launch-face', tile);
-      portrait.alt = '';
-      photoInto(portrait, () => characterPortrait(fighter.id));
+  /** The bag on the launch field and each fighter's best throw as a flag where it landed. */
+  private launch(world: HTMLElement, badges: HTMLElement, save: SaveData): void {
+    const fighters = unlockedCharacters(save);
+    const throws = fighters.flatMap((fighter) => {
       const distance = save.records.launch[fighter.id];
-      this.tileWords(tile, fighter.name, distance ? launchMetres(distance) : 'No throw yet');
+      return distance ? [{ fighter, distance }] : [];
+    }).sort((a, b) => a.distance - b.distance);
+    const best = throws[throws.length - 1];
+    sceneBadge(badges, 'jump', 'Best throw', best ? `${launchMetres(best.distance)} · ${best.fighter.name}` : 'None yet');
+    const field = el('div', 'bf-launch-field', world);
+    field.dataset.scene = '';
+    const far = Math.max(300, Math.ceil(((best?.distance ?? 0) * 1.12) / 100) * 100);
+    const ground = el('div', 'bf-launch-ground', field);
+    // At most six marks along the ground, every 10, 20 or more metres.
+    const step = Math.ceil(far / 10 / 5 / 10) * 10;
+    for (let metres = 0; metres <= far / 10; metres += step) {
+      const tick = el('span', 'bf-launch-tick', ground);
+      tick.style.left = `${(metres * 10 * 100) / far}%`;
+      tick.textContent = `${metres} m`;
     }
-  }
-
-  private tileWords(node: HTMLElement, name: string, line: string, hint = ''): void {
-    const words = el('span', 'bf-page-tile-words', node);
-    el('b', '', words).textContent = name;
-    if (line) el('span', '', words).textContent = line;
-    if (hint) el('span', 'bf-page-hint', words).textContent = hint;
-  }
-
-  private choice(node: HTMLButtonElement, id: string, locked: boolean, selected: string, pick: () => void): void {
-    node.dataset.pick = id;
-    node.classList.toggle('bf-page-locked', locked);
-    if (locked) {
-      node.setAttribute('aria-disabled', 'true');
-      icon('lock', 'bf-tile-status', node);
-      return;
-    }
-    this.markChoice([node], selected);
-    node.addEventListener('click', () => {
-      events.emit('ui', { kind: 'move' });
-      pick();
+    const bag = el('img', 'bf-launch-bag', field);
+    bag.alt = '';
+    photoInto(bag, () => enemyShot('trainingBag'));
+    const flags = throws.map(({ fighter, distance }) => {
+      const flag = el('div', 'bf-launch-flag', field);
+      flag.style.left = `${(distance * 100) / far}%`;
+      flag.setAttribute('role', 'img');
+      flag.setAttribute('aria-label', `${fighter.name}: ${launchMetres(distance)}`);
+      const cloth = el('span', 'bf-flag-cloth', flag);
+      const face = el('img', 'bf-flag-face', cloth);
+      face.alt = '';
+      photoInto(face, () => characterPortrait(fighter.id));
+      el('b', 'bf-flag-metres', cloth).textContent = launchMetres(distance);
+      return { flag, cloth };
     });
-  }
-
-  private markChoice(buttons: readonly HTMLButtonElement[], picked: string): void {
-    for (const button of buttons) {
-      if (button.getAttribute('aria-disabled') === 'true') continue;
-      const isPicked = button.dataset.pick === picked;
-      button.classList.toggle('bf-page-picked', isPicked);
-      button.setAttribute('aria-pressed', String(isPicked));
+    // Each flag flies on the lowest pole height where its cloth clears the flags before it.
+    this.placeFlags = () => {
+      const ends: number[] = [];
+      const fieldBox = field.getBoundingClientRect();
+      const ground = fieldBox.height * 0.94;
+      const lowest = ground * 0.4;
+      const rows = flags.map(({ flag, cloth }) => {
+        const { left, width } = cloth.getBoundingClientRect();
+        const start = left - fieldBox.left;
+        let row = ends.findIndex((end) => start > end + 4);
+        if (row < 0) row = ends.length;
+        ends[row] = start + width;
+        return { flag, row, height: cloth.getBoundingClientRect().height };
+      });
+      const tall = Math.max(0, ...rows.map(({ height }) => height));
+      const step = Math.max(0, Math.min(tall * 1.15, (ground - lowest - tall) / Math.max(1, ends.length - 1)));
+      for (const { flag, row } of rows) flag.style.height = `${lowest + row * step}px`;
+    };
+    this.placeFlags();
+    const waiting = fighters.filter(({ id }) => !save.records.launch[id]);
+    if (waiting.length) {
+      const bench = el('div', 'bf-launch-bench', badges);
+      el('span', 'bf-launch-bench-label', bench).textContent = throws.length ? 'No throw yet' : 'Hit the bag to plant a flag!';
+      const faces = el('span', 'bf-launch-bench-faces', bench);
+      for (const fighter of waiting) {
+        const face = el('img', 'bf-launch-bench-face', faces);
+        face.alt = fighter.name;
+        photoInto(face, () => characterPortrait(fighter.id));
+      }
     }
   }
 
-  exit(): void { this.root?.remove(); this.root = null; this.resizeWild = undefined; }
-  update(): void {}
+  private markChoice(cards: readonly HTMLElement[], picked: string): void {
+    for (const card of cards) {
+      if (card.getAttribute('aria-disabled') === 'true') continue;
+      const isPicked = card.dataset.pick === picked;
+      card.classList.toggle('bf-pic-picked', isPicked);
+      card.setAttribute('aria-pressed', String(isPicked));
+    }
+  }
+
+  exit(): void {
+    this.stage?.dispose();
+    this.stage = null;
+    this.root?.remove();
+    this.root = null;
+    this.resizeWild = undefined;
+    this.placeFlags = undefined;
+  }
+
+  update(_game: Game, dt: number): void { this.stage?.update(dt); }
+  render(): void { this.stage?.render(); }
 }

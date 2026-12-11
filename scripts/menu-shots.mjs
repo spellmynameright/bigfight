@@ -14,6 +14,8 @@
 //   --film desk|phone                             record a walk through every screen to <out>/film-<desk|phone>.mp4
 //   --walk journey                                with --film: walk the map with the arrows, shop and craft in the
 //                                                 Market, then lose a real fight (<out>/film-<desk|phone>-journey.mp4)
+//   --walk pages                                  with --film: the hub, a set-up page changing its picks, a trophy
+//                                                 prize claimed and a look changed (<out>/film-<desk|phone>-pages.mp4)
 //   --flows [--flow quick,...]                     press through the hub locks, the save backup, the results, the map,
 //                                                 the market, real offline fights and the progress pages; exit 1 on a fault
 //   --skins [--fighter volt]                      capture every earned look in fights on Peak and Cavern
@@ -46,8 +48,8 @@ const check = flags.has('--check') || flags.has('--flows');
 const flowsOnly = flags.has('--flows');
 const film = args.get('--film');
 const filmWalk = args.get('--walk');
-if (filmWalk !== undefined && filmWalk !== 'journey') {
-  console.error(`unknown walk ${filmWalk}: the one walk is journey`);
+if (filmWalk !== undefined && filmWalk !== 'journey' && filmWalk !== 'pages') {
+  console.error(`unknown walk ${filmWalk}: the walks are journey and pages`);
   process.exit(2);
 }
 const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
@@ -207,10 +209,14 @@ async function show(page, screen, opts = {}) {
       case 'lesson':
         flow.goLessonOffer(g);
         break;
-      case 'trophies':
+      case 'trophies': {
+        // A full board shows a shelf already claimed beside shelves ready to claim.
+        const { claimRow } = await import('/bigfight/src/progress/trophies.ts');
+        claimRow(g.save, 'story');
         flow.goModeSelect(g);
         document.querySelector('button[aria-label^="Trophies "]').click();
         break;
+      }
       case 'fighterpage':
         flow.goModeSelect(g);
         document.querySelector('button[aria-label^="Fighters"]').click();
@@ -755,6 +761,11 @@ async function measure(page, size, state, screen) {
     return (to - from) / innerHeight;
   });
   const tag = `${size.name} ${state} ${screen}`;
+  const scene = await measureScene(page, size);
+  if (scene) {
+    Object.assign(result, scene.numbers);
+    for (const fault of scene.faults) faults.push(`${tag}: ${fault}`);
+  }
   if (['fighter', 'weapon'].includes(screen) && !size.phone && result.hero !== null && result.hero < 0.45) faults.push(`${tag}: the chosen fighter stands ${Math.round(result.hero * 100)}% of the height, under 45%`);
   for (const fault of await drawnSizes(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of result.faults) faults.push(`${tag}: ${fault}`);
@@ -776,8 +787,225 @@ async function measure(page, size, state, screen) {
   report.push({
     tag,
     ...result,
-    summary: `${tag.padEnd(34)} smallest text ${result.minText === Infinity ? '-' : `${result.minText.toFixed(1)}px (${result.minTextWhat})`}, tallest button ${Math.round(result.maxButton)}px, lowest contrast ${result.minContrast ? result.minContrast.toFixed(1) : '-'}, content ${Math.round(result.coverW * 100)}% wide x ${Math.round(result.coverH * 100)}% tall${result.hero ? `, hero ${Math.round(result.hero * 100)}% tall` : ''}, ${result.buttons} targets`,
+    summary: `${tag.padEnd(34)}${scene ? ` flat ${Math.round(scene.numbers.flat * 100)}%, picture ${Math.round(scene.numbers.picture * 100)}%,` : ''} smallest text ${result.minText === Infinity ? '-' : `${result.minText.toFixed(1)}px (${result.minTextWhat})`}, tallest button ${Math.round(result.maxButton)}px, lowest contrast ${result.minContrast ? result.minContrast.toFixed(1) : '-'}, content ${Math.round(result.coverW * 100)}% wide x ${Math.round(result.coverH * 100)}% tall${result.hero ? `, hero ${Math.round(result.hero * 100)}% tall` : ''}, ${result.buttons} targets`,
   });
+}
+
+// ---- Offline pages: a page is a place, not a sheet ----
+//
+// Measured on the pages of the offline modes, the trophy room, the fighter
+// page, the lesson offer, the breaks between fights, pause, controls and
+// settings (every root marked .bf-pages). The window is sampled on a grid and
+// each point is given to whatever is drawn on top there:
+//   - a picture: the painted world (.bf-scene, together with whatever stands
+//     in it, marked data-scene, which must have no backing of its own), the
+//     fight behind pause, an image, a canvas, an SVG drawing, a painted
+//     background image;
+//   - a flat panel: an element whose own background is a colour or a
+//     gradient at least half opaque;
+//   - see-through: text and boxes with no backing, which show what is under.
+// At 1920x1080 and 1280x720 flat panels may cover 30% of the window at most
+// and the largest picture at least 50%. At every size no more than six like
+// tiles show at once unless each has a picture of its own, no words are cut
+// off by the box they sit in or covered by something drawn over them, and at
+// 667x375 every bar is at least 48 px long.
+async function measureScene(page, size) {
+  return page.evaluate(({ W, H }) => {
+    const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
+    if (!root?.matches('.bf-pages')) return null;
+    const faults = [];
+    const parse = (color) => {
+      const srgb = color.match(/color\(srgb ([^)]+)\)/);
+      if (srgb) {
+        const [r, g, b, a = 1] = srgb[1].split(/[ /]+/).filter(Boolean).map(Number);
+        return { r: r * 255, g: g * 255, b: b * 255, a };
+      }
+      const m = color.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return { r, g, b, a };
+    };
+    const backingOf = (node) => {
+      const style = getComputedStyle(node);
+      const image = style.backgroundImage;
+      if (image && image !== 'none') {
+        if (/url\(/.test(image)) return 'picture';
+        const stops = (image.match(/(rgba?|color)\([^)]+\)/g) ?? []).map(parse).filter(Boolean);
+        if (stops.length && Math.min(...stops.map((stop) => stop.a)) >= 0.5) return 'flat';
+      }
+      const bg = parse(style.backgroundColor);
+      return bg && bg.a >= 0.5 ? 'flat' : null;
+    };
+    for (const node of root.querySelectorAll('[data-scene]')) {
+      if (backingOf(node)) faults.push(`a piece of the world has a backing of its own: ${node.className}`);
+    }
+    // Hit testing skips pointer-events: none, and the painted world is all of that.
+    const probe = document.createElement('style');
+    probe.textContent = '* { pointer-events: auto !important; }';
+    document.head.appendChild(probe);
+    const step = 10;
+    let total = 0;
+    let flat = 0;
+    const groups = new Map();
+    // A picture inside the painted world, or standing in it, is part of the world.
+    const groupOf = (node) => {
+      const world = node.closest('.bf-scene, [data-scene]');
+      return world && root.contains(world) ? root : node;
+    };
+    const pictureOf = (node) => {
+      // The game's own canvas is a picture only where a fight stands behind the page.
+      if (node.id === 'game' || node.closest('#game')) return root.matches('.bf-pause') ? 'fight' : null;
+      if (node.classList.contains('bf-scene') && root.contains(node)) return root;
+      if (node instanceof SVGElement) return groupOf(node.ownerSVGElement ?? node);
+      if (node.tagName === 'IMG') return node.complete && node.naturalWidth > 0 ? groupOf(node) : null;
+      if (node.tagName === 'CANVAS') return groupOf(node);
+      return null;
+    };
+    for (let y = step / 2; y < H; y += step) {
+      for (let x = step / 2; x < W; x += step) {
+        total += 1;
+        for (const node of document.elementsFromPoint(x, y)) {
+          if (node === document.documentElement || node === document.body || node.id === 'ui') continue;
+          const style = getComputedStyle(node);
+          if (style.visibility === 'hidden' || Number(style.opacity) < 0.5) continue;
+          const picture = pictureOf(node);
+          if (picture) {
+            groups.set(picture, (groups.get(picture) ?? 0) + 1);
+            break;
+          }
+          const backing = backingOf(node);
+          if (backing === 'picture') {
+            groups.set(groupOf(node), (groups.get(groupOf(node)) ?? 0) + 1);
+            break;
+          }
+          if (backing === 'flat') {
+            flat += 1;
+            break;
+          }
+        }
+      }
+    }
+    // Words: every line of text shows whole, inside its boxes and on top.
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const cut = [];
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const words = text.textContent.trim();
+      const owner = text.parentElement;
+      if (!words || !owner || owner.closest('svg')) continue;
+      const style = getComputedStyle(owner);
+      if (style.visibility === 'hidden' || Number(style.opacity) < 0.5) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (const line of range.getClientRects()) {
+        if (line.width < 2 || line.height < 2) continue;
+        // A scroller brings its words into view: past one, the line is judged
+        // where the scroller shows it, and only boxes that clip can cut it.
+        const at = { left: line.left, right: line.right, top: line.top, bottom: line.bottom };
+        let clipped = false;
+        let scrolledAway = false;
+        let hiddenAway = false;
+        for (let box = owner; box && box !== document.body; box = box.parentElement) {
+          const boxStyle = getComputedStyle(box);
+          if (boxStyle.display === 'none' || Number(boxStyle.opacity) === 0) hiddenAway = true;
+          const view = box.getBoundingClientRect();
+          for (const [axis, low, high, from, to] of [[boxStyle.overflowX, 'left', 'right', view.left, view.right], [boxStyle.overflowY, 'top', 'bottom', view.top, view.bottom]]) {
+            if (/(auto|scroll)/.test(axis)) {
+              if (at[low] < from - 1 || at[high] > to + 1) scrolledAway = true;
+              const size = at[high] - at[low];
+              at[low] = Math.min(Math.max(at[low], from), Math.max(from, to - size));
+              at[high] = at[low] + size;
+            } else if (/(hidden|clip)/.test(axis) && (at[low] < from - 1 || at[high] > to + 1)) clipped = true;
+          }
+        }
+        if (hiddenAway) break;
+        if (at.left < -1 || at.top < -1 || at.right > W + 1 || at.bottom > H + 1) clipped = true;
+        // The first thing drawn over the words' middle that is not see-through covers them.
+        const middle = { x: (line.left + line.right) / 2, y: (line.top + line.bottom) / 2 };
+        let cover = null;
+        if (!scrolledAway && middle.x >= 0 && middle.x < W && middle.y >= 0 && middle.y < H) {
+          for (const node of document.elementsFromPoint(middle.x, middle.y)) {
+            if (node.contains(owner) || owner.contains(node)) break;
+            const nodeStyle = getComputedStyle(node);
+            if (nodeStyle.visibility === 'hidden' || Number(nodeStyle.opacity) < 0.5) continue;
+            if (pictureOf(node) || backingOf(node)) {
+              cover = node;
+              break;
+            }
+          }
+        }
+        if (clipped) cut.push(`cut off: "${words.slice(0, 40)}"`);
+        else if (cover) cut.push(`covered by ${cover.tagName.toLowerCase()}.${cover.classList[0] ?? ''}: "${words.slice(0, 40)}"`);
+      }
+    }
+    for (const fault of [...new Set(cut)]) faults.push(`words ${fault}`);
+    probe.remove();
+    const numbers = { flat: flat / total, picture: Math.max(0, ...groups.values()) / total };
+    if (W >= 1280 && H >= 720) {
+      if (numbers.flat > 0.3) faults.push(`flat panels cover ${Math.round(numbers.flat * 100)}% of the window, over 30%`);
+      if (numbers.picture < 0.5) faults.push(`the largest picture covers ${Math.round(numbers.picture * 100)}% of the window, under 50%`);
+    }
+    // Like tiles: more than six of one kind in view must each show a picture of their own.
+    const shown = (node) => {
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2 || rect.right <= 0 || rect.bottom <= 0 || rect.left >= W || rect.top >= H) return false;
+      for (let clip = node.parentElement; clip && clip !== root; clip = clip.parentElement) {
+        if (!/(auto|scroll|hidden)/.test(getComputedStyle(clip).overflowX + getComputedStyle(clip).overflowY)) continue;
+        const view = clip.getBoundingClientRect();
+        if (rect.bottom <= view.top + 1 || rect.top >= view.bottom - 1 || rect.right <= view.left + 1 || rect.left >= view.right - 1) return false;
+      }
+      return true;
+    };
+    // Only pictures that show count: a hidden drawing is no picture.
+    const showing = (node) => node.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const pictureSign = (node) => {
+      const parts = [];
+      if (node.tagName === 'IMG' && (node.currentSrc || node.src)) parts.push(`img:${(node.currentSrc || node.src).slice(-160)}:${getComputedStyle(node).filter}`);
+      if (node instanceof SVGSVGElement) parts.push(`svg:${node.innerHTML}`);
+      for (const image of node.querySelectorAll('img')) if ((image.currentSrc || image.src) && showing(image)) parts.push(`img:${(image.currentSrc || image.src).slice(-160)}:${getComputedStyle(image).filter}`);
+      for (const svg of node.querySelectorAll('svg')) if (!svg.ownerSVGElement && showing(svg)) parts.push(`svg:${svg.innerHTML.length}:${svg.innerHTML}`);
+      for (const part of [node, ...node.querySelectorAll('*')]) {
+        const image = getComputedStyle(part).backgroundImage;
+        if (/url\(/.test(image) && showing(part)) parts.push(`bg:${image.slice(-160)}`);
+      }
+      return parts.join('|');
+    };
+    let likeMost = 0;
+    for (const parent of [root, ...root.querySelectorAll('*')]) {
+      // The shapes inside a drawing are its picture, and the steps of a meter
+      // are one bar, not tiles.
+      if (parent instanceof SVGElement || parent.matches('progress, [data-bar], [role="meter"], [role="progressbar"]')) continue;
+      const kinds = new Map();
+      const names = new Map();
+      // Like tiles look alike: siblings of one tag and one size, whatever their class.
+      for (const child of parent.children) {
+        if (!shown(child)) continue;
+        const box = child.getBoundingClientRect();
+        if (box.width < 24 || box.height < 24) continue;
+        const size = `${child.tagName} ${Math.round(box.width / 4) * 4}x${Math.round(box.height / 4) * 4}`;
+        kinds.set(size, [...(kinds.get(size) ?? []), child]);
+        if (!names.has(size)) names.set(size, `${child.tagName}.${child.classList[0] ?? ''}`);
+      }
+      for (const [kind, list] of kinds) {
+        likeMost = Math.max(likeMost, list.length);
+        if (list.length <= 6) continue;
+        const signs = list.map(pictureSign);
+        if (signs.some((sign) => !sign) || new Set(signs).size < signs.length) {
+          faults.push(`${list.length} like tiles (${names.get(kind)}) in view without a picture of their own each`);
+        }
+      }
+    }
+    numbers.likeTiles = likeMost;
+    if (W <= 667 && H <= 390) {
+      for (const bar of root.querySelectorAll('progress, [data-bar]')) {
+        if (!shown(bar)) continue;
+        const width = bar.getBoundingClientRect().width;
+        if (width < 47.5) faults.push(`bar under 48px long: ${bar.className} ${Math.round(width)}px`);
+      }
+    }
+    return { faults, numbers };
+  }, { W: size.width, H: size.height });
 }
 
 /**
@@ -1443,7 +1671,27 @@ async function trophyCountFlow(page) {
   const records = await page.locator('.bf-trophy-row[data-row="score"]').textContent();
   if (!story.toLowerCase().includes('2 of 6') || !story.includes('75 gold')) throw new Error('Trophy row needs its earned count and prize');
   if (!records.includes('25 m') || !records.includes('60 m')) throw new Error('Launch trophies need metres');
-  return { story, records };
+  // A full row: its prize is the seventh piece on the shelf, and pressing it pays once.
+  await page.evaluate(() => {
+    const { game, flow } = window.__bf;
+    game.save.levelsBeaten = 16;
+    game.save.medals = { 1: { clear: true, noKo: true, fast: true, bestFrames: 0 } };
+    game.save.claimed = game.save.claimed.filter((id) => id !== 'row:story');
+    flow.goModeSelect(game);
+  });
+  await page.locator('button[aria-label^="Trophies "]').click();
+  const gold = () => page.evaluate(() => window.__bf.game.save.gold);
+  const before = await gold();
+  await page.locator('.bf-trophy-row[data-row="story"] .bf-shelf-prize [data-prize="story"]').click();
+  const paid = (await gold()) - before;
+  if (paid !== 75) throw new Error(`A row prize pays 75 gold, paid ${paid}`);
+  if (!(await page.evaluate(() => window.__bf.game.save.claimed.includes('row:story')))) throw new Error('A claimed row prize must be saved');
+  const claimed = page.locator('.bf-trophy-row[data-row="story"] .bf-shelf-prize.bf-prize-claimed');
+  if (await claimed.count() !== 1 || !(await claimed.innerText()).includes('Got 75 gold')) throw new Error('A claimed prize must look claimed');
+  if (await page.locator('[data-prize="story"]').count() !== 0) throw new Error('A claimed prize must not be pressable again');
+  await claimed.click();
+  if ((await gold()) !== before + 75) throw new Error('A row prize must pay only once');
+  return { story, records, paid };
 }
 
 async function lessonFloorFlow(page) {
@@ -2075,8 +2323,49 @@ async function journeyWalk(page) {
   await page.waitForTimeout(8000);
 }
 
+/**
+ * The pages film, on the full save: the hub, Quick Battle changing its stage
+ * and its computer player, a full trophy row's prize pressed and paid, then
+ * the fighter page trying on each look.
+ */
+async function pagesWalk(page) {
+  await show(page, 'hub');
+  await page.waitForTimeout(1600);
+  await show(page, 'quick');
+  await page.waitForTimeout(1800);
+  for (const stage of ['ghostship', 'cavern', 'volcano', 'rooftop']) {
+    await page.evaluate((stage) => document.querySelector(`.bf-stage-card[data-pick="${stage}"]:not([aria-disabled="true"])`)?.click(), stage);
+    await page.waitForTimeout(1400);
+  }
+  for (const skill of ['2', '7']) {
+    await page.evaluate((skill) => document.querySelector(`[data-option="cpu"] [data-pick="${skill}"]`)?.click(), skill);
+    await page.waitForTimeout(1100);
+  }
+
+  await page.evaluate(() => {
+    const { game, flow } = window.__bf;
+    game.save.claimed = game.save.claimed.filter((id) => id !== 'row:story');
+    flow.goModeSelect(game);
+    document.querySelector('button[aria-label^="Trophies "]').click();
+  });
+  await page.waitForTimeout(2200);
+  const prize = page.locator('.bf-trophy-row[data-row="story"] .bf-shelf-prize [data-prize="story"]');
+  if (await prize.count() !== 1) throw new Error('the story row has no prize to press');
+  await prize.click();
+  await page.waitForTimeout(2600);
+
+  await show(page, 'fighterpage');
+  await page.waitForTimeout(1800);
+  const looks = await page.evaluate(() => [...document.querySelectorAll('.bf-look:not([aria-disabled="true"])')].map((card) => card.dataset.pick));
+  if (looks.length < 2) throw new Error('the fighter page has fewer than two looks to try');
+  for (const look of [...looks.slice(1), looks[0]]) {
+    await page.evaluate((look) => document.querySelector(`.bf-look[data-pick="${look}"]`)?.click(), look);
+    await page.waitForTimeout(1400);
+  }
+}
+
 async function recordFilm(size) {
-  const { context, page } = await openPage(size, 'mid');
+  const { context, page } = await openPage(size, filmWalk === 'pages' ? 'all' : 'mid');
   const frames = join(out, `film-${size.name}${filmWalk ? `-${filmWalk}` : ''}-frames`);
   rmSync(frames, { recursive: true, force: true });
   mkdirSync(frames, { recursive: true });
@@ -2093,6 +2382,7 @@ async function recordFilm(size) {
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: size.width * (size.phone ? 2 : 1), maxHeight: size.height * (size.phone ? 2 : 1), everyNthFrame: 1 });
   const walk = filmWalk ? [] : ['title', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'results', 'settings'];
   if (filmWalk === 'journey') await journeyWalk(page);
+  if (filmWalk === 'pages') await pagesWalk(page);
   for (const screen of walk) {
     await show(page, screen);
     if (screen === 'fighter') {

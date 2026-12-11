@@ -4,11 +4,16 @@ import { ROW_CLAIM_GOLD, TROPHIES, TROPHY_ROWS, rowClaimId } from '../data/troph
 import type { Game } from '../Game';
 import { BOARD_CLAIM_ID, claimBoard, claimRow, readyRowIds, tilesInRow } from '../progress/trophies';
 import type { TrophyRowId } from '../progress/types';
+import { unlockedCharacters } from '../progression';
 import { el } from '../ui/dom';
 import { icon } from '../ui/icons';
-import { menuButton, menuRoot, topBar } from '../ui/menuKit';
-import { pageHeading, pagePanel, pageText } from '../ui/pageCards';
+import { lookShot } from '../ui/lookShots';
+import { calmMotion, counter, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { photoInto } from '../ui/portraits';
+import { pictureWorld, warmPictures } from '../ui/pageScene';
+import { SHELF_METALS, SHELF_SHAPES, chestSvg, trophySvg, type ChestState } from '../ui/trophyArt';
 import type { Screen } from './Screen';
+import '../ui/pages.css';
 
 const ROW_ICONS: Record<TrophyRowId, readonly string[]> = {
   story: ['flag', 'bolt', 'skull', 'crown', 'heart', 'clock'],
@@ -19,89 +24,187 @@ const ROW_ICONS: Record<TrophyRowId, readonly string[]> = {
   wild: ['dice', 'bolt', 'flag', 'star', 'crown', 'jump'],
 };
 
+const PLANK = `<svg class="bf-shelf-plank" viewBox="0 0 1000 44" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M4 4h992v20H4z" fill="#b8733f" stroke="#22163a" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M14 12h420M560 12h420" stroke="#d99a62" stroke-width="3" stroke-linecap="round"/>
+  <path d="M60 24h34l-17 18zM906 24h34l-17 18z" fill="#8a4f2e" stroke="#22163a" stroke-width="4" stroke-linejoin="round"/></svg>`;
+
+const PEDESTAL = `<svg class="bf-star-pedestal" viewBox="0 0 300 90" aria-hidden="true">
+  <path d="M40 24h220l18 58H22z" fill="#6f4bc4" stroke="#22163a" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M28 8h244v18H28z" fill="#ffc53a" stroke="#22163a" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M46 46h80" stroke="#9b7be8" stroke-width="6" stroke-linecap="round"/></svg>`;
+
+const ROOM = `${import.meta.env.BASE_URL}pages/trophy-room.webp`;
+warmPictures([ROOM]);
+
+/** Phones show one shelf to a page; bigger screens show two, with the Super Star beside them. */
+const PHONE = '(max-height: 520px)';
+
+/**
+ * The trophy room: one shelf for each row of six trophies, with the row's
+ * prize chest standing on the shelf as its seventh piece. A full shelf's
+ * chest is the button that pays the prize. The Super Star look, for claiming
+ * every shelf, is worn by a fighter on a stand.
+ */
 export class TrophyBoardScreen implements Screen {
   private root: HTMLElement | null = null;
-  private selectedRow: TrophyRowId = 'story';
+  private selectedRow: TrophyRowId | 'star' = 'story';
+  private redraw: (() => void) | undefined;
 
   constructor(private readonly onBack: () => void) {}
 
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
-    const root = this.root = menuRoot(game, 'bf-pages bf-trophy-page', 'finale');
-    topBar(root, { title: 'TROPHIES', onBack: this.onBack });
-    const panel = pagePanel(root, 'bf-page-scroll bf-trophy-board');
-    const draw = (focus?: string) => {
-      panel.replaceChildren();
-      const ready = readyRowIds(game.save);
-      const earned = TROPHIES.filter((tile) => tile.done(game.save)).length;
-      pageHeading(panel, `${earned} / ${TROPHIES.length} trophies`);
-      const rows = el('div', 'bf-trophy-rows', panel);
-      const tabs = el('div', 'bf-trophy-tabs', rows);
-      const list = el('div', 'bf-trophy-list', rows);
-      const choose = (id: TrophyRowId) => {
-        this.selectedRow = id;
-        for (const tab of tabs.querySelectorAll<HTMLButtonElement>('button')) {
-          const on = tab.dataset.row === id;
-          tab.classList.toggle('bf-page-picked', on);
-          tab.setAttribute('aria-pressed', String(on));
-        }
-        for (const panel of list.children) panel.classList.toggle('bf-trophy-chosen', (panel as HTMLElement).dataset.row === id);
-      };
-      for (const row of TROPHY_ROWS) {
-        const tiles = tilesInRow(row.id);
-        const count = `${tiles.filter((tile) => tile.done(game.save)).length} of ${tiles.length}`;
-        const tab = menuButton(`${row.titleName} · ${count}`, () => choose(row.id), { parent: tabs, size: 'lg' });
-        tab.dataset.row = row.id;
-        const section = el('section', 'bf-trophy-row', list);
-        section.dataset.row = row.id;
-        const header = el('div', 'bf-trophy-row-head', section);
-        pageHeading(header, `${row.titleName} · ${count}`);
-        const claimed = game.save.claimed.includes(rowClaimId(row.id));
-        const finishClaim = (key: string) => {
-          game.persist();
-          events.emit('ui', { kind: 'medal' });
-          draw(key);
-        };
-        pageText(header, claimed ? `Got ${ROW_CLAIM_GOLD} gold and the ${row.titleName} name.`
-          : `Prize: ${ROW_CLAIM_GOLD} gold + the ${row.titleName} name.`);
-        if (ready.includes(row.id)) {
-          const claim = menuButton('GET PRIZE', () => {
-            if (claimRow(game.save, row.id).length) finishClaim(row.id);
-          }, { tone: 'sun', size: 'lg', parent: header });
-          claim.dataset.prize = row.id;
-        }
-        const grid = el('ul', 'bf-page-grid bf-trophy-tiles', section);
-        for (const [index, tile] of tiles.entries()) {
-          const done = tile.done(game.save);
-          const node = el('li', `bf-page-tile bf-trophy${done ? ' bf-trophy-earned' : ' bf-page-locked'}`, grid);
-          icon(ROW_ICONS[row.id][index] ?? 'trophy', 'bf-trophy-picture', node);
-          const words = el('span', 'bf-page-tile-words', node);
-          el('b', '', words).textContent = tile.name;
-          el('span', '', words).textContent = done ? 'Earned' : tile.howTo;
-        }
+    const { save } = game;
+    const calm = calmMotion(game);
+    const root = this.root = menuRoot(game, 'bf-pages bf-trophy-page bf-trophy-room', 'finale');
+    pictureWorld(root, ROOM);
+    const { right } = topBar(root, { title: 'TROPHIES', onBack: this.onBack });
+    const ready = readyRowIds(save);
+    if (ready.length) this.selectedRow = ready[0]!;
+
+    const body = el('div', 'bf-room-body', root);
+    const shelves = el('div', 'bf-room-shelves', body);
+    const star = el('aside', 'bf-room-star', body);
+    const footer = el('div', 'bf-page-actions bf-room-actions', root);
+    const pager = el('div', 'bf-room-pager', footer);
+    const previous = menuButton('‹', () => turn(-1), { tone: 'plain', size: 'lg', parent: pager });
+    previous.setAttribute('aria-label', 'Earlier shelves');
+    const count = el('span', 'bf-page-count', pager);
+    const next = menuButton('›', () => turn(1), { tone: 'plain', size: 'lg', parent: pager });
+    next.setAttribute('aria-label', 'More shelves');
+
+    // A page is a list of shelf ids; on phones the Super Star has a page of its own.
+    const pages = (): (TrophyRowId | 'star')[][] => {
+      const ids = TROPHY_ROWS.map(({ id }) => id);
+      if (matchMedia(PHONE).matches) return [...ids.map((id) => [id]), ['star']];
+      return [ids.slice(0, 2), ids.slice(2, 4), ids.slice(4, 6)];
+    };
+    const pageOf = (id: TrophyRowId | 'star') => {
+      const all = pages();
+      return Math.max(0, all.findIndex((page) => page.includes(id)));
+    };
+    const turn = (by: number) => {
+      const all = pages();
+      const index = Math.min(all.length - 1, Math.max(0, pageOf(this.selectedRow) + by));
+      this.selectedRow = all[index]![0]!;
+      events.emit('ui', { kind: 'move' });
+      show();
+    };
+    const show = () => {
+      const all = pages();
+      const index = pageOf(this.selectedRow);
+      const page = all[index]!;
+      for (const shelf of shelves.children) {
+        shelf.classList.toggle('bf-shelf-shown', page.includes((shelf as HTMLElement).dataset.row as TrophyRowId));
       }
-      choose(this.selectedRow);
-      const full = el('div', 'bf-trophy-row-head bf-trophy-board-prize', panel);
-      pageHeading(full, skinById(BOARD_SKIN_ID)!.name);
-      if (game.save.claimed.includes(BOARD_CLAIM_ID)) pageText(full, 'New look earned for every fighter!');
-      else if (TROPHY_ROWS.every(({ id }) => game.save.claimed.includes(rowClaimId(id)))) {
+      star.classList.toggle('bf-star-shown', page.includes('star'));
+      const shelfPages = all.filter((each) => !each.includes('star'));
+      if (page.includes('star')) count.textContent = 'Super Star';
+      else if (page.length === 1) count.textContent = `Shelf ${index + 1} of ${shelfPages.length}`;
+      else count.textContent = `Shelves ${index * page.length + 1} to ${index * page.length + page.length} of ${TROPHY_ROWS.length}`;
+      previous.disabled = index === 0;
+      next.disabled = index === all.length - 1;
+      if (previous.disabled && previous === document.activeElement) next.focus();
+      if (next.disabled && next === document.activeElement) previous.focus();
+    };
+
+    const draw = (popped?: string) => {
+      right.replaceChildren();
+      const earned = TROPHIES.filter((tile) => tile.done(save)).length;
+      counter(right, 'trophy', `${earned} / ${TROPHIES.length}`, 'Trophies earned');
+      shelves.replaceChildren();
+      const ready = readyRowIds(save);
+      TROPHY_ROWS.forEach((row, rowIndex) => {
+        const tiles = tilesInRow(row.id);
+        const done = tiles.filter((tile) => tile.done(save)).length;
+        const shelf = el('section', 'bf-trophy-row bf-shelf', shelves);
+        shelf.dataset.row = row.id;
+        el('h2', 'bf-shelf-head', shelf).textContent = `${row.titleName} · ${done} of ${tiles.length}`;
+        const pieces = el('ul', 'bf-shelf-pieces', shelf);
+        pieces.dataset.scene = '';
+        pieces.insertAdjacentHTML('beforeend', PLANK);
+        tiles.forEach((tile, index) => {
+          const isDone = tile.done(save);
+          const piece = el('li', `bf-trophy${isDone ? ' bf-trophy-earned' : ' bf-page-locked'}`, pieces);
+          piece.setAttribute('aria-label', `${tile.name}: ${isDone ? 'Earned' : tile.howTo}`);
+          const art = el('span', 'bf-trophy-art', piece);
+          art.innerHTML = trophySvg(SHELF_SHAPES[index]!, SHELF_METALS[index]!, ROW_ICONS[row.id][index] ?? 'trophy', isDone, rowIndex);
+          const words = el('span', 'bf-trophy-words', piece);
+          el('b', 'bf-trophy-name', words).textContent = tile.name;
+          el('span', 'bf-trophy-how', words).textContent = isDone ? 'Earned' : tile.howTo;
+        });
+        const claimed = save.claimed.includes(rowClaimId(row.id));
+        const state: ChestState = claimed ? 'claimed' : ready.includes(row.id) ? 'ready' : 'waiting';
+        const prizeItem = el('li', `bf-shelf-prize bf-prize-${state}`, pieces);
+        const prize = state === 'ready' ? el('button', 'bf-prize-press', prizeItem) : el('span', 'bf-prize-press', prizeItem);
+        prize.setAttribute('aria-label', claimed ? `Got ${ROW_CLAIM_GOLD} gold and the ${row.titleName} name.`
+          : `${state === 'ready' ? 'Get prize. ' : ''}Prize: ${ROW_CLAIM_GOLD} gold + the ${row.titleName} name.`);
+        el('span', 'bf-prize-art', prize).innerHTML = chestSvg(state);
+        const words = el('span', 'bf-trophy-words bf-prize-words', prize);
+        if (state === 'ready') el('b', 'bf-prize-call', words).textContent = 'GET PRIZE';
+        const gold = el('span', 'bf-prize-gold', words);
+        icon('gold', 'bf-prize-gold-icon', gold);
+        el('span', '', gold).textContent = `${claimed ? 'Got ' : ''}${ROW_CLAIM_GOLD} gold`;
+        el('span', 'bf-prize-ribbon', words).textContent = row.titleName;
+        if (prize instanceof HTMLButtonElement) {
+          prize.type = 'button';
+          prize.dataset.prize = row.id;
+          prize.addEventListener('click', () => {
+            if (!claimRow(save, row.id).length) return;
+            game.persist();
+            events.emit('ui', { kind: 'medal' });
+            this.selectedRow = row.id;
+            draw(row.id);
+          });
+        }
+        if (popped === row.id && !calm) prizeItem.classList.add('bf-prize-pop');
+      });
+
+      star.replaceChildren();
+      const look = skinById(BOARD_SKIN_ID)!;
+      const fighters = unlockedCharacters(save);
+      const wearer = [...fighters].sort((a, b) => (save.mastery[b.id] ?? 0) - (save.mastery[a.id] ?? 0))[0] ?? fighters[0]!;
+      const stage = el('div', 'bf-star-stage', star);
+      stage.dataset.scene = '';
+      const photo = el('img', 'bf-star-photo', stage);
+      photo.alt = `${wearer.name} in the ${look.name} look`;
+      photoInto(photo, () => lookShot(wearer.id, BOARD_SKIN_ID));
+      stage.insertAdjacentHTML('beforeend', PEDESTAL);
+      const boardClaimed = save.claimed.includes(BOARD_CLAIM_ID);
+      if (!boardClaimed) stage.classList.add('bf-star-waiting');
+      const starWords = el('div', 'bf-star-words', star);
+      el('h2', 'bf-star-name', starWords).textContent = look.name;
+      const allRows = TROPHY_ROWS.every(({ id }) => save.claimed.includes(rowClaimId(id)));
+      if (boardClaimed) el('p', 'bf-star-line', starWords).textContent = 'New look earned for every fighter!';
+      else if (allRows) {
         const claim = menuButton('GET NEW LOOK', () => {
-          if (!claimBoard(game.save).length) return;
+          if (!claimBoard(save).length) return;
           game.persist();
           events.emit('ui', { kind: 'unlock' });
           draw('board');
-        }, { tone: 'sun', size: 'lg', parent: full });
+        }, { tone: 'sun', size: 'lg', parent: starWords });
         claim.dataset.prize = 'board';
-      } else pageText(full, 'Collect every row prize to get this look for all fighters.');
-      if (focus) {
-        const visible = Array.from(panel.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.offsetWidth > 0
-          && (button.dataset.row === this.selectedRow || button.dataset.prize));
-        (visible ?? root.querySelector<HTMLButtonElement>('.bf-back'))?.focus();
+      } else el('p', 'bf-star-line', starWords).textContent = 'Collect every row prize to get this look for all fighters.';
+      if (popped === 'board' && !calm) stage.classList.add('bf-prize-pop');
+
+      show();
+      if (popped) {
+        const nextPrize = root.querySelector<HTMLButtonElement>('.bf-shelf-shown [data-prize], .bf-star-shown [data-prize]');
+        (nextPrize ?? (next.disabled ? previous : next))?.focus();
       }
     };
+    this.redraw = () => draw();
     draw();
   }
 
-  exit(): void { this.root?.remove(); this.root = null; }
+  onResize(): void { this.redraw?.(); }
+
+  exit(): void {
+    this.root?.remove();
+    this.root = null;
+    this.redraw = undefined;
+  }
+
   update(): void {}
 }

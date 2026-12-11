@@ -9,6 +9,7 @@ import { el, uiRoot } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { applyUpdate, updateAvailable } from '../updates';
+import '../ui/pages.css';
 import { ControlsScreen } from './ControlsScreen';
 import type { Screen } from './Screen';
 
@@ -54,7 +55,7 @@ export class SettingsScreen implements Screen {
 
   enter(game: Game): void {
     this.game = game;
-    const root = menuRoot(game, 'bf-settings-screen', 'ice');
+    const root = menuRoot(game, 'bf-pages bf-settings-screen', 'ice');
     this.root = root;
     topBar(root, { title: 'SETTINGS', onBack: () => this.onBack() });
     const body = el('div', 'bf-settings', root);

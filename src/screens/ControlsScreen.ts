@@ -6,7 +6,7 @@ import { TOUCH_LABELS, touchIcon } from '../input/touch';
 import type { TouchButtonId } from '../input/touchPad';
 import { el } from '../ui/dom';
 import { menuButton, menuRoot, topBar } from '../ui/menuKit';
-import { pagePanel } from '../ui/pageCards';
+import { pictureSvg } from '../ui/pagePictures';
 import '../ui/hud/caps.css';
 import '../ui/pages.css';
 import { touchPicture } from '../ui/hud/touchPicture';
@@ -27,7 +27,7 @@ export class ControlsScreen implements Screen {
     const tabs = el('div', 'bf-control-tabs', root);
     tabs.setAttribute('role', 'group');
     tabs.setAttribute('aria-label', 'Control type');
-    const panel = pagePanel(root, 'bf-page-scroll bf-control-panel');
+    const panel = el('div', 'bf-control-panel', root);
     const buttons = new Map<InputDevice, HTMLButtonElement>();
     const show = (device: InputDevice): void => {
       for (const [id, tab] of buttons) {
@@ -102,6 +102,8 @@ const TAB_NAMES: Record<InputDevice, string> = {
  * plain word, "@id" a touch button) joined by "or", and what they do.
  */
 interface ControlRow {
+  /** A drawing of what the control does. */
+  picture: string;
   keys: string[];
   join?: string;
   what: string;
@@ -112,6 +114,7 @@ function drawRows(parent: HTMLElement, rows: readonly ControlRow[]): void {
   const board = el('div', 'bf-control-board', parent);
   for (const row of rows) {
     const line = el('div', 'bf-control-tile', board);
+    el('span', 'bf-control-picture', line).innerHTML = pictureSvg(row.picture);
     const keys = el('span', 'bf-control-caps', line);
     row.keys.forEach((group, index) => {
       if (index > 0) el('span', 'bf-control-or', keys).textContent = row.join ?? 'or';
@@ -144,32 +147,32 @@ function touchCap(id: TouchButtonId | 'stick', parent: HTMLElement): void {
 // Desktop: left hand on WASD, right hand on the mouse. Attacks go toward the
 // pointer, so you never have to turn around first.
 const KEY_ROWS: ControlRow[] = [
-  { keys: ['A D', '← →'], what: 'MOVE' },
-  { keys: ['SPACE', 'W', '↑'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
-  { keys: ['LMB'], what: 'ATTACK', tip: 'Hit toward the mouse. Click 3 times for 3 hits.' },
-  { keys: ['RMB', 'E'], what: 'WEAPON', tip: 'Aim with the mouse. Wait to use it again.' },
-  { keys: ['S', '↓'], what: 'FALL FAST', tip: 'Hold in the air. S + SPACE drops through a platform.' },
-  { keys: ['ESC', 'P'], what: 'PAUSE', tip: 'Esc is at the top left.' },
-  { keys: ['J', 'K'], join: 'and', what: 'WITHOUT MOUSE', tip: 'J or Z to hit. K or X for your weapon.' },
-  { keys: ['↑ ↓ ← →', 'ENTER'], join: 'then', what: 'MENUS', tip: 'Arrows pick. Enter opens. Esc goes back.' },
+  { picture: 'move', keys: ['A D', '← →'], what: 'MOVE' },
+  { picture: 'jump', keys: ['SPACE', 'W', '↑'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
+  { picture: 'sword', keys: ['LMB'], what: 'ATTACK', tip: 'Hit toward the mouse. Click 3 times for 3 hits.' },
+  { picture: 'bolt', keys: ['RMB', 'E'], what: 'WEAPON', tip: 'Aim with the mouse. Wait to use it again.' },
+  { picture: 'fall', keys: ['S', '↓'], what: 'FALL FAST', tip: 'Hold in the air. S + SPACE drops through a platform.' },
+  { picture: 'pause', keys: ['ESC', 'P'], what: 'PAUSE', tip: 'Esc is at the top left.' },
+  { picture: 'keyboard', keys: ['J', 'K'], join: 'and', what: 'WITHOUT MOUSE', tip: 'J or Z to hit. K or X for your weapon.' },
+  { picture: 'arrows', keys: ['↑ ↓ ← →', 'ENTER'], join: 'then', what: 'MENUS', tip: 'Arrows pick. Enter opens. Esc goes back.' },
 ];
 
 const PAD_ROWS: ControlRow[] = [
-  { keys: ['PAD_STICK', 'PAD_DPAD'], what: 'MOVE' },
-  { keys: ['PAD_A'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
-  { keys: ['PAD_X'], what: 'ATTACK', tip: 'Press 3 times for 3 hits.' },
-  { keys: ['PAD_B', 'PAD_RT'], what: 'WEAPON', tip: 'Wait a moment before using it again.' },
-  { keys: ['~DOWN'], what: 'FALL FAST', tip: 'Hold in the air. DOWN + A drops through a platform.' },
-  { keys: ['PAD_START'], what: 'PAUSE', tip: 'Unplug your controller and the game pauses for you.' },
-  { keys: ['PAD_DPAD', 'PAD_A'], join: 'then', what: 'MENUS', tip: 'B goes back.' },
+  { picture: 'move', keys: ['PAD_STICK', 'PAD_DPAD'], what: 'MOVE' },
+  { picture: 'jump', keys: ['PAD_A'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
+  { picture: 'sword', keys: ['PAD_X'], what: 'ATTACK', tip: 'Press 3 times for 3 hits.' },
+  { picture: 'bolt', keys: ['PAD_B', 'PAD_RT'], what: 'WEAPON', tip: 'Wait a moment before using it again.' },
+  { picture: 'fall', keys: ['~DOWN'], what: 'FALL FAST', tip: 'Hold in the air. DOWN + A drops through a platform.' },
+  { picture: 'pause', keys: ['PAD_START'], what: 'PAUSE', tip: 'Unplug your controller and the game pauses for you.' },
+  { picture: 'arrows', keys: ['PAD_DPAD', 'PAD_A'], join: 'then', what: 'MENUS', tip: 'B goes back.' },
 ];
 
 const TOUCH_ROWS: ControlRow[] = [
-  { keys: ['@stick'], what: 'MOVE', tip: 'Drag on the left. Push far to run.' },
-  { keys: ['@jump'], what: 'JUMP', tip: 'Tap again in the air to jump twice.' },
-  { keys: ['@attack'], what: 'ATTACK', tip: 'Tap 3 times for 3 hits.' },
-  { keys: ['@weapon'], what: 'WEAPON', tip: 'Use it again when the ring fills.' },
-  { keys: ['~DOWN_+ @jump'], what: 'DROP DOWN', tip: 'Fall through a platform.' },
-  { keys: ['~DRAG_DOWN'], what: 'FAST FALL', tip: 'Drag down in the air.' },
-  { keys: ['@pause'], what: 'PAUSE', tip: 'In the top right corner.' },
+  { picture: 'move', keys: ['@stick'], what: 'MOVE', tip: 'Drag on the left. Push far to run.' },
+  { picture: 'jump', keys: ['@jump'], what: 'JUMP', tip: 'Tap again in the air to jump twice.' },
+  { picture: 'sword', keys: ['@attack'], what: 'ATTACK', tip: 'Tap 3 times for 3 hits.' },
+  { picture: 'bolt', keys: ['@weapon'], what: 'WEAPON', tip: 'Use it again when the ring fills.' },
+  { picture: 'drop', keys: ['~DOWN_+ @jump'], what: 'DROP DOWN', tip: 'Fall through a platform.' },
+  { picture: 'fall', keys: ['~DRAG_DOWN'], what: 'FAST FALL', tip: 'Drag down in the air.' },
+  { picture: 'pause', keys: ['@pause'], what: 'PAUSE', tip: 'In the top right corner.' },
 ];

@@ -1,7 +1,7 @@
 import { LEVELS } from '../data/levels';
 import { MODES, WILD_FIGHTS } from '../data/modes';
 import { STAGES } from '../data/stages';
-import type { SaveData, SaveRecords } from '../data/types';
+import type { SaveData, SaveRecords, StageTheme } from '../data/types';
 import type { ModeAccess } from '../match/modePlans';
 import type { FightOutcome } from '../match/outcome';
 import { isWildFightOpen, ownedWeapons, unlockedCharacters } from '../progression';
@@ -9,6 +9,9 @@ import type { Payout } from '../progress/types';
 import type { ResultsHeader } from '../screens/ResultsScreen';
 
 export type OfflineMode = Exclude<keyof typeof MODES, 'campaign' | 'online'>;
+
+/** The places Rumble Road's six stops are drawn as, start to finish. */
+export const ROAD_PLACES: readonly StageTheme[] = ['rooftop', 'cavern', 'graveyard', 'ghostship', 'peak', 'finale'];
 
 /** Display every stage, including how to open ones the player cannot pick yet. */
 export function stageChoices(save: SaveData) {
