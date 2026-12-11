@@ -4,13 +4,12 @@
  * measured on a contact sheet of the approved rigs: a negative head and torso
  * z bows the fighter forward, a positive one leans it back.
  */
-import type { Pose } from '../rigs/poses';
+import { poseGoodSport, type Pose } from '../rigs/poses';
 import { clamp01, smooth } from './timeline';
 
 const readyPose: Pose = { motion: { kind: 'ready', time: 0 } };
 const victoryPose: Pose = { motion: { kind: 'victory', time: 0 } };
 const raisePose: Pose = { motion: { kind: 'victory', time: 0 } };
-const bowPose: Pose = { head: { x: 0, y: 0, z: 0 }, torso: { x: 0, y: 0, z: 0 } };
 
 /** The rig's own fight stance, breathing with time. */
 export function showReady(time: number): Pose {
@@ -37,14 +36,11 @@ export function showVictory(time: number): Pose {
 }
 
 /**
- * A good sport's bow: head and body dip forward, arms at rest. Not a hurt
- * pose; `t` eases it in over a third of a second.
+ * A good sport after a loss: each fighter's own bow, wave, clap or nod (the
+ * rig picks it). Not a hurt pose; `t` eases it in over a third of a second.
  */
 export function showBow(t: number): Pose {
-  const k = smooth(clamp01(t / 0.35));
-  bowPose.head!.z = -0.45 * k;
-  bowPose.torso!.z = -0.25 * k;
-  return bowPose;
+  return poseGoodSport(t);
 }
 
 // ---------------------------------------------------------------------------

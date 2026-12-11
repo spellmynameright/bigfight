@@ -10,7 +10,7 @@ import { batchWaveMobSurfaces, cacheWaveMobMatrices } from '../render/WaveMobSur
 import { WaveTierMark } from '../render/WaveTierMark';
 import { addWearyMark } from '../render/WaveWearyMark';
 import { buildEnemyRig, simplifyEndlessEnemySurfaces } from '../rigs/enemyBuilders';
-import { poseIdle } from '../rigs/poses';
+import { poseIdle, withBody } from '../rigs/poses';
 import type { WorldCtx } from './Entity';
 import { Fighter } from './Fighter';
 
@@ -67,7 +67,7 @@ export class Mob extends Fighter {
       () => this.alive && this.waveWeary ? this.stateTime : null);
     const setPose = this.rig.setPose.bind(this.rig);
     this.rig.setPose = (pose, blend) => setPose(this.waveWeary && pose.motion?.kind === 'ready'
-      ? poseIdle((pose.motion.time ?? 0) * 0.55) : pose, blend);
+      ? withBody(poseIdle((pose.motion.time ?? 0) * 0.55), pose.motion.vx ?? 0, pose.motion.vy ?? 0) : pose, blend);
   }
 
   get isEndlessEnemy(): boolean {

@@ -25,6 +25,8 @@ import {
   poseLanding,
   poseRun,
   poseTumble,
+  withBody,
+  type Pose,
 } from '../rigs/poses';
 import type { TrailHandle } from '../render/Trails';
 import { fighterFx } from '../render/fx/fighterFx';
@@ -44,6 +46,8 @@ const HURTBOX_PAD_X = 0.02;
 const ATTACK_CHAIN_RESET = 0.4;
 const ATTACK_STOP_ACCEL = FRICTION_GROUND * 2.4;
 const POSE_DAMPING = 24;
+/** How much of the struck pose each frozen frame of a hit draws. */
+const HIT_FOLD_BLEND = 0.5;
 
 /** Stable numeric ids for FighterStateName — replay digests + net snapshots. */
 const STATE_IDS: Record<FighterStateName, number> = {
@@ -333,6 +337,11 @@ export class Fighter extends Entity {
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      // A hit lands with its shape: the struck body is half folded on the first
+      // frozen frame and all the way a few frames in (view only).
+      if (!simPhase.resimulating && (this.state === 'hitstun' || this.state === 'launched')) {
+        this.rig.setPose(this.selectPose(this.stateTime), HIT_FOLD_BLEND);
+      }
       return;
     }
 
@@ -915,27 +924,31 @@ export class Fighter extends Entity {
     this.rig.setShadow(ground - y, airborne);
   }
 
-  private selectPose(t: number) {
+  private selectPose(t: number): Pose {
+    return withBody(this.statePose(t), this.body.vel.x * this.facing, this.body.vel.y, this.jumpsUsed > 1);
+  }
+
+  private statePose(t: number): Pose {
     switch (this.state) {
       case 'idle':
         return poseIdle(t);
       case 'run':
         return poseRun(t, Math.abs(this.body.vel.x) / Math.max(0.0001, this.def.speed));
       case 'jump':
-        return poseJump();
+        return poseJump(t);
       case 'fall':
-        return poseFall();
+        return poseFall(t);
       case 'attack':
       case 'weaponAbility':
         return poseAttack(this.currentAttack?.poseId ?? 'finisher', this.attackPhase(), this.currentAttack ?? undefined);
       case 'hitstun':
-        return poseHit();
+        return poseHit(t);
       case 'launched':
         return poseTumble(t);
       case 'landing':
-        return poseLanding();
+        return poseLanding(t);
       case 'ko':
-        return poseKO();
+        return poseKO(t);
       case 'respawning':
         return poseIdle(t);
     }

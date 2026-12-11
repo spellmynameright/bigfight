@@ -10,7 +10,7 @@ import type { AttackDef, BossDef, BossId, CharacterDef, Vec2 } from '../data/typ
 import { keepOutlineWhenFaded } from '../render/outline';
 import { WarningLayer, WarningList, type LandingStage } from '../render/warningMarks';
 import { buildBossRig, type BossRig } from '../rigs/bossBuilders';
-import { poseAttack, poseFall, poseHit, poseJump, poseLanding } from '../rigs/poses';
+import { poseAttack, poseFall, poseHit, poseJump, poseLanding, withBody } from '../rigs/poses';
 import type { WorldCtx } from './Entity';
 import { Fighter } from './Fighter';
 
@@ -404,21 +404,24 @@ export abstract class Boss extends Fighter {
   private applyRequestedPose(): void {
     const mode = this.requestedPoseMode;
     if (!mode) return;
+    // View only: the body's speed shapes the pose (lean, skid, stretch); state is only read.
+    const vx = this.body.vel.x * this.facing;
+    const vy = this.body.vel.y;
     switch (mode) {
       case 'attack':
-        this.bossRig.setPose(poseAttack(this.requestedPoseId, this.requestedPosePhase), this.requestedPoseBlend);
+        this.bossRig.setPose(withBody(poseAttack(this.requestedPoseId, this.requestedPosePhase), vx, vy), this.requestedPoseBlend);
         break;
       case 'hit':
-        this.bossRig.setPose(poseHit(), this.requestedPoseBlend);
+        this.bossRig.setPose(withBody(poseHit(this.state === 'hitstun' ? this.stateTime : undefined), vx, vy), this.requestedPoseBlend);
         break;
       case 'jump':
-        this.bossRig.setPose(poseJump(), this.requestedPoseBlend);
+        this.bossRig.setPose(withBody(poseJump(), vx, vy), this.requestedPoseBlend);
         break;
       case 'fall':
-        this.bossRig.setPose(poseFall(), this.requestedPoseBlend);
+        this.bossRig.setPose(withBody(poseFall(), vx, vy), this.requestedPoseBlend);
         break;
       case 'landing':
-        this.bossRig.setPose(poseLanding(), this.requestedPoseBlend);
+        this.bossRig.setPose(withBody(poseLanding(), vx, vy), this.requestedPoseBlend);
         break;
     }
   }
