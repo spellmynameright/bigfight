@@ -6,18 +6,46 @@ import { SUBJECTS, subjectById } from '../mockup/styles/catalog';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import {
-  INK_FLOOR, INK_MAX_LUMINANCE, OutlineMask, addOutline, hullSegments, isOutlinePart, keepOutlineWhenFaded, outlineInk,
-  outlinePixels, outlineSource, relativeLuminance,
+  INK_FLOOR, INK_MAX_LUMINANCE, OUTLINE_BOLDEST, OUTLINE_WORLD, OutlineMask, addOutline, hullSegments, inkPixels, isOutlinePart,
+  keepOutlineWhenFaded, outlineInk, outlinePixels, outlineSource, relativeLuminance,
   type OutlineHull,
 } from './outline';
 
-test('the ink is 2.5 px at 1080 rows, scaling with resolution', () => {
-  assert.equal(outlinePixels(1080), 2.5);
-  assert.equal(outlinePixels(1440), 2.5 * 1440 / 1080);
-  assert.equal(outlinePixels(2160), 5);
-  assert.equal(outlinePixels(4320), 5, 'never thicker than 5 px');
-  // 844x390 at the phone tier's 1.5 pixel ratio is 585 rows: still a 2 px ink.
-  assert.equal(outlinePixels(585), 2);
+test('the ink is 3.5 px at 1080 rows, scaling with resolution', () => {
+  assert.equal(outlinePixels(1080), 3.5);
+  assert.equal(outlinePixels(1440), 3.5 * 1440 / 1080);
+  assert.equal(outlinePixels(2160), 7);
+  assert.equal(outlinePixels(4320), 7, 'never thicker than 7 px');
+  // 844x390 at the phone tier's 1.5 pixel ratio is 585 rows: a 2.25 px ink, never under 2.
+  assert.equal(outlinePixels(585), 2.25);
+});
+
+test('ink is bold at hero size and never under 2 px at fight size, on both tiers', () => {
+  // Pixels per world unit for a 1.8-unit fighter drawn this tall, the heights measured in the finish shots.
+  const perUnit = (pixelsTall: number) => pixelsTall / 1.8;
+  const tiers = [
+    // Desktop: 1920x1080. Phone: 667x375 at a pixel ratio of 2.
+    { name: 'desktop', rows: 1080, hero: 506, middle: 213, fight: 110 },
+    { name: 'phone', rows: 750, hero: 352, middle: 149, fight: 76 },
+  ];
+  for (const tier of tiers) {
+    const hero = inkPixels(tier.rows, perUnit(tier.hero));
+    const middle = inkPixels(tier.rows, perUnit(tier.middle));
+    const fight = inkPixels(tier.rows, perUnit(tier.fight));
+    assert.ok(fight >= (tier.name === 'desktop' ? 3 : 2), `${tier.name} fight size: ${fight} px`);
+    assert.ok(middle >= fight && hero >= middle, `${tier.name}: bolder as the fighter grows`);
+    assert.ok(hero >= 1.25 * fight, `${tier.name} hero size is bold: ${hero} px against ${fight}`);
+    assert.ok(hero <= outlinePixels(tier.rows) * OUTLINE_BOLDEST, `${tier.name}: capped so thin parts never swell`);
+  }
+  assert.equal(inkPixels(1080, perUnit(110)), 3.5, 'desktop fight size keeps the 3.5 px line');
+  assert.equal(inkPixels(1080, 10_000), 3.5 * OUTLINE_BOLDEST, 'a close-up is capped');
+  // The hull shader draws the same width: world width in pixels, between the thinnest and boldest ink.
+  const hull = new THREE.Group();
+  hull.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+  addOutline(hull);
+  let vertex = '';
+  hull.traverse((node) => { if (node.userData.outlineHull) vertex = ((node as THREE.Mesh).material as THREE.ShaderMaterial).vertexShader; });
+  assert.ok(vertex.includes(`clamp( ${OUTLINE_WORLD} * pixelsPerUnit, outlinePx, outlinePx * ${OUTLINE_BOLDEST} )`), 'shader width matches inkPixels');
 });
 
 test('ink is a dark tone of the part colour, never black', () => {

@@ -3,8 +3,10 @@
  *
  * High tier: the key light casts one shadow map, fitted once per fight to the
  * surfaces that receive it (the platform tops), so every texel lands on the
- * stage. Mobile tier: no shadow map; each character keeps a soft, squashed
- * blob that tightens and darkens as it nears the ground.
+ * stage; under it each character keeps only a small, dark contact core where
+ * the feet meet the ground, since the key light's shadow falls behind them.
+ * Mobile tier: no shadow map; each character keeps a soft, squashed blob that
+ * tightens and darkens as it nears the ground. Both read on the palest stages.
  */
 import * as THREE from 'three';
 import { clamp } from '../core/math';
@@ -71,6 +73,13 @@ export function receiverBounds(scene: THREE.Object3D): THREE.Box3 {
 /** Shared switch: 0 while the shadow map draws the ground shadows, 1 otherwise. */
 export const blobShown: THREE.IUniform<number> = { value: 1 };
 
+/** How much darker the blob draws than its material's opacity, so it reads on pale stages. */
+export const BLOB_GAIN = 2.6;
+/** The darkest the blob draws: nearly black at its core, so it reads on dark stages as well as pale ones. */
+export const BLOB_DARKEST = 0.95;
+/** How much wider the blob draws than its disc, so it shows past the feet from the fight camera's low angle. */
+export const BLOB_SPREAD = 1.45;
+
 /** Blob tightness from height above the ground: 1 on the ground, 0 at `fade` units up. */
 export function blobTightness(height: number, fade = 2.5): number {
   return 1 - clamp(height / fade, 0, 1);
@@ -94,17 +103,22 @@ export function softenBlob(blob: THREE.Mesh, lift: number): void {
     shader.uniforms.blobShown = blobShown;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vBlob;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlob = position.xy;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBlob = position.xy;\ntransformed.xy *= ${BLOB_SPREAD.toFixed(2)};`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vBlob;\nuniform float blobTight;\nuniform float blobShown;')
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
         float blobR = length( vBlob );
-        // Near the ground: a tight, dark core with a short edge. Higher up: wide and faint.
+        // Near the ground: solid and dark out to a short edge. Higher up: wide, faint and fading from the middle.
         float blobEdge = mix( 0.85, 0.3, blobTight );
-        float blobCore = mix( 0.7, 1.35, blobTight ) * ( 1.0 - 0.45 * blobR * blobR );
-        diffuseColor.a *= ( 1.0 - smoothstep( 1.0 - blobEdge, 1.0, blobR ) ) * blobCore * blobShown;`);
+        float blobCore = mix( 0.7, 1.35, blobTight ) * ( 1.0 - 0.45 * blobR * blobR * ( 1.0 - blobTight ) );
+        // With the shadow map drawing, only the contact core under the feet stays, and only near the ground.
+        float blobContact = blobTight * blobTight * ( 1.0 - smoothstep( 0.55, 0.95, blobR ) );
+        // Its own shape, solid to the edge and then soft (not the shared shadow texture's long fade), so it reads as
+        // a bold shape past the feet.
+        diffuseColor.a = min( ${BLOB_DARKEST.toFixed(2)}, opacity * ${BLOB_GAIN.toFixed(2)} * ( 1.0 - smoothstep( 1.0 - blobEdge, 1.0, blobR ) )
+          * blobCore * mix( blobContact, 1.0, blobShown ) );`);
   };
-  material.customProgramCacheKey = () => 'soft-blob-v1';
+  material.customProgramCacheKey = () => 'soft-blob-v5';
   material.needsUpdate = true;
   blob.onBeforeRender = () => {
     tight.value = blobTightness(Math.max(0, lift - blob.position.y));

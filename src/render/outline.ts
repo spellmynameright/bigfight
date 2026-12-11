@@ -4,9 +4,11 @@
  * Each character gets an inverted hull of every opaque part, merged into a
  * single skinned mesh whose bones are the parts themselves. The rig keeps
  * animating its parts as before and the hull follows them in one draw call.
- * The hull is pushed out along its normals by a constant number of screen
- * pixels, so the line keeps its width at every camera distance and on thin
- * parts such as blades. A hidden part (a sheathed weapon, a dropped piece)
+ * The hull is pushed out along its normals by a number of screen pixels: a
+ * fixed world width where the model is big on screen (a bold line at hero
+ * size), never thinner than a floor that keeps the line readable at fight
+ * size, and never bolder than a ceiling that keeps thin parts such as blades
+ * from swelling. A hidden part (a sheathed weapon, a dropped piece)
  * collapses its slice of the hull, and the hull fades out with the rig while
  * it blinks after a respawn. The hull also stands in for the character in the
  * shadow pass, so shadows cost one draw per character too.
@@ -20,10 +22,26 @@
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { castLight, GLOW_ON_PAINT } from './castFinish';
 
-/** Ink width in drawing-buffer pixels: 2.5 at 1080 rows, never under 2 on small screens, 5 at most. */
+/** Thinnest ink in drawing-buffer pixels: 3.5 at 1080 rows, never under 2.25 on small screens, 7 at most. */
 export function outlinePixels(bufferHeight: number): number {
-  return Math.min(5, Math.max(2, (2.5 * bufferHeight) / 1080));
+  return Math.min(7, Math.max(2.25, (3.5 * bufferHeight) / 1080));
+}
+
+/** Ink width in world units where a model is big on screen, so a hero-size fighter gets a bold line. */
+export const OUTLINE_WORLD = 0.016;
+/** The boldest ink, as a multiple of the thinnest. */
+export const OUTLINE_BOLDEST = 2.6;
+
+/**
+ * Ink width in pixels at a point `pixelsPerUnit` buffer pixels per world unit
+ * from the camera: the world width while that is bold enough, never thinner
+ * than `outlinePixels` (fight size), never bolder than `OUTLINE_BOLDEST` times it.
+ */
+export function inkPixels(bufferHeight: number, pixelsPerUnit: number): number {
+  const thinnest = outlinePixels(bufferHeight);
+  return Math.min(thinnest * OUTLINE_BOLDEST, Math.max(thinnest, OUTLINE_WORLD * pixelsPerUnit));
 }
 
 /** How dark ink is against its part, and its floor, as sRGB lightness (how it looks, not linear light). */
@@ -343,6 +361,7 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
       outlinePx: { value: 2 },
       outlineResolution: { value: new THREE.Vector2(1920, 1080) },
       outlineShown: { value: 1 },
+      castHdr: castLight.castHdr,
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -372,7 +391,10 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
           vec3 viewNormal = normalize( normalMatrix * objectNormal );
           vec2 screenDir = ( projectionMatrix * vec4( viewNormal, 0.0 ) ).xy * outlineResolution;
           float len = length( screenDir );
-          if ( len > 1e-6 ) clip.xy += screenDir / len * ( 2.0 * outlinePx / outlineResolution ) * clip.w;
+          // inkPixels: the world width where the model is big on screen, between the thinnest and boldest ink.
+          float pixelsPerUnit = projectionMatrix[ 1 ][ 1 ] * outlineResolution.y * 0.5 / max( clip.w, 1e-4 );
+          float inkPx = clamp( ${OUTLINE_WORLD} * pixelsPerUnit, outlinePx, outlinePx * ${OUTLINE_BOLDEST} );
+          if ( len > 1e-6 ) clip.xy += screenDir / len * ( 2.0 * inkPx / outlineResolution ) * clip.w;
         #endif
         // A collapsed part, or an edge not drawn this frame, moves out of view.
         if ( live <= 1e-12 || outlineShown < 0.5 ) clip = vec4( 2.0, 2.0, 2.0, 1.0 );
@@ -380,9 +402,11 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float castHdr;
       varying vec3 vInk;
       void main() {
-        gl_FragColor = vec4( vInk, 1.0 );
+        // On the high tier the ink is marked as the cast's own, so a light's glow lands on it only faintly.
+        gl_FragColor = vec4( vInk, castHdr > 0.5 ? ${GLOW_ON_PAINT.toFixed(3)} : 1.0 );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }

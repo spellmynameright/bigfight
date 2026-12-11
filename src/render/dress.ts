@@ -1,6 +1,6 @@
 /**
- * The finished look for a built character or weapon: surfaces shade through
- * the shared toon ramp, one ink hull outlines the whole model (and casts its
+ * The finished look for a built character or weapon: surfaces take the cast
+ * finish (`castFinish.ts`), one ink hull outlines the whole model (and casts its
  * shadow on the high tier), and the ground blob becomes soft and tightens
  * near the ground. Called once when a model is built, never per frame.
  */

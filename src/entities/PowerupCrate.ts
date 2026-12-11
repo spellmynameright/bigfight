@@ -86,7 +86,7 @@ class PowerupSlot {
     chute.position.y = 0.52;
     this.group.add(chute);
 
-    applyPresentation(this.group, 'prop');
+    applyPresentation(this.group, 'pickup');
     this.group.visible = false;
   }
 

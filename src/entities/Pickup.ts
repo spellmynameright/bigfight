@@ -307,7 +307,7 @@ export class PickupManager {
           material.emissive.setHex(MATERIAL_COLORS[id]);
           material.emissiveIntensity = 0.18;
         }
-        applyToonPresentation(material, 'prop');
+        applyToonPresentation(material, 'pickup');
       }
     }
     let nextIndex = 0;

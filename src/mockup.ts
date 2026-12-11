@@ -11,6 +11,7 @@ import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
 import { PedestalRoom } from './mockup/PedestalRoom';
 import { MotionReview } from './mockup/motionReview';
 import { ALL_CHARS, buildMockRig, type CharId, type MockRig } from './mockup/rigs';
+import { castLight } from './render/castFinish';
 import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from './render/presentation';
 import './mockup/presentation.css';
 
@@ -134,8 +135,17 @@ presentationBar.appendChild(playLink);
 // Old animation beside new on the game's own rigs, for sign-off.
 let motionReview: MotionReview | null = null;
 function openMotionReview(move?: string): MotionReview {
+  const first = !motionReview;
   motionReview ??= new MotionReview();
   motionReview.show(chr, move);
+  const back = document.querySelector<HTMLButtonElement>('.motion-review-bar button[data-back]');
+  if (first && back) {
+    const twin = document.createElement('button');
+    twin.type = 'button';
+    back.before(twin);
+    addColourButton(twin);
+    syncColours();
+  }
   return motionReview;
 }
 const motionLink = document.createElement('a');
@@ -206,6 +216,36 @@ chrSelect.addEventListener('change', () => {
   show();
 });
 syncChrSelect();
+
+// Colours, for the family to choose: the game's own ("as now") or the builder's numbers ("bolder"), both with the
+// same shading. One shared setting: the motion review, which shows the game's own fighters, gets a twin of the
+// button in its own bar.
+const colourBtn = document.getElementById('colourBtn') as HTMLButtonElement;
+const colourButtons: HTMLButtonElement[] = [];
+let bolder = new URLSearchParams(window.location.search).get('colours') === 'bolder';
+function syncColours(): void {
+  castLight.castWash.value = bolder ? 0 : 1;
+  for (const button of colourButtons) {
+    button.textContent = bolder ? 'COLOURS: BOLDER' : 'COLOURS: AS NOW';
+    button.setAttribute('aria-pressed', String(bolder));
+    button.classList.toggle('on', bolder);
+  }
+  const url = new URL(window.location.href);
+  if (bolder) url.searchParams.set('colours', 'bolder');
+  else url.searchParams.delete('colours');
+  window.history.replaceState(null, '', url);
+  syncReviewLinks();
+}
+function addColourButton(button: HTMLButtonElement): void {
+  button.hidden = !ARENA_PRESENTATION;
+  button.addEventListener('click', () => {
+    bolder = !bolder;
+    syncColours();
+  });
+  colourButtons.push(button);
+}
+addColourButton(colourBtn);
+syncColours();
 
 // ---------------------------------------------------------------------------
 // Online lobby review — interaction-only design mockup, not live networking.

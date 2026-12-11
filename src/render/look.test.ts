@@ -6,7 +6,7 @@ import { FINAL_FRAGMENT, THEME_GRADES, gradeFor, NEUTRAL_GRADE, vignetteAspect }
 import { tierFeatures } from './Renderer';
 import { hasCastFinish } from './castFinish';
 import { excludeFromLuminanceBloom } from './presentation';
-import { blobTightness, fitShadowCamera, receiverBounds } from './shadows';
+import { BLOB_DARKEST, BLOB_GAIN, BLOB_SPREAD, blobShown, blobTightness, fitShadowCamera, receiverBounds, softenBlob } from './shadows';
 import { applyToonRamp, toonRamp } from './toon';
 import { drawWithEverythingShown, warmUp, type WarmupRenderer } from './warmup';
 import type { StageTheme } from '../data/types';
@@ -146,6 +146,22 @@ test('ground blob is tight on the ground and fades with height', () => {
   assert.equal(blobTightness(2.5), 0);
   assert.equal(blobTightness(9), 0);
   assert.ok(blobTightness(0.5) > blobTightness(1.5));
+});
+
+test('ground blob reads on pale stages, and keeps a contact core under the feet while the shadow map draws', () => {
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x172338, transparent: true, opacity: 0.28 }));
+  softenBlob(blob, 0.025);
+  const shader = { fragmentShader: THREE.ShaderLib.basic.fragmentShader, vertexShader: THREE.ShaderLib.basic.vertexShader, uniforms: {} as Record<string, THREE.IUniform> };
+  (blob.material as THREE.MeshBasicMaterial).onBeforeCompile(shader as never, null as never);
+  assert.ok(BLOB_GAIN >= 1.5, 'darker than the old 0.28 wash, which vanished on pale stages');
+  // Its own solid shape from the material's opacity, not the old texture's fade to nothing at the rim.
+  assert.ok(shader.fragmentShader.includes(`opacity * ${BLOB_GAIN.toFixed(2)}`));
+  // The core: tight near the ground only (blobTight squared), across most of the disc under the feet.
+  assert.match(shader.fragmentShader, /float blobContact = blobTight \* blobTight \* \( 1\.0 - smoothstep\( 0\.55, 0\.95, blobR \) \);/);
+  assert.ok(BLOB_SPREAD > 1 && shader.vertexShader.includes(`transformed.xy *= ${BLOB_SPREAD.toFixed(2)};`), 'wider than the stance');
+  assert.match(shader.fragmentShader, /mix\( blobContact, 1\.0, blobShown \)/);
+  assert.ok(BLOB_DARKEST < 1 && shader.fragmentShader.includes(`diffuseColor.a = min( ${BLOB_DARKEST.toFixed(2)},`), 'never a solid black disc');
+  assert.equal(shader.uniforms.blobShown, blobShown);
 });
 
 test('warm-up compiles the opaque and ghost variants for the tier target, draws once with everything shown, and restores every flag', async () => {
