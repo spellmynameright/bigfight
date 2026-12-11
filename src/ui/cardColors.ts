@@ -1,19 +1,19 @@
-import type { CharacterDef } from '../data/types';
+import type { CharacterDef, WeaponCategory } from '../data/types';
 
-/** Card glyph per weapon family (letters, not emoji — game-wide rule). */
-export const WEAPON_CATEGORY_ICONS: Record<string, string> = {
-  gun: 'G',
-  melee: 'M',
-  bomb: 'B',
-  magic: 'A',
+/** Card colour per weapon family, from the fight's candy set. */
+export const WEAPON_CATEGORY_COLORS: Record<WeaponCategory, string> = {
+  gun: '#2fb8ff',
+  melee: '#ff4b8a',
+  bomb: '#ffb21e',
+  magic: '#8b5cf6',
 };
 
-/** Card color per weapon family, from the candy accent set. */
-export const WEAPON_CATEGORY_COLORS: Record<string, string> = {
-  gun: 'var(--neon-cyan)',
-  melee: 'var(--neon-pink)',
-  bomb: 'var(--neon-yellow)',
-  magic: 'var(--neon-violet)',
+/** What a weapon family does, in a word a young player knows. */
+export const WEAPON_CATEGORY_WORDS: Record<WeaponCategory, string> = {
+  gun: 'SHOOTS',
+  melee: 'SWINGS',
+  bomb: 'THROWS',
+  magic: 'MAGIC',
 };
 
 /** A character's signature color as a CSS color string. */

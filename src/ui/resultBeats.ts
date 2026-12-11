@@ -1,0 +1,292 @@
+import { characterById } from '../data/characters';
+import { levelById } from '../data/levels';
+import { powerupById } from '../data/powerups';
+import { skinById, titleById } from '../data/skins';
+import { stageById } from '../data/stages';
+import { TROPHIES, TROPHY_ROWS } from '../data/trophies';
+import type { MaterialId, StageTheme } from '../data/types';
+import { MODE_UNLOCKS, WILD_FIGHTS } from '../progress/modes';
+import type { GameModeId, Payout, RecordName, StarKind } from '../progress/types';
+import { HUB_MODES } from './hubModes';
+
+/**
+ * What a fight paid, as the beats the results screen plays one after
+ * another. Pure data: the screen draws each beat. Every payout kind maps
+ * to a beat here, and the switch is exhaustive, so a new kind of payout
+ * does not compile until it has a beat.
+ */
+
+/** The menu sound a beat plays as it lands. */
+export type BeatSound = 'reward' | 'medal' | 'levelUp' | 'unlock';
+
+export type Beat =
+  | { type: 'loot'; gold: number; materials: Partial<Record<MaterialId, number>> }
+  | { type: 'xp'; characterId: string; amount: number; total: number }
+  | {
+      type: 'mastery';
+      characterId: string;
+      level: number;
+      gold: number;
+      materials: Partial<Record<MaterialId, number>>;
+      prizes: string[];
+    }
+  | { type: 'stars'; levelId: number; kinds: StarKind[]; firstClear: boolean }
+  | { type: 'record'; name: RecordName; text: string; value: string }
+  | { type: 'trophy'; title: string; text: string; iconName: string; gold: number }
+  | { type: 'unlock'; title: string; text: string; picture: UnlockPicture };
+
+export type UnlockPicture =
+  | { kind: 'fighter'; id: string }
+  | { kind: 'stage'; theme: StageTheme }
+  | { kind: 'icon'; name: string };
+
+/** The order beats play in: loot, experience, level up, stars, records, trophies, unlocks. */
+const BEAT_ORDER: Record<Beat['type'], number> = {
+  loot: 0,
+  xp: 1,
+  mastery: 2,
+  stars: 3,
+  record: 4,
+  trophy: 5,
+  unlock: 6,
+};
+
+export function beatSound(beat: Beat): BeatSound | null {
+  switch (beat.type) {
+    case 'loot':
+      return 'reward';
+    case 'xp':
+      return null;
+    case 'mastery':
+      return 'levelUp';
+    case 'stars':
+      // Each star plays its own medal sound as it lands.
+      return null;
+    case 'record':
+      return 'reward';
+    case 'trophy':
+      return 'medal';
+    case 'unlock':
+      return 'unlock';
+  }
+}
+
+const RECORD_WORDS: Record<RecordName, string> = {
+  time: 'Fastest time on this level',
+  road: 'Best Rumble Road score',
+  endless: 'Most waves beaten',
+  launch: 'Longest launch',
+  bossRush: 'Most bosses beaten in a row',
+  bossRushTime: 'Fastest Boss Rush',
+};
+
+function clock(frames: number): string {
+  const seconds = Math.max(0, Math.round(frames / 60));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function recordValue(name: RecordName, value: number): string {
+  switch (name) {
+    case 'time':
+    case 'bossRushTime':
+      return clock(value);
+    case 'road':
+      return (value / 10).toFixed(1);
+    case 'launch':
+      return `${(value / 10).toFixed(1)} m`;
+    case 'endless':
+      return `Wave ${value}`;
+    case 'bossRush':
+      return `${value} ${value === 1 ? 'boss' : 'bosses'}`;
+  }
+}
+
+/** A wild fight's id as words: moonJump is Moon Jump. */
+export function wildFightName(id: string): string {
+  return id.replace(/([A-Z])/g, ' $1').replace(/^./, (first) => first.toUpperCase());
+}
+
+function addMaterials(into: Partial<Record<MaterialId, number>>, from: Partial<Record<MaterialId, number>> | undefined): void {
+  for (const [id, count] of Object.entries(from ?? {}) as [MaterialId, number][]) {
+    if (count > 0) into[id] = (into[id] ?? 0) + count;
+  }
+}
+
+/**
+ * One payout as its beat. Gold and materials come back as loot beats that
+ * `payoutBeats` folds together; a clear comes back as a stars beat with no
+ * new stars, which the stars payout of the same level fills in.
+ */
+export function payoutBeat(payout: Payout): Beat {
+  switch (payout.kind) {
+    case 'gold':
+      return { type: 'loot', gold: payout.amount, materials: {} };
+    case 'materials':
+      return { type: 'loot', gold: 0, materials: { ...payout.materials } };
+    case 'clear':
+      return { type: 'stars', levelId: payout.levelId, kinds: [], firstClear: true };
+    case 'stars':
+      return { type: 'stars', levelId: payout.levelId, kinds: [...payout.kinds], firstClear: false };
+    case 'wild':
+      return {
+        type: 'trophy',
+        title: 'WILD FIGHT WON!',
+        text: `You beat ${wildFightName(payout.wildId)}!`,
+        iconName: 'flag',
+        gold: 0,
+      };
+    case 'record':
+      return { type: 'record', name: payout.name, text: RECORD_WORDS[payout.name], value: recordValue(payout.name, payout.value) };
+    case 'xp':
+      return { type: 'xp', characterId: payout.characterId, amount: payout.amount, total: payout.total };
+    case 'mastery': {
+      const prizes: string[] = [];
+      if (payout.skinId) prizes.push(`New colour: ${skinById(payout.skinId)?.name ?? 'a new look'}`);
+      if (payout.titleId) prizes.push(`New title: ${titleById(payout.titleId)?.name ?? 'a new title'}`);
+      if (payout.nameplate) prizes.push('A gold nameplate');
+      return {
+        type: 'mastery',
+        characterId: payout.characterId,
+        level: payout.level,
+        gold: payout.gold ?? 0,
+        materials: { ...(payout.materials ?? {}) },
+        prizes,
+      };
+    }
+    case 'trophy': {
+      const tile = TROPHIES.find((trophy) => trophy.id === payout.id);
+      return { type: 'trophy', title: 'NEW TROPHY!', text: tile?.name ?? 'A new trophy', iconName: 'trophy', gold: 0 };
+    }
+    case 'row': {
+      const row = TROPHY_ROWS.find((entry) => entry.id === payout.rowId);
+      return {
+        type: 'trophy',
+        title: 'TROPHY ROW FULL!',
+        text: `You filled the ${row?.titleName ?? 'trophy'} row!`,
+        iconName: 'crown',
+        gold: 0,
+      };
+    }
+    case 'rowReward':
+      return {
+        type: 'trophy',
+        title: 'ROW PRIZE!',
+        text: `New title: ${titleById(payout.titleId)?.name ?? 'a new title'}`,
+        iconName: 'crown',
+        gold: payout.gold,
+      };
+    case 'board':
+      return {
+        type: 'unlock',
+        title: 'THE WHOLE BOARD!',
+        text: `New colour for every fighter: ${skinById(payout.skinId)?.name ?? 'a new look'}`,
+        picture: { kind: 'icon', name: 'trophy' },
+      };
+  }
+}
+
+/** What a level's first clear opens: a fighter, a power-up, a stage, ways to play. */
+export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) => boolean): Beat[] {
+  const beats: Beat[] = [];
+  const unlocks = levelById(levelId).unlocks;
+  if (unlocks?.characterId) {
+    beats.push({
+      type: 'unlock',
+      title: 'NEW FIGHTER!',
+      text: `${characterById(unlocks.characterId).name.toUpperCase()} joins your team!`,
+      picture: { kind: 'fighter', id: unlocks.characterId },
+    });
+  }
+  if (unlocks?.powerupId) {
+    beats.push({
+      type: 'unlock',
+      title: 'NEW POWER-UP!',
+      text: `${powerupById(unlocks.powerupId).name} can drop in fights now!`,
+      picture: { kind: 'icon', name: 'bolt' },
+    });
+  }
+  if (unlocks?.stageId) {
+    const stage = stageById(unlocks.stageId);
+    beats.push({ type: 'unlock', title: 'NEW STAGE!', text: `${stage.name} is open!`, picture: { kind: 'stage', theme: stage.theme } });
+  }
+  for (const mode of MODE_UNLOCKS) {
+    if (mode.opensAfterLevel !== levelId || !hasRoute(mode.id)) continue;
+    const card = HUB_MODES.find((entry) => entry.id === mode.id);
+    if (!card) continue;
+    beats.push({ type: 'unlock', title: 'NEW WAY TO PLAY!', text: `${card.name} is open!`, picture: { kind: 'icon', name: 'map' } });
+  }
+  const wild = WILD_FIGHTS.filter((fight) => fight.opensAfterLevel === levelId);
+  if (wild.length > 0 && levelId > 0 && hasRoute('wild')) {
+    beats.push({
+      type: 'unlock',
+      title: wild.length === 1 ? 'NEW WILD FIGHT!' : 'NEW WILD FIGHTS!',
+      text: `${wild.map((fight) => wildFightName(fight.id)).join(' and ')} ${wild.length === 1 ? 'is' : 'are'} open!`,
+      picture: { kind: 'icon', name: 'flag' },
+    });
+  }
+  return beats;
+}
+
+/**
+ * Every beat a fight's payouts play, in order. Gold and materials become
+ * one loot beat; a level's clear and its stars become one stars beat; a
+ * first clear adds what it opens at the end.
+ */
+export function payoutBeats(payouts: readonly Payout[], hasRoute: (mode: GameModeId) => boolean): Beat[] {
+  const beats: Beat[] = [];
+  let loot: Extract<Beat, { type: 'loot' }> | null = null;
+  const stars = new Map<number, Extract<Beat, { type: 'stars' }>>();
+  for (const payout of payouts) {
+    const beat = payoutBeat(payout);
+    if (beat.type === 'loot') {
+      if (!loot) {
+        loot = { type: 'loot', gold: 0, materials: {} };
+        beats.push(loot);
+      }
+      loot.gold += beat.gold;
+      addMaterials(loot.materials, beat.materials);
+      continue;
+    }
+    if (beat.type === 'stars') {
+      const held = stars.get(beat.levelId);
+      if (held) {
+        held.firstClear ||= beat.firstClear;
+        for (const kind of beat.kinds) if (!held.kinds.includes(kind)) held.kinds.push(kind);
+        continue;
+      }
+      stars.set(beat.levelId, beat);
+    }
+    beats.push(beat);
+  }
+  for (const star of stars.values()) {
+    if (star.firstClear) beats.push(...clearUnlockBeats(star.levelId, hasRoute));
+  }
+  // Stable sort keeps the payouts' own order inside each kind of beat.
+  return beats
+    .map((beat, index) => ({ beat, index }))
+    .sort((a, b) => BEAT_ORDER[a.beat.type] - BEAT_ORDER[b.beat.type] || a.index - b.index)
+    .map((entry) => entry.beat);
+}
+
+/** Seconds a beat holds before the next one lands. */
+export function beatSeconds(beat: Beat): number {
+  switch (beat.type) {
+    case 'loot':
+      return 1.5;
+    case 'xp':
+      return 1.3;
+    case 'mastery':
+      return 1.8;
+    case 'stars':
+      return 0.7 + Math.max(1, beat.kinds.length) * STAR_GAP;
+    case 'record':
+      return 1.4;
+    case 'trophy':
+      return 1.2;
+    case 'unlock':
+      return 1.5;
+  }
+}
+
+/** Seconds between stars landing: each plays its own medal sound. */
+export const STAR_GAP = 0.45;

@@ -1,0 +1,973 @@
+// Pictures, layout checks and short films of every menu screen, at the four
+// sizes the menus are designed for. Needs a dev server already up:
+//
+//   npm run dev -- --port 4328 --strictPort
+//   node scripts/menu-shots.mjs --base http://127.0.0.1:4328/bigfight/ --out /tmp/menus
+//
+// Options:
+//   --sizes 1920x1080,1280x720,844x390,667x375   viewports (phones get touch)
+//   --states fresh,mid,all                        save states to show
+//   --screens title,hub,map,mapcard,fighter,weapon,market,sidekicks,results,lose,settings,backup,online,onlinefighter,onlineweapon,onlinewait,onlineresults
+//                                                 (the online screens run on a stand-in session: nothing is sent anywhere)
+//   --before                                      drive the screens as they were before the rebuild
+//   --check                                       measure layout and keyboard on every screen; exit 1 on a fault
+//   --film desk|phone                             record a walk through every screen to <out>/film-<size>.mp4
+//   --flows                                       press through the hub locks, the save backup and the results
+//                                                 beats at the first size; exit 1 on a fault
+//
+// Every page is opened in its own fresh browser profile and writes its own
+// save, so the stored save of a real player is never read or touched.
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const args = new Map();
+const flags = new Set();
+for (let i = 2; i < process.argv.length; i += 1) {
+  const key = process.argv[i];
+  const next = process.argv[i + 1];
+  if (next !== undefined && !next.startsWith('--')) {
+    args.set(key, next);
+    i += 1;
+  } else flags.add(key);
+}
+const base = args.get('--base');
+const out = args.get('--out');
+if (!base || !out) {
+  console.error('usage: node scripts/menu-shots.mjs --base <url> --out <dir> [--sizes ..] [--states ..] [--screens ..] [--before] [--check] [--film desk|phone]');
+  process.exit(2);
+}
+const before = flags.has('--before');
+const check = flags.has('--check') || flags.has('--flows');
+const flowsOnly = flags.has('--flows');
+const film = args.get('--film');
+const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
+  const [width, height] = text.split('x').map(Number);
+  return { name: text, width, height, phone: width < 1000 };
+});
+const states = (args.get('--states') ?? 'fresh,mid,all').split(',');
+const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults'];
+const screens = (args.get('--screens') ?? ALL_SCREENS.join(',')).split(',');
+
+mkdirSync(out, { recursive: true });
+const gpuArgs = process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=gl'];
+const browser = await chromium.launch({
+  args: ['--mute-audio', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', ...gpuArgs],
+});
+const faults = [];
+const report = [];
+
+try {
+  if (flowsOnly) await runFlows(sizes[0]);
+  else if (film) await recordFilm(film === 'phone' ? sizes.find((s) => s.phone) ?? { name: '844x390', width: 844, height: 390, phone: true } : sizes.find((s) => !s.phone) ?? { name: '1920x1080', width: 1920, height: 1080, phone: false });
+  else {
+    for (const size of sizes) {
+      for (const state of states) await shootState(size, state);
+    }
+  }
+} finally {
+  await browser.close();
+}
+if (check) {
+  writeFileSync(join(out, 'check.json'), JSON.stringify({ faults, report }, null, 2));
+  for (const line of report) console.log(line.summary);
+  if (faults.length > 0) {
+    console.error(`FAIL ${faults.length} layout or keyboard faults:`);
+    for (const fault of faults) console.error(`  ${fault}`);
+    process.exit(1);
+  }
+  console.log(flowsOnly ? `PASS menu flows: ${report.length} checks, no faults` : `PASS menus: ${report.length} screens measured, no faults`);
+}
+
+async function openPage(size, state) {
+  const context = await browser.newContext({
+    viewport: { width: size.width, height: size.height },
+    deviceScaleFactor: size.phone ? 2 : 1,
+    hasTouch: size.phone,
+    isMobile: size.phone,
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => {
+    faults.push(`${size.name} ${state}: page error ${error.message}`);
+    console.error(`pageerror (${size.name} ${state}): ${error.message}`);
+  });
+  await page.goto(`${base}?trailer`);
+  await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
+  // This profile is new, so the save written here is this page's own.
+  await page.evaluate(async (state) => {
+    const { freshSave } = await import('/bigfight/src/core/save.ts');
+    const { LEVELS } = await import('/bigfight/src/data/levels.ts');
+    const { WEAPONS } = await import('/bigfight/src/data/weapons.ts');
+    const save = freshSave();
+    save.settings.controlsSeen = true;
+    if (state === 'mid') {
+      save.levelsBeaten = 9;
+      save.gold = 1240;
+      save.materials = { boneShard: 6, slimeGoo: 4, ghostEssence: 3, feather: 1, energyCore: 0 };
+      save.craftedWeapons.push('laserRifle', 'stickyBomb');
+      const stars = [[1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 1, 1], [1, 0, 0], [1, 1, 0], [1, 0, 0], [1, 1, 1], [1, 0, 0]];
+      stars.forEach(([clear, noKo, fast], index) => {
+        save.medals[String(index + 1)] = { clear: !!clear, noKo: !!noKo, fast: !!fast, bestFrames: fast ? 2400 + index * 300 : 0 };
+      });
+      save.mastery = { volt: 700, kaze: 270, grim: 90 };
+      save.ownedSidekicks.push('zapDrone');
+      save.equippedSidekick = 'zapDrone';
+    } else if (state === 'all') {
+      save.levelsBeaten = LEVELS.length;
+      save.gold = 48210;
+      save.materials = { boneShard: 40, slimeGoo: 32, ghostEssence: 25, feather: 18, energyCore: 12 };
+      save.craftedWeapons = WEAPONS.map((weapon) => weapon.id);
+      save.purchasedCharacters = ['shade', 'titan'];
+      save.ownedSidekicks = ['zapDrone', 'miniDragon', 'ghostBuddy'];
+      save.equippedSidekick = 'miniDragon';
+      for (const level of LEVELS) save.medals[String(level.id)] = { clear: true, noKo: true, fast: true, bestFrames: 1800 + level.id * 60 };
+      save.mastery = { volt: 1950, kaze: 1250, grim: 920, ace: 460, blaze: 300, nova: 160, comet: 70 };
+      save.wild = ['moonJump', 'smashHour', 'crateStorm'];
+    }
+    localStorage.setItem('bigfight_save_v1', JSON.stringify(save));
+  }, state);
+  await page.reload();
+  await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
+  await page.waitForTimeout(400);
+  // A source edit during a run makes the dev server reload the page; every
+  // picture after it would be of the wrong screen.
+  await page.evaluate(() => (window.__menuShotsPage = true));
+  return { context, page };
+}
+
+/** Puts one screen on top, the way the game's own flow would. */
+async function show(page, screen, opts = {}) {
+  if (!(await page.evaluate(() => window.__menuShotsPage === true))) {
+    throw new Error(`the page reloaded before ${screen}: a source file changed during the run`);
+  }
+  await page.evaluate(async ({ screen, before, opts }) => {
+    const B = window.__bf;
+    const g = B.game;
+    const flow = B.flow;
+    const level = Math.min(g.save.levelsBeaten + 1, 16);
+    const fighter = g.save.mastery.kaze !== undefined ? 'kaze' : 'volt';
+    switch (screen) {
+      case 'title':
+        flow.goTitle(g);
+        break;
+      case 'hub':
+      case 'hub2': {
+        // Shipped code routes only campaign and online. The full hub is
+        // pictured with stand-in routes for the modes still being built.
+        const routes = await import('/bigfight/src/ui/modeRoutes.ts');
+        const shipped = ['campaign', 'online'].map((id) => [id, routes.modeRoute(id)]);
+        routes.clearModeRoutes();
+        for (const [id, start] of shipped) routes.registerModeRoute(id, start);
+        if (screen === 'hub') {
+          for (const id of ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild']) {
+            routes.registerModeRoute(id, (game) => flow.goLevelMap(game));
+          }
+        }
+        flow.goModeSelect(g);
+        break;
+      }
+      case 'map':
+        flow.goLevelMap(g);
+        break;
+      case 'mapcard': {
+        flow.goLevelMap(g);
+        // The next level's card is already open; the card of a beaten level shows its stars and best time.
+        const node = document.querySelector('.bf-node-beaten:not(.bf-node-selected)') ?? document.querySelector('.bf-node-boss:not(.bf-node-selected)');
+        node?.click();
+        break;
+      }
+      case 'fighter':
+        flow.goCharacterSelect(g, level);
+        if (!before) document.querySelector(`[data-tile-id="${fighter}"]`)?.click();
+        break;
+      case 'weapon':
+        if (before) flow.goWeaponSelect(g, level, fighter);
+        else flow.goWeaponSelect(g, level, fighter);
+        break;
+      case 'market':
+      case 'sidekicks': {
+        const { MarketScreen } = await import('/bigfight/src/screens/MarketScreen.ts');
+        g.screens.replace(new MarketScreen(() => flow.goLevelMap(g)));
+        if (screen === 'sidekicks') {
+          const tab = [...document.querySelectorAll('button')].find((b) => b.textContent.trim().toUpperCase().startsWith('SIDEKICK'));
+          tab?.click();
+        }
+        break;
+      }
+      case 'results':
+      case 'lose': {
+        const won = screen === 'results';
+        const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
+        const { applyFight } = await import('/bigfight/src/progress/apply.ts');
+        const { levelById } = await import('/bigfight/src/data/levels.ts');
+        const { parFramesForLevel } = await import('/bigfight/src/progress/medals.ts');
+        const def = levelById(level);
+        const result = {
+          won,
+          levelId: level,
+          goldEarned: won ? def.goldReward + 34 : 41,
+          materialsEarned: won ? { boneShard: 3, ghostEssence: 2, feather: 1 } : { boneShard: 1 },
+        };
+        // A real report on a real copy of the save: the payouts are what applyFight returns.
+        const save = structuredClone(g.save);
+        const payouts = applyFight(save, {
+          mode: 'campaign',
+          characterId: fighter,
+          won,
+          levelId: level,
+          gold: result.goldEarned,
+          materials: result.materialsEarned,
+          stats: won ? { stocksLost: 0, frames: Math.max(60, parFramesForLevel(def) - 600), kos: 0, mobKos: 14 } : { stocksLost: 3, frames: 3000, mobKos: 4 },
+        });
+        g.save = save;
+        const unlocks = won && payouts.some((p) => p.kind === 'clear') ? def.unlocks : undefined;
+        const back = () => flow.goLevelMap(g);
+        if (before) g.screens.replace(new ResultsScreen(result, unlocks, { onMarket: back, onContinue: back, onRetry: back }));
+        else {
+          g.screens.replace(new ResultsScreen({
+            header: { won, characterId: fighter, mode: 'campaign', levelId: level },
+            payouts,
+            onNext: won ? back : undefined,
+            onRetry: back,
+            onMap: back,
+            onMarket: back,
+          }));
+        }
+        window.__menuPayouts = payouts;
+        break;
+      }
+      case 'online':
+      case 'onlinefighter':
+      case 'onlineweapon':
+      case 'onlinewait': {
+        const { OnlineLobbyScreen } = await import('/bigfight/src/screens/online/OnlineLobbyScreen.ts');
+        const room = screen !== 'online';
+        const player = (slot, playerId, nickname, characterId, claimed) => ({ playerId, slot, nickname, characterId, weaponId: 'rustyPistol', team: null, claimed, ready: false, connected: true, danceSeq: 0 });
+        let state = {
+          connection: 'connected',
+          playerId: 'me',
+          rooms: [
+            { id: 'r1', name: "SAM'S GAME", hostNickname: 'SAM', mode: 'ffa', playerCount: 2, maxPlayers: 4, stageId: 'rooftop', releaseId: 'dev' },
+            { id: 'r2', name: "MIA'S GAME", hostNickname: 'MIA', mode: 'coop', playerCount: 1, maxPlayers: 4, stageId: 'cavern', releaseId: 'dev' },
+          ],
+          room: room ? {
+            id: 'r1', code: 'K7QX', name: "SAM'S GAME", visibility: 'public', releaseId: 'dev', hostId: 'sam', phase: 'lobby',
+            settings: { mode: 'ffa', stocks: 3, stageId: 'rooftop', levelId: 1 },
+            players: [player(0, 'sam', 'SAM', 'grim', true), player(1, 'me', 'RYDER', null, false)],
+            countdownEndsAt: null, matchId: null, pauseStartedAt: null, pausedBy: null, result: null,
+          } : null,
+          error: null,
+        };
+        // A stand-in for the lobby server: it answers the screen from memory.
+        const listeners = new Set();
+        const emit = () => listeners.forEach((fn) => fn(state));
+        const session = {
+          subscribe(fn) { listeners.add(fn); fn(state); return () => listeners.delete(fn); },
+          onMatch() { return () => undefined; },
+          connect() {},
+          refreshRooms() {},
+          joinPublic() {}, joinPrivate() {}, createRoom() {},
+          leaveRoom() { state = { ...state, room: null }; queueMicrotask(emit); },
+          setSettings() {}, cancelCountdown() {}, startMatch() {},
+          setPlayer(patch) {
+            if (!state.room) return;
+            state = { ...state, room: { ...state.room, players: state.room.players.map((p) => (p.playerId === 'me' ? { ...p, ...patch } : p)) } };
+            queueMicrotask(emit);
+          },
+        };
+        g.screens.replace(new OnlineLobbyScreen(session, { onBack: () => flow.goModeSelect(g), onMatch: () => undefined }));
+        const press = (text) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === text)?.click();
+        if (screen === 'onlineweapon' || screen === 'onlinewait') {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          document.querySelector('[data-tile-id="kaze"]')?.click();
+          press('PICK WEAPON ▶');
+        }
+        if (screen === 'onlinewait') {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          press('LOCK IN ▶');
+        }
+        break;
+      }
+      case 'onlineresults': {
+        const { OnlineResultsScreen } = await import('/bigfight/src/screens/online/OnlineResultsScreen.ts');
+        const launch = { players: [{ slot: 0, nickname: 'RYDER' }, { slot: 1, nickname: 'SAM' }, { slot: 2, nickname: 'MIA' }] };
+        const result = { placements: [0, 2, 1], kosBySlot: [3, 0, 1], goldBySlot: [40, 10, 15] };
+        g.screens.replace(new OnlineResultsScreen(launch, result, 0, { onBackToRoom: () => undefined, onExitOnline: () => flow.goModeSelect(g) }));
+        break;
+      }
+      case 'settings':
+      case 'backup': {
+        flow.goModeSelect(g);
+        const { SettingsScreen } = await import('/bigfight/src/screens/SettingsScreen.ts');
+        g.screens.push(new SettingsScreen(() => g.screens.pop(), () => flow.goModeSelect(g)));
+        if (screen === 'backup') {
+          const save = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'SAVE MY GAME');
+          save?.click();
+        }
+        break;
+      }
+    }
+  }, { screen, before, opts });
+  // Entrances finish and the results beats play out before the picture.
+  const settle = screen === 'results' || screen === 'lose' ? 6500 : 1600;
+  await page.waitForTimeout(settle);
+}
+
+async function shootState(size, state) {
+  const { context, page } = await openPage(size, state);
+  try {
+    for (const screen of screens) {
+      if (state !== 'mid' && (screen === 'results' || screen === 'lose') && states.includes('mid')) continue;
+      await show(page, screen);
+      const file = join(out, `${size.name}-${state}-${screen}.png`);
+      await page.screenshot({ path: file });
+      let measured = screen;
+      if ((screen === 'results' || screen === 'lose') && !before) {
+        // One key press skips the beats; the finished screen shows every reward and the buttons.
+        await key(page, 'Space');
+        await page.waitForTimeout(900);
+        measured = `${screen}-done`;
+        await page.screenshot({ path: join(out, `${size.name}-${state}-${measured}.png`) });
+      }
+      if (check) await measure(page, size, state, measured);
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Layout and keyboard faults on the top screen: a press target outside the
+ * window, under another one or under the size floor; clipped text; text
+ * contrast under 4.5 to 1; arrows and Enter that cannot reach every button;
+ * Esc that goes back more or less than once.
+ */
+async function measure(page, size, state, screen) {
+  const result = await page.evaluate(({ phone }) => {
+    const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
+    const out = { faults: [], minText: Infinity, maxButton: 0, cover: 0, buttons: 0, backs: 0 };
+    if (!root) {
+      out.faults.push('no screen root with buttons');
+      return out;
+    }
+    const W = innerWidth;
+    const H = innerHeight;
+    const floor = phone ? 44 : 44;
+    const visible = (node) => {
+      const style = getComputedStyle(node);
+      if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    const label = (node) => (node.getAttribute('aria-label') || node.textContent || node.className || node.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
+    const pressables = [...root.querySelectorAll('button, input, select, textarea, [role="button"]')].filter((node) => visible(node) && !node.disabled);
+    out.buttons = pressables.length;
+    for (const node of pressables) {
+      const rect = node.getBoundingClientRect();
+      if (rect.left < -1 || rect.top < -1 || rect.right > W + 1 || rect.bottom > H + 1) {
+        // A scroller may hold more than fits; it must be inside a scrolling box.
+        let scroller = node.parentElement;
+        let scrolls = false;
+        while (scroller && scroller !== root.parentElement) {
+          const style = getComputedStyle(scroller);
+          if (/(auto|scroll)/.test(style.overflowY + style.overflowX) && (scroller.scrollHeight > scroller.clientHeight + 1 || scroller.scrollWidth > scroller.clientWidth + 1)) {
+            scrolls = true;
+            break;
+          }
+          scroller = scroller.parentElement;
+        }
+        if (!scrolls) out.faults.push(`outside the window: ${label(node)}`);
+        continue;
+      }
+      if (node.tagName !== 'INPUT' || node.type !== 'checkbox') {
+        if (Math.min(rect.width, rect.height) < floor - 0.5) out.faults.push(`under ${floor}px: ${label(node)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+      }
+      if (node.tagName === 'BUTTON') out.maxButton = Math.max(out.maxButton, rect.height);
+      // What is drawn at the middle of the target must be the target or inside it.
+      const cx = Math.min(W - 1, Math.max(0, rect.left + rect.width / 2));
+      const cy = Math.min(H - 1, Math.max(0, rect.top + rect.height / 2));
+      const hit = document.elementFromPoint(cx, cy);
+      if (hit && hit !== node && !node.contains(hit) && !hit.closest('label')?.contains(node)) {
+        out.faults.push(`covered: ${label(node)} by ${label(hit)}`);
+      }
+    }
+    // Text: clipped, too small, too faint.
+    const parse = (color) => {
+      const srgb = color.match(/color\(srgb ([^)]+)\)/);
+      if (srgb) {
+        const [r, g, b, a = 1] = srgb[1].split(/[ /]+/).filter(Boolean).map(Number);
+        return { r: r * 255, g: g * 255, b: b * 255, a };
+      }
+      const m = color.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return { r, g, b, a };
+    };
+    const lum = ({ r, g, b }) => {
+      const f = (c) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    // The colours a text could sit on: a flat colour, or every stop of a
+    // gradient (judged at its worst). Text over a picture is not measured
+    // here: it must be outlined.
+    const backgroundsOf = (node) => {
+      const layers = [];
+      for (let at = node; at; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        const image = style.backgroundImage;
+        if (image && image !== 'none') {
+          if (/url\(/.test(image) || !/gradient/.test(image)) return null;
+          const stops = (image.match(/(rgba?|color)\([^)]+\)/g) ?? []).map(parse).filter(Boolean);
+          if (stops.length === 0 || stops.some((stop) => stop.a < 0.99)) return null;
+          return stops.map((stop) => blend(layers, stop));
+        }
+        const bg = parse(style.backgroundColor);
+        if (bg && bg.a > 0) {
+          if (bg.a >= 0.99) return [blend(layers, bg)];
+          layers.push(bg);
+        }
+      }
+      return null;
+    };
+    const blend = (layers, under) => {
+      let color = under;
+      for (let i = layers.length - 1; i >= 0; i -= 1) {
+        const top = layers[i];
+        color = { r: top.r * top.a + color.r * (1 - top.a), g: top.g * top.a + color.g * (1 - top.a), b: top.b * top.a + color.b * (1 - top.a) };
+      }
+      return color;
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!text.textContent.trim()) continue;
+      const node = text.parentElement;
+      if (!node || seen.has(node) || !visible(node) || node.closest('[aria-hidden="true"]')) continue;
+      seen.add(node);
+      const style = getComputedStyle(node);
+      const px = parseFloat(style.fontSize);
+      // Text a player reads: 22px at 1080p, the same share of a 720p window, 11px on a phone.
+      const textFloor = phone ? 11 : Math.floor(22 * Math.min(W / 1920, H / 1080));
+      if (px < textFloor - 0.05) out.faults.push(`text under ${textFloor}px: ${px.toFixed(1)}px "${text.textContent.trim().slice(0, 24)}" (${node.className})`);
+      if (px < out.minText) out.minTextWhat = `${node.className || node.tagName} "${text.textContent.trim().slice(0, 20)}"`;
+      out.minText = Math.min(out.minText, px);
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > H) continue;
+      if (node.scrollWidth > node.clientWidth + 1 && style.overflow !== 'visible' && node.clientWidth > 0) out.faults.push(`clipped text: "${text.textContent.trim().slice(0, 30)}" ${node.scrollWidth}>${node.clientWidth}`);
+      const fg = parse(style.color);
+      // Outlined text (a stroke or a shadow ring) is judged by its outline, not its fill.
+      const outlined = style.webkitTextStrokeWidth && parseFloat(style.webkitTextStrokeWidth) >= 1.5;
+      if (!fg || fg.a < 0.99 && !outlined) {
+        if (fg && fg.a < 0.5) out.faults.push(`faint text: "${text.textContent.trim().slice(0, 30)}"`);
+        continue;
+      }
+      if (outlined) {
+        // Outlined lettering sits on pictures: the fill must stand out from its own outline.
+        const stroke = parse(style.webkitTextStrokeColor);
+        if (!stroke) continue;
+        const a = lum(fg);
+        const b = lum(stroke);
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < 4.5) out.faults.push(`outline contrast ${ratio.toFixed(2)}: "${text.textContent.trim().slice(0, 30)}"`);
+        continue;
+      }
+      const backgrounds = backgroundsOf(node);
+      if (!backgrounds) continue;
+      const a = lum(fg);
+      const ratio = Math.min(...backgrounds.map((bg) => {
+        const b = lum(bg);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      }));
+      out.minContrast = Math.min(out.minContrast ?? Infinity, ratio);
+      if (ratio < 4.5) out.faults.push(`contrast ${ratio.toFixed(2)}: "${text.textContent.trim().slice(0, 30)}"`);
+    }
+    // Share of the window the content covers: the box around every visible
+    // card, button, tile and heading.
+    let left = W;
+    let top = H;
+    let right = 0;
+    let bottom = 0;
+    for (const node of root.querySelectorAll('button, h1, h2, [data-content]')) {
+      if (!visible(node)) continue;
+      const rect = node.getBoundingClientRect();
+      left = Math.max(0, Math.min(left, rect.left));
+      top = Math.max(0, Math.min(top, rect.top));
+      right = Math.min(W, Math.max(right, rect.right));
+      bottom = Math.min(H, Math.max(bottom, rect.bottom));
+    }
+    out.coverW = Math.max(0, right - left) / W;
+    out.coverH = Math.max(0, bottom - top) / H;
+    const backs = [...root.querySelectorAll('button')].filter((b) => visible(b) && !b.disabled && (b.dataset.back !== undefined || b.textContent.trim() === '◀'));
+    out.backs = backs.length;
+    return out;
+  }, { phone: size.phone });
+  // How tall the chosen fighter stands on screen, read from the stage's own
+  // pixels: one frame drawn without the plinth, its painted rows counted.
+  result.hero = await page.evaluate(() => {
+    const stage = window.__bf.game.screens.top?.stage;
+    if (!stage?.fighters?.length || !stage.host?.isConnected) return null;
+    const canvas = stage.host.querySelector('canvas');
+    if (!canvas) return null;
+    for (const fighter of stage.fighters) if (fighter.plinth) fighter.plinth.visible = false;
+    stage.render();
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    const context = copy.getContext('2d');
+    context.drawImage(canvas, 0, 0);
+    for (const fighter of stage.fighters) if (fighter.plinth) fighter.plinth.visible = true;
+    stage.render();
+    const { data } = context.getImageData(0, 0, copy.width, copy.height);
+    let top = -1;
+    let bottom = -1;
+    for (let y = 0; y < copy.height; y += 1) {
+      let painted = false;
+      for (let x = 0; x < copy.width; x += 2) {
+        if (data[(y * copy.width + x) * 4 + 3] > 40) {
+          painted = true;
+          break;
+        }
+      }
+      if (painted) {
+        if (top < 0) top = y;
+        bottom = y;
+      }
+    }
+    if (top < 0) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scale = rect.height / copy.height;
+    const from = Math.max(0, rect.top + top * scale);
+    // Only what shows: a card in front of the stage hides what is behind it.
+    const card = stage.host.parentElement?.querySelector('.bf-hero-card')?.getBoundingClientRect();
+    const to = Math.min(innerHeight, rect.top + bottom * scale, card ? card.top : Infinity);
+    return (to - from) / innerHeight;
+  });
+  const tag = `${size.name} ${state} ${screen}`;
+  if (['fighter', 'weapon'].includes(screen) && !size.phone && result.hero !== null && result.hero < 0.45) faults.push(`${tag}: the chosen fighter stands ${Math.round(result.hero * 100)}% of the height, under 45%`);
+  for (const fault of result.faults) faults.push(`${tag}: ${fault}`);
+  if (result.backs > 1) faults.push(`${tag}: ${result.backs} back buttons (Esc must go back exactly once)`);
+  // The title starts on any key, arrows and Esc included: it has no buttons
+  // to walk between and nothing to go back to.
+  const title = screen === 'title';
+  const keys = title ? [] : await keyboardWalk(page);
+  for (const fault of keys) faults.push(`${tag}: ${fault}`);
+  // Last, because it leaves the screen: one Esc goes back exactly once, or
+  // stays put on a screen with no way back.
+  // A back button may step inside one screen (the online lobby's views), so
+  // a press of it counts as going back too.
+  const esc = await escapeOnce(page);
+  const wentBack = esc.navs + esc.backPresses;
+  if (title || result.backs > 0) {
+    if (esc.navs > 1 || esc.backPresses > 1 || wentBack === 0) faults.push(`${tag}: Esc changed screens ${esc.navs} times and pressed back ${esc.backPresses} times, expected one`);
+  } else if (wentBack !== 0) faults.push(`${tag}: Esc went back on a screen with no way back`);
+  report.push({
+    tag,
+    ...result,
+    summary: `${tag.padEnd(34)} smallest text ${result.minText === Infinity ? '-' : `${result.minText.toFixed(1)}px (${result.minTextWhat})`}, tallest button ${Math.round(result.maxButton)}px, lowest contrast ${result.minContrast ? result.minContrast.toFixed(1) : '-'}, content ${Math.round(result.coverW * 100)}% wide x ${Math.round(result.coverH * 100)}% tall${result.hero ? `, hero ${Math.round(result.hero * 100)}% tall` : ''}, ${result.buttons} targets`,
+  });
+}
+
+/**
+ * Arrows reach every enabled button: from the first focus, every button
+ * reached is tried with all four arrows until nothing new turns up.
+ */
+async function keyboardWalk(page) {
+  const found = await page.evaluate(() => {
+    const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
+    const buttons = [...root.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetWidth > 0 && getComputedStyle(b).visibility !== 'hidden');
+    buttons.forEach((b, i) => (b.dataset.walk = String(i)));
+    document.activeElement?.blur?.();
+    return buttons.length;
+  });
+  const press = (code) => page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true })), code);
+  const focused = () => page.evaluate(() => document.activeElement?.dataset?.walk ?? null);
+  const focus = (walk) => page.evaluate((walk) => document.querySelector(`[data-walk="${walk}"]`)?.focus(), walk);
+  // The first arrow puts focus on the screen's main button.
+  await press('ArrowRight');
+  const first = await focused();
+  const reached = new Set(first === null ? [] : [first]);
+  const queue = [...reached];
+  while (queue.length > 0) {
+    const from = queue.shift();
+    for (const arrow of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
+      await focus(from);
+      await press(arrow);
+      const at = await focused();
+      if (at !== null && !reached.has(at)) {
+        reached.add(at);
+        queue.push(at);
+      }
+    }
+  }
+  const faults = [];
+  if (first === null) faults.push('no button takes focus from the arrows');
+  else if (reached.size < found) {
+    const missing = await page.evaluate((reached) => {
+      return [...document.querySelectorAll('[data-walk]')].filter((b) => !reached.includes(b.dataset.walk)).map((b) => (b.getAttribute('aria-label') || b.textContent).trim().slice(0, 24));
+    }, [...reached]);
+    faults.push(`keyboard cannot reach: ${missing.join(' | ')}`);
+  }
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-walk]').forEach((b) => delete b.dataset.walk);
+    document.activeElement?.blur?.();
+  });
+  return faults;
+}
+
+/** A key press as the game reads it (by code), down and up. */
+async function key(page, code) {
+  await page.evaluate((code) => {
+    const name = code === 'Space' ? ' ' : code;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code, key: name, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { code, key: name, bubbles: true, cancelable: true }));
+  }, code);
+}
+
+/** Counts screen changes (push, pop or replace, each counted once however it nests). */
+async function countNavigations(page) {
+  await page.evaluate(() => {
+    const screens = window.__bf.game.screens;
+    if (!screens.__counted) {
+      screens.__counted = true;
+      screens.__depth = 0;
+      for (const method of ['push', 'pop', 'replace']) {
+        const original = screens[method].bind(screens);
+        screens[method] = (...rest) => {
+          if (screens.__depth === 0) screens.__navs += 1;
+          screens.__depth += 1;
+          try {
+            return original(...rest);
+          } finally {
+            screens.__depth -= 1;
+          }
+        };
+      }
+    }
+    screens.__navs = 0;
+  });
+  return async () => page.evaluate(() => window.__bf.game.screens.__navs);
+}
+
+/** One Esc press, then a few frames for screens that read it in update(). */
+async function escapeOnce(page) {
+  const navs = await countNavigations(page);
+  await page.evaluate(() => {
+    document.activeElement?.blur?.();
+    window.__backPresses = 0;
+    if (window.__backCounter) return;
+    window.__backCounter = true;
+    document.addEventListener('click', (event) => {
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      if (button && (button.dataset.back !== undefined || button.textContent.trim() === '◀')) window.__backPresses += 1;
+    }, { capture: true });
+  });
+  await key(page, 'Escape');
+  await page.waitForTimeout(400);
+  return { navs: await navs(), backPresses: await page.evaluate(() => window.__backPresses) };
+}
+
+async function clickText(page, text) {
+  const found = await page.evaluate((text) => {
+    const button = [...document.querySelectorAll('#ui button')].find((b) => b.textContent.trim() === text && b.offsetWidth > 0);
+    button?.click();
+    return Boolean(button);
+  }, text);
+  if (!found) throw new Error(`no button "${text}"`);
+}
+
+/**
+ * Presses through what the pictures cannot show: a locked mode cannot be
+ * started by click or key, a mode with no route draws no card, the save
+ * backup copies and loads and refuses a damaged code, and the results beats
+ * play in order with their sounds and skip on one press.
+ */
+async function runFlows(size) {
+  const checks = [
+    ['hub', hubFlow],
+    ['backup', backupFlow],
+    ['results', resultsFlow],
+  ];
+  for (const [name, flow] of checks) {
+    const state = name === 'hub' ? 'fresh' : name === 'backup' ? 'all' : 'mid';
+    const { context, page } = await openPage(size, state);
+    const found = [];
+    try {
+      await flow(page, found);
+    } catch (error) {
+      found.push(`threw ${error.message}`);
+    } finally {
+      await context.close();
+    }
+    for (const fault of found) faults.push(`${size.name} ${name}: ${fault}`);
+    report.push({ tag: name, summary: `${name.padEnd(10)} ${found.length === 0 ? 'pass' : `${found.length} faults`}` });
+  }
+}
+
+async function hubFlow(page, found) {
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('.bf-mode-card')].map((card) => card.dataset.mode));
+  // Every mode routed, on a fresh save: the later ones are locked.
+  await page.evaluate(async () => {
+    const routes = await import('/bigfight/src/ui/modeRoutes.ts');
+    const { HUB_MODES } = await import('/bigfight/src/ui/hubModes.ts');
+    const flow = window.__bf.flow;
+    for (const mode of HUB_MODES) if (!routes.modeRoute(mode.id)) routes.registerModeRoute(mode.id, (game) => flow.goLevelMap(game));
+    flow.goModeSelect(window.__bf.game);
+  });
+  const locked = await page.evaluate(() => [...document.querySelectorAll('.bf-mode-locked')].map((card) => card.dataset.mode));
+  if (locked.length === 0) found.push('a fresh save shows no locked mode');
+  for (const mode of locked) {
+    let navs = await countNavigations(page);
+    await page.evaluate((mode) => document.querySelector(`.bf-mode-card[data-mode="${mode}"]`).click(), mode);
+    await page.waitForTimeout(150);
+    if ((await navs()) !== 0) found.push(`locked ${mode} started by a click`);
+    const hint = await page.evaluate((mode) => document.querySelector(`.bf-mode-card[data-mode="${mode}"] .bf-mode-lock-hint`)?.textContent ?? '', mode);
+    if (!hint.trim()) found.push(`locked ${mode} shows no hint`);
+    // Real key presses: Enter clicks a focused button natively, Space through the menu keys.
+    for (const press of ['Enter', 'Space']) {
+      navs = await countNavigations(page);
+      await page.evaluate((mode) => document.querySelector(`.bf-mode-card[data-mode="${mode}"]`).focus(), mode);
+      await page.keyboard.press(press);
+      await page.waitForTimeout(150);
+      if ((await navs()) !== 0) found.push(`locked ${mode} started by ${press}`);
+    }
+  }
+  // The same press on an open mode does start it, so the count above can see a start.
+  for (const press of ['Enter', 'Space']) {
+    await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+    const navs = await countNavigations(page);
+    await page.evaluate(() => document.querySelector('.bf-mode-card[data-mode="campaign"]').focus());
+    await page.keyboard.press(press);
+    await page.waitForTimeout(150);
+    if ((await navs()) !== 1) found.push(`${press} on CAMPAIGN did not start it`);
+  }
+  // A mode with no route draws no card.
+  for (const ids of [['campaign'], ['campaign', 'online'], ['campaign', 'quick', 'online']]) {
+    await page.evaluate(async (ids) => {
+      const routes = await import('/bigfight/src/ui/modeRoutes.ts');
+      routes.clearModeRoutes();
+      for (const id of ids) routes.registerModeRoute(id, () => undefined);
+      window.__bf.flow.goModeSelect(window.__bf.game);
+    }, ids);
+    const drawn = await cards();
+    const want = ['campaign', 'online', 'quick'].filter((id) => ids.includes(id));
+    if (JSON.stringify(drawn) !== JSON.stringify(want)) found.push(`routes ${ids.join('+')} drew cards ${drawn.join('+') || 'none'}`);
+  }
+}
+
+async function backupFlow(page, found) {
+  const KEY = 'bigfight_save_v1';
+  const snapshot = () => page.evaluate((KEY) => ({ memory: JSON.stringify(window.__bf.game.save), stored: localStorage.getItem(KEY) }), KEY);
+  const openSettings = () => page.evaluate(async () => {
+    const g = window.__bf.game;
+    window.__bf.flow.goModeSelect(g);
+    const { SettingsScreen } = await import('/bigfight/src/screens/SettingsScreen.ts');
+    g.screens.push(new SettingsScreen(() => g.screens.pop(), () => window.__bf.flow.goModeSelect(g)));
+  });
+  const paste = (code) => page.evaluate((code) => {
+    const box = document.querySelector('textarea[aria-label="Paste a save code"]');
+    box.value = code;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }, code);
+  const confirmShown = () => page.evaluate(() => Boolean(document.querySelector('.bf-confirm-card')));
+
+  await openSettings();
+  await clickText(page, 'SAVE MY GAME');
+  const code = await page.evaluate(() => document.querySelector('textarea[aria-label="Your save code"]')?.value ?? '');
+  if (!code.startsWith('BF2.')) found.push(`SAVE MY GAME showed no code (${code.slice(0, 12)})`);
+  const expected = await page.evaluate(async (code) => {
+    const { importSave } = await import('/bigfight/src/core/backup.ts');
+    return JSON.stringify(importSave(code));
+  }, code);
+  // Play on after the backup, so the code and the game differ from here.
+  await page.evaluate(() => {
+    const g = window.__bf.game;
+    g.save.gold += 777;
+    g.save.levelsBeaten = 9;
+    g.persist();
+  });
+  const start = await snapshot();
+  if (start.memory === expected) found.push('the save did not change after the backup');
+
+  // Cancel: the code is read and summed up, KEEP MY GAME changes nothing.
+  await clickText(page, 'DONE');
+  await clickText(page, 'LOAD A SAVE');
+  await paste(code);
+  await clickText(page, 'CHECK THE CODE');
+  if (!(await confirmShown())) found.push('a good code did not ask before loading');
+  const summary = await page.evaluate(() => document.querySelector('.bf-confirm-card')?.textContent ?? '');
+  if (!/16 levels beaten/.test(summary)) found.push(`summary does not say what the code holds: ${summary.slice(0, 80)}`);
+  await clickText(page, 'KEEP MY GAME');
+  if (await confirmShown()) found.push('KEEP MY GAME left the question open');
+  if (JSON.stringify(await snapshot()) !== JSON.stringify(start)) found.push('cancel changed the save');
+
+  // Damaged codes: refused with a kind message, nothing asked, nothing written.
+  const damaged = [code.slice(0, 20) + (code[20] === 'A' ? 'B' : 'A') + code.slice(21), code.slice(0, -3), 'hello', `${code}x`];
+  for (const bad of damaged) {
+    await paste(bad);
+    await clickText(page, 'CHECK THE CODE');
+    const message = await page.evaluate(() => document.querySelector('.bf-set-message-bad')?.textContent ?? '');
+    if (!message) found.push(`damaged code "${bad.slice(0, 10)}..." showed no message`);
+    if (await confirmShown()) found.push(`damaged code "${bad.slice(0, 10)}..." asked to load`);
+    if (JSON.stringify(await snapshot()) !== JSON.stringify(start)) found.push(`damaged code "${bad.slice(0, 10)}..." changed the save`);
+  }
+
+  // DONE closes the code view and brings the three buttons back.
+  await clickText(page, 'DONE');
+  // Start over, then load the code back: the game comes back as it was.
+  await clickText(page, 'START OVER');
+  await clickText(page, 'YES, START OVER');
+  const wiped = await page.evaluate(() => window.__bf.game.save.levelsBeaten);
+  if (wiped !== 0) found.push(`START OVER left ${wiped} levels beaten`);
+  await openSettings();
+  await clickText(page, 'LOAD A SAVE');
+  await paste(code);
+  await clickText(page, 'CHECK THE CODE');
+  await clickText(page, 'LOAD IT');
+  const after = await snapshot();
+  if (after.memory !== expected) found.push('the loaded game is not the saved one');
+  if (after.stored === null || JSON.stringify(JSON.parse(after.stored)) !== expected) found.push('the loaded game was not stored');
+}
+
+async function resultsFlow(page, found) {
+  const play = (won, skipAt) => page.evaluate(async ({ won, skipAt }) => {
+    const g = window.__bf.game;
+    const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
+    const { applyFight } = await import('/bigfight/src/progress/apply.ts');
+    const { levelById } = await import('/bigfight/src/data/levels.ts');
+    const { parFramesForLevel } = await import('/bigfight/src/progress/medals.ts');
+    const { payoutBeats, beatSound } = await import('/bigfight/src/ui/resultBeats.ts');
+    const { modeRoute } = await import('/bigfight/src/ui/modeRoutes.ts');
+    const { events } = await import('/bigfight/src/core/events.ts');
+    // Every run starts from the same save, so each win is a first clear.
+    window.__baseSave ??= structuredClone(g.save);
+    const save = structuredClone(window.__baseSave);
+    const levelId = save.levelsBeaten + 1;
+    const def = levelById(levelId);
+    const payouts = applyFight(save, {
+      mode: 'campaign',
+      characterId: 'kaze',
+      won,
+      levelId,
+      gold: won ? def.goldReward : 41,
+      materials: won ? { boneShard: 3 } : { boneShard: 1 },
+      stats: won ? { stocksLost: 0, frames: Math.max(60, parFramesForLevel(def) - 600), kos: 0, mobKos: 14 } : { stocksLost: 3, frames: 3000, mobKos: 4 },
+    });
+    g.save = save;
+    const beats = payoutBeats(payouts, (mode) => Boolean(modeRoute(mode)));
+    const want = beats.flatMap((beat) => (beat.type === 'stars' ? beat.kinds.map(() => 'medal') : [beatSound(beat)].filter(Boolean)));
+    const heard = [];
+    const off = events.on('ui', (event) => heard.push(event.kind));
+    let navs = 0;
+    const done = new Promise((resolve) => {
+      g.screens.replace(new ResultsScreen({
+        header: { won, characterId: 'kaze', mode: 'campaign', levelId },
+        payouts,
+        onNext: won ? () => (navs += 1) : undefined,
+        onRetry: () => (navs += 1),
+        onMap: () => (navs += 1),
+        onMarket: () => (navs += 1),
+      }));
+      const started = performance.now();
+      let skipped = false;
+      const tick = () => {
+        const elapsed = performance.now() - started;
+        if (skipAt !== null && !skipped && elapsed > skipAt) {
+          skipped = true;
+          window.__skipHeardBefore = heard.length;
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+        }
+        if (document.querySelector('.bf-results-actions button') || elapsed > 30000) resolve(elapsed);
+        else requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    const elapsed = await done;
+    off();
+    return {
+      beats: beats.map((beat) => beat.type),
+      want,
+      heard: heard.filter((kind) => ['reward', 'medal', 'levelUp', 'unlock'].includes(kind)),
+      heardBeforeSkip: window.__skipHeardBefore ?? null,
+      elapsed,
+      feed: document.querySelectorAll('.bf-results-feed > .bf-beat').length,
+      hint: Boolean(document.querySelector('.bf-results-skip')),
+      title: document.querySelector('.bf-results-title')?.textContent ?? '',
+      actions: [...document.querySelectorAll('.bf-results-actions button')].map((b) => b.textContent.trim()),
+      stars: document.querySelectorAll('.bf-beat-stars').length,
+      navs,
+    };
+  }, { won, skipAt });
+
+  // A first clear played through: every beat lands in order with its sound.
+  const full = await play(true, null);
+  if (!full.beats.includes('stars') || !full.beats.includes('mastery')) found.push(`first clear beats missing stars or level-up: ${full.beats.join(',')}`);
+  if (JSON.stringify(full.heard) !== JSON.stringify(full.want)) found.push(`sounds ${full.heard.join(',')} but beats want ${full.want.join(',')}`);
+  if (full.feed !== full.beats.length) found.push(`feed shows ${full.feed} of ${full.beats.length} beats`);
+  if (full.hint) found.push('skip hint still shown at the end');
+  if (JSON.stringify(full.actions) !== JSON.stringify(['NEXT LEVEL ▶', 'AGAIN', 'MARKET', 'MAP'])) found.push(`win buttons ${full.actions.join(' | ')}`);
+  if (full.navs !== 0) found.push('the beats pressed a button');
+
+  // One press skips to the end at once, with one sound for the lot.
+  const skip = await play(true, 1300);
+  if (skip.elapsed > 2500) found.push(`skip took ${Math.round(skip.elapsed)} ms to show the buttons`);
+  if (skip.feed !== skip.beats.length) found.push(`after the skip the feed shows ${skip.feed} of ${skip.beats.length} beats`);
+  if (skip.heardBeforeSkip === null || skip.heard.length !== skip.heardBeforeSkip + 1) found.push(`skip played ${skip.heard.length - (skip.heardBeforeSkip ?? 0)} sounds, expected one`);
+  if (skip.navs !== 0) found.push('the skip press also pressed a button');
+
+  // A loss: what was kept, no stars, no penalty, no next level.
+  const lost = await play(false, null);
+  if (lost.title !== 'SO CLOSE!') found.push(`loss title "${lost.title}"`);
+  if (lost.beats[0] !== 'loot' || lost.stars !== 0) found.push(`loss beats ${lost.beats.join(',')}`);
+  if (lost.actions.includes('NEXT LEVEL ▶') || !lost.actions.includes('AGAIN')) found.push(`loss buttons ${lost.actions.join(' | ')}`);
+}
+
+/** A silent walk through every screen, filmed from the page's own frames. */
+async function recordFilm(size) {
+  const { context, page } = await openPage(size, 'mid');
+  const frames = join(out, `film-${size.name}-frames`);
+  rmSync(frames, { recursive: true, force: true });
+  mkdirSync(frames, { recursive: true });
+  const cdp = await context.newCDPSession(page);
+  const stamps = [];
+  let index = 0;
+  cdp.on('Page.screencastFrame', async (frame) => {
+    const file = join(frames, `${String(index).padStart(5, '0')}.jpg`);
+    writeFileSync(file, Buffer.from(frame.data, 'base64'));
+    stamps.push({ file, t: frame.metadata.timestamp });
+    index += 1;
+    await cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
+  });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: size.width * (size.phone ? 2 : 1), maxHeight: size.height * (size.phone ? 2 : 1), everyNthFrame: 1 });
+  const walk = ['title', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'results', 'settings'];
+  for (const screen of walk) {
+    await show(page, screen);
+    if (screen === 'fighter') {
+      for (const id of ['volt', 'grim', 'kaze']) {
+        await page.evaluate((id) => document.querySelector(`[data-tile-id="${id}"]`)?.click(), id);
+        await page.waitForTimeout(900);
+      }
+    }
+    if (screen === 'results') await page.waitForTimeout(1500);
+    await page.waitForTimeout(1200);
+  }
+  await cdp.send('Page.stopScreencast');
+  await context.close();
+  // Frames arrive when the picture changes; hold each one until the next.
+  const list = [];
+  for (let i = 0; i < stamps.length; i += 1) {
+    const next = stamps[i + 1]?.t ?? stamps[i].t + 0.5;
+    list.push(`file '${stamps[i].file}'`, `duration ${Math.max(0.001, next - stamps[i].t).toFixed(4)}`);
+  }
+  list.push(`file '${stamps[stamps.length - 1].file}'`);
+  const listFile = join(frames, 'list.txt');
+  writeFileSync(listFile, `${list.join('\n')}\n`);
+  const mp4 = join(out, `film-${size.phone ? 'phone' : 'desk'}.mp4`);
+  const scale = size.phone ? `scale=${size.width * 2}:${size.height * 2}` : `scale=${size.width}:${size.height}`;
+  const run = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', `${scale}:flags=lanczos:in_range=pc:out_range=tv,fps=30,format=yuv420p`, '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
+  if (run.status !== 0) throw new Error('ffmpeg failed');
+  console.log(`film ${mp4} from ${stamps.length} frames`);
+}

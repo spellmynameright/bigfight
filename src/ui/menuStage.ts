@@ -1,0 +1,259 @@
+import * as THREE from 'three';
+import { characterById } from '../data/characters';
+import { weaponById } from '../data/weapons';
+import { makeToonMaterial } from '../render/toon';
+import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
+import { buildCharacterRig } from '../rigs/characterBuilders';
+import { danceFor } from '../rigs/dances';
+import type { Rig } from '../rigs/FighterRig';
+import { poseFightStance, poseIdle } from '../rigs/poses';
+import { buildWeaponModel } from '../rigs/weaponBuilders';
+
+/**
+ * Live fighters inside a menu's layout. One see-through WebGL canvas is
+ * shared by every menu: a screen mounts it into a box of its own, adds
+ * fighters standing on plinths, and the painted backdrop shows through
+ * around them. It draws only while mounted, so nothing of it runs during
+ * a fight.
+ */
+
+export type StagePose = 'stance' | 'idle' | 'dance';
+
+export interface StageFighterOptions {
+  /** Feet position in stage units. The camera frames x -1..1 around 0. */
+  x?: number;
+  /** Size relative to the default framing (1 fills about 80% of the height). */
+  scale?: number;
+  /** Turn from facing the camera, radians. Positive turns toward screen left. */
+  turn?: number;
+  pose?: StagePose;
+  weaponId?: string | null;
+  /** Fighter colour of the plinth's glow ring. */
+  ring?: boolean;
+  /** Time offset so several fighters do not move in step. */
+  phase?: number;
+}
+
+const FOV = 26;
+/** Fighters are framed as if they were this tall, so every fighter looks the same size. */
+const FRAME_HEIGHT = 2.35;
+const DPR_CAP = 2;
+
+let shared: THREE.WebGLRenderer | null = null;
+
+function sharedRenderer(): THREE.WebGLRenderer {
+  if (!shared) {
+    shared = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
+    shared.setClearColor(0x000000, 0);
+    configurePresentationRenderer(shared);
+    shared.domElement.className = 'bf-stage-canvas';
+    shared.domElement.setAttribute('aria-hidden', 'true');
+  }
+  return shared;
+}
+
+class StageFighter {
+  readonly holder = new THREE.Group();
+  readonly rig: Rig;
+  private weapon: THREE.Group | null = null;
+  private readonly plinth: THREE.Group | null;
+  private readonly materials: THREE.Material[] = [];
+  private t: number;
+  private readonly base: number;
+  private readonly facing: number;
+  /** 0 to 1 while the fighter pops in. */
+  private appear = 0;
+  pose: StagePose;
+
+  constructor(readonly characterId: string, opts: StageFighterOptions, calm: boolean) {
+    const def = characterById(characterId);
+    this.t = opts.phase ?? 0;
+    this.pose = opts.pose ?? 'stance';
+    this.rig = buildCharacterRig(def);
+    this.rig.setShadow(null, 0);
+    // Every fighter fills the same share of the frame, big or small.
+    const height = Math.max(1.2, def.proportions.height);
+    const fit = (FRAME_HEIGHT * 0.72) / height;
+    this.rig.root.scale.setScalar(fit);
+    this.facing = -Math.PI / 2 + (opts.turn ?? 0);
+    this.rig.root.rotation.y = this.facing;
+    this.holder.add(this.rig.root);
+    this.holder.position.x = opts.x ?? 0;
+    this.base = opts.scale ?? 1;
+    this.holder.scale.setScalar(this.base);
+    this.plinth = opts.ring === false ? null : this.buildPlinth(def.palette.core);
+    if (this.plinth) this.holder.add(this.plinth);
+    this.setWeapon(opts.weaponId ?? null);
+    this.appear = calm ? 1 : 0;
+  }
+
+  private buildPlinth(color: number): THREE.Group {
+    const group = new THREE.Group();
+    const stone = makeToonMaterial(0x3b3264);
+    const top = makeToonMaterial(0x6a5bb0);
+    this.materials.push(stone, top);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 0.34, 48), stone);
+    base.position.y = -0.19;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.07, 48), top);
+    cap.position.y = -0.01;
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(color, THREE.SRGBColorSpace), toneMapped: false });
+    this.materials.push(glow);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.035, 8, 64), glow);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.025;
+    group.add(base, cap, ring);
+    return group;
+  }
+
+  setWeapon(weaponId: string | null): void {
+    if (this.weapon) {
+      this.weapon.removeFromParent();
+      disposeWeapon(this.weapon);
+      this.weapon = null;
+    }
+    if (!weaponId) return;
+    this.weapon = buildWeaponModel(weaponById(weaponId));
+    this.rig.weaponSocket.add(this.weapon);
+  }
+
+  update(dt: number, calm: boolean): void {
+    this.t += dt;
+    this.appear = Math.min(1, this.appear + dt / 0.38);
+    const blend = 1 - Math.exp(-14 * dt);
+    let bob = 0;
+    let spin = 0;
+    if (this.pose === 'dance' && !calm) {
+      const dance = danceFor(this.characterId);
+      this.rig.setPose(dance.pose(this.t), blend);
+      bob = dance.bob?.(this.t) ?? 0;
+      spin = dance.spin?.(this.t) ?? 0;
+    } else if (this.pose === 'idle') {
+      this.rig.setPose(poseIdle(calm ? 0 : this.t), blend);
+    } else {
+      this.rig.setPose(poseFightStance(calm ? 0.4 : this.t), blend);
+    }
+    this.rig.update(dt);
+    // Pop in with a small overshoot, then stand still on the plinth.
+    const e = this.appear;
+    const pop = e >= 1 ? 1 : 1 + Math.sin(e * Math.PI) * 0.08 - (1 - e) * (1 - e) * 0.25;
+    this.rig.root.position.y = bob * 0.6;
+    this.rig.root.rotation.y = this.facing + spin * 0.5;
+    this.holder.scale.setScalar(this.base * pop);
+  }
+
+  dispose(): void {
+    this.setWeapon(null);
+    this.holder.removeFromParent();
+    this.rig.dispose();
+    for (const material of this.materials) material.dispose();
+    this.plinth?.traverse((node) => {
+      if (node instanceof THREE.Mesh) node.geometry.dispose();
+    });
+  }
+}
+
+export class MenuStage {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
+  private readonly fighters: StageFighter[] = [];
+  private readonly calm: boolean;
+  private width = 0;
+  private height = 0;
+  /** Horizontal room in stage units the camera keeps in frame. */
+  private span = 2.2;
+
+  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number }) {
+    this.calm = opts.calm;
+    this.span = opts.span ?? 2.2;
+    const renderer = sharedRenderer();
+    addPresentationLights(this.scene);
+    addPresentationEnvironment(this.scene, renderer);
+    host.appendChild(renderer.domElement);
+  }
+
+  /** Puts a fighter on the stage, replacing one already standing at the same spot. */
+  fighter(characterId: string, opts: StageFighterOptions = {}): void {
+    const x = opts.x ?? 0;
+    const at = this.fighters.findIndex((f) => Math.abs(f.holder.position.x - x) < 0.01);
+    if (at >= 0) {
+      const old = this.fighters[at]!;
+      if (old.characterId === characterId) {
+        old.setWeapon(opts.weaponId ?? null);
+        if (opts.pose) old.pose = opts.pose;
+        return;
+      }
+      old.dispose();
+      this.fighters.splice(at, 1);
+    }
+    const fighter = new StageFighter(characterId, opts, this.calm);
+    this.scene.add(fighter.holder);
+    this.fighters.push(fighter);
+  }
+
+  setWeapon(weaponId: string | null): void {
+    for (const fighter of this.fighters) fighter.setWeapon(weaponId);
+  }
+
+  setPose(pose: StagePose): void {
+    for (const fighter of this.fighters) fighter.pose = pose;
+  }
+
+  update(dt: number): void {
+    for (const fighter of this.fighters) fighter.update(dt, this.calm);
+  }
+
+  render(): void {
+    const renderer = shared;
+    if (!renderer || !renderer.domElement.isConnected || !this.host.isConnected) return;
+    if (renderer.domElement.parentElement !== this.host) return;
+    if (renderer.getContext().isContextLost()) return;
+    const rect = this.host.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    if (w !== this.width || h !== this.height) {
+      this.width = w;
+      this.height = h;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
+      renderer.setSize(w, h, false);
+      this.frame();
+    }
+    renderer.render(this.scene, this.camera);
+  }
+
+  /** Aims the camera so the plinth sits near the bottom and the span fits across. */
+  private frame(): void {
+    const aspect = this.width / this.height;
+    this.camera.aspect = aspect;
+    const tanHalf = Math.tan((FOV * Math.PI) / 360);
+    // Height in stage units the view must show, and width for the span.
+    const needH = FRAME_HEIGHT * 1.05;
+    const needW = this.span * 1.1;
+    const distance = Math.max(needH / (2 * tanHalf), needW / (2 * tanHalf * aspect));
+    const viewH = 2 * tanHalf * distance;
+    // Plinth top a little above the bottom edge.
+    const centerY = -0.42 + viewH / 2;
+    this.camera.position.set(0, centerY + 0.35, distance);
+    this.camera.lookAt(0, centerY, 0);
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose(): void {
+    for (const fighter of this.fighters) fighter.dispose();
+    this.fighters.length = 0;
+    const renderer = shared;
+    if (renderer && renderer.domElement.parentElement === this.host) {
+      renderer.domElement.remove();
+      // Free the drawing buffer while no menu shows fighters.
+      renderer.setSize(1, 1, false);
+    }
+  }
+}
+
+/** Weapon models share their geometry; only their own materials are freed. */
+function disposeWeapon(model: THREE.Group): void {
+  const materials = model.userData.weaponMaterials as THREE.Material[] | undefined;
+  for (const material of materials ?? []) material.dispose();
+  model.traverse((child) => {
+    if (child instanceof THREE.Sprite && !materials?.includes(child.material)) child.material.dispose();
+  });
+}

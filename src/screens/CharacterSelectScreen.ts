@@ -1,125 +1,136 @@
-import { events } from '../core/events';
 import { namedAnnouncement } from '../audio/announcer';
-import type { Game } from '../Game';
+import { events } from '../core/events';
 import { pick, rand } from '../core/math';
 import { CHARACTERS, characterById } from '../data/characters';
-import type { CharacterDef } from '../data/types';
+import { levelById } from '../data/levels';
+import { stageById } from '../data/stages';
+import type { CharacterDef, StageTheme } from '../data/types';
+import type { Game } from '../Game';
+import { masteryLevel } from '../progress/mastery';
 import { isCharacterUnlocked, unlockedCharacters } from '../progression';
 import { characterCssColor } from '../ui/cardColors';
-import { button, el, uiRoot } from '../ui/dom';
+import { el } from '../ui/dom';
+import { calmMotion, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { MenuStage } from '../ui/menuStage';
 import { characterPortrait } from '../ui/portraits';
-import { buildRosterGrid, type RosterGrid } from '../ui/rosterGrid';
+import { buildRosterGrid, type RosterGrid, type RosterSlot } from '../ui/rosterGrid';
+import { fighterStats, HERO_POSE, masteryMeter, selectLayout, statRows } from '../ui/selectKit';
 import type { Screen } from './Screen';
-import { ARENA_PRESENTATION } from '../render/presentation';
 
 /** The roster board is built for the game we're growing into. */
 export const ROSTER_CAPACITY = 20;
 
+/** The painted stage a select screen stands on: the level's own, or the rooftop. */
+export function selectTheme(levelId: number | undefined): StageTheme {
+  if (levelId === undefined) return 'rooftop';
+  return stageById(levelById(levelId).stageId).theme;
+}
+
 /**
- * Character select: full-screen Smash-style roster. Tap a face, the bottom
- * bar names your pick; locked fighters are ?-silhouettes, empty slots are
- * ?-tiles waiting for future fighters.
+ * Character select: the family's 20-slot roster board, large, with the
+ * chosen fighter standing beside it in 3D on the level's painted stage.
+ * Locked fighters are dark silhouettes with a ?, empty slots are ? tiles
+ * waiting for future fighters.
  */
 export class CharacterSelectScreen implements Screen {
   private root: HTMLElement | null = null;
   private grid: RosterGrid | null = null;
-  private nameEl: HTMLElement | null = null;
-  private tagEl: HTMLElement | null = null;
-  private statsEl: HTMLElement | null = null;
-  private portraitEl: HTMLImageElement | null = null;
+  private info: HTMLElement | null = null;
+  private stage: MenuStage | null = null;
   private selectedId = 'volt';
+  private game: Game | null = null;
 
   constructor(
     private readonly callbacks: {
       onPick: (characterId: string) => void;
       onBack: () => void;
     },
+    /** The level being fought, for its stage; the fighter to start on, when coming back. */
+    private readonly context: { levelId?: number; characterId?: string } = {},
   ) {}
 
   enter(game: Game): void {
+    this.game = game;
     game.input.setGameplayControlsActive(false);
-    this.root = uiRoot('bf-select-screen');
-    const header = el('div', 'bf-select-header', this.root);
-    button('◀', () => this.callbacks.onBack(), 'bf-button bf-button-round', header);
-    el('h1', 'bf-select-title', header).textContent = 'PICK YOUR FIGHTER';
+    if (this.context.characterId) this.selectedId = this.context.characterId;
+    if (!isCharacterUnlocked(characterById(this.selectedId), game.save)) {
+      this.selectedId = unlockedCharacters(game.save)[0]!.id;
+    }
+    this.root = menuRoot(game, 'bf-select-screen bf-fighter-screen', selectTheme(this.context.levelId));
+    topBar(this.root, { title: 'PICK YOUR FIGHTER', onBack: () => this.callbacks.onBack() });
 
-    this.grid = buildRosterGrid(this.root, {
+    const layout = selectLayout(this.root);
+    this.info = layout.info;
+    this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3 });
+
+    this.grid = buildRosterGrid(layout.board, {
       slots: CHARACTERS.map((def) => this.slotFor(def, game)),
       capacity: ROSTER_CAPACITY,
       selectedId: this.selectedId,
       onSelect: (id) => this.select(id, true),
     });
 
-    const bar = el('div', 'bf-roster-bar', this.root);
-    if (ARENA_PRESENTATION) {
-      const portrait = el('div', 'bf-selection-portrait', bar);
-      this.portraitEl = el('img', '', portrait);
-      this.portraitEl.alt = '';
-      el('span', 'bf-selection-player', portrait).textContent = 'P1';
-    }
-    const who = el('div', 'bf-roster-who', bar);
-    this.nameEl = el('h2', 'bf-roster-name', who);
-    this.tagEl = el('p', 'bf-roster-tagline', who);
-    this.statsEl = el('div', 'bf-roster-stats', bar);
-    button('RANDOM', () => {
+    menuButton('RANDOM', () => {
       this.select(pick(rand, unlockedCharacters(game.save)).id, true);
-    }, 'bf-button bf-button-yellow', bar);
-    button('PICK WEAPON ▶', () => {
+    }, { tone: 'sun', size: 'lg', iconName: 'dice', parent: layout.actions, className: 'bf-select-random' });
+    menuButton('PICK WEAPON ▶', () => {
       events.emit('ui', { kind: 'confirm' });
       const call = namedAnnouncement(this.selectedId);
       if (call) events.emit('announce', { id: call });
       this.callbacks.onPick(this.selectedId);
-    }, 'bf-button bf-button-green bf-button-big', bar);
+    }, { tone: 'go', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
     this.select(this.selectedId, false);
   }
 
-  private slotFor(def: CharacterDef, game: Game) {
+  private slotFor(def: CharacterDef, game: Game): RosterSlot {
     const locked = !isCharacterUnlocked(def, game.save);
+    const level = masteryLevel(game.save.mastery[def.id] ?? 0);
     return {
       id: def.id,
       name: def.name,
       portrait: characterPortrait(def.id),
       color: characterCssColor(def),
       locked,
-      lockHint: def.unlock.type === 'level' ? `Beat level ${def.unlock.level}` : 'Unlock in Market',
+      lockHint: def.unlock.type === 'level' ? `Beat level ${def.unlock.level}` : 'Unlock it in the Market',
+      badge: level > 1 ? String(level) : undefined,
     };
   }
 
   private select(id: string, sfx: boolean): void {
+    if (!this.game || !this.info) return;
     this.selectedId = id;
     if (sfx) events.emit('ui', { kind: 'move' });
     this.grid?.setSelected(id);
     const def = characterById(id);
-    if (this.portraitEl) {
-      this.portraitEl.src = characterPortrait(id);
-      this.portraitEl.parentElement?.style.setProperty('--fighter', characterCssColor(def));
-    }
-    if (this.nameEl) this.nameEl.textContent = def.name.toUpperCase();
-    if (this.tagEl) this.tagEl.textContent = def.tagline;
-    if (this.statsEl) {
-      this.statsEl.replaceChildren();
-      this.statBar('SPEED', def.speed / 10);
-      this.statBar('POWER', (def.power - 0.85) / 0.3);
-      this.statBar('WEIGHT', (def.weight - 80) / 40);
-      this.statBar('JUMP', (def.jumpVel - 12) / 4.5);
-    }
-  }
+    this.root?.style.setProperty('--hero', characterCssColor(def));
+    this.stage?.fighter(id, HERO_POSE);
 
-  private statBar(label: string, frac: number): void {
-    if (!this.statsEl) return;
-    el('span', 'bf-stat-label', this.statsEl).textContent = label;
-    const track = el('div', 'bf-stat-track', this.statsEl);
-    const fill = el('div', 'bf-stat-fill', track);
-    fill.style.width = `${Math.round(Math.max(0.08, Math.min(1, frac)) * 100)}%`;
+    this.info.replaceChildren();
+    this.info.classList.remove('bf-card-swap');
+    void this.info.offsetWidth; // restart the swap animation
+    this.info.classList.add('bf-card-swap');
+    el('h2', 'bf-hero-name', this.info).textContent = def.name.toUpperCase();
+    el('p', 'bf-hero-line', this.info).textContent = def.tagline;
+    statRows(this.info, fighterStats(def));
+    masteryMeter(this.info, this.game.save.mastery[id] ?? 0);
   }
 
   exit(): void {
+    this.stage?.dispose();
+    this.stage = null;
     this.root?.remove();
     this.root = null;
     this.grid = null;
-    this.portraitEl = null;
+    this.info = null;
+    this.game = null;
   }
 
-  update(): void {}
+  update(_game: Game, dt: number): void {
+    this.stage?.update(dt);
+  }
+
+  render(): void {
+    this.stage?.render();
+  }
 }

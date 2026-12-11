@@ -1,0 +1,108 @@
+import { events } from '../core/events';
+import type { StageTheme } from '../data/types';
+import type { Game } from '../Game';
+import { PLATE_LAYERS, plateUrl } from '../stages/plates';
+import { el, uiRoot } from './dom';
+import { icon } from './icons';
+
+/**
+ * Pieces every menu screen is built from: a full-screen root over the
+ * painted stage backdrop, the top bar (back, title, counters) and the
+ * shared button. One look for every screen lives in styles.css under the
+ * menu tokens; these builders only put the right classes together.
+ */
+
+/** Reduced motion from the save or from the system: menus cut instead of sliding. */
+export function calmMotion(game: Game): boolean {
+  const system = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return game.save.settings.reducedMotion || system;
+}
+
+/** A menu screen's root under #ui, drawn over a painted stage. */
+export function menuRoot(game: Game, className: string, theme: StageTheme): HTMLElement {
+  document.documentElement.classList.toggle('bf-calm', calmMotion(game));
+  const root = uiRoot(`bf-menu ${className}`);
+  backdrop(root, theme);
+  return root;
+}
+
+/** The painted stage behind a menu: sky, far and near plates, light and shade. */
+export function backdrop(parent: HTMLElement, theme: StageTheme): HTMLElement {
+  const scene = el('div', 'bf-scene', parent);
+  scene.dataset.theme = theme;
+  scene.setAttribute('aria-hidden', 'true');
+  for (const layer of PLATE_LAYERS[theme]) {
+    const image = el('img', `bf-scene-layer bf-scene-${layer}`, scene);
+    image.alt = '';
+    image.decoding = 'async';
+    image.draggable = false;
+    image.src = plateUrl(theme, layer);
+  }
+  el('div', 'bf-scene-motes', scene);
+  el('div', 'bf-scene-shade', scene);
+  return scene;
+}
+
+/** Back button, big outlined title, and a slot on the right for counters. */
+export function topBar(
+  parent: HTMLElement,
+  opts: { title: string; onBack?: () => void; backLabel?: string },
+): { bar: HTMLElement; right: HTMLElement } {
+  const bar = el('header', 'bf-topbar', parent);
+  if (opts.onBack) {
+    const onBack = opts.onBack;
+    const back = el('button', 'bf-back', bar);
+    back.type = 'button';
+    back.textContent = '◀';
+    back.setAttribute('aria-label', opts.backLabel ?? 'Back');
+    back.addEventListener('click', () => {
+      events.emit('ui', { kind: 'back' });
+      onBack();
+    });
+  }
+  const title = el('h1', 'bf-screen-title', bar);
+  title.textContent = opts.title;
+  const right = el('div', 'bf-topbar-right', bar);
+  return { bar, right };
+}
+
+/** A counter in the top strip: an icon and a number, with a label for screen readers. */
+export function counter(parent: HTMLElement, iconName: string, value: string, label: string): HTMLElement {
+  const chip = el('div', 'bf-counter', parent);
+  chip.setAttribute('role', 'img');
+  chip.setAttribute('aria-label', `${label}: ${value}`);
+  icon(iconName, 'bf-counter-icon', chip);
+  el('span', 'bf-counter-value', chip).textContent = value;
+  return chip;
+}
+
+export type ButtonTone = 'hot' | 'go' | 'sun' | 'sky' | 'grape' | 'plain';
+
+/** The one button style: a bevelled card with a thick ink outline. */
+export function menuButton(
+  label: string,
+  onClick: () => void,
+  opts: { tone?: ButtonTone; size?: 'xl' | 'lg' | 'md'; iconName?: string; parent?: HTMLElement; className?: string } = {},
+): HTMLButtonElement {
+  const node = el('button', `bf-btn bf-btn-${opts.tone ?? 'plain'} bf-btn-${opts.size ?? 'md'}${opts.className ? ` ${opts.className}` : ''}`, opts.parent);
+  node.type = 'button';
+  if (opts.iconName) icon(opts.iconName, 'bf-btn-icon', node);
+  el('span', 'bf-btn-label', node).textContent = label;
+  node.addEventListener('click', (event) => {
+    event.preventDefault();
+    onClick();
+  });
+  return node;
+}
+
+/** Thousands with a thin space so big numbers read at a glance. */
+export function formatCount(value: number): string {
+  return Math.max(0, Math.floor(value)).toLocaleString('en-US');
+}
+
+/** Seconds as m:ss. */
+export function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  return `${minutes}:${String(total % 60).padStart(2, '0')}`;
+}

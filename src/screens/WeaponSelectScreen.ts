@@ -1,56 +1,77 @@
 import { events } from '../core/events';
-import type { Game } from '../Game';
 import { pick, rand } from '../core/math';
+import { characterById } from '../data/characters';
+import type { WeaponDef } from '../data/types';
 import { WEAPONS, weaponById } from '../data/weapons';
+import type { Game } from '../Game';
 import { ownedWeapons } from '../progression';
-import { WEAPON_CATEGORY_COLORS } from '../ui/cardColors';
-import { button, el, uiRoot } from '../ui/dom';
+import { characterCssColor, WEAPON_CATEGORY_COLORS, WEAPON_CATEGORY_WORDS } from '../ui/cardColors';
+import { el } from '../ui/dom';
+import { calmMotion, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { MenuStage } from '../ui/menuStage';
 import { weaponPortrait } from '../ui/portraits';
 import { buildRosterGrid, type RosterGrid } from '../ui/rosterGrid';
-import { ROSTER_CAPACITY } from './CharacterSelectScreen';
+import { HERO_POSE, selectLayout, statRows, type StatRow } from '../ui/selectKit';
+import { ROSTER_CAPACITY, selectTheme } from './CharacterSelectScreen';
 import type { Screen } from './Screen';
-import { ARENA_PRESENTATION } from '../render/presentation';
+
+const MAX_DAMAGE = Math.max(...WEAPONS.map((weapon) => weapon.ability.damage));
+const MAX_LAUNCH = Math.max(...WEAPONS.map((weapon) => weapon.ability.baseKb));
+const MAX_COOLDOWN = Math.max(...WEAPONS.map((weapon) => weapon.cooldown));
+
+/** A weapon's bars, from the numbers the fight uses. */
+function weaponStats(weapon: WeaponDef): StatRow[] {
+  return [
+    { iconName: 'sword', label: 'POWER', frac: weapon.ability.damage / MAX_DAMAGE },
+    { iconName: 'jump', label: 'LAUNCH', frac: weapon.ability.baseKb / MAX_LAUNCH },
+    { iconName: 'bolt', label: 'QUICK', frac: 1 - weapon.cooldown / (MAX_COOLDOWN * 1.15) },
+  ];
+}
 
 /**
- * Weapon select: the same full-screen Smash-style board as character select.
- * Un-crafted weapons show as ?-silhouettes (craft them in the Market); empty
- * slots are ?-tiles for weapons yet to be invented.
+ * Weapon select: the same large board as character select, with the
+ * fighter you picked holding the weapon you point at. Weapons not crafted
+ * yet are ? silhouettes (craft them in the Market); empty slots are ? tiles
+ * for weapons yet to be invented.
  */
 export class WeaponSelectScreen implements Screen {
   private root: HTMLElement | null = null;
   private grid: RosterGrid | null = null;
-  private nameEl: HTMLElement | null = null;
-  private tagEl: HTMLElement | null = null;
+  private info: HTMLElement | null = null;
+  private stage: MenuStage | null = null;
   private selectedId: string | null = null;
-  private portraitEl: HTMLImageElement | null = null;
 
   constructor(
     private readonly callbacks: {
       onPick: (weaponId: string) => void;
       onBack: () => void;
     },
+    private readonly context: { levelId?: number; characterId?: string } = {},
   ) {}
 
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
-    this.root = uiRoot('bf-select-screen bf-weapon-screen');
+    this.root = menuRoot(game, 'bf-select-screen bf-weapon-screen', selectTheme(this.context.levelId));
+    topBar(this.root, { title: 'PICK YOUR WEAPON', onBack: () => this.callbacks.onBack() });
 
-    const header = el('div', 'bf-select-header', this.root);
-    button('◀', () => this.callbacks.onBack(), 'bf-button bf-button-round', header);
-    el('h1', 'bf-select-title', header).textContent = 'PICK YOUR WEAPON';
+    const owned = ownedWeapons(game.save);
+    const ownedIds = new Set(owned.map((weapon) => weapon.id));
+    if (!this.selectedId || !ownedIds.has(this.selectedId)) this.selectedId = owned[0]!.id;
 
-    const owned = new Set(ownedWeapons(game.save).map((weapon) => weapon.id));
-    if (!this.selectedId || !owned.has(this.selectedId)) {
-      this.selectedId = ownedWeapons(game.save)[0]!.id;
-    }
+    const layout = selectLayout(this.root);
+    this.info = layout.info;
+    const fighter = characterById(this.context.characterId ?? 'volt');
+    this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3 });
+    this.stage.fighter(fighter.id, { ...HERO_POSE, weaponId: this.selectedId });
+    layout.hero.style.setProperty('--fighter', characterCssColor(fighter));
 
-    this.grid = buildRosterGrid(this.root, {
+    this.grid = buildRosterGrid(layout.board, {
       slots: WEAPONS.map((weapon) => ({
         id: weapon.id,
         name: weapon.name,
         portrait: weaponPortrait(weapon.id),
-        color: WEAPON_CATEGORY_COLORS[weapon.category] ?? 'var(--neon-cyan)',
-        locked: !owned.has(weapon.id),
+        color: WEAPON_CATEGORY_COLORS[weapon.category],
+        locked: !ownedIds.has(weapon.id),
         lockHint: 'Craft it in the Market',
       })),
       capacity: ROSTER_CAPACITY,
@@ -58,45 +79,50 @@ export class WeaponSelectScreen implements Screen {
       onSelect: (id) => this.select(id, true),
     });
 
-    const bar = el('div', 'bf-roster-bar', this.root);
-    if (ARENA_PRESENTATION) {
-      const portrait = el('div', 'bf-selection-portrait bf-selection-weapon', bar);
-      this.portraitEl = el('img', '', portrait);
-      this.portraitEl.alt = '';
-    }
-    const who = el('div', 'bf-roster-who', bar);
-    this.nameEl = el('h2', 'bf-roster-name', who);
-    this.tagEl = el('p', 'bf-roster-tagline', who);
-    button('RANDOM', () => {
+    menuButton('RANDOM', () => {
       this.select(pick(rand, ownedWeapons(game.save)).id, true);
-    }, 'bf-button bf-button-yellow', bar);
-    button('FIGHT! ▶', () => {
+    }, { tone: 'sun', size: 'lg', iconName: 'dice', parent: layout.actions, className: 'bf-select-random' });
+    menuButton('FIGHT! ▶', () => {
       events.emit('ui', { kind: 'confirm' });
       if (this.selectedId) this.callbacks.onPick(this.selectedId);
-    }, 'bf-button bf-button-green bf-button-big', bar);
+    }, { tone: 'hot', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
     this.select(this.selectedId, false);
   }
 
   private select(id: string, sfx: boolean): void {
+    if (!this.info) return;
     this.selectedId = id;
     if (sfx) events.emit('ui', { kind: 'move' });
     this.grid?.setSelected(id);
     const weapon = weaponById(id);
-    if (this.portraitEl) {
-      this.portraitEl.src = weaponPortrait(id);
-      this.portraitEl.parentElement?.style.setProperty('--fighter', WEAPON_CATEGORY_COLORS[weapon.category] ?? '#287bff');
-    }
-    if (this.nameEl) this.nameEl.textContent = weapon.name.toUpperCase();
-    if (this.tagEl) this.tagEl.textContent = weapon.tagline;
+    this.root?.style.setProperty('--hero', WEAPON_CATEGORY_COLORS[weapon.category]);
+    this.stage?.setWeapon(id);
+
+    this.info.replaceChildren();
+    this.info.classList.remove('bf-card-swap');
+    void this.info.offsetWidth; // restart the swap animation
+    this.info.classList.add('bf-card-swap');
+    el('span', 'bf-hero-chip', this.info).textContent = WEAPON_CATEGORY_WORDS[weapon.category];
+    el('h2', 'bf-hero-name', this.info).textContent = weapon.name.toUpperCase();
+    el('p', 'bf-hero-line', this.info).textContent = weapon.tagline;
+    statRows(this.info, weaponStats(weapon));
   }
 
   exit(): void {
+    this.stage?.dispose();
+    this.stage = null;
     this.root?.remove();
     this.root = null;
     this.grid = null;
-    this.portraitEl = null;
+    this.info = null;
   }
 
-  update(): void {}
+  update(_game: Game, dt: number): void {
+    this.stage?.update(dt);
+  }
+
+  render(): void {
+    this.stage?.render();
+  }
 }

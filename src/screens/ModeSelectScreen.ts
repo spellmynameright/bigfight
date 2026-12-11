@@ -1,132 +1,124 @@
 import { events } from '../core/events';
+import type { BossId } from '../data/types';
+import { TROPHIES } from '../data/trophies';
 import type { Game } from '../Game';
-import { button, el, uiRoot } from '../ui/dom';
-import { RosterShowcase } from './RosterShowcase';
+import { starTotals } from '../progress/medals';
+import { isModeUnlocked, modeUnlockHint } from '../progression';
+import { plateUrl } from '../stages/plates';
+import { el } from '../ui/dom';
+import { HUB_MODES, type HubMode } from '../ui/hubModes';
+import { icon } from '../ui/icons';
+import { counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { modeRoute } from '../ui/modeRoutes';
+import { bossShot, enemyShot, fighterShot, photoInto } from '../ui/portraits';
 import type { Screen } from './Screen';
 
 /**
- * Game-mode select — the stop right after the title, styled like a versus
- * poster: two big leaning slabs, CAMPAIGN vs ONLINE, with the whole roster
- * mustering in behind them (RosterShowcase owns that cinematic). This screen
- * also carries the game's only settings button (the procedural gear).
+ * The hub, "PICK YOUR FIGHT": one big illustrated card per way to play,
+ * Campaign the biggest. A card is drawn only for a mode that has a route;
+ * a locked mode shows its lock and how to open it, and cannot be started.
+ * The top strip carries gold, stars and trophies, and the ways to the
+ * market and settings.
  */
 export class ModeSelectScreen implements Screen {
   private root: HTMLElement | null = null;
-  private showcase: RosterShowcase | null = null;
   private picked = false;
 
   constructor(
     private readonly callbacks: {
-      onCampaign: () => void;
-      onOnline: () => void;
       onBack: () => void;
       onSettings: () => void;
+      onMarket: () => void;
     },
   ) {}
 
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
+    const root = menuRoot(game, 'bf-mode-screen', 'rooftop');
+    this.root = root;
+    const { right } = topBar(root, { title: 'PICK YOUR FIGHT', onBack: this.callbacks.onBack, backLabel: 'Back to the title' });
 
-    this.showcase = new RosterShowcase(game.renderer.scene, game.save);
-    this.showcase.start(game.renderer.camera);
-
-    this.root = uiRoot('bf-mode-screen');
-
-    const header = el('div', 'bf-map-header', this.root);
-    button('◀', () => {
-      events.emit('ui', { kind: 'back' });
-      this.callbacks.onBack();
-    }, 'bf-button bf-button-round', header);
-    el('h1', 'bf-map-title', header).textContent = 'PICK YOUR FIGHT';
-    const settings = el('button', 'bf-button bf-button-round', header);
-    settings.type = 'button';
-    settings.setAttribute('aria-label', 'Settings');
-    settings.appendChild(gearIcon(24));
-    settings.addEventListener('click', () => {
+    const stars = starTotals(game.save);
+    const trophies = TROPHIES.filter((tile) => tile.done(game.save)).length;
+    const counters = el('div', 'bf-counters', right);
+    counter(counters, 'gold', formatCount(game.save.gold), 'Gold');
+    counter(counters, 'star', `${stars.earned}/${stars.possible}`, 'Stars');
+    counter(counters, 'trophy', `${trophies}/${TROPHIES.length}`, 'Trophies');
+    menuButton('MARKET', () => {
+      events.emit('ui', { kind: 'confirm' });
+      this.callbacks.onMarket();
+    }, { tone: 'sun', iconName: 'shop', parent: right, className: 'bf-topbar-action' });
+    const settings = menuButton('', () => {
       events.emit('ui', { kind: 'confirm' });
       this.callbacks.onSettings();
-    });
+    }, { tone: 'plain', iconName: 'gear', parent: right, className: 'bf-icon-button' });
+    settings.setAttribute('aria-label', 'Settings');
 
-    const cards = el('div', 'bf-mode-cards', this.root);
-    this.card(cards, {
-      className: 'bf-mode-card-campaign',
-      players: '1 PLAYER',
-      name: 'CAMPAIGN',
-      tag: 'Fight the story. Win new gear!',
-      onPick: this.callbacks.onCampaign,
-    });
-    this.card(cards, {
-      className: 'bf-mode-card-online',
-      players: '2–4 PLAYERS',
-      name: 'ONLINE',
-      tag: 'Battle your friends!',
-      onPick: this.callbacks.onOnline,
-    });
+    const modes = HUB_MODES.filter((mode) => modeRoute(mode.id));
+    const grid = el('div', 'bf-hub', root);
+    grid.dataset.count = String(modes.length);
+    modes.forEach((mode, index) => this.card(grid, game, mode, index));
 
     events.emit('music', { mood: 'menu' });
   }
 
-  private card(
-    parent: HTMLElement,
-    opts: { className: string; players: string; name: string; tag: string; onPick: () => void },
-  ): void {
-    const card = el('button', `bf-mode-card ${opts.className}`, parent) as HTMLButtonElement;
+  private card(parent: HTMLElement, game: Game, mode: HubMode, index: number): void {
+    const locked = !isModeUnlocked(mode.id, game.save);
+    const card = el('button', `bf-mode-card bf-mode-${mode.id}${locked ? ' bf-mode-locked' : ''}`, parent);
     card.type = 'button';
-    el('span', 'bf-mode-chip', card).textContent = opts.players;
-    el('div', 'bf-mode-name', card).textContent = opts.name;
-    el('div', 'bf-mode-tag', card).textContent = opts.tag;
+    card.dataset.mode = mode.id;
+    card.dataset.content = '';
+    card.style.setProperty('--card', mode.color);
+    card.style.setProperty('--i', String(index));
+    if (locked) card.setAttribute('aria-disabled', 'true');
+
+    const art = el('span', 'bf-mode-art', card);
+    const plate = el('img', 'bf-mode-plate', art);
+    plate.alt = '';
+    plate.draggable = false;
+    plate.src = plateUrl(mode.theme, 'far');
+    const heroes = el('span', `bf-mode-heroes bf-mode-heroes-${mode.art.length}`, art);
+    for (const piece of mode.art) {
+      const image = el('img', 'bf-mode-hero', heroes);
+      image.alt = '';
+      image.draggable = false;
+      photoInto(image, () => {
+        if (piece.kind === 'boss') return bossShot(piece.id as BossId);
+        if (piece.kind === 'enemy') return enemyShot(piece.id);
+        return fighterShot(piece.id);
+      });
+    }
+
+    const words = el('span', 'bf-mode-words', card);
+    el('span', 'bf-mode-chip', words).textContent = mode.players;
+    el('span', 'bf-mode-name', words).textContent = mode.name;
+    el('span', 'bf-mode-line', words).textContent = mode.line;
+    if (locked) {
+      const lock = el('span', 'bf-mode-lock', card);
+      icon('lock', 'bf-mode-lock-icon', lock);
+      el('span', 'bf-mode-lock-hint', lock).textContent = modeUnlockHint(mode.id) || 'Keep playing to open it.';
+    }
+
     card.addEventListener('click', () => {
-      if (this.picked) return;
+      if (locked) {
+        events.emit('ui', { kind: 'error' });
+        card.classList.remove('bf-shake');
+        void card.offsetWidth;
+        card.classList.add('bf-shake');
+        return;
+      }
+      const start = modeRoute(mode.id);
+      if (this.picked || !start) return;
       this.picked = true;
       events.emit('ui', { kind: 'confirm' });
-      opts.onPick();
+      start(game);
     });
   }
 
-  exit(game: Game): void {
-    this.showcase?.dispose(game.renderer.camera);
-    this.showcase = null;
+  exit(): void {
     this.root?.remove();
     this.root = null;
   }
 
-  update(game: Game, dt: number): void {
-    this.showcase?.update(game.renderer.camera, dt);
-  }
-}
-
-/** Procedurally drawn gear (8 teeth + hub hole), filled with the button's
- * text color so it restyles with the theme for free. */
-function gearIcon(px: number): SVGSVGElement {
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '-12 -12 24 24');
-  svg.setAttribute('width', `${px}`);
-  svg.setAttribute('height', `${px}`);
-
-  const teeth = 8;
-  const rTooth = 11;
-  const rBody = 8.2;
-  const rHole = 3.8;
-  const step = (Math.PI * 2) / teeth;
-  const pt = (r: number, a: number) => `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`;
-
-  let d = '';
-  for (let i = 0; i < teeth; i += 1) {
-    const a = i * step;
-    // Valley → flank up → tooth top → flank down, then line to the next valley.
-    d += `${i === 0 ? 'M' : 'L'} ${pt(rBody, a + 0.10 * step)} `;
-    d += `L ${pt(rTooth, a + 0.22 * step)} L ${pt(rTooth, a + 0.48 * step)} `;
-    d += `L ${pt(rBody, a + 0.60 * step)} `;
-  }
-  d += 'Z ';
-  // Hub hole punched out via evenodd (drawn as two arcs).
-  d += `M ${rHole} 0 A ${rHole} ${rHole} 0 1 0 ${-rHole} 0 A ${rHole} ${rHole} 0 1 0 ${rHole} 0 Z`;
-
-  const path = document.createElementNS(NS, 'path');
-  path.setAttribute('d', d);
-  path.setAttribute('fill', 'currentColor');
-  path.setAttribute('fill-rule', 'evenodd');
-  svg.appendChild(path);
-  return svg;
+  update(): void {}
 }
