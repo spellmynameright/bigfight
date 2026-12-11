@@ -8,6 +8,7 @@ import type { SaveData } from './data/types';
 import { InputManager } from './input/InputManager';
 import { Renderer } from './render/Renderer';
 import { goReplayLab, goTitle } from './flow';
+import { NetMatchScreen } from './screens/NetMatchScreen';
 import { ScreenManager } from './screens/ScreenManager';
 
 /**
@@ -48,6 +49,9 @@ export class Game {
     else goTitle(this);
     this.stopLoop = startLoop(
       (dt) => {
+        // No picture, no play: the game waits behind the renderer's card. An
+        // online match keeps stepping so the other players are not held up.
+        if (this.renderer.contextLost && !(this.screens.top instanceof NetMatchScreen)) return;
         this.input.update();
         this.screens.update(dt);
       },

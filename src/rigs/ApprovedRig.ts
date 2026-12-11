@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math';
+import { dressCharacter } from '../render/dress';
 import { excludeFromLuminanceBloom } from '../render/presentation';
 import { buildVanguard } from '../mockup/styles/vanguard';
 import { buildWildform } from '../mockup/styles/wildform';
@@ -458,5 +459,7 @@ export class ApprovedRig implements Rig {
 }
 
 export function buildApprovedRig(subject: ConceptSubject, height: number): ApprovedRig {
-  return new ApprovedRig(subject, height);
+  const rig = new ApprovedRig(subject, height);
+  dressCharacter(rig.root);
+  return rig;
 }

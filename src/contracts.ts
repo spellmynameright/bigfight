@@ -6,7 +6,7 @@
  * Game.ts wires them together; screens/entities code against these types.
  */
 import type * as THREE from 'three';
-import type { SaveSettings } from './data/types';
+import type { SaveSettings, StageTheme } from './data/types';
 
 // ---------------------------------------------------------------------------
 // Input
@@ -85,6 +85,12 @@ export interface IRenderer {
   /** Renders the scene (through bloom on high tier); tracks auto-downgrade. */
   render(dt: number): void;
   onResize(): void;
+  /** The stage a fight is on (null for menus): colour grade and shadow fit. Call once the stage is built. */
+  setStageTheme(theme: StageTheme | null): void;
+  /** Compiles every shader the scene can draw so the fight never stalls on one. */
+  warmUp(): Promise<void>;
+  /** True while the browser has taken the GPU context; the game should not advance. */
+  readonly contextLost: boolean;
 }
 
 // ---------------------------------------------------------------------------

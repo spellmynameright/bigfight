@@ -387,6 +387,9 @@ export class GameplayScreen implements Screen {
     projectileManager.registerNetIds(this.registry);
 
     if (DEBUG) this.createDebug(game);
+    // Everything the fight starts with is in the scene: grade, fit shadows, compile under the countdown.
+    game.renderer.setStageTheme(stageDef.theme);
+    void game.renderer.warmUp();
     game.input.setGameplayControlsActive(true);
     game.events.emit('music', {
       mood: 'battle',
@@ -427,6 +430,7 @@ export class GameplayScreen implements Screen {
     this.powerupSpawner = null;
     this.pickupManager?.dispose();
     this.stage?.dispose();
+    game.renderer.setStageTheme(null);
     if (this.particles) disposeParticles(this.particles, game.renderer.scene);
     if (this.trails) disposeTrails(this.trails, game.renderer.scene);
     this.cameraRig?.dispose();

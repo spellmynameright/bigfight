@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WeaponDef } from '../data/types';
+import { dressWeapon } from '../render/dress';
 import { attachGlow } from '../render/GlowSprites';
 import { makeToonMaterial } from '../render/toon';
 import { applyPresentation } from '../render/presentation';
@@ -83,6 +84,7 @@ export function buildWeaponModel(weapon: WeaponDef): THREE.Group {
   }
 
   applyPresentation(group, 'weapon');
+  dressWeapon(group);
   return group;
 }
 
