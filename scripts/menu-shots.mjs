@@ -858,7 +858,7 @@ async function runFlows(size) {
   ];
   for (const [name, flow] of checks) {
     if (args.has('--flow') && !args.get('--flow').split(',').includes(name)) continue;
-    const state = name === 'hub' || name.startsWith('lesson') ? 'fresh' : name === 'results' ? 'mid' : 'all';
+    const state = name === 'hub' || name.startsWith('lesson') ? 'fresh' : ['results', 'map', 'market'].includes(name) ? 'mid' : 'all';
     const found = [];
     let evidence;
     browser = await launchBrowser();
