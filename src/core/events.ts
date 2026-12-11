@@ -23,6 +23,8 @@ export interface GameEvents {
     weapon: boolean;
     weaponId?: string;
     color: number;
+    /** Seconds until the swing lands (view timing only). */
+    windup: number;
   };
   /** A match fighter came back after a KO. */
   respawn: { slot: number; pos: Vec2; color: number };

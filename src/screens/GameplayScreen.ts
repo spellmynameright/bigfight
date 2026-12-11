@@ -4,7 +4,6 @@ import {
   COLOR_NEON_CYAN,
   COLOR_NEON_GREEN,
   COLOR_NEON_PINK,
-  COLOR_NEON_YELLOW,
   DEBUG,
   MATCH_COUNTDOWN_FRAMES,
   PLAYER_STOCKS,
@@ -34,10 +33,10 @@ import { weaponById } from '../data/weapons';
 import type { Game } from '../Game';
 import { unlockedPowerupIds } from '../progression';
 import { Hud } from '../ui/hud';
-import { DamageNumbers } from '../combat/DamageNumbers';
 import { Body } from '../physics/Body';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CameraRig } from '../render/CameraRig';
+import { FxDirector } from '../render/fx/FxDirector';
 import { Particles } from '../render/Particles';
 import { Trails } from '../render/Trails';
 import { ARENA_PRESENTATION } from '../render/presentation';
@@ -128,7 +127,7 @@ export class GameplayScreen implements Screen {
   /** One view object, refilled for each thinker each step. */
   private simView: SimView | null = null;
   private hud: Hud | null = null;
-  private damageNumbers: DamageNumbers | null = null;
+  private fx: FxDirector | null = null;
   private particles: Particles | null = null;
   private trails: Trails | null = null;
   private cameraRig: CameraRig | null = null;
@@ -143,12 +142,10 @@ export class GameplayScreen implements Screen {
   /** Sim-state existence flag; the object may remain allocated after rollback. */
   private bossSpawned = false;
   private mobPool: MobPool | null = null;
-  private hitUnsub: (() => void) | null = null;
 
   private readonly physicsBodies: Body[] = [];
   private readonly liveFighters: Fighter[] = [];
   private readonly combatTargets: FighterLike[] = [];
-  private readonly cameraPoints: Vec2[] = [];
   /** Scratch for projecting the local fighter to the screen (mouse aim). */
   private readonly aimProbe = new THREE.Vector3();
   private readonly debugSubmittedHitboxes: ActiveHitbox[] = [];
@@ -237,7 +234,19 @@ export class GameplayScreen implements Screen {
     this.stage = buildStage(stageDef, game.renderer.scene);
     this.particles = new Particles(game.renderer.scene);
     this.trails = new Trails(game.renderer.scene);
-    this.cameraRig = new CameraRig(game.renderer.camera, () => game.save.settings.shake);
+    const viewSeed = match.seed >= 0 ? match.seed : 0;
+    this.cameraRig = new CameraRig(game.renderer.camera, {
+      settings: () => game.save.settings,
+      touch: game.input.isTouch,
+      seed: viewSeed,
+    });
+    this.cameraRig.setStage(stageDef);
+    this.fx = new FxDirector(game.renderer.scene, {
+      camera: this.cameraRig,
+      settings: () => game.save.settings,
+      localSlot: this.localSlot,
+      seed: viewSeed,
+    });
     this.hitResolver = new HitResolver();
     this.hitResolver.onPlayerHitPlayer = (victimSlot, attackerSlot) => {
       const slot = this.matchState.slots[victimSlot];
@@ -301,7 +310,6 @@ export class GameplayScreen implements Screen {
       slot: this.localSlot,
       fighters: isVersus(match.mode) ? match.players : undefined,
     });
-    this.damageNumbers = new DamageNumbers(game.renderer.scene);
 
     const players = this.players;
     this.ctx = {
@@ -368,11 +376,6 @@ export class GameplayScreen implements Screen {
       crates: this.powerupSpawner,
     };
 
-    this.cameraRig.setBounds(stageDef.blast.left, stageDef.blast.right, stageDef.blast.bottom);
-    this.hitUnsub = game.events.on('hit', ({ pos, damage, kb }) => {
-      this.particles?.burst(pos.x, pos.y, COLOR_NEON_YELLOW, Math.min(28, 8 + damage * 3), 5 + kb * 0.22);
-    });
-
     // Register every snapshot-referenceable object's net id (rollback).
     this.registry.clear();
     for (let i = 0; i < this.players.length; i += 1) {
@@ -403,12 +406,10 @@ export class GameplayScreen implements Screen {
   }
 
   exit(game: Game): void {
-    this.hitUnsub?.();
-    this.hitUnsub = null;
     this.hud?.dispose();
     this.hud = null;
-    this.damageNumbers?.dispose();
-    this.damageNumbers = null;
+    this.fx?.dispose();
+    this.fx = null;
     for (let i = 0; i < this.sidekicks.length; i += 1) this.sidekicks[i]?.dispose();
     this.sidekicks = [];
     this.boss?.dispose();
@@ -480,7 +481,7 @@ export class GameplayScreen implements Screen {
     // Every mode starts on the same deterministic 3-2-1-GO freeze. In
     // netplay the frame gate is rollback-safe; campaign gets the same intro.
     if (this.matchState.frame <= MATCH_COUNTDOWN_FRAMES) {
-      if (!simPhase.resimulating) this.updateViewTail(game, dt, stage);
+      if (!simPhase.resimulating) this.updateViewTail(game, dt);
       return;
     }
 
@@ -549,7 +550,9 @@ export class GameplayScreen implements Screen {
       const blast = stage.def.blast;
       if (bx < blast.left || bx > blast.right || by < blast.bottom || by > blast.top) {
         game.events.emit('screenShake', { amount: 1.2 });
-        particles.koExplosion(bx, Math.max(blast.bottom + 2, Math.min(blast.top - 2, by)), this.boss.def.palette.glow);
+        if (!simPhase.resimulating) {
+          this.fx?.koBurst({ x: bx, y: by }, travelDir(b.vel), this.boss.def.palette.glow, 1);
+        }
         this.boss.ringOutPenalty(0, blast.top - 3);
       }
     }
@@ -562,7 +565,7 @@ export class GameplayScreen implements Screen {
       if (!mob.alive && mob.hitstopTimer <= 0) this.mobPool?.release(mob);
     }
 
-    if (!simPhase.resimulating) this.updateViewTail(game, dt, stage);
+    if (!simPhase.resimulating) this.updateViewTail(game, dt);
   }
 
   /** Computer-controlled fighters look at the stage and set their intents for this step. */
@@ -581,12 +584,13 @@ export class GameplayScreen implements Screen {
   }
 
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
-  private updateViewTail(game: Game, dt: number, stage: BuiltStage): void {
-    this.updateCamera(stage);
-    stage.update(dt, game.save.settings);
+  private updateViewTail(game: Game, dt: number): void {
+    this.updateCamera();
+    this.cameraRig?.update(dt);
+    this.fx?.update(dt);
+    this.stage?.update(dt, game.save.settings);
     this.particles?.update(dt);
     this.trails?.update(dt);
-    this.damageNumbers?.update(dt);
     this.updateCountdownView(game);
     if (ARENA_PRESENTATION && isVersus(this.match.mode) && this.players.length > 1) {
       for (let slot = 0; slot < this.players.length; slot += 1) {
@@ -686,7 +690,6 @@ export class GameplayScreen implements Screen {
     const dt = Math.max(0.0001, (now - this.lastRenderMs) / 1000);
     this.lastRenderMs = now;
     this.fps = 1 / dt;
-    this.cameraRig?.update(TIMESTEP);
     this.updateAimAnchor(game);
   }
 
@@ -873,9 +876,8 @@ export class GameplayScreen implements Screen {
 
   private checkPlayerBlast(game: Game, index: number): void {
     const stage = this.stage;
-    const particles = this.particles;
     const fighter = this.players[index]!;
-    if (!stage || !particles || !fighter.alive || this.levelEnding) return;
+    if (!stage || !fighter.alive || this.levelEnding) return;
     const x = fighter.body.pos.x;
     const y = fighter.body.pos.y + fighter.body.height * 0.5;
     const blast = stage.def.blast;
@@ -892,7 +894,6 @@ export class GameplayScreen implements Screen {
       dir: travelDir(fighter.body.vel),
     });
     game.events.emit('screenShake', { amount: 1.35 });
-    particles.koExplosion(x, y, fighter.def.palette.glow);
     fighter.beginKo();
 
     const slot = this.matchState.slots[index]!;
@@ -974,7 +975,6 @@ export class GameplayScreen implements Screen {
       dir: travelDir(mob.body.vel),
     });
     game.events.emit('screenShake', { amount: 1.1 });
-    particles.koExplosion(x, y, mob.def.palette.glow);
     // Launched mobs die OUTSIDE the stage — rain their loot down onto the
     // widest platform instead so it's always collectible.
     let plat = stage.def.platforms[0]!;
@@ -1074,45 +1074,8 @@ export class GameplayScreen implements Screen {
     this.opts.onMatchEnd?.(result);
   }
 
-  private updateCamera(stage: BuiltStage): void {
-    const local = this.localPlayer;
-    if (!local) return;
-    this.cameraPoints.length = 0;
-    // Local player FIRST — CameraRig gives point 0 double weight, so each
-    // device's own fighter stays prioritized in the framing.
-    if (local.alive) this.cameraPoints.push(local.body.pos);
-    for (let i = 0; i < this.players.length; i += 1) {
-      const player = this.players[i]!;
-      if (player !== local && player.alive) this.cameraPoints.push(player.body.pos);
-    }
-    if (this.boss?.alive) this.cameraPoints.push(this.boss.body.pos);
-
-    let bestA: Mob | null = null;
-    let bestB: Mob | null = null;
-    let bestAD = Number.POSITIVE_INFINITY;
-    let bestBD = Number.POSITIVE_INFINITY;
-    const px = local.body.pos.x;
-    const py = local.body.pos.y;
-    for (let i = 0; i < this.mobs.length; i += 1) {
-      const mob = this.mobs[i]!;
-      if (!mob.alive) continue;
-      const dx = mob.body.pos.x - px;
-      const dy = mob.body.pos.y - py;
-      const d = dx * dx + dy * dy;
-      if (d < bestAD) {
-        bestB = bestA;
-        bestBD = bestAD;
-        bestA = mob;
-        bestAD = d;
-      } else if (d < bestBD) {
-        bestB = mob;
-        bestBD = d;
-      }
-    }
-    if (bestA) this.cameraPoints.push(bestA.body.pos);
-    if (bestB) this.cameraPoints.push(bestB.body.pos);
-    this.cameraRig?.follow(this.cameraPoints);
-    this.cameraRig?.setBounds(stage.def.blast.left, stage.def.blast.right, stage.def.blast.bottom);
+  private updateCamera(): void {
+    this.cameraRig?.follow(this.players, this.boss, this.mobs);
   }
 
   private countAliveMobs(): number {

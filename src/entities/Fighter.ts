@@ -27,6 +27,7 @@ import {
   poseTumble,
 } from '../rigs/poses';
 import type { TrailHandle } from '../render/Trails';
+import { fighterFx } from '../render/fx/fighterFx';
 import { Entity, type WorldCtx } from './Entity';
 
 export interface FighterIntent {
@@ -391,7 +392,7 @@ export class Fighter extends Entity {
     if (!simPhase.resimulating) this.updateVisuals(ctx, dt);
   }
 
-  afterPhysics(ctx: WorldCtx): void {
+  afterPhysics(_ctx: WorldCtx): void {
     if (this.hitstopTimer > 0) return;
 
     const landed = !this.wasGroundedForStep && this.body.grounded;
@@ -405,7 +406,7 @@ export class Fighter extends Entity {
       this.jumpsUsed = 0;
       this.body.fastFalling = false;
       if (!simPhase.resimulating) {
-        ctx.particles.burst(this.body.pos.x, this.body.pos.y + 0.08, this.def.palette.glow, 8, 3.5);
+        fighterFx.squash(this, 'land', -Math.min(0.2, 0.05 + this.fallSpeedForStep * 0.008) * (this.state === 'launched' ? 1.3 : 1));
       }
       if (this.state === 'launched') {
         this.state = 'landing';
@@ -437,7 +438,10 @@ export class Fighter extends Entity {
     this.body.fastFalling = false;
     this.state = result.launched ? 'launched' : 'hitstun';
     this.stateTime = -result.hitstun;
-    if (!simPhase.resimulating) this.rig.flashColor(0xffffff, 0.06);
+    if (!simPhase.resimulating) {
+      this.rig.flashColor(0xffffff, 0.06);
+      fighterFx.hitShake(this, this.body.grounded, 1);
+    }
     this.hitFlashTimer = 0.06;
     if (result.kb <= LAUNCH_THRESHOLD) {
       this.trail?.setActive(false);
@@ -445,7 +449,10 @@ export class Fighter extends Entity {
   }
 
   onDealtHit(_result: HitResult): void {
-    if (!simPhase.resimulating) this.rig.flashColor(this.def.palette.accent, 0.035);
+    if (!simPhase.resimulating) {
+      this.rig.flashColor(this.def.palette.accent, 0.035);
+      fighterFx.hitShake(this, this.body.grounded, 1 / 3);
+    }
   }
 
   onShieldBlocked(): void {
@@ -726,6 +733,7 @@ export class Fighter extends Entity {
         pos: { x: this.body.pos.x, y: this.body.pos.y },
         air: false,
       });
+      if (!simPhase.resimulating) fighterFx.squash(this, 'jump', 0.16);
       return true;
     }
     if (this.jumpsUsed < this.def.jumps) {
@@ -739,6 +747,7 @@ export class Fighter extends Entity {
         pos: { x: this.body.pos.x, y: this.body.pos.y },
         air: true,
       });
+      if (!simPhase.resimulating) fighterFx.squash(this, 'jump', 0.11);
       return true;
     }
     return false;
@@ -803,6 +812,8 @@ export class Fighter extends Entity {
   }
 
   private emitAttackStart(combo: number, weapon: boolean): void {
+    const windup = this.currentAttack?.windup ?? 0;
+    if (!simPhase.resimulating) fighterFx.squash(this, 'swing', weapon ? 0.1 : [0.06, 0.08, 0.12][combo] ?? 0.06, windup);
     events.emit('attackStart', {
       isPlayer: this.faction === 'player',
       slot: this.slotIndex,
@@ -812,6 +823,7 @@ export class Fighter extends Entity {
       weapon,
       weaponId: weapon ? this.equippedWeapon?.id : undefined,
       color: this.def.palette.accent,
+      windup,
     });
   }
 
