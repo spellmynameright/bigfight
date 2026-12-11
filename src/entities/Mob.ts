@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { MobBrain } from '../ai/MobBrain';
+import { SPAWN_TELEGRAPH, TIMESTEP } from '../config';
 import type { HitResult } from '../combat/types';
 import type { CharacterDef, EnemyDef, Vec2 } from '../data/types';
+import { MODE_TUNING } from '../data/modes';
+import { endlessProfile, waveTier } from '../match/waves';
+import { simPhase } from '../net/simPhase';
+import { batchWaveMobSurfaces } from '../render/WaveMobSurfaces';
+import { WaveTierMark } from '../render/WaveTierMark';
 import { buildEnemyRig } from '../rigs/enemyBuilders';
 import type { WorldCtx } from './Entity';
 import { Fighter } from './Fighter';
@@ -12,6 +18,13 @@ export class Mob extends Fighter {
   readonly enemyDef: EnemyDef;
   readonly brain: MobBrain;
   lastPlayerHit = -1;
+  recoveryScale = 1;
+  private endlessWave = 0;
+  private mark: WaveTierMark | null = null;
+  private disposeWaveSurfaces: (() => void) | null = null;
+  private waveContact = false;
+  private returnFrames = 0;
+  private readonly returnPosition: Vec2 = { x: 0, y: 0 };
 
   constructor(def: EnemyDef) {
     super(toCharacterDef(def), 'enemy');
@@ -38,6 +51,106 @@ export class Mob extends Fighter {
     this.brain.setTarget(target);
   }
 
+  prepareWaveMark(): void {
+    // Dormant pool rigs have no world transforms to update. Warm-up explicitly
+    // reveals them before its upload draw, so every material still gets warmed.
+    const updateWorld = this.group.updateMatrixWorld;
+    this.group.updateMatrixWorld = function (force) {
+      if (this.visible) updateWorld.call(this, force);
+    };
+    this.disposeWaveSurfaces = batchWaveMobSurfaces(this.group);
+    this.mark = new WaveTierMark(this.group, this.body.height);
+  }
+
+  setEndlessWave(wave: number): void {
+    this.endlessWave = wave;
+    const profile = wave > 0 ? endlessProfile(wave) : undefined;
+    this.attackMult = profile?.damage ?? 1;
+    // Damage grows faster than the force of a fresh hit. Accumulated damage
+    // still increases launch speed through the regular knockback calculation.
+    this.def.power = profile ? profile.launch / profile.damage : 1;
+    this.def.speed = this.enemyDef.brain.moveSpeed * (profile?.speed ?? 1);
+    this.def.weight = this.enemyDef.weight * (profile?.weight ?? 1);
+    this.recoveryScale = profile?.recovery ?? 1;
+    if (!simPhase.resimulating) this.applyWaveMark();
+  }
+
+  get isReturningToWave(): boolean {
+    return this.returnFrames > 0;
+  }
+
+  recoverInAir(): void {
+    this.state = 'fall';
+    this.stateTime = 0;
+    if (!simPhase.resimulating) this.endLaunchTrail();
+  }
+
+  takeWaveContact(): boolean {
+    const contact = this.waveContact;
+    this.waveContact = false;
+    return contact;
+  }
+
+  stepWaveReturn(ctx: WorldCtx, telegraph: (position: Vec2) => void, allQuiet: boolean): void {
+    if (this.returnFrames > 0) {
+      this.returnFrames -= 1;
+      if (this.returnFrames > 0) return;
+      const damage = this.damage;
+      const credit = this.lastPlayerHit;
+      this.koReset(this.returnPosition);
+      this.damage = damage;
+      this.lastPlayerHit = credit;
+      this.body.grounded = false;
+      return;
+    }
+
+    if (!allQuiet) return;
+    const target = ctx.nearestAlivePlayer(this.body.pos.x, this.body.pos.y);
+    if (!target) return;
+    const p = target.body.pos;
+    const offset = Math.max(0.7, 0.6 * this.enemyDef.brain.attackRange);
+    const desiredX = p.x + (this.body.pos.x < p.x ? -offset : offset);
+    const margin = this.body.halfW;
+    const landing = this.returnPosition;
+    let best = Infinity;
+    for (const platform of ctx.stage.colliders.oneWays) consider(platform.minX, platform.maxX, platform.y);
+    for (const platform of ctx.stage.colliders.solids) consider(platform.minX, platform.maxX, platform.maxY);
+    if (best === Infinity) return;
+    this.returnFrames = Math.round(SPAWN_TELEGRAPH / TIMESTEP);
+    telegraph(this.returnPosition);
+
+    function consider(min: number, max: number, y: number): void {
+      // Wall tops are narrower than this landing strip.
+      if (max - min < 2 || y > p.y + 0.75) return;
+      const x = Math.max(min + margin, Math.min(max - margin, desiredX));
+      const dx = x - desiredX;
+      const dy = y - p.y;
+      const distance = dx * dx + dy * dy;
+      if (distance >= best) return;
+      best = distance;
+      landing.x = x;
+      landing.y = y + 0.65;
+    }
+  }
+
+  override reconcileView(): void {
+    super.reconcileView();
+    this.applyWaveMark();
+  }
+
+  override dispose(): void {
+    this.disposeWaveSurfaces?.();
+    this.mark?.dispose();
+    super.dispose();
+  }
+
+  private applyWaveMark(): void {
+    if (!this.mark) return;
+    const tier = waveTier(this.endlessWave || 1);
+    this.mark.show(tier);
+    this.group.scale.setScalar(MODE_TUNING.endless.tiers[tier - 1]!.scale);
+  }
+
   override update(ctx: WorldCtx, dt: number): void {
     this.brain.update(ctx, dt);
     super.update(ctx, dt);
@@ -47,6 +160,8 @@ export class Mob extends Fighter {
   override koReset(pos: Vec2): void {
     super.koReset(pos);
     this.lastPlayerHit = -1;
+    this.waveContact = false;
+    this.returnFrames = 0;
     this.damage = 0;
     this.damageScale = 1;
     this.kbImmune = false;
@@ -54,7 +169,15 @@ export class Mob extends Fighter {
     this.applyMobBodyFlags();
   }
 
+  override onDealtHit(result: HitResult): void {
+    this.waveContact = true;
+    this.returnFrames = 0;
+    super.onDealtHit(result);
+  }
+
   override onHit(result: HitResult): void {
+    this.waveContact = true;
+    this.returnFrames = 0;
     this.brain.releaseAttackToken();
     this.damageScale = 1;
     this.kbImmune = false;
@@ -71,13 +194,24 @@ export class Mob extends Fighter {
   override digestInto(out: number[]): void {
     super.digestInto(out);
     this.brain.digestInto(out);
-    out.push(this.lastPlayerHit);
+    out.push(this.lastPlayerHit, this.endlessWave, this.waveContact ? 1 : 0, this.returnFrames,
+      this.returnPosition.x, this.returnPosition.y);
   }
 
   override syncState(io: Parameters<Fighter['syncState']>[0], registry: Parameters<Fighter['syncState']>[1]): void {
     super.syncState(io, registry);
     this.brain.syncState(io, registry);
     this.lastPlayerHit = io.i32(this.lastPlayerHit);
+    const wave = io.i32(this.endlessWave);
+    this.waveContact = io.bool(this.waveContact);
+    this.returnFrames = io.i32(this.returnFrames);
+    this.returnPosition.x = io.f64(this.returnPosition.x);
+    this.returnPosition.y = io.f64(this.returnPosition.y);
+    if (io.reading) {
+      const attackMult = this.attackMult;
+      this.setEndlessWave(wave);
+      this.attackMult = attackMult;
+    }
   }
 
   private applyMobBodyFlags(): void {

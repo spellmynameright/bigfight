@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
 import { WaveSpawner } from '../ai/WaveSpawner';
 import { CHARACTERS } from '../data/characters';
+import { enemyById } from '../data/enemies';
 import { LEVELS } from '../data/levels';
-import { WILD_FIGHTS } from '../data/modes';
+import { MODE_TUNING, WILD_FIGHTS } from '../data/modes';
 import { POWERUPS } from '../data/powerups';
 import { STAGES } from '../data/stages';
 import { WEAPONS } from '../data/weapons';
 import { StateIO } from '../net/snapshots';
+import { batchWaveMobSurfaces } from '../render/WaveMobSurfaces';
+import { buildEnemyRig } from '../rigs/enemyBuilders';
 import { assertMatchConfig, assertOnlineConfig } from './MatchConfig';
 import { createMatchState, digestMatchState, fightStats, syncMatchState } from './MatchState';
 import {
@@ -17,7 +21,7 @@ import {
 import { fightOutcome, runOutcome } from './outcome';
 import { timedPlacements } from './rules';
 import { buildIntentSources } from './sources';
-import { endlessStockBonus, generateWave, waveEnemyPool } from './waves';
+import { endlessProfile, endlessStockBonus, generateEndlessWave, generateWave, waveEnemyPool } from './waves';
 
 const request: ModeRequest = {
   characterId: 'volt', weaponId: 'rustyPistol', seed: 13,
@@ -140,11 +144,88 @@ test('endless waves spend their full budget and group every fifth wave', () => {
   assert.deepEqual(Array.from({ length: 30 }, (_, i) => i + 1).filter(endlessStockBonus), [10, 20, 30]);
 });
 
+test('Endless keeps the opening waves and increases pressure', () => {
+  const tuning = MODE_TUNING.endless;
+  const early = endlessProfile(3);
+  const late = endlessProfile(25);
+  const pool = waveEnemyPool(16);
+  for (let wave = 1; wave <= 3; wave++) {
+    assert.deepEqual(generateEndlessWave(42, wave, pool), generateWave(42, wave, pool));
+    const profile = endlessProfile(wave);
+    assert.equal(profile.damage, 1);
+    assert.equal(profile.weight, 1);
+    assert.equal(profile.speed, 1);
+  }
+  assert.ok(late.damage > early.damage && late.weight > early.weight && late.speed > early.speed);
+  assert.ok(late.activeLimit > early.activeLimit && late.activeLimit <= tuning.activeLimit);
+  assert.ok(late.stagger < early.stagger && late.recovery < early.recovery);
+  assert.equal(endlessProfile(200).speed, tuning.maxSpeedScale);
+  assert.deepEqual([1, 4, 11, 100].map((wave) => endlessProfile(wave).tier), [1, 2, 3, 3]);
+});
+
+test('Endless budgets level off and event waves bring one large group of unlocked enemies', () => {
+  const tuning = MODE_TUNING.endless;
+  for (const level of [2, 5, 9, 16]) {
+    const pool = waveEnemyPool(level);
+    const costs = new Map(pool.map(({ enemyId, cost }) => [enemyId, cost]));
+    for (let wave = 4; wave <= 40; wave++) {
+      const draw = generateEndlessWave(42, wave, pool);
+      assert.deepEqual(draw, generateEndlessWave(42, wave, pool));
+      assert.ok(draw.enemies.every(({ enemyId, count }) => costs.has(enemyId) && Number.isInteger(count) && count > 0));
+      if (wave % tuning.groupEvery === 0) {
+        assert.equal(draw.enemies.length, 1);
+        assert.ok(draw.enemies[0]!.count >= tuning.event.minGroup && draw.enemies[0]!.count <= tuning.event.maxGroup);
+      } else {
+        const cost = draw.enemies.reduce((sum, entry) => sum + costs.get(entry.enemyId)! * entry.count, 0);
+        assert.ok(cost <= tuning.maxBudget);
+      }
+    }
+  }
+});
+
+test('crowded eagles keep the same triangles and pose bounds in fewer draws', () => {
+  const rig = buildEnemyRig(enemyById('miniEagle'));
+  const disposeBatches = batchWaveMobSurfaces(rig.root);
+  const read = (batched: boolean) => {
+    let calls = 0;
+    let triangles = 0;
+    const bounds = new THREE.Box3();
+    const point = new THREE.Vector3();
+    rig.root.updateMatrixWorld(true);
+    rig.root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || !node.visible) return;
+      if (batched ? node.layers.mask === 0 : node.name === 'joined-eagle-surface') return;
+      const positions = node.geometry.getAttribute('position');
+      calls++;
+      triangles += (node.geometry.index?.count ?? positions.count) / 3;
+      for (let i = 0; i < positions.count; i++) {
+        bounds.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld));
+      }
+    });
+    return { calls, triangles, bounds };
+  };
+  try {
+    for (const facing of [1, -1] as const) {
+      rig.setFacing(facing);
+      rig.update(0.4);
+      const before = read(false);
+      const after = read(true);
+      assert.ok(after.calls < before.calls);
+      assert.equal(after.triangles, before.triangles);
+      assert.ok(after.bounds.min.distanceTo(before.bounds.min) < 0.00001);
+      assert.ok(after.bounds.max.distanceTo(before.bounds.max) < 0.00001);
+    }
+  } finally {
+    disposeBatches();
+    rig.dispose();
+  }
+});
+
 test('generated wave queue resumes after a snapshot and offers the next wave', () => {
   const level = planEndless({ ...request, stageId: 'rooftop' }).level!;
   const spawns: string[] = [];
   const spawner = new WaveSpawner(level, [{ x: 0, y: 0 }], (id) => spawns.push(id), undefined,
-    { wave: (wave) => generateWave(13, wave, level.endlessEnemies!), activeLimit: 6 });
+    (wave) => generateEndlessWave(13, wave, level.endlessEnemies!));
   let cleared = 0;
   spawner.onWaveCleared = () => { cleared++; };
   for (let frame = 0; frame < 120; frame++) spawner.update(1 / 60);

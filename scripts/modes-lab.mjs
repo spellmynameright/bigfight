@@ -37,6 +37,9 @@ async function baseline() {
           state.weaponPressed = state.weaponHeld = (t + slot * 3) % 95 === 1;
         });
         screen.update(game, 1 / 60);
+        if (screen.mobs.some((mob) => mob.alive && mob.isReturningToWave)) {
+          throw new Error(`The wave guard fired in baseline fight ${levelId}`);
+        }
         if (frame % 60 === 0 || end) positions.push([frame, ...screen.players.map(({ body, damage, stocks }) =>
           [body.pos.x, body.pos.y, damage, stocks])]);
       }
@@ -54,14 +57,20 @@ async function prepare({ phone, selected }) {
   game.stop();
   game.persist = () => {};
   if (phone) game.renderer.setQuality('mobile');
+  let warmup;
+  const warmRenderer = game.renderer.warmUp.bind(game.renderer);
+  game.renderer.warmUp = () => {
+    warmup = warmRenderer();
+    return warmup;
+  };
   const title = game.screens.top;
   if (title) game.screens.pop();
   const plans = await import('./src/match/modePlans.ts');
   const { buildIntentSources } = await import('./src/match/sources.ts');
   const { FighterBot } = await import('./src/ai/FighterBot.ts');
-  const { WILD_FIGHTS } = await import('./src/data/modes.ts');
+  const { MODE_TUNING, WILD_FIGHTS } = await import('./src/data/modes.ts');
   const { preloadStage, stageDecoded } = await import('./src/stages/plates.ts');
-  const { MATCH_COUNTDOWN_FRAMES: countdown } = await import('./src/config.ts');
+  const { MATCH_COUNTDOWN_FRAMES: countdown, SPAWN_TELEGRAPH } = await import('./src/config.ts');
   const { StateIO } = await import('./src/net/snapshots.ts');
   const { simPhase } = await import('./src/net/simPhase.ts');
   const { fightStats } = await import('./src/match/MatchState.ts');
@@ -105,6 +114,7 @@ async function prepare({ phone, selected }) {
     await preloadStage(match.level?.stageId ?? match.stageId);
     const { screen, row, sources } = open(match, { bot, mode: options.mode, fillBots: options.fillBots });
     try {
+      await warmup;
       for (let frame = 0; frame < (options.maxFrames ?? 22000) && !row.result; frame++) {
         if (options.walkOut) sources[0].state.moveX = Number(frame > countdown + 800);
         step(screen);
@@ -154,6 +164,237 @@ async function prepare({ phone, selected }) {
             state = plans.advanceRoad(state, outcome.won, outcome.stats.stocksLost, opponents);
           }
           rows.push({ difficulty, sample, legs, finalSkill: state.skillX10, pass: state.leg === 7 });
+        }
+      }
+      return rows;
+    },
+    async endlessStall(samples) {
+      const match = endless();
+      await preloadStage(match.level.stageId);
+      const { screen, row } = open(match, { bot: 5, mode: 'endless' });
+      await warmup;
+      const readings = [];
+      const actor = (fighter) => ({ id: fighter.def.id, pos: { ...fighter.body.pos }, vel: { ...fighter.body.vel },
+        grounded: fighter.body.grounded, state: fighter.state, brain: fighter.brainState,
+        damage: fighter.damage, stocks: fighter.stocks, intents: { ...fighter.intents } });
+      try {
+        for (let tick = 1; tick <= samples && !row.result; tick++) {
+          step(screen);
+          if (tick % 3600 === 0 || tick === samples || row.result) {
+            readings.push({ tick, wave: screen.waveSpawner.currentWaveNumber, pending: screen.waveSpawner.pendingSpawns,
+              player: actor(screen.players[0]), mobs: screen.mobs.filter(({ alive }) => alive).map(actor) });
+          }
+        }
+        return [{ seed: match.seed, ...row, digest: screen.stateDigest(), readings, pass: !!row.result }];
+      } finally {
+        screen.exit(game);
+      }
+    },
+    async endlessMatrix(samples) {
+      const rows = [];
+      for (const level of [2, 5, 9]) {
+        if (selected && !selected.includes(String(level))) continue;
+        const group = [];
+        const limit = (level === 9 ? 20 : 12) * 60 * 60;
+        for (let sample = 0; sample < samples; sample++) {
+          for (const stage of access.unlockedStageIds) {
+            const match = endless({ seed: request.seed + sample * 111, stageId: stage });
+            await preloadStage(stage);
+            const { screen, row } = open(match, { bot: level, mode: 'endless' });
+            const waveFrames = [];
+            let waveStart = 0;
+            let maxAlive = 0;
+            let stocks = screen.localStocksLeft;
+            const losses = [];
+            let returns = 0;
+            const initialPool = screen.mobs.length;
+            try {
+              await warmup;
+              while (!row.result && screen.matchState.frame < limit + countdown + 200) {
+                step(screen);
+                const wave = screen.matchState.wavesCleared;
+                const frames = screen.matchState.fightFrames;
+                if (wave > waveFrames.length) {
+                  waveFrames.push(frames - waveStart);
+                  waveStart = frames;
+                }
+                let alive = 0;
+                for (const mob of screen.mobs) {
+                  if (!mob.alive) continue;
+                  alive++;
+                  if (mob.returnFrames === Math.round(SPAWN_TELEGRAPH * 60) - 1) returns++;
+                }
+                maxAlive = Math.max(maxAlive, alive);
+                if (screen.localStocksLeft < stocks) losses.push({ wave: wave + 1, frames });
+                stocks = screen.localStocksLeft;
+              }
+              const { fightFrames, wavesCleared } = screen.matchState;
+              const wave = wavesCleared + 1;
+              const maxWaveFrames = Math.max(...waveFrames, fightFrames - waveStart);
+              const ended = !!row.result && stocks === 0;
+              group.push({ seed: match.seed, stage, wave, stocks, ended, frames: fightFrames, waveFrames,
+                finalWaveFrames: fightFrames - waveStart, maxWaveFrames, maxAlive, returns, losses,
+                poolGrew: screen.mobs.length !== initialPool, digest: screen.stateDigest() });
+            } finally {
+              screen.exit(game);
+            }
+          }
+        }
+        const waves = group.map(({ wave }) => wave).sort((a, b) => a - b);
+        const median = (waves[Math.floor((waves.length - 1) / 2)] + waves[Math.floor(waves.length / 2)]) / 2;
+        const target = level === 2 ? median >= 4 && waves[0] >= 2
+          : group.every((run) => run.ended && run.frames <= limit && (level !== 5 || run.maxWaveFrames <= 90 * 60))
+            && (level !== 5 || median >= 10 && median <= 16);
+        rows.push({ level, median, group, pass: target && group.every((run) => !run.poolGrew && run.maxAlive <= 9) });
+      }
+      const middle = rows.find(({ level }) => level === 5);
+      const high = rows.find(({ level }) => level === 9);
+      if (middle && high) high.pass &&= high.median >= middle.median + 4;
+      return rows;
+    },
+    async endlessReplay() {
+      const checks = [];
+      const match = endless();
+      await preloadStage(match.level.stageId);
+      const { screen: s } = open(match, { raw: true, mode: 'endless' });
+      try {
+        await warmup;
+        const enemies = s.waveSpawner;
+        const guardFrames = MODE_TUNING.endless.quietFrames;
+        const spawnFrames = Math.round(SPAWN_TELEGRAPH * 60);
+        {
+          enemies.waveIndex = 3;
+          s.matchState.wavesCleared = 3;
+          while (!s.mobs.some((mob) => mob.alive)) step(s);
+          const io = new StateIO();
+          s.writeSnapshot(io);
+          const tone = s.hud.bannerEl.textContent;
+          const stepTier = () => {
+            step(s, 110);
+            return { digest: s.stateDigest(), tiers: s.mobs.filter((mob) => mob.alive).map((mob) => [mob.endlessWave, mob.attackMult]) };
+          };
+          const before = stepTier();
+          s.readSnapshot(io);
+          const after = stepTier();
+          checks.push({ name: 'Tier change replay', tone, before, after, bytes: io.length,
+            pass: tone === 'TOUGHER ENEMIES' && before.tiers.length > 0
+              && before.tiers.every(([wave, damage]) => wave === 4 && damage > 1) && compare(before, after) });
+        }
+        step(s, countdown + 400);
+        const remote = s.mobs.find((mob) => mob.alive);
+        if (!remote) throw new Error("No active mob in Endless");
+        // Keep an existing mob beyond aggro, inside the blast line, while a single fighter waits.
+        const { pos, vel } = remote.body;
+        const warn = [];
+        const originalTelegraph = enemies.telegraph;
+        enemies.telegraph = (position) => {
+          warn.push({ frame: s.matchState.frame, ...position });
+          originalTelegraph(position);
+        };
+        const p = s.players[0];
+        const platform = s.stage.def.platforms.find(({ oneWay }) => !oneWay);
+        const far = { x: platform.x + platform.w * 0.5 - 1, y: platform.y };
+        remote.koReset(far);
+        remote.damage = 37;
+        remote.lastPlayerHit = 0;
+        remote.brain.update = () => {};
+        remote.brain.afterFighterUpdate = () => {};
+        const hold = () => {
+          const spawn = s.stage.def.playerSpawn;
+          Object.assign(p.body.pos, spawn);
+          Object.assign(p.body.vel, { x: 0, y: 0 });
+          Object.assign(pos, far);
+          Object.assign(vel, { x: 0, y: 0 });
+          // Preserve the tracked mob while isolating the final-enemy recovery path.
+          for (const other of s.mobs) if (other !== remote && other.alive) other.beginKo();
+          if (enemies.generated) enemies.generatedHead = enemies.generatedCount;
+          else enemies.queueHead = enemies.queue.length;
+          enemies.telegraphItem = null;
+        };
+        hold();
+        step(s);
+        enemies.quietFrames = 0;
+        for (let frame = 1; frame < guardFrames; frame++) {
+          hold();
+          step(s);
+        }
+        hold();
+        const before = remote.returnFrames;
+        step(s);
+        const warning = warn.at(-1);
+        const warningFrames = remote.returnFrames;
+        const io = new StateIO();
+        s.writeSnapshot(io);
+        const stepReturn = () => {
+          step(s, spawnFrames);
+          return { digest: s.stateDigest(), position: { ...pos }, damage: remote.damage, credit: remote.lastPlayerHit };
+        };
+        const a = stepReturn();
+        s.readSnapshot(io);
+        const b = stepReturn();
+        checks.push({ name: 'Endless guard and replay', before, warning, warningFrames, warnings: warn.length, a, b, bytes: io.length,
+          pass: before === 0 && warningFrames === spawnFrames && warn.length === 1 && warning && compare(a, b) && a.damage === 37 && a.credit === 0
+            && Math.abs(a.position.x - s.stage.def.playerSpawn.x) < 2 });
+      } finally {
+        s.exit(game);
+      }
+      return checks;
+    },
+    async waveNavigation() {
+      const checks = [];
+      for (const { mode, levelId, id, x, y } of [
+        { mode: 'campaign', levelId: 5, id: 'ghost', x: 0, y: 0 },
+        { mode: 'campaign', levelId: 16, id: 'magmaSlime', x: 0, y: 3.6 },
+        { mode: 'moonWaves', id: 'slime', x: 7, y: 4 },
+      ]) {
+        const match = mode === 'moonWaves' ? plans.planWild({ ...request, wildId: mode })
+          : { ...endless(), level: undefined, levelId, rules: undefined, stageId: undefined };
+        await preloadStage(match.level?.stageId ?? data.LEVELS[levelId - 1].stageId);
+        const { screen: s } = open(match, { raw: true, mode });
+        try {
+          await warmup;
+          s.waveSpawner.allCleared = true;
+          step(s, countdown);
+          const fighter = s.players[0];
+          const mob = s.spawnMob(game, id, { x, y: id === 'ghost' ? 4 : 0 });
+          if (id === 'ghost') mob.onHit({ damage: 7, launched: true, hitstun: 0.4, angleRad: 0, kb: 10 });
+          let reached = false;
+          let maximumY = mob.body.pos.y;
+          let firstApproach;
+          for (let frame = 1; frame <= 300; frame++) {
+            Object.assign(fighter.body.pos, { x, y });
+            Object.assign(fighter.body.vel, { x: 0, y: 0 });
+            step(s);
+            maximumY = Math.max(maximumY, mob.body.pos.y);
+            if (mob.brainState === 'approach') firstApproach ??= frame;
+            if (id === 'ghost') reached ||= mob.state === 'attack';
+            else reached ||= mob.body.grounded && mob.body.pos.y >= y;
+          }
+          checks.push({ mode, levelId, id, firstApproach, maximumY, reached, pass: reached });
+        } finally {
+          s.exit(game);
+        }
+      }
+      return checks;
+    },
+    async endlessPace() {
+      const rows = [];
+      for (const wave of [3, 25]) {
+        for (const stage of access.unlockedStageIds) {
+          const match = endless({ stageId: stage });
+          await preloadStage(stage);
+          const { screen: s, row } = open(match, { bot: 9, mode: 'endless' });
+          try {
+            await warmup;
+            s.waveSpawner.waveIndex = wave - 1;
+            s.matchState.wavesCleared = wave - 1;
+            while (!row.result && s.matchState.wavesCleared < wave && s.matchState.fightFrames < 90 * 60) step(s);
+            const frames = s.matchState.fightFrames;
+            rows.push({ wave, stage, frames, cleared: s.matchState.wavesCleared >= wave,
+              pass: s.matchState.wavesCleared >= wave && frames >= 30 * 60 && frames <= 60 * 60 });
+          } finally {
+            s.exit(game);
+          }
         }
       }
       return rows;
@@ -434,13 +675,17 @@ async function prepare({ phone, selected }) {
           return positions.map((y, index) => y - trial.players[index].body.pos.y);
         };
         try {
+          await warmup;
           let measured;
           let expected;
           if (id === 'moonJump' || id === 'heavyBoots' || id === 'moonWaves') {
             const falls = act(s);
             const { screen: baseline } = open({ ...match, rules: { ...match.rules, gravityScale: 1 } }, { raw: true });
             let normal;
-            try { normal = act(baseline); }
+            try {
+              await warmup;
+              normal = act(baseline);
+            }
             finally { baseline.exit(game); }
             const ratio = falls[0] / normal[0];
             measured = [Math.round(ratio * 10) / 10, s.waveSpawner?.totalWaves ?? 0];
@@ -563,6 +808,36 @@ async function prepare({ phone, selected }) {
         dimensions: [innerWidth, innerHeight], tier: game.renderer.tier, touch: game.input.isTouch,
         draws: game.renderer.renderer?.info?.render?.calls, triangles: game.renderer.renderer?.info?.render?.triangles };
     },
+    async endlessScene(kind) {
+      media?.exit(game);
+      const stageId = 'rooftop';
+      const wave = kind === 'tiers' ? 1 : 15;
+      const match = endless({ stageId });
+      await preloadStage(stageId);
+      media = open(match, kind === 'tiers' ? { raw: true, mode: 'endless' } : { bot: 9, mode: 'endless' }).screen;
+      await warmup;
+      if (kind === 'tiers') {
+        step(media, countdown);
+        for (const [index, tierWave] of [1, 4, 11, 1, 4, 11].entries()) {
+          const id = index < 3 ? 'skeleton' : 'ghost';
+          const enemy = media.spawnMob(game, id, { x: (index - 2.5) * 1.9 + (index >= 3 ? 0.65 : 0), y: 0 });
+          enemy.setEndlessWave(tierWave);
+        }
+        media.players[0].group.visible = false;
+        media.hud.root.style.visibility = 'hidden';
+        media.readout.root.style.visibility = 'hidden';
+        game.renderer.camera.position.set(0.3, 2.4, phone ? 10 : 11);
+        game.renderer.camera.lookAt(0.3, 1, 0);
+      } else {
+        media.waveSpawner.waveIndex = wave - 1;
+        media.matchState.wavesCleared = wave - 1;
+        step(media, countdown + 540);
+      }
+      media.render(game, 1);
+      game.renderer.render(1 / 60);
+      return { wave, enemies: media.mobs.filter((mob) => mob.alive).map((mob) => [mob.enemyDef.id, mob.endlessWave]),
+        banner: media.hud.bannerEl.textContent };
+    },
     frame() { step(media); media.render(game, 1); game.renderer.render(1 / 60); },
     closeScene() { media?.exit(game); media = undefined; },
   };
@@ -598,7 +873,25 @@ try {
   } else {
     await page.evaluate(prepare, { phone, selected: values.case?.split(',') });
     let rows;
-    if (suite === 'media') {
+    if (suite === 'endlessMedia') {
+      if (!values.out) throw new Error('Expected --out for endlessMedia');
+      await mkdir(values.out, { recursive: true });
+      rows = [];
+      for (const name of ['tiers', 'wave15']) {
+        const readout = await page.evaluate((kind) => window.modesLab.endlessScene(kind), name);
+        await page.screenshot({ animations: 'disabled', path: join(values.out, `${values.size ?? 'desk'}-${name}.png`) });
+        rows.push({ name, ...readout, pass: name === 'tiers' || readout.banner === 'WAVE 15 - BIG WAVE' });
+      }
+      if (values.film) {
+        const frames = join(values.out, 'wave15-frames');
+        await mkdir(frames, { recursive: true });
+        for (let index = 0; index < 180; index++) {
+          await page.evaluate(() => window.modesLab.frame());
+          await page.screenshot({ path: join(frames, `${String(index).padStart(4, '0')}.jpg`), quality: 91 });
+        }
+      }
+      await page.evaluate(() => window.modesLab.closeScene());
+    } else if (suite === 'media') {
       if (!values.out) throw new Error('Expected --out for media');
       await mkdir(values.out, { recursive: true });
       rows = [];

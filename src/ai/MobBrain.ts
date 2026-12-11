@@ -1,4 +1,4 @@
-import { ATTACK_TOKENS } from '../config';
+import { ATTACK_TOKENS, GRAVITY } from '../config';
 import type { SimRng } from '../core/rng';
 import { exp, hypot } from '../core/simmath';
 import { simPhase } from '../net/simPhase';
@@ -44,6 +44,7 @@ const CAPTAIN_BLOCK_RANGE = 2.5;
 const CAPTAIN_BLOCK_TIME = 0.8;
 const HOP_COOLDOWN = 0.72;
 const HOP_VEL_Y = 8.8;
+const LEDGE_HOP_FRAMES = 120;
 const FLY_ACCEL = 18;
 const FLY_ATTACK_SPEED_MULT = 1.35;
 const STEEL_BLUE = 0xaebdd2;
@@ -62,6 +63,7 @@ export class MobBrain {
   private blockTimer = 0;
   private blockCheckCooldown = 0;
   private hopCooldown = 0;
+  private ledgeHopFrames = 0;
   /** Hop timing seeds lazily from the sim rng on the first brain tick. */
   private hopSeeded = false;
   private attackPulseSent = false;
@@ -85,6 +87,7 @@ export class MobBrain {
     this.blockTimer = 0;
     this.blockCheckCooldown = 0;
     this.hopCooldown = 0;
+    this.ledgeHopFrames = 0;
     this.hopSeeded = false;
     this.attackPulseSent = false;
     this.attackStarted = false;
@@ -113,6 +116,11 @@ export class MobBrain {
     mob.intents.jumpPressed = false;
     mob.intents.attackPressed = false;
 
+    // A flyer can recover in the air once its launch stun wears off.
+    if (def.brain.canFly && mob.state === 'launched' && mob.stateTime >= 0 && mob.hitstopTimer <= 0) {
+      mob.recoverInAir();
+    }
+
     if (!targetAlive || mob.state === 'hitstun' || mob.state === 'launched' || mob.state === 'ko') {
       this.releaseAttackToken();
       this.state = 'idle';
@@ -132,7 +140,7 @@ export class MobBrain {
         this.updateIdle(def.brain.aggroRange, distSq);
         break;
       case 'approach':
-        this.updateApproach(dt, dx, dy, attackRange, distSq);
+        this.updateApproach(ctx, dt, dx, dy, attackRange, distSq);
         break;
       case 'windup':
         this.updateWindup();
@@ -155,12 +163,12 @@ export class MobBrain {
     if (!targetPos) return;
 
     if (this.state === 'attack' && def.builder === 'miniEagle') {
-      this.steerFlyingToward(targetPos.x, targetPos.y + 0.45, def.brain.moveSpeed * FLY_ATTACK_SPEED_MULT, dt);
+      this.steerFlyingToward(targetPos.x, targetPos.y + 0.45, this.mob.def.speed * FLY_ATTACK_SPEED_MULT, dt);
       return;
     }
 
     if (this.state === 'attack' && def.builder === 'ghost') {
-      this.steerFlyingToward(targetPos.x, targetPos.y + 0.65, def.brain.moveSpeed * 1.15, dt);
+      this.steerFlyingToward(targetPos.x, targetPos.y + 0.65, this.mob.def.speed * 1.15, dt);
       return;
     }
 
@@ -171,9 +179,15 @@ export class MobBrain {
     }
 
     const side = this.mob.body.pos.x < targetPos.x ? -1 : 1;
+    if (this.state === 'approach') {
+      // Put the flyer inside its strike range before it starts winding up.
+      this.steerFlyingToward(targetPos.x + side * def.brain.attackRange * 0.65,
+        targetPos.y + this.mob.body.height * 0.5 + 0.3, this.mob.def.speed, dt);
+      return;
+    }
     const hoverX = targetPos.x + side * (def.builder === 'ghost' ? 1.25 : 2.2);
     const hoverY = targetPos.y + (def.builder === 'ghost' ? 2.15 : 2.9);
-    this.steerFlyingToward(hoverX, hoverY, def.brain.moveSpeed, dt);
+    this.steerFlyingToward(hoverX, hoverY, this.mob.def.speed, dt);
   }
 
   releaseAttackToken(): void {
@@ -220,6 +234,7 @@ export class MobBrain {
     this.blockTimer = io.f64(this.blockTimer);
     this.blockCheckCooldown = io.f64(this.blockCheckCooldown);
     this.hopCooldown = io.f64(this.hopCooldown);
+    this.ledgeHopFrames = io.i32(this.ledgeHopFrames);
     this.hopSeeded = io.bool(this.hopSeeded);
     this.attackPulseSent = io.bool(this.attackPulseSent);
     this.attackStarted = io.bool(this.attackStarted);
@@ -245,6 +260,7 @@ export class MobBrain {
       this.blockTimer,
       this.blockCheckCooldown,
       this.hopCooldown,
+      this.ledgeHopFrames,
       this.hopSeeded ? 1 : 0,
       this.attackPulseSent ? 1 : 0,
       this.attackStarted ? 1 : 0,
@@ -255,12 +271,12 @@ export class MobBrain {
     if (distSq <= aggroRange * aggroRange) this.enterState('approach');
   }
 
-  private updateApproach(dt: number, dx: number, dy: number, attackRange: number, distSq: number): void {
+  private updateApproach(ctx: WorldCtx, dt: number, dx: number, dy: number, attackRange: number, distSq: number): void {
     const def = this.mob.enemyDef;
     const inRange = distSq <= attackRange * attackRange;
 
     if (def.brain.hops) {
-      this.updateHopMove(dx);
+      this.updateHopMove(ctx, dx, dy);
       if (inRange && !this.mob.body.grounded && Math.abs(this.mob.body.vel.y) < 2 && this.attackCooldown <= 0) {
         this.tryEnterWindup();
       }
@@ -314,19 +330,29 @@ export class MobBrain {
       this.retreatTime = Math.max(0, this.retreatTime - dt);
       this.mob.intents.moveX = this.retreatDir;
     }
-    if (this.stateTimer < this.mob.enemyDef.brain.attackCooldown) return;
+    if (this.stateTimer < this.mob.enemyDef.brain.attackCooldown * this.mob.recoveryScale) return;
     this.releaseAttackToken();
     this.attackCooldown = 0;
     this.enterState('approach');
     if (Math.abs(dx) > 0.1) this.mob.facing = dx >= 0 ? 1 : -1;
   }
 
-  private updateHopMove(dx: number): void {
+  private updateHopMove(ctx: WorldCtx, dx: number, dy: number): void {
     const dir = Math.abs(dx) > 0.1 ? Math.sign(dx) : 0;
     this.mob.intents.moveX = dir;
-    if (!this.mob.body.grounded || this.hopCooldown > 0) return;
-    this.mob.body.vel.x = dir * this.mob.enemyDef.brain.moveSpeed;
-    this.mob.body.vel.y = HOP_VEL_Y;
+    // A short hop cannot reach a fighter waiting on the ledge above us.
+    const body = this.mob.body;
+    const target = this.target?.body;
+    const ledge = Math.abs(dx) < 2 && target && dy > 0 && ctx.stage.colliders.oneWays.find(
+      (platform) => platform.y <= target.pos.y && platform.y > body.pos.y + 0.1
+        && body.minX < platform.maxX && body.maxX > platform.minX
+        && target.minX < platform.maxX && target.maxX > platform.minX,
+    );
+    this.ledgeHopFrames = ledge ? Math.min(LEDGE_HOP_FRAMES, this.ledgeHopFrames + 1) : 0;
+    if (!body.grounded || this.hopCooldown > 0) return;
+    const rise = ledge && this.ledgeHopFrames === LEDGE_HOP_FRAMES ? Math.min(6.5, ledge.y - body.pos.y + 0.35) : 0;
+    body.vel.x = dir * this.mob.def.speed;
+    body.vel.y = Math.max(HOP_VEL_Y, Math.sqrt(rise * -2 * GRAVITY * body.gravityScale));
     this.mob.body.grounded = false;
     this.hopCooldown = HOP_COOLDOWN;
   }
@@ -383,7 +409,7 @@ export class MobBrain {
 
   private enterRecover(): void {
     this.enterState('recover');
-    this.attackCooldown = this.mob.enemyDef.brain.attackCooldown;
+    this.attackCooldown = this.mob.enemyDef.brain.attackCooldown * this.mob.recoveryScale;
     if ((this.rng?.next() ?? 1) < this.mob.enemyDef.brain.retreatChance) {
       const targetX = this.target?.body.pos.x ?? this.mob.body.pos.x;
       this.retreatDir = this.mob.body.pos.x < targetX ? -1 : 1;

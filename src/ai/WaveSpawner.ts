@@ -1,7 +1,11 @@
 import { SPAWN_STAGGER, SPAWN_TELEGRAPH } from '../config';
 import { events } from '../core/events';
-import { ENEMIES } from '../data/enemies';
+import { ENEMIES, enemyById } from '../data/enemies';
+import { MODE_TUNING } from '../data/modes';
 import type { LevelDef, Vec2, WaveDef } from '../data/types';
+import type { WorldCtx } from '../entities/Entity';
+import type { Mob } from '../entities/Mob';
+import { endlessProfile } from '../match/waves';
 import type { StateIO } from '../net/snapshots';
 
 type SpawnQueueItem = { enemyId: string; pos: Vec2 };
@@ -14,6 +18,7 @@ export class WaveSpawner {
    * suppressed during rollback resim (audio/banner only).
    */
   onWaveCleared: (() => void) | null = null;
+  onWaveStarted: ((wave: number) => void) | null = null;
 
   private readonly queue: SpawnQueueItem[] = [];
   private waveIndex = 0;
@@ -24,7 +29,10 @@ export class WaveSpawner {
   private telegraphTimer = 0;
   private telegraphItem: SpawnQueueItem | null = null;
   private liveMobCount = 0;
+  private quietFrames = 0;
+  private splitReservations = 0;
   private generated: WaveDef | null = null;
+  private generatedProfile: ReturnType<typeof endlessProfile> | null = null;
   private generatedCount = 0;
   private generatedHead = 0;
   private waveActive = false;
@@ -35,9 +43,9 @@ export class WaveSpawner {
     private readonly spawnPoints: readonly Vec2[],
     private readonly spawnMob: (enemyId: string, pos: Vec2) => void,
     private readonly telegraph: (pos: Vec2) => void = () => undefined,
-    private readonly endless?: { wave: (number: number) => WaveDef; activeLimit: number },
+    private readonly endless?: (wave: number) => WaveDef,
   ) {
-    this.waveDelayTimer = endless?.wave(1).delay ?? level.waves[0]?.delay ?? 0;
+    this.waveDelayTimer = endless?.(1).delay ?? level.waves[0]?.delay ?? 0;
   }
 
   get currentWaveNumber(): number {
@@ -52,8 +60,33 @@ export class WaveSpawner {
     return Math.max(0, this.queue.length - this.queueHead) + this.generatedCount - this.generatedHead + (this.telegraphItem ? 1 : 0);
   }
 
-  setLiveMobCount(count: number): void {
-    this.liveMobCount = count;
+  stepMobs(mobs: readonly Mob[], ctx: WorldCtx): void {
+    const previousCount = this.liveMobCount;
+    let contact = false;
+    let returning = false;
+    this.liveMobCount = 0;
+    this.splitReservations = 0;
+    for (const mob of mobs) {
+      if (this.endless && mob.takeWaveContact()) contact = true;
+      if (!mob.alive) continue;
+      this.liveMobCount += 1;
+      if (this.endless) this.splitReservations += Math.max(0, (mob.enemyDef.splitsInto ?? 1) - 1);
+      if (mob.isReturningToWave) returning = true;
+    }
+
+    if (!this.endless) return;
+
+    // A fresh spawn or a KO is progress even when nobody landed a hit.
+    const quiet = this.waveActive && !contact && this.liveMobCount === previousCount && this.liveMobCount > 0;
+    const limit = MODE_TUNING.endless.quietFrames;
+    this.quietFrames = quiet ? Math.min(limit, this.quietFrames + 1) : 0;
+    const allQuiet = this.quietFrames === limit;
+    if (!this.waveActive || (!allQuiet && !returning)) return;
+    for (const mob of mobs) {
+      if (!mob.alive) continue;
+      mob.stepWaveReturn(ctx, this.telegraph, allQuiet);
+      if (mob.isReturningToWave) this.quietFrames = 0;
+    }
   }
 
   /** Rollback snapshots. */
@@ -65,9 +98,11 @@ export class WaveSpawner {
     this.staggerTimer = io.f64(this.staggerTimer);
     this.telegraphTimer = io.f64(this.telegraphTimer);
     this.liveMobCount = io.i32(this.liveMobCount);
+    this.quietFrames = io.i32(this.quietFrames);
+    this.splitReservations = io.i32(this.splitReservations);
     this.waveActive = io.bool(this.waveActive);
     this.generatedHead = io.i32(this.generatedHead);
-    if (io.reading) this.setGeneratedWave(this.waveActive ? this.endless?.wave(this.waveIndex + 1) ?? null : null);
+    if (io.reading) this.setGeneratedWave(this.waveActive ? this.endless?.(this.waveIndex + 1) ?? null : null);
     this.allCleared = io.bool(this.allCleared);
     if (io.reading) {
       const count = io.i32(0);
@@ -116,6 +151,8 @@ export class WaveSpawner {
       this.telegraphTimer,
       this.telegraphItem ? 1 : 0,
       this.liveMobCount,
+      this.quietFrames,
+      this.splitReservations,
       this.generatedHead,
       this.generatedCount,
       this.waveActive ? 1 : 0,
@@ -138,20 +175,24 @@ export class WaveSpawner {
         const item = this.telegraphItem;
         this.telegraphItem = null;
         this.spawnMob(item.enemyId, item.pos);
-        this.staggerTimer = SPAWN_STAGGER;
+        this.staggerTimer = this.generatedProfile?.stagger ?? SPAWN_STAGGER;
       }
       return;
     }
 
     if (this.queueHead < this.queue.length || this.generatedHead < this.generatedCount) {
-      if (this.endless && this.liveMobCount >= this.endless.activeLimit) return;
+      const enemyId = this.generated ? this.nextGeneratedEnemy() : null;
+      if (enemyId) {
+        // A parent reserves the slots its children will occupy on the KO step.
+        const slots = enemyById(enemyId).splitsInto ?? 1;
+        if (this.liveMobCount + this.splitReservations + slots > this.generatedProfile!.activeLimit) return;
+      }
       if (this.staggerTimer > 0) {
         this.staggerTimer = Math.max(0, this.staggerTimer - dt);
         return;
       }
-      const item = this.generated
-        ? { enemyId: this.nextGeneratedEnemy(), pos: this.nextSpawnPoint() }
-        : this.queue[this.queueHead++]!;
+      const item = enemyId ? { enemyId, pos: this.nextSpawnPoint() } : this.queue[this.queueHead++]!;
+      if (enemyId) this.generatedHead += 1;
       this.telegraphItem = item;
       this.telegraphTimer = SPAWN_TELEGRAPH;
       this.telegraph(item.pos);
@@ -167,7 +208,7 @@ export class WaveSpawner {
       if (this.endless) {
         this.generatedHead = 0;
         this.setGeneratedWave(null);
-        this.waveDelayTimer = this.endless.wave(this.waveIndex + 1).delay;
+        this.waveDelayTimer = this.endless(this.waveIndex + 1).delay;
       } else if (this.waveIndex >= this.level.waves.length) {
         this.allCleared = true;
         this.onAllWavesCleared?.();
@@ -187,9 +228,10 @@ export class WaveSpawner {
 
   private startWave(): void {
     if (this.endless) {
-      this.setGeneratedWave(this.endless.wave(this.waveIndex + 1));
+      this.setGeneratedWave(this.endless(this.waveIndex + 1));
       this.generatedHead = 0;
       this.waveActive = true;
+      this.onWaveStarted?.(this.currentWaveNumber);
       return;
     }
     const wave = this.level.waves[this.waveIndex];
@@ -213,11 +255,12 @@ export class WaveSpawner {
 
   private setGeneratedWave(wave: WaveDef | null): void {
     this.generated = wave;
+    this.generatedProfile = wave ? endlessProfile(this.currentWaveNumber) : null;
     this.generatedCount = wave?.enemies.reduce((sum, entry) => sum + entry.count, 0) ?? 0;
   }
 
   private nextGeneratedEnemy(): string {
-    let index = this.generatedHead++;
+    let index = this.generatedHead;
     for (const entry of this.generated!.enemies) {
       if (index < entry.count) return entry.enemyId;
       index -= entry.count;

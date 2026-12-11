@@ -20,7 +20,7 @@ import { computePlacements, evaluateFfaEnd, evaluateTeamsEnd, timedPlacements, v
 import { HitStats } from '../match/HitStats';
 import { fightOutcome, type FightOutcome } from '../match/outcome';
 import { buildIntentSources } from '../match/sources';
-import { endlessPrewarm, endlessStockBonus, generateWave, waveEnemyPool } from '../match/waves';
+import { endlessPrewarm, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { powerupById } from '../data/powerups';
 import { formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
@@ -391,12 +391,17 @@ export class GameplayScreen implements Screen {
           this.spawnMob(game, enemyId, pos);
         },
         (pos) => this.telegraphSpawn(game, pos),
-        enemyPool ? {
-          wave: (number) => generateWave(match.seed, number, enemyPool),
-          activeLimit: MODE_TUNING.endless.activeLimit,
-        } : undefined,
+        enemyPool ? (number) => generateEndlessWave(match.seed, number, enemyPool) : undefined,
       );
       this.waveSpawner.onAllWavesCleared = () => this.handleAllWavesCleared(game);
+      if (enemyPool) {
+        for (const mob of this.mobs) mob.prepareWaveMark();
+        this.waveSpawner.onWaveStarted = (wave) => {
+          if (simPhase.resimulating) return;
+          if (isEventWave(wave)) this.hud?.banner(`WAVE ${wave} - BIG WAVE`);
+          else if (wave > 1 && waveTier(wave) !== waveTier(wave - 1)) this.hud?.banner('TOUGHER ENEMIES');
+        };
+      }
       // Direct sim callback (rollback-safe) — the waveCleared EVENT is audio/UI only.
       this.waveSpawner.onWaveCleared = () => {
         this.matchState.wavesCleared += 1;
@@ -549,7 +554,7 @@ export class GameplayScreen implements Screen {
     this.updateRespawns(ctx, dt);
 
     if (!this.levelEnding) {
-      this.waveSpawner?.setLiveMobCount(this.countAliveMobs());
+      this.waveSpawner?.stepMobs(this.mobs, ctx);
       this.waveSpawner?.update(dt);
       this.updateBossSpawn(game, dt);
     }
@@ -835,6 +840,7 @@ export class GameplayScreen implements Screen {
     if (!pool || !ctx) return null;
     const mob = pool.obtain(enemyId);
     mob.koReset(pos);
+    if (this.match.rules?.endless) mob.setEndlessWave(this.waveSpawner!.currentWaveNumber);
     const target = ctx.nearestAlivePlayer(pos.x, pos.y);
     if (target) {
       mob.setTarget(target);
