@@ -99,6 +99,25 @@ test('fighter points that reach no new level stay a beat of their own', () => {
   assert.equal(beatSound(beats[0]!), null);
 });
 
+test('several fighter levels gained in one fight are one beat that adds up what each level gave', () => {
+  const beats = payoutBeats([
+    { kind: 'xp', characterId: 'volt', amount: 300, total: 600 },
+    { kind: 'mastery', characterId: 'volt', level: 3, gold: 50, materials: { boneShard: 1 } },
+    { kind: 'mastery', characterId: 'volt', level: 2, gold: 30 },
+    { kind: 'mastery', characterId: 'volt', level: 4, gold: 100, materials: { boneShard: 2, feather: 1 } },
+  ], everyRoute);
+  const levels = beats.filter((beat) => beat.type === 'mastery');
+  assert.equal(levels.length, 1, 'three levels are one beat');
+  const level = levels[0]!;
+  assert.ok(level.type === 'mastery');
+  assert.equal(level.level, 4, 'the beat ends on the highest level');
+  assert.equal(level.gold, 180, 'the gold shown is the gold of every level');
+  assert.deepEqual(level.materials, { boneShard: 3, feather: 1 }, 'so are the materials');
+  assert.deepEqual(level.steps.map((step) => [step.level, step.gold]), [[2, 30], [3, 50], [4, 100]], 'each level keeps its own prize, lowest first');
+  assert.deepEqual(level.xp, { amount: 300, total: 600 }, 'the points that reached them fill the bar first');
+  assert.equal(beats.filter((beat) => beat.type === 'xp').length, 0, 'and are not shown a second time');
+});
+
 test('a loss shows what you keep and nothing it did not earn', () => {
   const save = freshSave();
   save.levelsBeaten = 4;
