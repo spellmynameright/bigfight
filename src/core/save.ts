@@ -106,7 +106,30 @@ export function saveIsMemoryOnly(): boolean {
 export function loadSave(): SaveData {
   const raw = readRaw();
   if (!raw) return freshSave();
+  if (!isReadable(raw)) keepUnreadable(raw);
   return saveFromJson(raw);
+}
+
+/** True when the stored text is a JSON object, which is all a save can be. */
+function isReadable(raw: string): boolean {
+  try {
+    return isRecord(JSON.parse(raw) as unknown);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A stored save that cannot be read is about to be replaced by a fresh one on
+ * the next write. Keep the text under a second key first, so it is never the
+ * game that throws a player's progress away.
+ */
+function keepUnreadable(raw: string): void {
+  try {
+    localStorage.setItem(SAVE_KEY + '_unreadable', raw);
+  } catch {
+    // Storage is locked or full. There is nowhere to keep it.
+  }
 }
 
 export function saveFromJson(raw: string): SaveData {

@@ -12,8 +12,8 @@ test('modes open on the campaign table', () => {
   assert.equal(isModeUnlocked('endless', fresh), false);
   assert.equal(isModeUnlocked('road', fresh), false);
   assert.equal(isModeUnlocked('bossRush', fresh), false);
-  assert.equal(isModeUnlocked('online', fresh), false);
-  assert.equal(isModeUnlocked('campaign', fresh), false);
+  assert.equal(isModeUnlocked('online', fresh), true);
+  assert.equal(isModeUnlocked('campaign', fresh), true);
   assert.equal(isModeUnlocked('nope', fresh), false);
   assert.equal(modeUnlockHint('endless'), 'Beat level 2.');
   assert.equal(modeUnlockHint('road'), 'Beat level 3.');
@@ -34,8 +34,8 @@ test('modes open on the campaign table', () => {
 
 test('wild fights open two at a time', () => {
   const save = freshSave();
-  assert.deepEqual(openWildFights(save), ['wild_01', 'wild_02']);
-  assert.equal(isWildFightOpen('wild_03', save), false);
+  assert.deepEqual(openWildFights(save), ['moonJump', 'smashHour']);
+  assert.equal(isWildFightOpen('crateStorm', save), false);
   assert.equal(isWildFightOpen('nope', save), false);
   const opened = [0, 3, 6, 9, 12, 15];
   for (let step = 0; step < opened.length; step += 1) {

@@ -214,7 +214,7 @@ function reach(id: string, save: SaveData): void {
       save.wild = [...WILD_FIGHT_IDS];
       return;
     case 'wild_last':
-      save.wild = ['wild_11'];
+      save.wild = ['freezeTag'];
       return;
     default:
       throw new Error(`no reach save for ${id}`);
@@ -325,7 +325,7 @@ function miss(id: string, save: SaveData): void {
       save.wild = WILD_FIGHT_IDS.slice(0, 11);
       return;
     case 'wild_last':
-      save.wild = ['wild_10'];
+      save.wild = ['moonWaves'];
       return;
     default:
       throw new Error(`no miss save for ${id}`);

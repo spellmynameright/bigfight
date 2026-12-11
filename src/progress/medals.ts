@@ -39,20 +39,20 @@ export interface EarnedStars {
 }
 
 /**
- * Stars for one campaign clear. A missing stats object counts as zeros, so a
- * win with no stats earns every star: no stocks were reported lost, and 0
- * frames is inside any par. The fast star is not stored as a best time.
+ * Stars for one campaign clear. The clear star needs only the win. The other
+ * two need the fight's own count: a report with no stock count or no clock
+ * earns neither, because a star is never given for something nobody measured.
  */
 export function starsForReport(report: FightReport, level: LevelDef): EarnedStars {
   if (report.mode !== 'campaign' || !report.won || report.levelId !== level.id) {
     return { clear: false, noKo: false, fast: false };
   }
-  const stocksLost = nonNeg(report.stats?.stocksLost);
+  const stocksLost = report.stats?.stocksLost;
   const frames = nonNeg(report.stats?.frames);
   return {
     clear: true,
-    noKo: stocksLost === 0,
-    fast: frames < parFramesForLevel(level),
+    noKo: typeof stocksLost === 'number' && Number.isFinite(stocksLost) && stocksLost <= 0,
+    fast: frames > 0 && frames < parFramesForLevel(level),
   };
 }
 

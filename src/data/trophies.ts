@@ -378,7 +378,7 @@ export const TROPHIES: readonly TrophyTile[] = [
     name: 'Last Wild',
     howTo: 'Win one of the last wild fights.',
     source: 'wild sets save.wild',
-    done: (save) => save.wild.includes('wild_11') || save.wild.includes('wild_12'),
+    done: (save) => save.wild.includes('freezeTag') || save.wild.includes('eagleStorm'),
   },
 ];
 

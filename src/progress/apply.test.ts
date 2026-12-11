@@ -34,7 +34,7 @@ test('a reward and a new star pay once, and the next fight still banks its gold'
     won: true,
     levelId: 1,
     gold: 12,
-    stats: { stocksLost: 0, frames: 0 },
+    stats: { stocksLost: 0, frames: 60 },
   });
   assert.equal(save.mastery.volt, 100);
   assert.equal(masteryGold(first), 50);
@@ -241,7 +241,7 @@ test('records move forward, and a boss rush time needs a full clear', () => {
     stats: { stocksLost: 0, frames: 0 },
   });
   assert.equal(timed.medals['1']?.bestFrames, 0);
-  assert.equal(timed.medals['1']?.fast, true);
+  assert.equal(timed.medals['1']?.fast, false);
   applyFight(timed, {
     mode: 'campaign',
     characterId: 'volt',
@@ -250,6 +250,7 @@ test('records move forward, and a boss rush time needs a full clear', () => {
     stats: { stocksLost: 0, frames: 400 },
   });
   assert.equal(timed.medals['1']?.bestFrames, 400);
+  assert.equal(timed.medals['1']?.fast, true);
   applyFight(timed, {
     mode: 'campaign',
     characterId: 'volt',
@@ -286,14 +287,14 @@ test('an unknown level, an unknown fighter and a repeat wild id change nothing t
   assert.deepEqual(emptyFighter.mastery, {});
 
   const wild = freshSave();
-  const first = applyFight(wild, { mode: 'wild', characterId: 'volt', won: true, wildId: 'wild_01' });
-  const second = applyFight(wild, { mode: 'wild', characterId: 'volt', won: true, wildId: 'wild_01' });
-  assert.deepEqual(wild.wild, ['wild_01']);
+  const first = applyFight(wild, { mode: 'wild', characterId: 'volt', won: true, wildId: 'moonJump' });
+  const second = applyFight(wild, { mode: 'wild', characterId: 'volt', won: true, wildId: 'moonJump' });
+  assert.deepEqual(wild.wild, ['moonJump']);
   assert.equal(first.some((payout) => payout.kind === 'wild'), true);
   assert.equal(second.some((payout) => payout.kind === 'wild'), false);
   applyFight(wild, { mode: 'wild', characterId: 'volt', won: true, wildId: 'wild_99' });
-  applyFight(wild, { mode: 'quick', characterId: 'volt', won: true, wildId: 'wild_02' });
-  assert.deepEqual(wild.wild, ['wild_01']);
+  applyFight(wild, { mode: 'quick', characterId: 'volt', won: true, wildId: 'smashHour' });
+  assert.deepEqual(wild.wild, ['moonJump']);
 });
 
 test('a finished row is announced once and is not claimed by the fight', () => {
@@ -303,7 +304,7 @@ test('a finished row is announced once and is not claimed by the fight', () => {
     characterId: 'volt',
     won: true,
     levelId: 16,
-    stats: { stocksLost: 0, frames: 0 },
+    stats: { stocksLost: 0, frames: 60 },
   });
   assert.equal(save.levelsBeaten, 16);
   assert.equal(first.filter((payout) => payout.kind === 'row').length, 1);
@@ -384,7 +385,7 @@ function lossReport(mode: GameModeId): FightReport {
     wave: 1,
     skill: 0.1,
     distance: 0.1,
-    wildId: 'wild_03',
+    wildId: 'crateStorm',
     bosses: 0,
   };
 }
@@ -408,7 +409,7 @@ function richSave(): SaveData {
   save.records.launch.volt = 5000;
   save.records.bossRushBest = 5;
   save.records.bossRushFrames = 4000;
-  save.wild = ['wild_01', 'wild_02'];
+  save.wild = ['moonJump', 'smashHour'];
   save.stats = {
     fights: 4,
     wins: 3,

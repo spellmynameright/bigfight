@@ -9,7 +9,7 @@ test('export then import is the same save, and a one-character change is null', 
   save.materials.boneShard = 3;
   save.levelsBeaten = 4;
   save.mastery.volt = 80;
-  save.wild.push('wild_01');
+  save.wild.push('moonJump');
   save.title = 'title_volt_5';
   const code = exportSave(save);
   assert.match(code, /^BF2\.[A-Za-z0-9_-]+\.[0-9a-f]{8}$/);

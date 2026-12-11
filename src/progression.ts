@@ -50,8 +50,9 @@ export function spendMaterials(save: SaveData, recipe: Partial<Record<string, nu
   }
 }
 
-/** Campaign, online and an unknown name are not in the hub table. */
+/** The campaign and online play are always open. An unknown name is not. */
 export function isModeUnlocked(mode: string, save: SaveData): boolean {
+  if (mode === 'campaign' || mode === 'online') return true;
   const row = MODE_UNLOCKS.find((entry) => entry.id === mode);
   if (!row) return false;
   return save.levelsBeaten >= row.opensAfterLevel;

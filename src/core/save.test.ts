@@ -97,7 +97,7 @@ test('garbage in every new field is cleaned and the old progress survives', () =
       bossRushFrames: 'a',
       extra: 1,
     },
-    wild: ['wild_01', 'wild_99', 'wild_01', 4, 'wild_02'],
+    wild: ['moonJump', 'wild_99', 'moonJump', 4, 'smashHour'],
     stats: { fights: -1, wins: 'a', kos: 3.2, mobKos: 1, bossKos: null, goldEarned: 5, damageDealt: Infinity, ringOutsTop: 2 },
     claimed: ['mastery:volt:2', 'mastery:volt:1', 'row:nope', 'trophy:board', 'mastery:nope:5', 3, 'row:story', 'mastery:volt:2'],
     lessonDone: 'yes',
@@ -127,7 +127,7 @@ test('garbage in every new field is cleaned and the old progress survives', () =
   assert.deepEqual(loaded.records.launch, { volt: 13 });
   assert.equal(loaded.records.bossRushBest, 0);
   assert.equal(loaded.records.bossRushFrames, 0);
-  assert.deepEqual(loaded.wild, ['wild_01', 'wild_02']);
+  assert.deepEqual(loaded.wild, ['moonJump', 'smashHour']);
   assert.deepEqual(loaded.stats, {
     fights: 0,
     wins: 0,

@@ -12,18 +12,18 @@ export type GameModeId =
   | 'online';
 
 export const WILD_FIGHT_IDS = [
-  'wild_01',
-  'wild_02',
-  'wild_03',
-  'wild_04',
-  'wild_05',
-  'wild_06',
-  'wild_07',
-  'wild_08',
-  'wild_09',
-  'wild_10',
-  'wild_11',
-  'wild_12',
+  'moonJump',
+  'smashHour',
+  'crateStorm',
+  'threeOnOne',
+  'beatTheClock',
+  'rageRoom',
+  'heavyBoots',
+  'ghostHunt',
+  'hammerTime',
+  'moonWaves',
+  'freezeTag',
+  'eagleStorm',
 ] as const;
 
 export type WildFightId = (typeof WILD_FIGHT_IDS)[number];

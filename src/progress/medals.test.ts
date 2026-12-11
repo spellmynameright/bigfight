@@ -46,7 +46,7 @@ test('campaign stars are clear, no stock lost, and inside the par', () => {
   );
   assert.deepEqual(late, { clear: true, noKo: false, fast: false });
   const omitted = starsForReport({ mode: 'campaign', characterId: 'volt', won: true, levelId: 1 }, level);
-  assert.deepEqual(omitted, { clear: true, noKo: true, fast: true });
+  assert.deepEqual(omitted, { clear: true, noKo: false, fast: false });
   const loss = starsForReport({ mode: 'campaign', characterId: 'volt', won: false, levelId: 1 }, level);
   assert.deepEqual(loss, { clear: false, noKo: false, fast: false });
 
