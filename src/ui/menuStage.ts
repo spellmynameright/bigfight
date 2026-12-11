@@ -112,7 +112,8 @@ function sharedRenderer(): THREE.WebGLRenderer {
 
 /** One moment of a move, for measuring where the fighter goes: its pose, how high it is lifted, and how far it is turned. */
 interface ReachSample {
-  pose: Pose;
+  // The animation functions reuse their pose objects. Read each one just before applying it.
+  pose: () => Pose;
   lift: number;
   turn: number;
   /** Further lifts and turns of the whole body to measure the same pose at (each 0 if none given). */
@@ -271,7 +272,7 @@ class StageFighter {
     if (!this.weapon) return [];
     if (!this.reachOfVictory) {
       const samples: ReachSample[] = [];
-      for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.1) samples.push({ pose: showVictory(RAISE_TIME + t), lift: 0, turn: 0 });
+      for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.02) samples.push({ pose: () => showVictory(RAISE_TIME + t), lift: 0, turn: 0 });
       this.reachOfVictory = this.reachOver(samples, true);
     }
     return this.reachOfVictory;
@@ -290,19 +291,23 @@ class StageFighter {
    * for each fighter, weapon and pose.
    */
   movesReach(): THREE.Vector3[] {
-    const key = `${this.characterId}|${this.weaponId ?? ''}|${this.pose}`;
+    const pose = this.pose === 'win' ? 'victory' : this.pose;
+    const key = `${this.characterId}|${this.weaponId ?? ''}|${pose}|${this.facing}`;
     const known = MOVES_REACH.get(key);
     if (known) return known;
     const samples: ReachSample[] = [];
     const held = (t: number): Pose => (this.pose === 'victory' || this.pose === 'win' ? showVictory(RAISE_TIME + t) : this.pose === 'goodSport' ? showBow(t) : poseFightStance(t));
     const dance = danceFor(this.characterId);
-    for (let t = 0; t <= 3; t += 0.05) samples.push({ pose: dance.pose(t), lift: (dance.bob?.(t) ?? 0) * 0.6, turn: (dance.spin?.(t) ?? 0) * 0.5 });
+    for (let t = 0; t <= 3; t += 0.05) samples.push({ pose: () => dance.pose(t), lift: (dance.bob?.(t) ?? 0) * 0.6, turn: (dance.spin?.(t) ?? 0) * 0.5 });
     // A move after a dance starts while the body still turns back from the dance's turn: anywhere between its two ends.
-    const turns = [0, Math.min(...samples.map((sample) => sample.turn)), Math.max(...samples.map((sample) => sample.turn))];
+    const turns = [...new Set([0, Math.min(...samples.map((sample) => sample.turn)), Math.max(...samples.map((sample) => sample.turn))])];
     // Finely: a twirl turns the body whole in under a second.
-    for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.02) samples.push({ pose: held(t), lift: 0, turn: 0, lifts: [0, HOP_HEIGHT], turns });
-    for (let t = 0; t <= CHEER_SECONDS; t += 0.05) samples.push({ pose: showRaise(t), lift: 0, turn: 0, turns });
+    for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.02) samples.push({ pose: () => held(t), lift: 0, turn: 0, lifts: [0, HOP_HEIGHT], turns });
+    for (let t = 0; t <= CHEER_SECONDS; t += 0.05) samples.push({ pose: () => showRaise(t), lift: 0, turn: 0, turns });
     const corners = this.reachOver(samples, false);
+    // Each move set has thousands of corners. Reuse recent matchups without
+    // retaining every fighter and loadout for the lifetime of the tab.
+    if (MOVES_REACH.size >= 4) MOVES_REACH.delete(MOVES_REACH.keys().next().value!);
     MOVES_REACH.set(key, corners);
     return corners;
   }
@@ -336,7 +341,7 @@ class StageFighter {
     const part = new THREE.Box3();
     for (const sample of samples) {
       rig.root.position.y = sample.lift;
-      rig.setPose(sample.pose, 1);
+      rig.setPose(sample.pose(), 1);
       // Each turn is the body turned and measured again (a box turned after measuring would reach past the body);
       // each lift raises the boxes as measured.
       for (const turn of sample.turns ?? [0]) {
@@ -815,7 +820,7 @@ export class MenuStage {
       this.camera.updateProjectionMatrix();
       return;
     }
-    const tanHalf = Math.tan((FOV * Math.PI) / 360);
+    const tanHalf = Math.tan((this.camera.fov * Math.PI) / 360);
     // Height in stage units the view must show, and width for the span.
     const needH = FRAME_HEIGHT * 1.05;
     const needW = this.span * 1.1;
@@ -856,9 +861,11 @@ export class MenuStage {
       const p = s * fighter.plinthSize;
       const x = fighter.holder.position.x;
       const h = fighter.plinthHeight;
+      // With the body measured in motion, only the actual podium must fit the column.
+      const half = this.movesInside ? 1.1 * p : Math.max(1.1 * p, 0.9 * s);
       middle += x / this.fighters.length;
       points.push(
-        new THREE.Vector3(x - Math.max(1.1 * p, 0.9 * s), -0.2 * s * h, 0), new THREE.Vector3(x + Math.max(1.1 * p, 0.9 * s), -0.2 * s * h, 0),
+        new THREE.Vector3(x - half, -0.2 * s * h, 0), new THREE.Vector3(x + half, -0.2 * s * h, 0),
         new THREE.Vector3(x - 0.7 * p, -0.37 * s * h, 1.08 * p), new THREE.Vector3(x + 0.7 * p, -0.37 * s * h, 1.08 * p),
         new THREE.Vector3(x, -0.37 * s * h, 1.1 * p), new THREE.Vector3(x, FRAME_HEIGHT * this.headRoom * s, 0),
       );

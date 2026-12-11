@@ -146,8 +146,6 @@ const ShowDirectorModule = await import('./ShowDirector');
 const { CLOSE_GROUND, ShowDirector, emptyFeed } = ShowDirectorModule;
 const { CLOSE_FILL, CLOSE_NEAR } = await import('./shots');
 const { SLOT_COLORS } = await import('../ui/hud/readouts');
-/** A lost fight's player sat down is framed as if this share of their height stood (ShowDirector). */
-const SAT_SHARE = 0.78;
 const { DEFAULT_FX_SETTINGS } = await import('../render/fx/viewSettings');
 const { events } = await import('../core/events');
 const { TOUCH_SEE_THROUGH } = await import('../input/touch');
@@ -1262,7 +1260,8 @@ test('the winner stands large in the world for their moment, confetti in their c
   }
   assert.equal(first, Math.round(WINNER_AT * 60), 'the confetti starts with the winner\'s moment');
   assert.ok(live >= 60, `the confetti flies for a beat (${live} frames)`);
-  assert.ok(confetti.position.y > -1000, 'and lies settled on the floor as the beat ends');
+  runBeat(t, 1, 132);
+  assert.ok(confetti.position.y > -1000, 'the frame carried into results keeps the settled confetti');
   assert.equal(confetti.material.uniforms.uFloor!.value.x, -confetti.position.y, 'on the floor the winner stands on');
   assert.equal(confetti.material.uniforms.uColor!.value.getHex(), 0x28c7fa, 'in player 1\'s colour');
   // The fight camera stood back with the winner a tenth of the view tall; the winner's moment takes them past a third.
@@ -1826,7 +1825,10 @@ test('a lost fight with the player already out stands their fighter back on the 
   // Their own fall from the first frame of the beat (its first frames blended in), the kind words after it.
   assert.deepEqual(falls.slice(0, 5).map(([kind, time, blend]) => [kind, Math.round(time * 60), blend]),
     [['ko', 0, 0.5], ['ko', 1, 0.5], ['ko', 2, 0.5], ['ko', 3, 0.5], ['ko', 4, 1]]);
-  assert.ok(falls.every(([kind]) => kind === 'ko'), 'only the fall, no bow');
+  assert.equal(falls[falls.length - 1]?.[0], 'goodSport', 'recovers into the same stance as the results');
+  const recovery = falls.findIndex(([kind]) => kind === 'goodSport');
+  assert.ok(recovery > 4 && recovery < wordsAt, 'the fighter recovers before the message');
+  assert.ok(falls[recovery]![2] < 1 && falls[falls.length - 1]![2] === 1, 'blends out of the fall');
   assert.equal(wordsAt, Math.round(LOSS_WORDS_AT * 60), 'the kind words come once the fall has played');
   assert.equal(group.visible, true, 'their fighter is back in the picture');
   assert.equal(group.position.y, STAGE.platforms[0]!.y, 'standing on the floor');
@@ -1835,9 +1837,8 @@ test('a lost fight with the player already out stands their fighter back on the 
   assert.deepEqual(facings, [1]);
   assert.ok(Math.abs(t.camera.position.x - group.position.x) < 0.05, 'the camera is on them');
   const fill = me.body.height / ((t.camera.position.z - group.position.z) * k);
-  // Framed by most of their height so they sit large (as near as the close shot may come).
-  const want = Math.min(CLOSE_FILL / SAT_SHARE, me.body.height / (CLOSE_NEAR * k));
-  assert.ok(fill > CLOSE_FILL && Math.abs(fill - want) < 0.01, `framed so they sit large: standing they would be ${fill.toFixed(2)} of the view`);
+  const want = Math.min(CLOSE_FILL, me.body.height / (CLOSE_NEAR * k));
+  assert.ok(Math.abs(fill - want) < 0.01, `standing fighter fills ${fill.toFixed(2)} of the view`);
   // They stand in front of the fight's plane: their feet still land on the band's floor, with floor left below them.
   t.camera.updateMatrixWorld();
   const feet = (1 - group.position.clone().project(t.camera).y) / 2;

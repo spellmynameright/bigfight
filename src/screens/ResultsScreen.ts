@@ -1,13 +1,14 @@
 import { events } from '../core/events';
 import { characterById } from '../data/characters';
-import { levelById } from '../data/levels';
+import { LEVELS, levelById } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { StageTheme } from '../data/types';
 import type { FightOutcome } from '../match/outcome';
 import type { Game } from '../Game';
 import { HELD_PRESS } from '../input/menuKeys';
 import { masteryProgress } from '../progress/mastery';
-import { parSecondsForLevel } from '../progress/medals';
+import { plateUrl } from '../stages/plates';
+import { parSecondsForLevel, starTotals } from '../progress/medals';
 import type { GameModeId, Payout, StarKind } from '../progress/types';
 import { characterCssColor } from '../ui/cardColors';
 import { el } from '../ui/dom';
@@ -17,7 +18,7 @@ import { takeLastFrame } from '../ui/lastFrame';
 import { calmMotion, counter, formatClock, formatCount, menuButton, menuRoot } from '../ui/menuKit';
 import { MenuStage, type StageAct, type StageFighterOptions } from '../ui/menuStage';
 import { modeRoute } from '../ui/modeRoutes';
-import { characterPortrait, photoNow, warmPhoto } from '../ui/portraits';
+import { bossPortrait, characterPortrait, photoNow, warmPhoto } from '../ui/portraits';
 import {
   beatCall, beatSound, cupPace, levelPace, payoutBeats, SHOW_TIME, showSteps, stepSeconds, type Beat, type BeatSound,
 } from '../ui/resultBeats';
@@ -53,6 +54,11 @@ export interface ResultsOptions {
   /** Back to the map (campaign) or the hub (every other mode). */
   onMap: () => void;
   onMarket?: () => void;
+}
+
+/** A positive reward reads as a gain even on the first frame of its count. */
+function rewardCount(total: number, t: number): number {
+  return total > 0 ? 1 + countTo(total - 1, t) : 0;
 }
 
 const STAR_ORDER: readonly StarKind[] = ['clear', 'noKo', 'fast'];
@@ -217,11 +223,11 @@ export class ResultsScreen implements Screen {
     const weaponId = this.options.weaponId ?? null;
     // The room over the head follows the fighter's own height, so a small fighter stands as large as a tall one.
     const tall = fighter.proportions.height / 1.8;
-    this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fitStand: true, drawsPast: true, movesInside: true, headRoom: (weaponId ? 0.88 : 0.84) * tall });
+    this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fov: 12, fitStand: true, drawsPast: true, movesInside: true, headRoom: (weaponId ? 0.88 : 0.84) * tall });
     this.wearing = game.save.skins[fighter.id];
     this.fighterOpts = top.celebrate
-      ? { pose: 'victory', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.72, plinthHeight: 0.72, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
-      : { pose: 'goodSport', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.72, plinthHeight: 0.72, already: true, phase: 1 };
+      ? { pose: 'victory', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
+      : { pose: 'goodSport', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: 1 };
     this.stage.fighter(fighter.id, this.fighterOpts);
 
     // The right part: purse, title, the chips' row and the beat area.
@@ -566,6 +572,7 @@ export class ResultsScreen implements Screen {
     }
     this.dress(this.game?.save.skins[this.fighterId]);
     if (this.top?.celebrate) {
+      this.showNextLevel();
       this.stage?.setPose('win');
       this.stage?.play('dance', 0, 2.4);
     }
@@ -579,6 +586,34 @@ export class ResultsScreen implements Screen {
       }, () => hint.remove());
     }
     if (this.root) delete this.root.dataset.holdKeys;
+  }
+
+  /** When the last reward lands, show what the next button leads to. */
+  private showNextLevel(): void {
+    const { header, onNext } = this.options;
+    if (!this.spot || !this.game || header.mode !== 'campaign' || !header.won || header.levelId === undefined) return;
+    const nextId = header.levelId + 1;
+    const next = LEVELS.find((level) => level.id === nextId);
+    if (next && !onNext) return;
+    const card = el('div', 'bf-rs-next', this.spot);
+    const stage = stageById((next ?? levelById(header.levelId)).stageId);
+    card.style.backgroundImage = `url("${plateUrl(stage.theme, 'far')}")`;
+    const words = el('div', 'bf-rs-next-words', card);
+    if (next) {
+      el('span', '', words).textContent = `Up next · Level ${next.id}${next.bossId ? ' · Boss fight' : ''}`;
+      el('strong', '', words).textContent = next.name;
+      const bossId = next.bossId;
+      if (bossId) {
+        const boss = el('img', '', card);
+        boss.alt = '';
+        photoNow(boss, () => bossPortrait(bossId));
+      }
+    } else {
+      const { earned, possible } = starTotals(this.game.save);
+      el('span', '', words).textContent = 'Campaign complete';
+      el('strong', '', words).textContent = `${earned} of ${possible} stars`;
+    }
+    arrive(this.clock, card, this.clock.now, { calm: this.calm, rise: 12 });
   }
 
   /** A press: the first finishes the beat on show (it goes into its chip at once), the second lands the rest. */
@@ -987,13 +1022,13 @@ export class ResultsScreen implements Screen {
     const show = (age: number, quiet: boolean) => {
       if (steps.length === 0) {
         const t = Math.min(1, age / 0.6);
-        if (xp) points.textContent = `+${formatCount(countTo(amount, t))} XP`;
+        if (xp) points.textContent = `+${formatCount(rewardCount(amount, t))} XP`;
         setBar(from + (end - from) * (1 - (1 - t) ** 2));
         return;
       }
       if (age < fill) {
         const t = age / fill;
-        if (xp) points.textContent = `+${formatCount(countTo(amount, t))} XP`;
+        if (xp) points.textContent = `+${formatCount(rewardCount(amount, t))} XP`;
         setBar(from + (1 - from) * (1 - (1 - t) ** 2));
         return;
       }
@@ -1245,7 +1280,7 @@ function bigNumber(parent: HTMLElement, iconName: string, total: number, label: 
   value.setAttribute('aria-hidden', 'true');
   value.textContent = `+${formatCount(total)}`;
   value.style.minWidth = `${value.offsetWidth}px`;
-  return { icon: mark, count: (t) => { value.textContent = `+${formatCount(countTo(total, t))}`; } };
+  return { icon: mark, count: (t) => { value.textContent = `+${formatCount(rewardCount(total, t))}`; } };
 }
 
 /** A material counted up under the big number. */
@@ -1258,5 +1293,5 @@ function smallCount(parent: HTMLElement, iconName: string, total: number, label:
   value.textContent = `+${formatCount(total)}`;
   value.style.display = 'inline-block';
   value.style.minWidth = `${value.offsetWidth}px`;
-  return (t) => { value.textContent = `+${formatCount(countTo(total, t))}`; };
+  return (t) => { value.textContent = `+${formatCount(rewardCount(total, t))}`; };
 }

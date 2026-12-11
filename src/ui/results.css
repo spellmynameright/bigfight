@@ -25,6 +25,11 @@
 
 .bf-rs-fighter { grid-area: fighter; position: relative; min-width: 0; min-height: 0; }
 .bf-rs-stage { position: absolute; inset: 0; }
+/* On taller tablets, give the turn a wider arc beside the rewards. */
+@media (min-height: 521px) and (max-aspect-ratio: 3/2) {
+  .bf-rs-stage { right: -18%; }
+  .bf-rs-fighter .bf-rs-burst { left: 59%; }
+}
 /* Light turning behind the winner, carried on from the fight's last beat. */
 .bf-rs-burst {
   position: absolute;
@@ -129,6 +134,37 @@
 
 /* The beat area: one beat at a time, each its own picture, filling it. */
 .bf-rs-spot { position: relative; flex: 1; min-height: 0; }
+
+/* Let the next arena fill the space left by the last reward. */
+.bf-rs-next {
+  position: absolute;
+  inset: 0 4% 0 8%;
+  margin-block: auto;
+  height: min(72%, 21dvh);
+  border: var(--bw) solid var(--ink);
+  border-radius: calc(var(--bw) * 4);
+  overflow: hidden;
+  background: var(--ink) center 56% / cover;
+  box-shadow: 0 var(--bw) var(--ink);
+  text-align: left;
+  color: white;
+  text-transform: uppercase;
+  font: italic 900 var(--rs-text) / 1 var(--display);
+}
+.bf-rs-next-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.24em;
+  padding-left: 5%;
+  background: linear-gradient(100deg, #1d1236f5, #1d1236c9 48%, #1d123600 94%);
+  text-shadow: 0 0.08em 0 var(--ink);
+}
+.bf-rs-next-words span { color: var(--sun); letter-spacing: 0.045em; }
+.bf-rs-next-words strong { font: inherit; font-size: min(5.9dvh, 3.35vw); }
+.bf-rs-next img { position: absolute; right: 0; bottom: -6%; height: 107%; max-width: 31%; object-fit: contain; object-position: bottom right; }
 .bf-rs-beat {
   position: absolute;
   inset: 0;

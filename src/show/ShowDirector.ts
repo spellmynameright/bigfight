@@ -51,7 +51,7 @@ import { Splash, splashSpec, type SplashBox } from './splash';
 import { BURST_Z, ShowBurst, type BurstState } from './ShowBurst';
 import { WinnerBurst, WINNER_BURST_REACH, WINNER_BURST_TALL, WINNER_BURST_Z, type WinnerBurstState } from './winnerBurst';
 import {
-  blendToward, CLOSE_FILL, closeShot, lookToward, SHOT_MAX_STEP, standsOver, stepToward, type CamPos, type CloseBand, type FeetLine, type ShotSubject,
+  blendToward, closeShot, lookToward, SHOT_MAX_STEP, standsOver, stepToward, type CamPos, type CloseBand, type FeetLine, type ShotSubject,
 } from './shots';
 import { Sprite } from './sprite';
 import { SeeThrough } from './thumbs';
@@ -295,8 +295,6 @@ const LEAP_VY = 3;
 const GATHER_GAP = 0.45;
 /** In the close shot the end line may shrink to this share of its size to leave the winner room. */
 const WORD_MIN = 0.55;
-/** A lost fight's player sat down on the stage is framed as if this share of their height stood. */
-const SAT_SHARE = 0.78;
 /** How fast a beaten boss drops to the floor it falls on (world units per second squared; view only). */
 const BOSS_DROP = 34;
 /** A ring-out's mark at the edge of the view: its radius as a share of the view's height, plus more for a harder launch. */
@@ -629,7 +627,7 @@ export class ShowDirector {
     this.trackPickup(feed);
     this.trackTired(frame);
 
-    this.lossSubject = this.standInLoss(feed, lossAge, _dt);
+    this.lossSubject = this.standInLoss(feed, lossAge, _dt, reduced);
     // Where each fighter (and a beaten boss) is drawn for the end beat, before anything reads it.
     this.stage(feed, winAge);
     this.stageBoss(feed, winAge, _dt);
@@ -1000,12 +998,11 @@ export class ShowDirector {
       if (!me) return false;
       this.winners.length = 0;
       this.winners.push(me);
-      // Out of the fight, the player sits down on the stage: framed by most of their height, so the
-      // fall reads large; still in it, they bow standing.
-      const sat = me === this.standSubject;
-      tops = sat ? undefined : this.winnerTops(feed);
-      depth = sat ? STAND_Z : 0;
-      ok = closeShot(this.target, this.winners, fov, aspect, band, tops, depth, sat ? CLOSE_FILL / SAT_SHARE : CLOSE_FILL);
+      // Keep room for the full recovery, without moving the camera as the fighter stands.
+      const returning = me === this.standSubject;
+      tops = returning ? undefined : this.winnerTops(feed);
+      depth = returning ? STAND_Z : 0;
+      ok = closeShot(this.target, this.winners, fov, aspect, band, tops, depth);
     }
     if (!ok) return false;
     let top = Number.NEGATIVE_INFINITY;
@@ -1292,11 +1289,11 @@ export class ShowDirector {
   /**
    * A lost fight's player: their fighter bowing if it is still standing, or, when it is already
    * out, the same fighter back on the middle of the stage's widest floor, a little in front,
-   * playing its own fall (knocked back, it sits down dazed) before the kind words come. View only
+   * recovering from its fall before the kind words come. View only
    * and for the end beat only: the fight holds the fighter out, and a finish undone by a rollback
    * puts it back out of sight.
    */
-  private standInLoss(feed: ShowFeed, lossAge: number, dt: number): ShotSubject | null {
+  private standInLoss(feed: ShowFeed, lossAge: number, dt: number, reduced: boolean): ShotSubject | null {
     const me = feed.players[this.opts.localSlot];
     if (!me) return null;
     const group = me.group;
@@ -1320,8 +1317,12 @@ export class ShowDirector {
     }
     group.visible = true;
     group.position.set(this.standX, this.standY, STAND_Z);
-    // The first frames blend, as the fight does when a fighter is beaten on the stage.
-    me.rig.setPose(poseKO(lossAge), lossAge < 4 * FRAME ? 0.5 : 1);
+    // The knockout holds a single tilted pose. Recover before the words arrive,
+    // then carry the standing pose into the results. Calm motion skips the fall.
+    const recovery = lossAge - 0.35;
+    if (reduced) me.rig.setPose(showBow(1), 1);
+    else if (recovery <= 0) me.rig.setPose(poseKO(lossAge), lossAge < 4 * FRAME ? 0.5 : 1);
+    else me.rig.setPose(showBow(Math.max(0, lossAge - 1.2)), smooth(recovery / 0.5));
     me.rig.setShadow?.(0, 0);
     me.rig.setGhostOpacity?.(1);
     me.rig.update(dt);

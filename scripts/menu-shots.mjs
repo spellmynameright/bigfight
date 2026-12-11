@@ -269,7 +269,6 @@ async function show(page, screen, opts = {}) {
         break;
       }
       case 'pause': {
-        const { PauseOverlay } = await import('/bigfight/src/screens/PauseOverlay.ts');
         const { preloadStage } = await import('/bigfight/src/stages/plates.ts');
         await preloadStage('rooftop');
         // A first desktop fight opens How To Play on top, and only the top
@@ -283,7 +282,7 @@ async function show(page, screen, opts = {}) {
           if (waited > 6000) throw new Error('the fight under the pause never started');
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
-        g.screens.push(new PauseOverlay({ onQuit: () => flow.goModeSelect(g) }));
+        if (!g.input.isTouch) g.screens.top.opts.onPause();
         break;
       }
       case 'road-break': case 'road-rematch': case 'boss-break': {
@@ -535,6 +534,15 @@ async function show(page, screen, opts = {}) {
       }
     }
   }, { screen, before, opts });
+  if (screen === 'pause' && await page.evaluate(() => window.__bf.game.input.isTouch)) {
+    // The touch surface owns the events. Its labels are pointer-transparent.
+    const pause = page.locator('#touch [data-touch-block="pause"]');
+    await pause.waitFor({ timeout: 6000 });
+    const box = await pause.boundingBox();
+    if (!box) throw new Error('No pause button on the touch surface');
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator('.bf-pause').waitFor({ timeout: 3000 });
+  }
   // Entrances finish and the results beats play out before the picture.
   // The long payout plays every beat to its natural end, no key pressed.
   const settle = screen === 'resultslong' ? 19000 : ['results', 'lose', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose', 'onlineresults'].includes(screen) ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
@@ -4804,6 +4812,7 @@ async function showEndChecks(page, size) {
       ...chips.map((node) => [`chip ${node.dataset.chip}`, node]),
       ...[...root.querySelectorAll('.bf-results-actions button')].filter(shown).map((node) => [node.textContent.trim(), node]),
       ...[...root.querySelectorAll('.bf-results-tip')].filter(shown).map((node) => ['tip', node]),
+      ...[...root.querySelectorAll('.bf-rs-next')].filter(shown).map((node) => ['next level', node]),
     ];
     for (let i = 0; i < pieces.length; i += 1) {
       for (let j = i + 1; j < pieces.length; j += 1) {
@@ -4877,6 +4886,11 @@ async function showMotionFlow(page, found, size) {
     for (const fault of read.faults ?? read) found.push(`${name}: ${fault}`);
     const end = await showEndChecks(page, size);
     for (const fault of end.faults) found.push(`${name} end: ${fault}`);
+    const preview = page.locator('.bf-rs-next');
+    if (spec.won) {
+      const expected = await page.evaluate((level) => window.__bf.data.LEVELS.find((item) => item.id === level + 1)?.name, spec.level);
+      if (!await preview.isVisible() || !((await preview.textContent()) ?? '').includes(expected)) found.push(`${name}: next level missing or incorrect`);
+    } else if (await preview.count()) found.push(`${name}: next level shown after a loss`);
     const stand = await showStandChecks(page, size);
     for (const fault of stand.faults) found.push(`${name} stand: ${fault}`);
     evidence[name] = {

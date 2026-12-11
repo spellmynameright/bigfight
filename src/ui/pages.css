@@ -177,7 +177,7 @@
 .bf-pause .bf-pause-volume > span { font: italic 900 var(--fs-h3) / 1 var(--display); }
 .bf-pause .bf-pause-main, .bf-pause .bf-pause-sound { display: grid; align-content: start; gap: calc(var(--gap) * 0.52); }
 .bf-pause .bf-pause-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.bf-pause .bf-pause-main .bf-btn:first-child, .bf-pause .bf-pause-main .bf-btn:last-child { grid-column: 1 / -1; }
+.bf-pause .bf-pause-main .bf-btn:first-child, .bf-pause .bf-pause-main .bf-btn:nth-child(n+4) { grid-column: 1 / -1; }
 .bf-pause .bf-pause-sound { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .bf-pause .bf-pause-sound .bf-setup-heading, .bf-pause .bf-pause-volume { grid-column: 1 / -1; }
 .bf-pause .bf-pause-sound .bf-setup-heading { grid-row: 1; }

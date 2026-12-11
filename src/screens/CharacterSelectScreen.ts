@@ -82,7 +82,7 @@ export class CharacterSelectScreen implements Screen {
       this.callbacks.onPick(this.selectedId);
     }, { tone: 'go', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
-    el('p', 'bf-pages-roster-note bf-roster-note', right).textContent = 'Dark fighters can open. Empty spaces are for later.';
+    el('p', 'bf-pages-roster-note bf-roster-note', right).textContent = 'Unlock fighters by winning levels or visiting the Market.';
     this.select(this.selectedId, false);
   }
 

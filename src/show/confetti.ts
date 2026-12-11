@@ -15,8 +15,8 @@ import { SHOWN_GLSL, SHOWN_UNIFORMS } from '../render/shownColor';
 
 /** Pieces in one burst. */
 export const CONFETTI_COUNT = 260;
-/** Seconds the confetti lasts: from the winner's moment (0.8 s into the end beat) to the beat's end (2.2 s). */
-export const CONFETTI_SECONDS = 1.4;
+/** Seconds the confetti lasts: from the winner's moment (0.8 s into the end beat) through the final frame saved for the results wipe. */
+export const CONFETTI_SECONDS = 1.4 + 1 / 60;
 /** In front of the stage art, level with the fighters. */
 const CONFETTI_Z = 0.6;
 const PARKED_Y = -1e4;
