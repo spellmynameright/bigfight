@@ -9,6 +9,7 @@ import { castLook } from '../mockup/styles/cast';
 import { SUBJECTS } from '../mockup/styles/catalog';
 import { setVoltModelled, VOLT_MODELLED_URL, voltModelledLoaded } from '../mockup/styles/voltModelled';
 import { buildApprovedRig } from './ApprovedRig';
+import { approvedStyleFor } from './approvedStyles';
 import { poseHit, poseIdle, poseRun } from './poses';
 
 async function loadVolt() {
@@ -113,6 +114,29 @@ test('the solo stage and lobby show the same sculptures as New Models for every 
       lobby.setFighter(0, null);
       solo.dispose();
       comparison.dispose();
+    }
+  }
+});
+
+test('the new boots return to a planted, wide stance after a run', () => {
+  for (const subject of SUBJECTS.filter((s) => s.family === 'fighter' && approvedStyleFor(s.id) === 'vanguard')) {
+    const model = castLook(subject.id).build(subject);
+    try {
+      for (const motion of ['ready', 'run', 'ready'] as const) {
+        model.animate(0.23, motion);
+        if (motion !== 'ready') continue;
+        model.root.updateMatrixWorld(true);
+        for (const side of ['left', 'right']) {
+          const hip = model.root.getObjectByName('hip-' + side)!;
+          const ankle = model.root.getObjectByName('ankle-' + side)!;
+          const spread = ankle.getWorldPosition(new THREE.Vector3()).x - hip.getWorldPosition(new THREE.Vector3()).x;
+          assert.ok((side === 'left' ? -spread : spread) > 0.09, subject.id + ' has no room between its boots');
+          const up = new THREE.Vector3(0, 1, 0).transformDirection(ankle.matrixWorld);
+          assert.ok(up.y > 0.99, subject.id + ' is standing on a boot edge');
+        }
+      }
+    } finally {
+      model.dispose();
     }
   }
 });

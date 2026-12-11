@@ -2,7 +2,7 @@ import { Sculpt, cream, gold, ice, ink, mirror, sides } from './sculpt';
 
 // Recut the rectangular greaves and shoes into broad cuffs and rolled soles.
 // Only the two rigid shoe shells are replaced. Toe claws and hand props remain on their pivots.
-function outfit(m: Sculpt, leather: number, welt: number, trim: number, head: number) {
+function outfit(m: Sculpt, leather: number, welt: number, trim: number, head: number, spread = 0.158) {
   m.resize(m.joint('head'), head);
   for (const s of sides) {
     const side = s < 0 ? 'left' : 'right';
@@ -11,9 +11,11 @@ function outfit(m: Sculpt, leather: number, welt: number, trim: number, head: nu
       hand = m.joint('wrist-' + side);
     // Give the boots a wider base. Counter-rotate the ankle to keep both soles flat.
     const thigh = m.joint('hip-' + side);
-    thigh.rotation.z = s * 0.158;
-    foot.rotation.z = -thigh.rotation.z;
-    foot.rotation.y = s * 0.135;
+    m.readyPose(() => {
+      thigh.rotation.z = s * spread;
+      foot.rotation.z = -thigh.rotation.z;
+      foot.rotation.y = s * 0.135;
+    });
     m.resize(foot, 1.14, 1.08, 1.1);
     m.resize(hand, 1.24, 1.12, 1.24);
     foot.remove(...foot.children.filter((n) => n.position.z === 0.1));
@@ -87,7 +89,41 @@ function outfit(m: Sculpt, leather: number, welt: number, trim: number, head: nu
   }
 }
 
+// Settle into a different guard on each side. Only change the rest pose so
+// wind-ups, grabs, footfalls and recoveries keep their authored timing.
+type Guard = [reach: number, opening: number, bend: number];
+function guardPose(m: Sculpt, style: 'relic' | 'vanguard' | 'wildform', left: Guard, right: Guard, spread: number, tempo: number) {
+  for (const s of sides) {
+    const side = s < 0 ? 'L' : 'R';
+    const bone = (relic: string, standard: string, wild: string) =>
+      m.joint(
+        style === 'relic'
+          ? 'relic.' + relic + '.' + side + '.0'
+          : style === 'vanguard'
+            ? standard + '-' + (s < 0 ? 'left' : 'right')
+            : wild,
+      );
+    const shoulder = bone('shoulder', 'shoulder', 'arm' + side + '-0');
+    const elbow = bone('elbow', 'elbow', 'elbow' + side);
+    const hip = bone('hip', 'hip', 'leg' + side + '-0');
+    const ankle = bone('ankle', 'ankle', 'ankle' + side);
+    const [reach, opening, bend] = s < 0 ? left : right;
+    m.readyPose((time) => {
+      const lift = Math.sin(time * tempo + s * 0.42);
+      shoulder.rotation.x += reach - lift * 0.038;
+      shoulder.rotation.z += s * opening;
+      elbow.rotation.x -= bend + 0.046 * lift;
+      if (spread) {
+        hip.rotation.z = s * spread;
+        ankle.rotation.z = -s * spread;
+        ankle.rotation.y = s * 0.13;
+      }
+    });
+  }
+}
+
 function volt(m: Sculpt) {
+  guardPose(m, 'relic', [0.13, 0.12, 0.78], [-0.24, 0.08, 1.05], 0.17, 3.8);
   const h = m.joint('relic.head.0'),
     b = m.joint('relic.spine.0');
   m.resize(h, 1.16);
@@ -422,6 +458,7 @@ function volt(m: Sculpt) {
 }
 
 function kaze(m: Sculpt) {
+  guardPose(m, 'relic', [-0.19, 0.12, 0.81], [0.12, 0.06, 0.2], 0.23, 2.1);
   const h = m.joint('relic.head.0'),
     b = m.joint('relic.spine.0'),
     sash = m.joint('relic.tail.0');
@@ -621,6 +658,7 @@ function kaze(m: Sculpt) {
 }
 
 function titan(m: Sculpt) {
+  guardPose(m, 'relic', [-0.21, 0.03, 0.66], [0.14, 0.11, 0.49], 0.157, 1.91);
   const b = m.joint('relic.spine.0'),
     h = m.joint('relic.head.0');
   m.resize(h, 1.2);
@@ -780,7 +818,7 @@ function titan(m: Sculpt) {
     m.plate(
       foot,
       steel,
-      [0, 0.077, 0.451],
+      [0, 0.077, 0.489],
       [
         [-0.28, 0.07],
         [-0.125, 0.163],
@@ -795,7 +833,7 @@ function titan(m: Sculpt) {
     m.plate(
       foot,
       bronze,
-      [0, 0.086, 0.638],
+      [0, 0.086, 0.695],
       [
         [-0.203, 0.035],
         [0, 0.066],
@@ -877,6 +915,7 @@ function pilot(m: Sculpt, space: boolean) {
 }
 
 function ace(m: Sculpt) {
+  guardPose(m, 'vanguard', [0.21, 0.11, 0.53], [-0.38, 0.09, 0.95], 0, 3.48);
   const { h, chest } = pilot(m, false);
   chest.remove(...chest.children.filter((n) => n.position.z === 0.29 || n.position.z === 0.31 || n.position.z === 0.315));
   const leather = 0x613336,
@@ -1020,6 +1059,7 @@ function ace(m: Sculpt) {
 }
 
 function nova(m: Sculpt) {
+  guardPose(m, 'vanguard', [-0.27, 0.14, 0.87], [0.26, 0.19, 0.67], 0, 3.78);
   const { h, chest } = pilot(m, true);
   h.remove(...h.children.filter((n) => n.position.y === 0.135 || n.position.y === 0.255));
   m.sweep(h, ink, [
@@ -1094,6 +1134,7 @@ function nova(m: Sculpt) {
 }
 
 function shade(m: Sculpt) {
+  guardPose(m, 'vanguard', [0.28, 0.33, 0.37], [-0.4, 0.11, 0.5], 0, 2.25);
   const h = m.joint('head'),
     b = m.joint('spine'),
     cape = m.joint('cloak-follow');
@@ -1207,6 +1248,7 @@ function shade(m: Sculpt) {
 }
 
 function rex(m: Sculpt) {
+  guardPose(m, 'vanguard', [-0.34, 0.17, 0.79], [-0.21, 0.16, 1.24], 0, 4.4);
   const h = m.joint('head'),
     b = m.joint('spine'),
     tail = m.joint('tail');
@@ -1288,9 +1330,27 @@ function blaze(m: Sculpt) {
   const h = m.joint('head'),
     b = m.joint('spine'),
     tail = m.joint('tail');
-  outfit(m, 0x732539, ink, 0xffad39, 1.55);
+  outfit(m, 0x732539, ink, 0xffad39, 1.55, 0.245);
   h.clear();
   tail.clear();
+  // Keep the hips, neck and moving joints. Replace the entire coat, including the
+  // old flat mane panels and buckle, so no second skin breaks through on a turn.
+  b.remove(...b.children.filter((part) => part.type === 'Mesh' && part.position.y >= 0 && part.position.y < 0.9));
+  m.sweep(
+    b,
+    0xf14928,
+    [
+      [0, 0.015, 0, 0.324, 0.229],
+      [0, 0.198, 0, 0.351, 0.246],
+      [0, 0.381, 0.006, 0.407, 0.26],
+      [0, 0.593, 0.009, 0.485, 0.281],
+      [0, 0.737, 0, 0.528, 0.271],
+      [0, 0.863, 0, 0.417, 0.216],
+      [0, 0.97, 0, 0.192, 0.148],
+    ],
+    false,
+    28,
+  );
   const lead = m.joint('shoulder-left'),
     guard = m.joint('shoulder-right');
   const leadElbow = m.joint('elbow-left'),
@@ -1314,6 +1374,7 @@ function blaze(m: Sculpt) {
     guardPaw.rotation.z = 0.38;
     for (const [i, leg] of legs.entries()) {
       const step = i ? 0.095 : -0.095;
+      leg.boot.rotation.y = i ? 0.16 : -0.23;
       leg.hip.rotation.x -= 0.145 + step;
       leg.knee.rotation.x += 0.29;
       leg.boot.rotation.x -= 0.145 - step;
@@ -1450,14 +1511,27 @@ function blaze(m: Sculpt) {
     const side = s < 0 ? 'left' : 'right';
     const thigh = m.joint('hip-' + side);
     const shin = m.joint('knee-' + side);
+    thigh.remove(...thigh.children.filter((part) => part.type === 'Mesh' && part.position.y > -0.4));
     m.sweep(
       thigh,
       red,
       [
-        [0, -0.036, 0, 0.178, 0.169],
+        [0, 0.037, 0, 0.159, 0.17],
         [0, -0.163, 0.016, 0.208, 0.2],
         [0, -0.31, 0.013, 0.185, 0.164],
-        [0, -0.427, 0, 0.159, 0.138],
+        [0, -0.427, 0, 0.159, 0.145],
+        [0, -0.485, 0, 0.129, 0.12],
+      ],
+      false,
+      20,
+    );
+    m.sweep(
+      thigh,
+      0x562638,
+      [
+        [0, -0.361, 0.009, 0.18, 0.171],
+        [0, -0.421, 0, 0.176, 0.163],
+        [0, -0.495, 0, 0.159, 0.153],
       ],
       false,
       20,
@@ -1540,12 +1614,23 @@ function blaze(m: Sculpt) {
     0x501f30,
     [
       [0, -0.046, 0, 0.34, 0.252],
-      [0, 0.03, 0, 0.396, 0.277],
+      [0, 0.03, 0, 0.411, 0.292],
       [0, 0.135, 0, 0.38, 0.268],
       [0, 0.15, 0, 0.34, 0.252],
     ],
     false,
     24,
+  );
+  m.sweep(
+    b,
+    gold,
+    [
+      [0, 0.041, 0, 0.407, 0.289],
+      [0, 0.066, 0, 0.409, 0.291],
+      [0, 0.098, 0, 0.4, 0.288],
+    ],
+    true,
+    28,
   );
   m.oval(b, ink, [0, 0.055, 0.286], [0.144, 0.144, 0.037]);
   m.rim(b, gold, [0, 0.055, 0.317], 0.119, 0.02);
@@ -1570,6 +1655,22 @@ function blaze(m: Sculpt) {
   );
   for (const s of sides) {
     const upper = m.joint('shoulder-' + (s < 0 ? 'left' : 'right'));
+    upper.remove(...upper.children.filter((part) => part.type === 'Mesh'));
+    m.sweep(
+      upper,
+      0xf45130,
+      [
+        [0, 0.122, 0, 0.051, 0.049],
+        [0, 0.087, 0, 0.141, 0.144],
+        [0, 0.022, 0, 0.187, 0.186],
+        [0, -0.073, 0, 0.193, 0.196],
+        [0, -0.188, 0, 0.163, 0.167],
+        [0, -0.334, 0, 0.148, 0.146],
+        [0, -0.482, 0, 0.119, 0.122],
+      ],
+      false,
+      20,
+    );
     m.sweep(upper, 0x8f2833, [
       [0, -0.09, 0, 0.198, 0.208],
       [0, -0.155, 0, 0.205, 0.211],
@@ -1596,6 +1697,7 @@ function blaze(m: Sculpt) {
 }
 
 function grim(m: Sculpt) {
+  guardPose(m, 'wildform', [0.11, 0.18, 0.44], [-0.21, 0.11, 0.84], 0.13, 2.84);
   const h = m.joint('head-0'),
     b = m.joint('body');
   m.resize(h, 1.12);
@@ -1659,6 +1761,7 @@ function grim(m: Sculpt) {
 }
 
 function comet(m: Sculpt) {
+  guardPose(m, 'wildform', [-0.24, 0.12, 1.28], [0.1, 0.23, 0.56], 0.174, 4.8);
   const h = m.joint('head-0'),
     b = m.joint('body');
   m.resize(h, 1.13);
@@ -1717,6 +1820,7 @@ function comet(m: Sculpt) {
 }
 
 function frost(m: Sculpt) {
+  guardPose(m, 'wildform', [0.09, 0.14, 0.43], [-0.27, 0.2, 1.1], 0.18, 2.35);
   const h = m.joint('head-0'),
     b = m.joint('body');
   m.resize(h, 1.12);

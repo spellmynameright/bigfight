@@ -33,10 +33,10 @@ export class Sculpt {
     this.proportions.set(node, node.scale.clone().multiply(new THREE.Vector3(x, y, z)));
   }
 
-  private ready?: (time: number) => void;
+  private readonly ready: Array<(time: number) => void> = [];
 
   readyPose(pose: (time: number) => void) {
-    this.ready = pose;
+    this.ready.push(pose);
   }
 
   constructor(readonly base: ConceptRig) {}
@@ -148,7 +148,7 @@ export class Sculpt {
       root,
       animate: (time, motion) => {
         animate(time, motion);
-        if (motion === 'ready') this.ready?.(time);
+        if (motion === 'ready') for (const pose of this.ready) pose(time);
         for (const [node, scale] of this.proportions) node.scale.copy(scale);
       },
       dispose: () => {
