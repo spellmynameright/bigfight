@@ -1,368 +1,374 @@
 import type { IAudio } from '../contracts';
-import { events, type GameEvents } from '../core/events';
-import type { SaveSettings, Vec2 } from '../data/types';
-import { Announcer, namedAnnouncement } from './announcer';
-import { BOSS_ID, bossSound, GROUND, VOICE_OF, type BossSound, type Ground } from './moments';
-import { Music } from './music';
-import { isAngry, landSound, showSounds, Ticker, VoiceGate } from './routing';
-import { bakeEffects, bakeMenuEffects, hitPlayback, hitVariation, projectileSound, stereoPosition, weaponStart, type SoundId } from './sfx';
-import { SfxVoices, type Voice } from './voices';
-import { TELL_FAMILIES, WarningTells, type TellFamily, type TellStart } from './warningTells';
+import type { GameEvents } from '../core/events';
+import { events } from '../core/events';
+import { freshSave } from '../core/save';
+import type { SaveSettings } from '../data/types';
+import { Music, type LiveMood } from './music';
+import { Sfx, type LiveUiKind } from './sfx';
+import { getAnnouncerBuffer, liveLine, type LiveLine } from './announcer';
 
+type Mood = GameEvents['music']['mood'];
+type UiKind = GameEvents['ui']['kind'];
 type AudioSettings = Pick<SaveSettings, 'volMusic' | 'volSfx' | 'volVoice' | 'monoAudio' | 'muted'>;
-type WebAudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
+type SfxPriority = 'normal' | 'ui';
+type WebAudioWindow = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
 type PlaybackNavigator = Navigator & { audioSession?: { type: string } };
 
-const MOVEMENT = 0;
-const SWING = 1;
-const UI = 2;
-const HIT = 3;
-const LOCAL_HIT = 4;
-const KO = 5;
+const MAX_SFX_VOICES = 8;
+const UI_SOFT_CAP = 6;
+const MASTER_RAMP_SECONDS = 0.05;
+const SETTING_RAMP_SECONDS = 0.025;
 
-const masterLevel = 0.60;
-const gestures = ['touchend', 'click', 'keydown'] as const;
+/** Each bus's level at the default settings. */
+export const BUS_LEVEL = { sfx: 0.9, music: 0.55, voice: 0.95 } as const;
 
-const TELL_SOUND: Record<TellFamily, SoundId> = {
-  burst: 'tellBurst', swoop: 'tellSwoop', volley: 'tellVolley', punch: 'tellPunch', safe: 'tellSafe',
-};
-function ramp(param: AudioParam, value: number, now: number): void {
-  const current = param.value;
-  param.cancelScheduledValues(now);
-  param.setValueAtTime(current, now);
-  param.linearRampToValueAtTime(value, now + 0.025);
+/** The sliders' starting positions: there each bus plays at its level above. */
+const DEFAULTS: AudioSettings = freshSave().settings;
+
+/** A bus's gain for a slider position: its own level at the default, scaled from there. */
+export function busGain(level: number, volume: number, defaultVolume: number): number {
+  const slider = Math.min(1, Math.max(0, volume));
+  return defaultVolume > 0 ? level * (slider / defaultVolume) : level * slider;
 }
 
+/**
+ * What each menu press plays: one of the live game's six menu sounds, or nothing.
+ * The six play themselves. A newer press borrows one no louder than the live
+ * game's light hit: a card or tab its move, a switch its confirm or back, a
+ * locked press its back, anything earned (a reward, medal, level, trophy, prize
+ * or the launch cheer) its buy. A count-up tick plays nothing.
+ */
+export const UI_SOUND: Record<UiKind, LiveUiKind | null> = {
+  move: 'move',
+  confirm: 'confirm',
+  back: 'back',
+  buy: 'buy',
+  error: 'error',
+  unlock: 'unlock',
+  card: 'move',
+  tab: 'move',
+  toggleOn: 'confirm',
+  toggleOff: 'back',
+  locked: 'back',
+  reward: 'buy',
+  medal: 'buy',
+  levelUp: 'buy',
+  trophy: 'buy',
+  prize: 'buy',
+  launchCheer: 'buy',
+  tick: null,
+};
+
+/** The tune for a music request, or null to keep the one playing (results keep the fight's ending tune). */
+export function moodFor(mood: Mood): LiveMood | null {
+  return mood === 'results' ? null : mood;
+}
+
+/**
+ * Lazy Web Audio implementation for all procedural game audio.
+ */
 export class AudioEngine implements IAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private stereo: GainNode | null = null;
   private mono: GainNode | null = null;
-  private sfx: GainNode | null = null;
-  private voice: GainNode | null = null;
-  private effects: Map<SoundId, AudioBuffer> | null = null;
-  private voices: SfxVoices | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private sfx: Sfx | null = null;
   private music: Music | null = null;
-  private announcer: Announcer | null = null;
-  private mix: AudioSettings | null = null;
+  private voiceBus: GainNode | null = null;
+  private voiceSource: AudioBufferSourceNode | null = null;
+  private voiceRequest = 0;
   private _muted = false;
-  private unlocked = false;
-  private needsGesture = true;
-  private pausedForVisibility = false;
-  private pendingMusic: GameEvents['music'] = { mood: 'off' };
-  private localSlot = 0;
-  private panExtent = 13;
-  private ground: Ground = 'hard';
-  private boss: BossSound | null = null;
-  private lastStock = false;
-  private angry = false;
-  private readonly ticker = new Ticker();
-  private readonly voiceGate = new VoiceGate();
-  private readonly tells = new WarningTells();
-  private readonly tellVoices = new Map<TellFamily, Voice>();
+  private unlockComplete = false;
+  private activeSfxVoices = 0;
+  private pendingMood: LiveMood = 'off';
+  private mix: AudioSettings | null = null;
 
-  constructor(private readonly settings: () => AudioSettings) {
+  private readonly handleUnlockGesture = (): void => {
+    void this.unlock();
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+
+    if (document.visibilityState === 'hidden') {
+      if (ctx.state === 'running') void ctx.suspend().catch(() => undefined);
+      return;
+    }
+
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === 'running') this.finishUnlock();
+      })
+      .catch(() => undefined);
+  };
+
+  /**
+   * Subscribes to game events and installs browser audio unlock hooks. The
+   * hooks stay for the life of the page, so a context the system interrupts
+   * (a call, another app taking the speaker) starts again on the next press.
+   */
+  constructor(private readonly settings: () => AudioSettings = () => DEFAULTS) {
     if (typeof window !== 'undefined') {
-      for (const gesture of gestures) window.addEventListener(gesture, this.unlock, { capture: true, passive: true });
-      // A mouse press can replace the title before its click is dispatched.
-      window.addEventListener('pointerdown', event => {
-        if (event.pointerType === 'mouse') this.unlock();
-      }, { capture: true, passive: true });
+      for (const gesture of ['pointerdown', 'keydown', 'touchend', 'click'] as const) {
+        window.addEventListener(gesture, this.handleUnlockGesture, { capture: true, passive: true });
+      }
     }
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', this.visibilityChanged);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
     }
-    if (typeof OfflineAudioContext !== 'undefined') {
-      // The menu sounds land first (a cold load's first press), then the whole bank.
-      void bakeMenuEffects().then(buffers => { this.effects ??= buffers; }).catch(() => undefined);
-      void bakeEffects().then(buffers => { this.effects = buffers; }).catch(() => undefined);
-    }
+
     this.subscribeToEvents();
   }
 
+  /**
+   * True when all output is ramped to silence.
+   */
   get muted(): boolean {
     return this._muted;
   }
 
+  /**
+   * Ramps master output without clicks and remembers the user's setting.
+   */
   setMuted(muted: boolean): void {
     this._muted = muted;
-    if (this.master && this.ctx) ramp(this.master.gain, muted ? 0 : masterLevel, this.ctx.currentTime);
-    if (muted) this.dropOneShots();
+    const master = this.master;
+    const ctx = this.ctx;
+    if (!ctx || !master) return;
+
+    const target = muted ? 0 : 1;
+    if (ctx.state !== 'running') {
+      master.gain.value = target;
+      return;
+    }
+
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(master.gain.value, now);
+    master.gain.linearRampToValueAtTime(target, now + MASTER_RAMP_SECONDS);
   }
 
+  /**
+   * Follows the sound settings: mute, the three volume sliders and both ears matching.
+   */
   syncSettings(): void {
     const settings = this.settings();
     const old = this.mix;
     if (this._muted !== settings.muted && old?.muted !== settings.muted) this.setMuted(settings.muted);
     const ctx = this.ctx;
-    if (!ctx || !this.music || !this.sfx || !this.voice || !this.stereo || !this.mono) return;
+    if (!ctx || !this.sfxBus || !this.musicBus || !this.voiceBus || !this.stereo || !this.mono) return;
+    if (old && old.muted === settings.muted && old.volMusic === settings.volMusic && old.volSfx === settings.volSfx
+      && old.volVoice === settings.volVoice && old.monoAudio === settings.monoAudio) return;
 
     const now = ctx.currentTime;
-    if (old?.volMusic !== settings.volMusic) ramp(this.music.bus.gain, settings.volMusic, now);
-    if (old?.volSfx !== settings.volSfx) ramp(this.sfx.gain, settings.volSfx, now);
-    if (old?.volVoice !== settings.volVoice) ramp(this.voice.gain, settings.volVoice, now);
+    const running = ctx.state === 'running';
+    const set = (param: AudioParam, value: number): void => {
+      if (!running) {
+        param.value = value;
+        return;
+      }
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(param.value, now);
+      param.linearRampToValueAtTime(value, now + SETTING_RAMP_SECONDS);
+    };
+    if (old?.volSfx !== settings.volSfx) set(this.sfxBus.gain, busGain(BUS_LEVEL.sfx, settings.volSfx, DEFAULTS.volSfx));
+    if (old?.volMusic !== settings.volMusic) set(this.musicBus.gain, busGain(BUS_LEVEL.music, settings.volMusic, DEFAULTS.volMusic));
+    if (old?.volVoice !== settings.volVoice) set(this.voiceBus.gain, busGain(BUS_LEVEL.voice, settings.volVoice, DEFAULTS.volVoice));
     if (old?.monoAudio !== settings.monoAudio) {
-      ramp(this.stereo.gain, settings.monoAudio ? 0 : 1, now);
-      ramp(this.mono.gain, settings.monoAudio ? 1 : 0, now);
+      set(this.stereo.gain, settings.monoAudio ? 0 : 1);
+      set(this.mono.gain, settings.monoAudio ? 1 : 0);
     }
-    if (!old || old.muted !== settings.muted || old.volMusic !== settings.volMusic
-      || old.volSfx !== settings.volSfx || old.volVoice !== settings.volVoice || old.monoAudio !== settings.monoAudio) {
-      this.mix = { ...settings };
-    }
+    this.mix = { ...settings };
   }
 
   private subscribeToEvents(): void {
-    events.on('hit', hit => {
-      if (!this.canPlay()) return;
-      const { id, rate } = hitPlayback(hit);
-      const local = hit.attackerSlot === this.localSlot || hit.victimSlot === this.localSlot;
-      this.sound(id, local ? LOCAL_HIT : HIT, hit.victimPos, 1, rate);
-      if (!hit.blocked && hit.tier >= 2) this.music?.duck(hit.tier === 3 ? 3 : 2);
-      if (!hit.blocked && hit.victimSlot < 0 && hit.victimKind) this.hurtVoice(hit.victimKind, hit.tier, hit.victimPos, hitVariation(hit));
+    events.on('hit', ({ damage }) => {
+      this.playSfx('normal', (sfx) => sfx.hit(damage));
     });
-    events.on('ko', ({ pos, slot, stocksLeft, kind }) => {
-      this.sound(slot < 0 ? 'mobKo' : stocksLeft === 0 ? 'finalKo' : 'stockKo', KO, pos);
-      if (slot < 0 && kind) this.beatenVoice(kind, pos);
-      if (this.canPlay()) this.music?.duck('ko');
-      if (slot === this.localSlot && stocksLeft === 1) {
-        this.announcer?.play('ann_final-stock');
-        this.lastStock = true;
-        this.updateLift();
-      }
+    events.on('ko', () => {
+      this.playSfx('normal', (sfx) => sfx.ko());
     });
-    events.on('jump', ({ pos, air, isPlayer }) => this.sound(air ? 'doubleJump' : 'jump', MOVEMENT, pos, isPlayer ? 1 : 0.6));
-    events.on('land', ({ pos, speed, hard, isPlayer }) => {
-      const strength = Math.min(1, 0.50 + speed / 24);
-      this.sound(landSound(hard, speed), MOVEMENT, pos, strength * (isPlayer ? 1 : 0.64));
+    events.on('jump', () => {
+      this.playSfx('normal', (sfx) => sfx.jump());
     });
-    events.on('motion', ({ kind, pos, isPlayer, foot }) => {
-      const gain = isPlayer ? 1 : 0.75;
-      if (kind === 'step') this.sound(`step-${this.ground}`, MOVEMENT, pos, gain, foot ? 1.06 : 1);
-      else this.sound(kind, MOVEMENT, pos, gain);
+    events.on('shoot', ({ kind }) => {
+      this.playSfx('normal', (sfx) => sfx.shoot(kind));
     });
-    events.on('attackStart', ({ pos, combo, weapon, weaponId }) => {
-      const start = combo >= 2 ? 'swing2' : combo === 1 ? 'swing1' : 'swing0';
-      this.sound(weapon ? weaponStart(weaponId) : start, SWING, pos);
+    events.on('explosion', () => {
+      this.playSfx('normal', (sfx) => sfx.explode());
     });
-    events.on('respawn', ({ pos }) => this.sound('respawn', UI, pos));
-    events.on('shoot', ({ kind, pos }) => this.sound(projectileSound(kind), SWING, pos));
-    events.on('explosion', ({ pos }) => this.sound('explosion', HIT, pos));
-    events.on('loot', () => this.sound('pickup', MOVEMENT));
-    events.on('powerup', ({ pos }) => this.sound('powerup', UI, pos));
-    events.on('crateLanded', ({ pos }) => this.sound('crate', MOVEMENT, pos));
-    events.on('waveCleared', ({ wave, totalWaves }) => {
-      this.sound('waveClear', UI);
-      if (wave < totalWaves) this.announcer?.play('ann_wave-clear');
+    events.on('loot', () => {
+      this.playSfx('normal', (sfx) => sfx.pickup());
     });
-    events.on('ui', ({ kind, step }) => {
-      if (kind !== 'tick') {
-        this.sound(kind, UI);
-        return;
-      }
-      if (!this.canPlay()) return;
-      const rate = this.ticker.rate(step, this.ctx!.currentTime);
-      if (rate !== null) this.sound('tick', UI, undefined, 1, rate);
+    events.on('powerup', () => {
+      this.playSfx('normal', (sfx) => sfx.powerup());
     });
-    events.on('showCue', ({ id }) => {
-      const priority = id === 'bossArrive' || id === 'slam' ? HIT : UI;
-      for (const cue of showSounds(id, this.boss)) this.sound(cue, priority);
+    events.on('waveCleared', () => {
+      this.playSfx('normal', (sfx) => sfx.waveClear());
     });
-    events.on('warningMarks', ({ shapes, count }) => {
-      if (!this.canPlay()) {
-        this.tells.forget(this.stopTell);
-        return;
-      }
-      this.tells.update(shapes, count, this.ctx!.currentTime, this.startTell, this.stopTell);
+    events.on('ui', ({ kind }) => {
+      const sound = UI_SOUND[kind];
+      if (sound) this.playSfx('ui', (sfx) => sfx.ui(sound));
     });
-    events.on('bossSpawned', ({ name }) => {
-      this.boss = bossSound(name);
-      this.angry = false;
-      this.announcer?.play('ann_boss-incoming', namedAnnouncement(name));
-      this.setMood({ mood: 'boss' });
-      this.updateLift();
+    events.on('bossSpawned', () => {
+      this.playSfx('normal', (sfx) => sfx.bossRoar());
+      this.setMood('boss');
     });
-    events.on('bossHp', ({ frac }) => {
-      if (!this.boss || this.angry || !isAngry(this.boss, frac)) return;
-      this.angry = true;
-      this.updateLift();
+    events.on('music', ({ mood }) => {
+      const live = moodFor(mood);
+      if (live) this.setMood(live);
     });
-    events.on('bossDefeated', ({ name }) => {
-      this.sound('bossOut', HIT);
-      const boss = bossSound(name);
-      if (boss) this.beatenVoice(BOSS_ID[boss]);
+    events.on('announce', ({ id }) => {
+      const line = liveLine(id);
+      if (line) this.playAnnouncer(line);
     });
-    events.on('music', request => this.setMood(request));
-    events.on('announce', ({ id, follow }) => this.announcer?.play(id, follow));
     events.on('levelCleared', () => {
-      this.sound('clear', HIT);
-      this.setMood({ mood: 'victory' });
-      this.announcer?.play('ann_victory');
+      this.setMood('victory');
     });
     events.on('levelFailed', () => {
-      this.sound('fail', HIT);
-      this.setMood({ mood: 'defeat' });
-      this.announcer?.play('ann_try-again');
+      this.setMood('defeat');
     });
   }
 
-  private hurtVoice(kind: string, tier: number, pos: Vec2, variation: number): void {
-    const voice = VOICE_OF[kind];
-    if (!voice || !this.canPlay() || !this.voiceGate.allow(kind, tier, this.ctx!.currentTime)) return;
-    this.sound(`${voice[0]}Hurt`, SWING, pos, 1, voice[1] * (0.95 + 0.1 * variation));
+  private playSfx(priority: SfxPriority, play: (sfx: Sfx) => number): void {
+    const ctx = this.ctx;
+    const sfx = this.sfx;
+    if (!ctx || !sfx || ctx.state !== 'running') return;
+    if (this.activeSfxVoices >= MAX_SFX_VOICES) return;
+    if (priority === 'ui' && this.activeSfxVoices >= UI_SOFT_CAP) return;
+
+    this.activeSfxVoices += 1;
+    const duration = Math.max(0.03, play(sfx));
+    window.setTimeout(() => {
+      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
+    }, (duration + 0.12) * 1000);
   }
 
-  private beatenVoice(kind: string, pos?: Vec2): void {
-    const voice = VOICE_OF[kind];
-    if (voice) this.sound(`${voice[0]}Beaten`, bossSound(kind) ? HIT : SWING, pos, 1, voice[1]);
+  private setMood(mood: LiveMood): void {
+    this.pendingMood = mood;
+    if (!this.music || !this.ctx || this.ctx.state !== 'running') return;
+    this.music.setMood(mood);
   }
 
-  private readonly startTell = ({ family, offset, x }: TellStart): void => {
-    const buffer = this.effects?.get(TELL_SOUND[family]);
-    if (!buffer || !this.canPlay()) return;
-    const voice = this.voices?.play(buffer, UI, 1, stereoPosition({ x, y: 0 }, this.panExtent), 1, offset);
-    if (voice) this.tellVoices.set(family, voice);
-  };
-
-  private readonly stopTell = (family: TellFamily): void => {
-    const voice = this.tellVoices.get(family);
-    if (!voice) return;
-    this.tellVoices.delete(family);
-    this.voices?.release(voice);
-  };
-
-  private updateLift(): void {
-    this.music?.lift(this.lastStock || this.angry);
-  }
-
-  private setMood(request: GameEvents['music']): void {
-    if (request.mood !== 'boss') {
-      this.lastStock = false;
-      this.angry = false;
-    }
-    if (request.mood === 'battle' && request.theme) this.ground = GROUND[request.theme];
-    if (request.mood !== 'battle' && request.mood !== 'boss') this.tells.forget(this.stopTell);
-    this.pendingMusic = request;
-    this.localSlot = request.localSlot ?? this.localSlot;
-    this.panExtent = Math.max(1, request.panExtent ?? this.panExtent);
-    if (!this.needsGesture && !this.pausedForVisibility) this.music?.setMood(request);
-  }
-
-  private sound(id: SoundId, priority: number, pos?: Vec2, gain = 1, rate = 1): void {
-    if (!this.canPlay()) return;
-    const buffer = this.effects?.get(id);
-    if (buffer) this.voices?.play(buffer, priority, gain, pos ? stereoPosition(pos, this.panExtent) : 0, rate);
-  }
-
-  private canPlay(): boolean {
-    return this.ctx?.state === 'running' && !this.needsGesture && !this.pausedForVisibility && !this._muted;
-  }
-
-  private dropOneShots(): void {
-    this.tells.forget(this.stopTell);
-    for (const family of TELL_FAMILIES) this.tellVoices.delete(family);
-    this.voices?.clear();
-    this.announcer?.clear();
+  private playAnnouncer(id: LiveLine): void {
+    const ctx = this.ctx;
+    const bus = this.voiceBus;
+    if (!ctx || !bus || ctx.state !== 'running') return;
+    const request = ++this.voiceRequest;
+    void getAnnouncerBuffer(ctx, id).then((buffer) => {
+      if (request !== this.voiceRequest || ctx.state !== 'running') return;
+      try {
+        this.voiceSource?.stop();
+      } catch {
+        // A completed source may already be stopped.
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(bus);
+      source.onended = () => {
+        if (this.voiceSource === source) this.voiceSource = null;
+        source.disconnect();
+      };
+      this.voiceSource = source;
+      source.start();
+    }).catch(() => undefined);
   }
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
+    if (typeof window === 'undefined') return null;
+
     const win = window as WebAudioWindow;
-    const Audio = typeof AudioContext === 'undefined' ? win.webkitAudioContext : AudioContext;
-    if (!Audio) return null;
+    const AudioContextCtor = typeof AudioContext !== 'undefined' ? AudioContext : win.webkitAudioContext;
+    if (!AudioContextCtor) return null;
     const session = (navigator as PlaybackNavigator).audioSession;
     if (session) {
       try { session.type = 'playback'; } catch { /* Some browsers restrict session types. */ }
     }
 
-    const ctx = new Audio({ latencyHint: 'interactive' });
+    const ctx = new AudioContextCtor({ latencyHint: 'interactive' });
     const master = ctx.createGain();
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -9;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.075;
-
+    const sfxBus = ctx.createGain();
+    const musicBus = ctx.createGain();
+    const voiceBus = ctx.createGain();
+    // Both ears: the sum goes out as it is, or folded to one channel when both ears should match.
     const sum = ctx.createGain();
     const stereo = ctx.createGain();
     const mono = ctx.createGain();
     mono.channelCount = 1;
     mono.channelCountMode = 'explicit';
     mono.channelInterpretation = 'speakers';
+
     const settings = this.settings();
+    master.gain.value = this._muted ? 0 : 1;
+    sfxBus.gain.value = busGain(BUS_LEVEL.sfx, settings.volSfx, DEFAULTS.volSfx);
+    musicBus.gain.value = busGain(BUS_LEVEL.music, settings.volMusic, DEFAULTS.volMusic);
+    voiceBus.gain.value = busGain(BUS_LEVEL.voice, settings.volVoice, DEFAULTS.volVoice);
     stereo.gain.value = settings.monoAudio ? 0 : 1;
     mono.gain.value = settings.monoAudio ? 1 : 0;
-    sum.connect(stereo).connect(limiter);
-    sum.connect(mono).connect(limiter);
-    master.gain.value = this._muted ? 0 : masterLevel;
-    limiter.connect(master).connect(ctx.destination);
 
-    const sfx = ctx.createGain();
-    const music = ctx.createGain();
-    const voice = ctx.createGain();
-    sfx.gain.value = settings.volSfx;
-    music.gain.value = settings.volMusic;
-    voice.gain.value = settings.volVoice;
-    sfx.connect(sum);
-    music.connect(sum);
-    voice.connect(sum);
+    sfxBus.connect(sum);
+    musicBus.connect(sum);
+    voiceBus.connect(sum);
+    sum.connect(stereo);
+    sum.connect(mono);
+    stereo.connect(master);
+    mono.connect(master);
+    master.connect(ctx.destination);
 
     this.ctx = ctx;
     this.master = master;
     this.stereo = stereo;
     this.mono = mono;
-    this.sfx = sfx;
-    this.voice = voice;
-    this.music = new Music(ctx, music);
-    this.voices = new SfxVoices(ctx, sfx);
-    this.announcer = new Announcer(ctx, voice, () => this.canPlay(), undefined, speaking => this.music?.voice(speaking));
-    this.announcer.warmCountdown();
-    this.syncSettings();
-    ctx.addEventListener('statechange', () => {
-      if (ctx.state === 'running' || this.pausedForVisibility) return;
-      this.needsGesture = true;
-      this.dropOneShots();
-    });
+    this.sfxBus = sfxBus;
+    this.musicBus = musicBus;
+    this.sfx = new Sfx(ctx, sfxBus);
+    this.music = new Music(ctx, musicBus);
+    this.voiceBus = voiceBus;
+    this.mix = { ...settings };
+
     return ctx;
   }
 
-  private readonly unlock = (): void => {
-    if (document.hidden || (this.unlocked && !this.needsGesture && this.ctx?.state === 'running')) return;
+  private async unlock(): Promise<void> {
     const ctx = this.ensureContext();
     if (!ctx || ctx.state === 'closed') return;
-    this.pausedForVisibility = false;
-    void ctx.resume().then(() => this.resumed(ctx), () => undefined);
-    const pulse = ctx.createBufferSource();
-    pulse.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-    pulse.connect(ctx.destination);
-    pulse.onended = () => pulse.disconnect();
-    pulse.start();
-    // A click handler further down the same event path may emit a menu cue.
-    this.resumed(ctx);
-  };
+    if (ctx.state === 'running' && this.unlockComplete) return;
 
-  private resumed(ctx: AudioContext): void {
-    if (document.hidden || ctx.state !== 'running') return;
-    this.unlocked = true;
-    this.needsGesture = false;
-    this.music?.setMood(this.pendingMusic);
-    this.announcer?.warmAll();
-  }
-
-  private readonly visibilityChanged = (): void => {
-    const ctx = this.ctx;
-    if (!ctx || ctx.state === 'closed') return;
-    if (document.hidden) {
-      this.pausedForVisibility = ctx.state === 'running' && !this.needsGesture;
-      this.dropOneShots();
-      if (this.pausedForVisibility) void ctx.suspend().catch(() => undefined);
+    this.playUnlockPulse(ctx);
+    try {
+      await ctx.resume();
+    } catch {
       return;
     }
-    if (!this.pausedForVisibility || this.needsGesture) return;
-    void ctx.resume().then(() => {
-      if (document.hidden) return;
-      this.pausedForVisibility = false;
-      this.resumed(ctx);
-    }, () => { this.pausedForVisibility = false; this.needsGesture = true; });
-  };
+
+    if (ctx.state === 'running') this.finishUnlock();
+  }
+
+  private playUnlockPulse(ctx: AudioContext): void {
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(this.master ?? ctx.destination);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start(0);
+  }
+
+  private finishUnlock(): void {
+    if (this.unlockComplete) return;
+    this.unlockComplete = true;
+
+    if (this.pendingMood !== 'off') this.music?.setMood(this.pendingMood);
+  }
 }
