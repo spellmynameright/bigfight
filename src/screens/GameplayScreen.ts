@@ -344,8 +344,8 @@ export class GameplayScreen implements Screen {
           this.debugSubmittedHitboxes.push(h);
         }
       },
-      fireProjectile: (def, attackDef, x, y, facing, faction, teamId, power) => {
-        this.projectileManager?.fire(def, x, y, facing, faction, teamId, power, attackDef);
+      fireProjectile: (def, attackDef, x, y, facing, faction, teamId, power, ownerSlot) => {
+        this.projectileManager?.fire(def, x, y, facing, faction, teamId, power, attackDef, ownerSlot);
       },
     };
 
