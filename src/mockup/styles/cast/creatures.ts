@@ -1,4 +1,5 @@
-import { Sculpt, cream, gold, ice, mirror, sides } from './sculpt';
+import { irises, strip } from './tailoring';
+import { Sculpt, ink, cream, gold, ice, mirror, sides } from './sculpt';
 
 function bones(m: Sculpt, rank: 'crew' | 'captain' | 'king') {
   const h = m.joint('head-0'),
@@ -8,6 +9,50 @@ function bones(m: Sculpt, rank: 'crew' | 'captain' | 'king') {
     wine = 0x562753;
   const cloth = rank === 'king' ? wine : rank === 'captain' ? ocean : 0x256d97;
   m.resize(h, 1.08);
+  // A recessed grin keeps the individual teeth visible against pale bone.
+  m.oval(h, 0x3d2c44, [0, -0.31, 0.442], [0.412, 0.093, 0.064], true);
+  for (let i = -2; i <= 2; i++)
+    m.oval(
+      h,
+      (rank === 'captain' ? i === -1 : i === 1) ? gold : cream,
+      [i * 0.136, -0.327, 0.501 - 0.008 * Math.abs(i)],
+      [0.061, 0.081, 0.034],
+      true,
+    );
+  for (const s of sides) {
+    const side = s < 0 ? 'L' : 'R',
+      elbow = m.joint('elbow' + side),
+      upper = m.joint('arm' + side + '-0');
+    const socket = m.joint('eye-' + (s < 0 ? '0' : '1'));
+    if (rank !== 'captain' || s > 0) {
+      m.oval(socket, rank === 'crew' ? 0x19619c : 0xb74519, [-s * 0.019, 0.008, 0.073], [0.072, 0.106, 0.021], true);
+      m.oval(socket, rank === 'crew' ? ice : gold, [-s * 0.023, 0.008, 0.092], [0.048, 0.078, 0.013], true);
+      m.oval(socket, cream, [-s * 0.022 - 0.016, 0.046, 0.108], [0.019, 0.025, 0.006], true);
+    }
+    const wrist = m.joint('wrist' + side);
+    wrist.remove(...wrist.children.filter((n) => n.position.y < 0));
+    m.oval(wrist, cream, [-s * 0.05, -0.09, 0.067], [0.202, 0.146, 0.161]);
+    m.oval(wrist, cream, [-s * 0.179, -0.075, 0.166], [0.083, 0.099, 0.088]);
+    for (let i = -1; i <= 1; i++) m.oval(wrist, cream, [-s * 0.05 + i * 0.111, -0.15, 0.189], [0.067, 0.098, 0.086]);
+    m.sweep(
+      wrist,
+      cloth,
+      [
+        [0, -0.063, 0, 0.179, 0.172],
+        [0, 0.047, 0, 0.201, 0.198],
+        [0, 0.118, 0, 0.166, 0.167],
+      ],
+      false,
+      18,
+    );
+    m.rim(wrist, rank === 'crew' ? ice : gold, [0, 0.045, 0], 0.198, 0.016).rotation.x = Math.PI / 2;
+    m.readyPose((t) => {
+      upper.rotation.z += s * (rank === 'king' ? 0.15 : 0.086);
+      upper.rotation.x += s < 0 ? -0.25 : 0.124;
+      elbow.rotation.x -= (s < 0 ? 0.56 : 0.32) + 0.06 * Math.sin(t * 3 + s);
+      h.rotation.z += s < 0 ? (rank === 'king' ? -0.045 : 0.053) : 0;
+    });
+  }
   // Chipped brow, cheekbones and a grin with a single gold tooth.
   m.piping(
     h,
@@ -48,7 +93,22 @@ function bones(m: Sculpt, rank: 'crew' | 'captain' | 'king') {
     ]);
     if (rank === 'crew') {
       for (let i = -1; i <= 1; i++) m.oval(foot, cream, [i * 0.124, -0.046, 0.384 - Math.abs(i) * 0.037], [0.076, 0.081, 0.117]);
-    } else m.rim(foot, gold, [0, 0.087, 0.022], 0.192, 0.024).rotation.x = Math.PI / 2;
+    } else {
+      m.rim(foot, gold, [0, 0.087, 0.022], 0.192, 0.024).rotation.x = Math.PI / 2;
+      m.oval(foot, cloth, [0, -0.053, 0.202], [0.236, 0.153, 0.282]);
+      m.sweep(
+        foot,
+        ink,
+        [
+          [0, -0.184, 0.093, 0.223, 0.357],
+          [0, -0.134, 0.093, 0.246, 0.386],
+          [0, -0.098, 0.093, 0.246, 0.386],
+        ],
+        false,
+        20,
+      );
+      m.star(foot, gold, [0, -0.012, 0.48], 0.062);
+    }
     const shoulder = m.joint('arm' + (s < 0 ? 'L' : 'R') + '-0');
     if (rank !== 'crew') {
       m.oval(shoulder, cloth, [s * 0.084, 0.008, 0.036], [0.364, 0.232, 0.344]);
@@ -65,21 +125,6 @@ function bones(m: Sculpt, rank: 'crew' | 'captain' | 'king') {
         );
     }
   }
-  m.plate(
-    h,
-    gold,
-    [rank === 'captain' ? -0.139 : 0.139, -0.318, 0.483],
-    [
-      [-0.046, 0.069],
-      [0.044, 0.069],
-      [0.043, -0.062],
-      [0, -0.085],
-      [-0.044, -0.061],
-    ],
-    0.021,
-    0.005,
-    true,
-  );
   m.sweep(b, cloth, [
     [0, 0.812, 0, 0.385, 0.242],
     [0, 0.913, 0, 0.442, 0.291],
@@ -240,9 +285,28 @@ function jelly(m: Sculpt, small: boolean) {
   const green = 0x049579,
     mint = 0x65edba;
   m.resize(face, 1.13, 1.11, 1);
+  face.remove(...face.children.filter((n) => n.position.y > 0 && n.position.y < 0.2));
+  for (const s of sides) {
+    const eye = m.eye(face, s, [s * 0.233, 0.04, 0.008]);
+    eye.rotation.z = small ? 0 : s * 0.122;
+    m.oval(eye, cream, [0, 0, 0], [0.167, 0.189, 0.064]);
+    m.oval(eye, green, [-s * 0.025, -0.017, 0.044], [0.111, 0.144, 0.046], true);
+    m.oval(eye, 0x122940, [-s * 0.029, -0.001, 0.071], [0.079, 0.109, 0.033], true);
+    m.oval(eye, cream, [-s * 0.03 - 0.033, 0.048, 0.098], [0.034, 0.042, 0.011], true);
+    m.oval(eye, mint, [-s * 0.017, -0.058, 0.101], [0.016, 0.018, 0.008], true);
+  }
+  // A little pool of colour at the end of each sprout, carried by the bouncing body.
+  if (!small)
+    for (const s of sides)
+      m.sweep(b, 0x20b38b, [
+        [s * 0.154, 1.802, 0.019, 0.067, 0.058],
+        [s * 0.377, 1.967, 0.031, 0.086, 0.06],
+        [s * 0.644, 1.988, -0.084, 0.004, 0.004],
+      ]);
+
   for (const s of sides) {
     m.oval(face, small ? 0xff988b : 0x55e2a5, [s * 0.353, -0.134, -0.009], [0.107, 0.049, 0.04], true);
-    m.oval(face, 0xffffff, [s * 0.216 + 0.034, 0.002, 0.091], [0.018, 0.021, 0.009], true);
+
     m.sweep(b, mint, [
       [s * 0.493, 0.168, 0.156, 0.197, 0.214],
       [s * 0.679, 0.283, 0.129, 0.173, 0.173],
@@ -287,6 +351,40 @@ function spectre(m: Sculpt, royal: boolean) {
   const purple = 0x613ab4,
     lilac = 0xbbaaff,
     velvet = 0x402373;
+  irises(m, royal ? 0xe79c28 : 0x834ccc, 0.093);
+  for (const s of sides) {
+    const elbow = m.joint(s < 0 ? 'elbowL' : 'elbowR');
+    const arm = m.joint(s < 0 ? 'armL-0' : 'armR-0');
+    if (royal) {
+      const hand = m.joint(s < 0 ? 'wristL' : 'wristR');
+      strip(hand);
+      m.oval(hand, 0xe5d9ef, [s * 0.067, 0.074, 0.015], [0.222, 0.19, 0.202]);
+      m.oval(hand, 0xbbaaff, [-s * 0.068, 0.162, 0.131], [0.104, 0.116, 0.109]);
+      for (let i = -1; i <= 1; i++) {
+        const x = s * (0.082 + i * 0.127);
+        m.oval(hand, 0xf6eaff, [x, 0.048, 0.165 - 0.023 * Math.abs(i)], [0.086, 0.114, 0.106]);
+      }
+    } else {
+      strip(elbow);
+      m.oval(elbow, velvet, [s * 0.341, -0.124, 0.145], [0.216, 0.223, 0.212]);
+      for (let i = -1; i <= 1; i++)
+        m.oval(elbow, 0x9a77d7, [s * 0.332 + 0.116 * i, -0.137, 0.29 - 0.024 * Math.abs(i)], [0.091, 0.123, 0.085]);
+      m.star(elbow, cream, [s * 0.339, -0.053, 0.364], 0.057);
+    }
+    // The king hovers in a partial cast. Keep one hand forward through the spell.
+    if (royal)
+      m.fit(() => {
+        arm.rotation.z -= s * (1.04 + 0.21 * s);
+        arm.rotation.y -= s * 1.014;
+        elbow.rotation.x += 0.371 + 0.15 * s;
+      });
+    else
+      m.readyPose((t) => {
+        arm.rotation.z -= s * 0.118;
+        arm.rotation.y -= s * (0.32 + 0.081 * Math.sin(t * 2 + s));
+        elbow.rotation.x -= 0.16;
+      });
+  }
   if (royal) {
     for (let i = -1; i <= 1; i++)
       m.sweep(b, velvet, [
@@ -379,6 +477,20 @@ function spectre(m: Sculpt, royal: boolean) {
 
 function frostGhost(m: Sculpt) {
   const b = m.joint('spectral-body');
+  b.remove(...b.children.filter((c) => c.position.z > 0.6 && c.position.y > 1.4));
+  for (const s of sides) {
+    const eye = m.eye(b, s, [s * 0.184, 1.609, 0.651]);
+    eye.rotation.z = s * 0.19;
+    m.oval(eye, ice, [0, 0, 0], [0.116, 0.189, 0.05]);
+    m.oval(eye, 0x1153b7, [-s * 0.009, 0, 0.043], [0.063, 0.125, 0.031], true);
+    m.oval(eye, ink, [-s * 0.014, 0.004, 0.064], [0.038, 0.089, 0.019], true);
+    m.oval(eye, cream, [-s * 0.009 - 0.017, 0.069, 0.079], [0.026, 0.038, 0.01], true);
+    m.sweep(b, 0x467bbb, [
+      [s * 0.033, 1.749, 0.666, 0.016, 0.021],
+      [s * 0.214, 1.821, 0.617, 0.056, 0.056],
+      [s * 0.425, 1.891, 0.431, 0.006, 0.004],
+    ]);
+  }
   for (const s of sides) {
     m.sweep(
       b,
@@ -448,7 +560,47 @@ function frostGhost(m: Sculpt) {
 
 function eagle(m: Sculpt, giant: boolean) {
   const h = m.joint('raptor-head');
-  m.resize(h, giant ? 1.17 : 1.22);
+  // Hook the tip of the beak below the lower bill. The cheeks frame the eyes.
+  h.remove(...h.children.filter((n) => n.position.z > 0.19));
+  const scale = giant ? 1.1 : 0.91,
+    amber = 0xff952a;
+  m.sweep(h, 0xb55622, [
+    [0, -0.095, 0.338, 0.182, 0.146],
+    [0, -0.18, 0.338, 0.144, 0.139],
+    [0, -0.267, 0.338, 0.048, 0.076],
+  ]);
+  m.sweep(
+    h,
+    gold,
+    [
+      [0, 0.033, 0.179, 0.144, 0.095],
+      [0, 0.011, 0.34, 0.199, 0.139],
+      [0, -0.036, 0.493, 0.158, 0.113],
+      [0, -0.105, 0.576, 0.091, 0.078],
+      [0, -0.214, 0.566, 0.032, 0.034],
+      [0, -0.29, 0.516, 0.004, 0.006],
+    ],
+    false,
+    20,
+  );
+  for (const s of sides) {
+    m.oval(h, 0x9d5022, [s * 0.109, 0.036, 0.509], [0.027, 0.014, 0.011], true);
+    const eye = m.eye(h, s, [s * 0.222 * scale, 0.106, 0.278 * scale]);
+    eye.rotation.y = s * 0.37;
+    eye.rotation.z = s * (giant ? 0.27 : 0.127);
+    m.oval(eye, ink, [0, 0, 0], [0.158, 0.128, 0.066]);
+    m.oval(eye, cream, [0, -0.003, 0.015], [0.141, 0.109, 0.066]);
+    m.oval(eye, amber, [-s * 0.026, -0.005, 0.052], [0.093, 0.106, 0.052], true);
+    m.oval(eye, ink, [-s * 0.032, 0, 0.084], [0.048, 0.074, 0.033], true);
+    m.oval(eye, cream, [-s * 0.043 - 0.008, 0.035, 0.118], [0.019, 0.024, 0.011], true);
+    m.sweep(h, cream, [
+      [s * 0.045, 0.154, 0.35 * scale, 0.029, 0.03],
+      [s * 0.225, 0.231, 0.311 * scale, 0.072, 0.091],
+      [s * 0.433, 0.277, 0.217, 0.047, 0.052],
+      [s * 0.541, 0.333, 0.13, 0.004, 0.006],
+    ]);
+  }
+  m.resize(h, giant ? 1.26 : 1.43);
   const chest = m.joint('raptor-breast');
   for (let i = -2; i <= 2; i++) {
     const x = i * (giant ? 0.188 : 0.108),
@@ -473,7 +625,7 @@ function eagle(m: Sculpt, giant: boolean) {
       [s * 0.358, -0.16, 0.151, 0.126, 0.097],
       [s * 0.535, -0.319, 0.023, 0.004, 0.005],
     ]);
-    m.oval(h, cream, [s * 0.206 - 0.009, 0.126, giant ? 0.389 : 0.341], [0.016, 0.019, 0.008], true);
+
     for (let i = 0; i < 4; i++) {
       const x = 0.133 + i * 0.174;
       m.sweep(wing, giant ? (i % 2 ? 0x6386ad : 0x34466c) : i % 2 ? 0xff9a27 : 0xce5929, [
@@ -502,6 +654,51 @@ function magma(m: Sculpt, small: boolean) {
   const b = m.joint('relic.body.0'),
     coal = 0x412a3a,
     hot = 0xff5631;
+  b.remove(...b.children.filter((n) => Math.abs(n.position.z - (small ? 0.361 : 0.791)) < 0.002));
+  for (const s of sides) {
+    const eye = m.eye(b, s, [s * (small ? 0.148 : 0.316), small ? 0.716 : 0.682, small ? 0.371 : 0.826]);
+    if (small) eye.scale.setScalar(0.659);
+    eye.rotation.z = s * 0.194;
+    m.plate(
+      eye,
+      0xff662a,
+      [0, 0, 0],
+      mirror(
+        [
+          [-0.123, 0.058],
+          [0.142, 0.084],
+          [0.089, -0.053],
+          [-0.067, -0.062],
+        ],
+        s,
+      ),
+      0.042,
+      0.012,
+      true,
+    );
+    m.oval(eye, 0xffe890, [0, 0.003, 0.023], [0.074, 0.067, 0.027], true);
+    m.oval(eye, cream, [0, 0.008, 0.039], [0.031, 0.058, 0.021], true);
+    if (small) {
+      m.sweep(b, 0xffb129, [
+        [s * 0.088, 0.913, 0.118, 0.068, 0.049],
+        [s * 0.158, 1.122, 0.136, 0.076, 0.044],
+        [s * 0.19, 1.302, 0.071, 0.035, 0.028],
+        [s * 0.087, 1.446, 0.024, 0.004, 0.004],
+      ]);
+    } else {
+      m.piping(
+        b,
+        0xff9828,
+        [
+          [s * 0.571, 0.782, 0.459],
+          [s * 0.647, 0.701, 0.521],
+          [s * 0.572, 0.615, 0.592],
+          [s * 0.689, 0.522, 0.549],
+        ],
+        0.027,
+      );
+    }
+  }
   for (const s of sides) {
     if (small) {
       m.sweep(b, hot, [
@@ -588,7 +785,70 @@ function magma(m: Sculpt, small: boolean) {
 function golem(m: Sculpt) {
   const b = m.joint('spine'),
     h = m.joint('head');
-  m.resize(h, 1.29);
+  m.resize(h, 1.41);
+  h.remove(...h.children.filter((n) => n.position.z === 0.345));
+  for (const s of sides) {
+    const eye = m.eye(h, s, [s * 0.196, 0.096, 0.366]);
+    eye.rotation.z = s * 0.215;
+    m.plate(
+      eye,
+      0xff4e1e,
+      [0, 0, 0],
+      [
+        [-0.137, 0.062],
+        [0.137, 0.066],
+        [0.098, -0.062],
+        [-0.103, -0.062],
+      ],
+      0.058,
+      0.014,
+      true,
+    );
+    m.oval(eye, 0xffea85, [0, 0, 0.036], [0.093, 0.058, 0.025], true);
+    m.piping(
+      h,
+      0xf76228,
+      [
+        [s * 0.081, 0.442, 0.249],
+        [s * 0.042, 0.347, 0.332],
+        [s * 0.136, 0.3, 0.36],
+        [s * 0.108, 0.244, 0.389],
+      ],
+      0.017,
+    );
+    const arm = m.joint('shoulder-' + (s < 0 ? 'left' : 'right')),
+      fore = m.joint('elbow-' + (s < 0 ? 'left' : 'right'));
+    fore.remove(...fore.children.filter((n) => n.position.z === 0.48));
+    for (let i = -1; i <= 1; i++) {
+      const x = s * 0.071 + i * 0.229;
+      m.sweep(
+        fore,
+        0x562940,
+        [
+          [x, -0.584, 0.387, 0.131, 0.134],
+          [x, -0.72, 0.483, 0.145, 0.156],
+          [x, -0.967, 0.482, 0.123, 0.119],
+          [x, -1.022, 0.311, 0.097, 0.094],
+        ],
+        false,
+        7,
+      );
+      m.piping(
+        fore,
+        0xff7c27,
+        [
+          [x - 0.036, -0.712, 0.622],
+          [x + 0.017, -0.788, 0.631],
+          [x - 0.009, -0.882, 0.604],
+        ],
+        0.016,
+      );
+    }
+    m.readyPose((t) => {
+      arm.rotation.z += s * 0.087;
+      fore.rotation.x -= 0.418 + 0.185 * s + 0.032 * Math.sin(t * 2.06);
+    });
+  }
   const stone = 0x382640,
     ruby = 0xae3030,
     glow = 0xff9232;
@@ -733,6 +993,56 @@ function dragon(m: Sculpt) {
   const h = m.joint('head-0'),
     b = m.joint('body');
   m.resize(h, 1.085);
+  irises(m, 0x218897, 0.093);
+  for (const s of sides) {
+    const hand = m.joint(s < 0 ? 'wristL' : 'wristR');
+    const ankle = m.joint(s < 0 ? 'ankleL' : 'ankleR');
+    const brow = m.joint(s < 0 ? 'browL-0' : 'browR-0');
+    m.oval(h, 0xc97063, [s * 0.223, 0.293, 0.289], [0.249, 0.245, 0.193]);
+    m.fit(() => {
+      brow.position.z -= 0.124;
+      brow.position.y -= 0.079;
+    });
+    const thigh = m.joint(s < 0 ? 'legL-0' : 'legR-0');
+    const knee = m.joint(s < 0 ? 'kneeL' : 'kneeR');
+    // The haunch overlaps the belly at the hip and folds over the moving ankle.
+    strip(thigh);
+    m.oval(thigh, 0xc97063, [-s * 0.067, 0.159, -0.032], [0.276, 0.335, 0.281]);
+    m.oval(knee, 0xc97063, [-s * 0.018, 0.028, 0.037], [0.205, 0.231, 0.218]);
+    strip(hand);
+    m.oval(hand, 0xcc5344, [-s * 0.117, -0.058, 0.042], [0.164, 0.139, 0.135]);
+    for (let i = -1; i <= 1; i++) {
+      m.oval(hand, 0xf48261, [-s * 0.097 + i * 0.088, -0.086, 0.123], [0.062, 0.078, 0.085]);
+      m.sweep(
+        ankle,
+        cream,
+        [
+          [i * 0.137, -0.049, 0.315, 0.063, 0.068],
+          [i * 0.137, -0.083, 0.438 - 0.031 * Math.abs(i), 0.074, 0.078],
+          [i * 0.136, -0.166, 0.536 - 0.044 * Math.abs(i), 0.004, 0.004],
+        ],
+        true,
+      );
+      m.oval(h, 0x90344c, [s * (0.323 + i * 0.054), -0.164 + 0.032 * (i % 2), 0.773 - 0.029 * i], [0.019, 0.015, 0.018], true);
+    }
+    const arm = m.joint(s < 0 ? 'armL-0' : 'armR-0');
+    m.readyPose((t) => {
+      arm.rotation.x -= 0.33 + 0.14 * s + 0.067 * Math.sin(4 * t);
+    });
+  }
+  m.sweep(
+    b,
+    0xb32e40,
+    [
+      [0, 1.637, 0, 0.47, 0.493],
+      [0, 1.752, 0, 0.526, 0.523],
+      [0, 1.841, 0, 0.472, 0.461],
+    ],
+    false,
+    22,
+  );
+  m.rim(b, gold, [0, 1.633, 0.536], 0.102, 0.021);
+  m.star(b, gold, [0, 1.633, 0.552], 0.078);
   for (const s of sides) {
     m.sweep(h, cream, [
       [s * 0.317, 0.321, -0.144, 0.153, 0.136],
@@ -782,6 +1092,19 @@ function dragon(m: Sculpt) {
 
 function wisp(m: Sculpt) {
   const b = m.joint('relic.body.0');
+  b.remove(...b.children.filter((c) => c.position.y === 1.34 || c.position.y === 1.355));
+  for (const s of sides) {
+    const eye = m.eye(b, s, [s * 0.15, 1.337, 0.402]);
+    m.oval(eye, ink, [0, 0, 0], [0.069, 0.103, 0.031], true);
+    m.oval(eye, 0x6b40ae, [0, -0.044, 0.023], [0.043, 0.043, 0.012], true);
+    m.star(eye, cream, [-0.011, 0.034, 0.031], 0.036);
+    m.sweep(b, 0xfff5de, [
+      [s * 0.15, 1.623, -0.053, 0.131, 0.099],
+      [s * 0.291, 1.693, -0.096, 0.128, 0.111],
+      [s * 0.379, 1.851, -0.169, 0.059, 0.064],
+      [s * 0.335, 1.998, -0.24, 0.004, 0.004],
+    ]);
+  }
   for (const s of sides) {
     m.sweep(b, 0xdcc9ff, [
       [s * 0.25, 1.158, 0.002, 0.163, 0.144],
@@ -804,6 +1127,46 @@ function wisp(m: Sculpt) {
 
 function drone(m: Sculpt) {
   const b = m.joint('companion-spine');
+  b.remove(...b.children.filter((n) => n.position.z === 0.45));
+  // Keep the pulsing charge ring on the rear housing, clear of the face.
+  const core = m.joint('charge-ring');
+  m.fit(() => core.position.set(0, -0.156, -0.427));
+  m.oval(b, 0x113968, [0, -0.153, -0.314], [0.202, 0.176, 0.105]);
+  m.star(core, cream, [0, 0, -0.013], 0.064);
+  m.piping(
+    b,
+    ice,
+    [
+      [-0.116, -0.092, 0.4],
+      [-0.07, -0.147, 0.395],
+      [0, -0.168, 0.396],
+      [0.07, -0.147, 0.395],
+      [0.116, -0.092, 0.4],
+    ],
+    0.019,
+  );
+  m.sweep(
+    b,
+    0x204ab2,
+    [
+      [0, 0.102, 0, 0.583, 0.443],
+      [0, 0.159, 0, 0.606, 0.458],
+      [0, 0.191, 0, 0.58, 0.431],
+    ],
+    false,
+    32,
+  );
+  for (const s of sides) {
+    const eye = m.eye(b, s, [s * 0.167, 0.046, 0.441]);
+    eye.rotation.z = -s * 0.09;
+    m.oval(eye, 0x1784cc, [0, 0, 0], [0.082, 0.096, 0.019], true);
+    m.oval(eye, 0x5ef6ff, [0, 0.001, 0.012], [0.061, 0.081, 0.016], true);
+    m.oval(eye, 0x13234a, [-s * 0.007, -0.004, 0.025], [0.039, 0.056, 0.009], true);
+    m.oval(eye, cream, [-0.017, 0.024, 0.035], [0.02, 0.023, 0.005], true);
+    const gear = m.joint('landing-gear-' + (s < 0 ? 'left' : 'right'));
+    m.oval(gear, 0x173479, [0, -0.188, 0.019], [0.09, 0.135, 0.113]);
+    m.oval(gear, ice, [0, -0.189, 0.126], [0.041, 0.041, 0.023], true);
+  }
   for (const s of sides) {
     const fan = m.joint('fan-' + (s < 0 ? 'left' : 'right'));
     m.rim(fan, 0x304ab6, [0, -0.044, 0], 0.306, 0.059).rotation.x = Math.PI / 2;
@@ -823,15 +1186,15 @@ function drone(m: Sculpt) {
       ),
       0.19,
     );
-    m.oval(b, 0xfd526d, [s * 0.335, -0.03, 0.361], [0.052, 0.023, 0.041], true);
+    m.oval(b, 0xfd526d, [s * 0.291, -0.015, 0.436], [0.052, 0.023, 0.041], true);
   }
   m.sweep(b, 0x2655bb, [
     [0, 0.396, -0.116, 0.146, 0.127],
     [0, 0.526, -0.173, 0.102, 0.102],
     [0, 0.651, -0.387, 0.009, 0.005],
   ]);
-  m.oval(b, 0x263960, [0, 0.047, -0.372], [0.301, 0.133, 0.082]);
-  for (let i = -1; i <= 1; i++) m.oval(b, ice, [i * 0.108, 0.052, -0.451], [0.027, 0.057, 0.014], true);
+  m.oval(b, 0x263960, [0, 0.089, -0.372], [0.301, 0.133, 0.082]);
+  for (let i = -1; i <= 1; i++) m.oval(b, ice, [i * 0.108, 0.094, -0.451], [0.027, 0.057, 0.014], true);
   m.star(b, 0x1acde5, [0, 0.314, 0.389], 0.077);
 }
 

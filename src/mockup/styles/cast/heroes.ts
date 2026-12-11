@@ -735,7 +735,7 @@ function titan(m: Sculpt) {
   guardPose(m, 'relic', [-0.21, 0.03, 0.66], [0.14, 0.11, 0.49], 0.157, 1.91);
   const b = m.joint('relic.spine.0'),
     h = m.joint('relic.head.0');
-  m.resize(h, 1.2);
+  m.resize(h, 1.31);
   const steel = 0x536989,
     slate = 0x263958,
     bronze = 0xda7940,
@@ -755,6 +755,11 @@ function titan(m: Sculpt) {
     0.115,
   );
   for (const n of h.children) if (n.userData.eye) m.resize(n, 1, 1.83, 1);
+  for (const s of sides) {
+    m.oval(h, slate, [s * 0.302, 0.051, -0.033], [0.083, 0.149, 0.148]);
+    m.rim(h, bronze, [s * 0.359, 0.051, -0.033], 0.102, 0.027).rotation.y = Math.PI / 2;
+    m.oval(h, fire, [s * 0.382, 0.051, -0.033], [0.016, 0.046, 0.046], true);
+  }
   const wheel = m.joint('relic.orbit.0');
   m.rim(wheel, bronze, [0, 0, -0.051], 0.409, 0.047);
   for (let i = 0; i < 6; i++) {
@@ -1251,6 +1256,27 @@ function rex(m: Sculpt) {
     const side = s < 0 ? 'left' : 'right',
       hand = m.joint('wrist-' + side),
       ankle = m.joint('ankle-' + side);
+    const elbow = m.joint('elbow-' + side);
+    strip(elbow);
+    m.sweep(elbow, green, [
+      [0, 0.024, 0, 0.127, 0.137],
+      [0, -0.103, 0.014, 0.152, 0.148],
+      [0, -0.279, 0.031, 0.144, 0.151],
+      [0, -0.37, 0.035, 0.113, 0.121],
+    ]);
+    m.sweep(
+      elbow,
+      orange,
+      [
+        [0, -0.17, 0.019, 0.158, 0.16],
+        [0, -0.211, 0.023, 0.171, 0.17],
+        [0, -0.291, 0.029, 0.165, 0.166],
+      ],
+      false,
+      20,
+    );
+    m.rim(elbow, 0xffbc47, [0, -0.27, 0.029], 0.166, 0.012).rotation.x = Math.PI / 2;
+    m.oval(m.joint('hip-' + side), mint, [0, -0.172, 0], [0.168, 0.244, 0.17]);
     hand.clear();
     m.oval(hand, green, [0, -0.062, 0.023], [0.177, 0.154, 0.157]);
     m.oval(hand, mint, [-s * 0.132, -0.015, 0.129], [0.072, 0.094, 0.085]);

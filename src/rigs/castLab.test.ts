@@ -64,14 +64,30 @@ test('the cast comparison has a complete, independently disposable model for eve
   }
 });
 
-test('reworked masks and faces keep the blink controls on the visible eyes', () => {
-  for (const id of ['shade', 'blaze', 'rex']) {
-    const rig = castLook(id).build(SUBJECTS.find((s) => s.id === id)!);
+test('the new eyes blink together and reopen while the cast stands on the stage', () => {
+  // Volt and Titan retain their original helmet lights. The captain wears a patch.
+  for (const subject of SUBJECTS.filter(({ id }) => id !== 'volt' && id !== 'titan')) {
+    const rig = buildApprovedRig(subject, 2, { look: castLook(subject.id) });
     try {
-      for (const side of ['left', 'right']) {
-        const eye = rig.root.getObjectByName('eye-' + side);
-        assert.ok(eye?.children.length, id + ' ' + side);
+      const eyes: THREE.Object3D[] = [];
+      rig.root.traverse((node) => {
+        if (node.name.startsWith('eye-') && node.children.some((c) => c instanceof THREE.Mesh && c.geometry.userData.castSculpture))
+          eyes.push(node);
+      });
+      assert.equal(eyes.length, subject.id === 'captain' ? 1 : 2, subject.id + ' visible eyes');
+      const open = eyes.map((eye) => eye.scale.y);
+      let blink = false,
+        reopened = false;
+      for (let frame = 0; frame < 120; frame++) {
+        rig.setPose(poseIdle(frame / 20), 1);
+        rig.update(1 / 20);
+        if (eyes.every((eye, i) => eye.scale.y < open[i]! * 0.4)) blink = true;
+        if (blink && eyes.every((eye, i) => eye.scale.y > open[i]! * 0.9)) {
+          reopened = true;
+          break;
+        }
       }
+      assert.ok(blink && reopened, subject.id + ' blink');
     } finally {
       rig.dispose();
     }
