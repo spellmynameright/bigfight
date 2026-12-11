@@ -140,6 +140,22 @@ test('real websocket clients can discover, join, and resume the same room', asyn
   assert.equal((await fetch(`http://127.0.0.1:${launched.port}/%ZZ`)).status, 400);
 });
 
+test('a test copy of the site asks search engines to leave it out, the real one does not', async (t) => {
+  const hidden = await launchServer({ HIDE_FROM_SEARCH: '1' });
+  t.after(() => stopServer(hidden.child));
+  const listed = await launchServer({ HIDE_FROM_SEARCH: '' });
+  t.after(() => stopServer(listed.child));
+
+  for (const path of ['/healthz', '/api/rooms', '/', '/missing.png']) {
+    const hiddenAnswer = await fetch(`http://127.0.0.1:${hidden.port}${path}`);
+    assert.equal(hiddenAnswer.headers.get('x-robots-tag'), 'noindex, nofollow', path);
+    await hiddenAnswer.arrayBuffer();
+    const listedAnswer = await fetch(`http://127.0.0.1:${listed.port}${path}`);
+    assert.equal(listedAnswer.headers.get('x-robots-tag'), null, path);
+    await listedAnswer.arrayBuffer();
+  }
+});
+
 test('the server refuses the old online protocol before admitting that page to a room', async (t) => {
   const { child, port } = await launchServer();
   t.after(() => stopServer(child));
@@ -208,10 +224,10 @@ async function connect(port: number, releaseId: string, resumeToken?: string): P
   return { client, playerId: welcome.playerId, resumeToken: welcome.resumeToken };
 }
 
-async function launchServer(): Promise<{ child: ChildProcess; port: number }> {
+async function launchServer(extraEnv: Record<string, string> = {}): Promise<{ child: ChildProcess; port: number }> {
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], {
     cwd: PROJECT_ROOT,
-    env: { ...process.env, PORT: '0', RECONNECT_GRACE_MS: '1000', MATCH_COUNTDOWN_MS: '1' },
+    env: { ...process.env, PORT: '0', RECONNECT_GRACE_MS: '1000', MATCH_COUNTDOWN_MS: '1', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return new Promise((resolve, reject) => {

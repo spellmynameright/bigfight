@@ -13,12 +13,15 @@ import {
   type S2C,
 } from '../shared/protocol';
 import { RoomDirectory, RoomError } from './rooms';
+import { contentTypeFor } from './static';
 
 const PORT = envNumber('PORT', 8080, 0);
 const RECONNECT_GRACE_MS = envNumber('RECONNECT_GRACE_MS', 30_000, 1_000);
 const MATCH_COUNTDOWN_MS = envNumber('MATCH_COUNTDOWN_MS', 3_000, 1);
 const MAX_CONTROL_BYTES = 32 * 1024;
 const PUBLIC_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
+// A test copy of the site sets this so search engines leave it out.
+const HIDE_FROM_SEARCH = process.env.HIDE_FROM_SEARCH === '1';
 
 interface Connection {
   socket: WebSocket;
@@ -422,6 +425,7 @@ function rawDataToUint8Array(raw: RawData): Uint8Array {
 }
 
 function handleHttp(request: IncomingMessage, response: ServerResponse): void {
+  if (HIDE_FROM_SEARCH) response.setHeader('x-robots-tag', 'noindex, nofollow');
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   if (url.pathname === '/healthz') {
     writeJson(response, 200, {
@@ -469,9 +473,8 @@ function serveStatic(pathname: string, headOnly: boolean, response: ServerRespon
     response.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' }).end('Client build not staged');
     return;
   }
-  const contentType = MIME[extname(file)] ?? 'application/octet-stream';
   const cache = file.endsWith('index.html') ? 'no-cache, no-store, must-revalidate' : file.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-  response.writeHead(200, { 'content-type': contentType, 'cache-control': cache });
+  response.writeHead(200, { 'content-type': contentTypeFor(file), 'cache-control': cache });
   if (headOnly) response.end();
   else createReadStream(file).pipe(response);
 }
@@ -480,16 +483,6 @@ function writeJson(response: ServerResponse, status: number, body: unknown): voi
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   response.end(JSON.stringify(body));
 }
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png',
-  '.ttf': 'font/ttf',
-  '.webmanifest': 'application/manifest+json',
-};
 
 function envNumber(name: string, fallback: number, minimum: number): number {
   const parsed = Number(process.env[name]);
