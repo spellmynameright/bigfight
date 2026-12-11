@@ -178,13 +178,17 @@
   padding: calc(9 * var(--u)) calc(14 * var(--u));
   border-radius: calc(6 * var(--u));
   background: #0b1224c4;
-  animation: fh-settle 1s ease 14s forwards;
+  transition: opacity 0.2s ease, visibility 0s linear 0s;
 }
 .fh-hint { display: inline-flex; align-items: center; gap: calc(5 * var(--u)); white-space: nowrap; }
 .fh-hint .bf-kbd { font-size: calc(13 * var(--u)); padding: calc(2 * var(--u)) calc(6 * var(--u)) calc(3 * var(--u)); box-shadow: 0 calc(2 * var(--u)) 0 #8495ad; }
 .fh-hint .bf-pad-face { padding: 0; }
 .fh-hint-what { font: 800 calc(14 * var(--u)) / 1 Barlow, sans-serif; letter-spacing: 0.06em; color: #d8e4f7; }
-@keyframes fh-settle { to { opacity: 0.5; } }
+/* Folded: only its one chip, the key's cap without its word. */
+.fh-hints--folded { padding: calc(6 * var(--u)) calc(8 * var(--u)); }
+.fh-hints--folded .fh-hint:not(.fh-hint--key), .fh-hints--folded .fh-hint-what { display: none; }
+/* A warning mark under it: out of the way until the mark has gone. */
+.fh-hints--away { opacity: 0; visibility: hidden; transition: opacity 0.12s ease, visibility 0s linear 0.12s; }
 
 /* ---- banner ---- */
 .fh-banner {
@@ -207,6 +211,11 @@
 }
 .fh-banner-sub { margin-top: calc(6 * var(--u)); font: italic 900 calc(34 * var(--u)) / 1 var(--display); letter-spacing: 0.1em; color: #ffd84d; -webkit-text-stroke: calc(3 * var(--u)) #1e2a4a; paint-order: stroke fill; text-shadow: 0 calc(3 * var(--u)) 0 #1e2a4a; }
 .fh--still .fh-banner, .fh--still .fh-boss-trail { transition: opacity 0.15s ease; transform: none; }
+
+/* ---- the end beat: the cards, boss bar, readouts and key legend leave the picture to the fighters ---- */
+.fh-status, .fh-hints { transition: opacity 0.25s ease, visibility 0s linear 0s; }
+.fh--moment .fh-status, .fh--moment .fh-hints { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s linear 0.25s; }
+.fh--still .fh-status, .fh--still .fh-hints { transition: none; }
 
 /* ---- desktop placement ---- */
 .fh--desk .fh-status { position: absolute; inset: 0; }

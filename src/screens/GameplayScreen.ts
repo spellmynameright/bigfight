@@ -51,6 +51,7 @@ import type { Game } from '../Game';
 import { unlockedPowerupIds } from '../progression';
 import { Hud } from '../ui/hud';
 import { emptyFeed, Show, type ShowFeed } from '../show';
+import { COUNT_END } from '../show/timeline';
 import { bindControlSettings } from '../input/controlSettings';
 import { touchThumbZones } from '../input/touch';
 import { Body } from '../physics/Body';
@@ -63,6 +64,7 @@ import { ThreatMarks } from '../render/threatMarks';
 import { MotionFx } from '../render/fx/motionFx';
 import { FighterRings } from '../render/fighterRings';
 import { fighterColor } from '../ui/hud/readouts';
+import { fightCovered } from '../ui/hud/HudView';
 import { touchFightState } from '../input/touchLayout';
 import { Boss } from '../entities/Boss';
 import { GiantEagle } from '../entities/bosses/GiantEagle';
@@ -144,6 +146,12 @@ export type GameplayScreenOptions = {
 const DEBUG_HITBOX_SLOTS = 8;
 const DEBUG_BODY_SLOTS = 18;
 const CLEAR_BEAT_SECONDS = 2.2;
+/** The key legend folds to its "?" chip this long after the player first plays. */
+const LEGEND_FOLD_MS = 4000;
+/** Inputs count toward folding the legend once the countdown is over. */
+const LEGEND_FIGHT_FRAME = COUNT_END;
+/** Frames between reads of where the legend is drawn. */
+const LEGEND_READ_EVERY = 15;
 const EMPTY_MOBS: readonly Mob[] = [];
 
 export class GameplayScreen implements Screen {
@@ -176,6 +184,10 @@ export class GameplayScreen implements Screen {
   /** One view object, refilled for each thinker each step. */
   private simView: SimView | null = null;
   private hud: Hud | null = null;
+  /** When the key legend folds (performance.now ms); -1 until the player first plays. */
+  private legendFoldAt = -1;
+  private legendAge = LEGEND_READ_EVERY;
+  private legendRect: { l: number; t: number; r: number; b: number } | null = null;
   private fx: FxDirector | null = null;
   private particles: Particles | null = null;
   private trails: Trails | null = null;
@@ -859,6 +871,8 @@ export class GameplayScreen implements Screen {
     }
     // Out, only pause stays (to leave); once the fight is over, no touch controls at all.
     game.input.setTouchFightState?.(touchFightState(localOut, this.levelEnding));
+    // Once the fight is over the picture is the fighters': the HUD leaves with the touch controls.
+    this.hud?.setMoment(this.levelEnding);
     this.hud?.setBoss(this.boss?.alive ? this.boss.bossDef.name : null, this.boss?.hpFrac ?? 0);
     // A fight with one wave (a boss leg, a single rush) has nothing to count.
     const waves = this.waveSpawner;
@@ -978,6 +992,36 @@ export class GameplayScreen implements Screen {
     this.lastRenderMs = now;
     this.fps = 1 / dt;
     this.updateAimAnchor(game);
+    this.updateLegend(game, now);
+  }
+
+  /**
+   * View only: the key legend is whole for the opening of the fight and folds to its "?" chip
+   * `LEGEND_FOLD_MS` after the player first moves, jumps, attacks or fires. It is whole again
+   * while the fight is paused or HOW TO PLAY is open (both cover this screen), folding again
+   * the same way once play is back. A warning mark under it puts it out of the way.
+   */
+  private updateLegend(game: Game, now: number): void {
+    const hud = this.hud;
+    if (!hud) return;
+    if (fightCovered(game.screens.top, this, simPhase.netMode)) {
+      this.legendFoldAt = -1;
+      hud.setLegend(true, true);
+      return;
+    }
+    if (this.legendFoldAt < 0 && this.matchState.frame >= LEGEND_FIGHT_FRAME) {
+      const s = game.input.state;
+      if (s.moveX !== 0 || s.jumpPressed || s.attackPressed || s.weaponPressed) this.legendFoldAt = now + LEGEND_FOLD_MS;
+    }
+    const open = this.legendFoldAt < 0 || now < this.legendFoldAt;
+    this.legendAge += 1;
+    if (this.legendAge >= LEGEND_READ_EVERY) {
+      this.legendAge = 0;
+      this.legendRect = hud.legendBox();
+    }
+    const box = this.legendRect;
+    const clear = !box || !this.show?.marksOver(box.l, box.t, box.r, box.b);
+    hud.setLegend(open, clear);
   }
 
   /**

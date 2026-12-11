@@ -2,7 +2,7 @@ import { events } from '../../core/events';
 import { lastDevice, onDeviceChange, type InputDevice } from '../../input/device';
 import { FightHaptics } from '../../input/haptics';
 import { el, uiRoot } from '../dom';
-import { renderHints } from './hints';
+import { HINTS, renderHints } from './hints';
 import {
   damageTone,
   fighterColor,
@@ -76,6 +76,15 @@ interface Card {
  * writes to the page only when what it shows changes, so a quiet fight costs
  * no DOM work at all.
  */
+/**
+ * Whether another screen (pause, HOW TO PLAY) is over the fight, so the key legend shows whole.
+ * Online the fight screen runs inside its match screen, which is the one on the stack, so it is
+ * never "on top" itself and this test does not apply.
+ */
+export function fightCovered(top: unknown, fight: unknown, online: boolean): boolean {
+  return !online && top !== fight;
+}
+
 export class HudView {
   private readonly root: HTMLElement;
   private readonly cards = new Map<number, Card>();
@@ -110,6 +119,10 @@ export class HudView {
   private readoutItems: { label: string; value: string; labelEl: HTMLElement; valueEl: HTMLElement }[] = [];
   private infoShown = false;
   private sideShown = false;
+  private moment = false;
+  private legendOpen = true;
+  private legendClear = true;
+  private legendDevice: InputDevice | null = null;
 
   constructor(private readonly opts: HudOptions, private readonly deps: HudDeps) {
     this.settings = opts.settings ?? (() => ({ reducedMotion: false, haptics: true }));
@@ -161,6 +174,46 @@ export class HudView {
         this.clearedByEvent = Math.max(this.clearedByEvent, wave);
       }),
     );
+  }
+
+  /**
+   * The end beat: the fighter cards, the boss bar, the readouts and the key legend fade out, so the
+   * picture is the fighters' own; back when the beat is undone (a rolled-back finish).
+   */
+  setMoment(on: boolean): void {
+    if (this.moment === on) return;
+    this.moment = on;
+    this.root.classList.toggle('fh--moment', on);
+  }
+
+  /**
+   * The key legend: `open` shows every key, else it folds to its one chip ("?" for help on keys,
+   * the pause button on a pad); `clear` false hides it while a warning mark is under it.
+   */
+  setLegend(open: boolean, clear: boolean): void {
+    if (open !== this.legendOpen) {
+      this.legendOpen = open;
+      this.hintsEl.classList.toggle('fh-hints--folded', !open);
+      // The new shape comes in with a short pop rather than jumping.
+      if (!this.reducedMotion()) {
+        this.hintsEl.animate?.(
+          [{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'scale(1)' }],
+          { duration: 220, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' },
+        );
+      }
+    }
+    if (clear !== this.legendClear) {
+      this.legendClear = clear;
+      this.hintsEl.classList.toggle('fh-hints--away', !clear);
+    }
+  }
+
+  /** Where the key legend is drawn now, in CSS pixels (null when it is not shown). */
+  legendBox(): { l: number; t: number; r: number; b: number } | null {
+    if (this.hintsEl.hidden || this.legendDevice === 'touch') return null;
+    const r = this.hintsEl.getBoundingClientRect?.();
+    if (!r || r.width <= 0 || r.height <= 0) return null;
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom };
   }
 
   /** One fighter's damage, stocks and whether they are out of the fight. */
@@ -330,6 +383,11 @@ export class HudView {
   private showHints(device: InputDevice): void {
     renderHints(this.hintsEl, device);
     this.hintsEl.hidden = device === 'touch';
+    this.legendDevice = device;
+    // The chip the legend folds to: help on keys, pause on a pad.
+    const key = HINTS[device].findIndex(([caps]) => caps === '?' || caps === 'PAD_START');
+    const chip = key >= 0 ? this.hintsEl.children[key] : undefined;
+    chip?.classList.add('fh-hint--key');
   }
 
   private refreshInfoSide(): void {

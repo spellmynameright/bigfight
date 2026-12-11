@@ -141,7 +141,7 @@ const uiRoot = new FakeElement('div');
   getElementById: (id: string) => (id === 'ui' ? uiRoot : null),
 };
 
-const { HudView } = await import('./HudView');
+const { HudView, fightCovered } = await import('./HudView');
 const { events } = await import('../../core/events');
 
 const FIGHTERS = [0, 1, 2, 3].map((slot) => ({ slot, characterId: 'brawler', nickname: '', teamId: slot % 2 }));
@@ -251,4 +251,48 @@ test('each card\'s picture wears the look its fighter fights in', () => {
     { portrait: (id, skin) => { asked.push(`${id}:${skin ?? ''}`); return ''; }, characterName: () => 'Brawler' },
   );
   assert.deepEqual(asked, ['brawler:gold', 'brawler:']);
+});
+
+test('the key legend folds to its one chip and back, steps aside for a warning, and writes only on a change', () => {
+  const hud = makeHud();
+  // This HUD's own legend: the newest on the page (earlier tests' HUDs may still be there).
+  const find = (node: FakeElement, name: string): FakeElement | null => {
+    for (let i = node.children.length - 1; i >= 0; i -= 1) {
+      const hit = find(node.children[i]!, name);
+      if (hit) return hit;
+    }
+    return node.classList.contains(name) ? node : null;
+  };
+  const legend = find(uiRoot, 'fh-hints')!;
+  assert.ok(legend, 'the legend is on the page');
+  // The chip it folds to is marked: on keys the help key, the last of them.
+  const keys = legend.children.filter((c) => c.classList.contains('fh-hint--key'));
+  assert.equal(keys.length, 1, 'one chip to fold to');
+  assert.equal(legend.children.indexOf(keys[0]!), legend.children.length - 1);
+  assert.equal(legend.classList.contains('fh-hints--folded'), false, 'whole at the start');
+  writes = 0;
+  log.length = 0;
+  hud.setLegend(true, true);
+  assert.equal(writes, 0, 'no change, no writes');
+  hud.setLegend(false, true);
+  assert.equal(legend.classList.contains('fh-hints--folded'), true, 'folded');
+  assert.ok(log.some((l) => l.includes('animate')), 'the fold pops in rather than jumping');
+  hud.setLegend(false, false);
+  assert.equal(legend.classList.contains('fh-hints--away'), true, 'out of the way of a warning');
+  hud.setLegend(true, true);
+  assert.equal(legend.classList.contains('fh-hints--folded'), false, 'whole again');
+  assert.equal(legend.classList.contains('fh-hints--away'), false, 'back once the warning has gone');
+  writes = 0;
+  for (let i = 0; i < 100; i += 1) hud.setLegend(true, true);
+  assert.equal(writes, 0, 'held: no writes');
+  hud.dispose();
+});
+
+test('the legend counts the fight as covered only under another screen, never online inside its match screen', () => {
+  const fight = {};
+  const pause = {};
+  const online = {};
+  assert.equal(fightCovered(fight, fight, false), false, 'the fight on top: not covered');
+  assert.equal(fightCovered(pause, fight, false), true, 'paused: covered, the legend shows whole');
+  assert.equal(fightCovered(online, fight, true), false, 'online the match screen is on top, and the legend still folds');
 });
