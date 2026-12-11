@@ -57,7 +57,7 @@ export class CharacterSelectScreen implements Screen {
       this.selectedId = unlockedCharacters(game.save)[0]!.id;
     }
     this.root = menuRoot(game, 'bf-select-screen bf-fighter-screen', this.context.theme ?? selectTheme(this.context.levelId));
-    topBar(this.root, { title: this.context.viewFighter ? 'FIGHTERS' : 'PICK YOUR FIGHTER', onBack: () => this.callbacks.onBack(this.selectedId) });
+    const { right } = topBar(this.root, { title: this.context.viewFighter ? 'FIGHTERS' : 'PICK YOUR FIGHTER', onBack: () => this.callbacks.onBack(this.selectedId) });
 
     const layout = selectLayout(this.root);
     this.info = layout.info;
@@ -80,6 +80,7 @@ export class CharacterSelectScreen implements Screen {
       this.callbacks.onPick(this.selectedId);
     }, { tone: 'go', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
+    el('p', 'bf-pages-roster-note', right).textContent = 'Dark fighters can open. Empty spaces are for later.';
     this.select(this.selectedId, false);
   }
 

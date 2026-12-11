@@ -446,6 +446,10 @@ export interface LevelMedal {
 }
 
 export interface SaveRecords {
+  /** Finished Quick Battles, so a newer streak can replace an older one. */
+  quickFights: number;
+  quickStreak: number;
+  quickBest: number;
   /** Fighter id to best finishing skill, stored times 10 (5.5 is 55). */
   road: Record<string, number>;
   /** Fighter id to best wave reached. */

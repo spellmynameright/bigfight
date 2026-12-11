@@ -31,7 +31,7 @@ export function freshSave(): SaveData {
     mastery: {},
     skins: {},
     title: null,
-    records: { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0, bossRushCourse: 0 },
+    records: { quickFights: 0, quickStreak: 0, quickBest: 0, road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0, bossRushCourse: 0 },
     wild: [],
     stats: {
       fights: 0,
@@ -292,6 +292,10 @@ export function keepMost(mine: SaveData, theirs: SaveData): SaveData {
     medals,
     mastery: larger(mine.mastery, theirs.mastery),
     records: {
+      quickFights: Math.max(a.quickFights, b.quickFights),
+      quickStreak: a.quickFights === b.quickFights ? Math.min(a.quickStreak, b.quickStreak)
+        : a.quickFights > b.quickFights ? a.quickStreak : b.quickStreak,
+      quickBest: Math.max(a.quickBest, b.quickBest),
       road: larger(a.road, b.road),
       endless: larger(a.endless, b.endless),
       launch: larger(a.launch, b.launch),
@@ -461,9 +465,13 @@ function cleanSkins(value: unknown): Record<string, string> {
 }
 
 function cleanRecords(value: unknown): SaveRecords {
-  const empty: SaveRecords = { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0, bossRushCourse: 0 };
-  if (!isRecord(value)) return empty;
+  if (!isRecord(value)) return freshSave().records;
+  const quickFights = intIn(value.quickFights, 0, 9_999_999) ?? 0;
+  const quickStreak = intIn(value.quickStreak, 0, quickFights) ?? 0;
   return {
+    quickFights,
+    quickStreak,
+    quickBest: Math.max(quickStreak, intIn(value.quickBest, 0, quickFights) ?? 0),
     road: cleanScoreMap(value.road, 999, true),
     endless: cleanScoreMap(value.endless, 99999, false),
     launch: cleanScoreMap(value.launch, 9_999_999, true),

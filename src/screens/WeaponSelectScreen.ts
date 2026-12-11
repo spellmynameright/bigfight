@@ -22,9 +22,9 @@ const MAX_COOLDOWN = Math.max(...WEAPONS.map((weapon) => weapon.cooldown));
 /** A weapon's bars, from the numbers the fight uses. */
 function weaponStats(weapon: WeaponDef): StatRow[] {
   return [
-    { iconName: 'sword', label: 'POWER', frac: weapon.ability.damage / MAX_DAMAGE },
-    { iconName: 'jump', label: 'LAUNCH', frac: weapon.ability.baseKb / MAX_LAUNCH },
-    { iconName: 'bolt', label: 'QUICK', frac: 1 - weapon.cooldown / (MAX_COOLDOWN * 1.15) },
+    { iconName: 'sword', label: 'HIT HARD', frac: weapon.ability.damage / MAX_DAMAGE },
+    { iconName: 'jump', label: 'SEND FLYING', frac: weapon.ability.baseKb / MAX_LAUNCH },
+    { iconName: 'bolt', label: 'READY AGAIN', frac: 1 - weapon.cooldown / (MAX_COOLDOWN * 1.15) },
   ];
 }
 
@@ -52,7 +52,7 @@ export class WeaponSelectScreen implements Screen {
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
     this.root = menuRoot(game, 'bf-select-screen bf-weapon-screen', this.context.theme ?? selectTheme(this.context.levelId));
-    topBar(this.root, { title: 'PICK YOUR WEAPON', onBack: () => this.callbacks.onBack(this.selectedId) });
+    const { right } = topBar(this.root, { title: 'PICK YOUR WEAPON', onBack: () => this.callbacks.onBack(this.selectedId) });
 
     const owned = ownedWeapons(game.save);
     const ownedIds = new Set(owned.map((weapon) => weapon.id));
@@ -88,6 +88,7 @@ export class WeaponSelectScreen implements Screen {
       if (this.selectedId) this.callbacks.onPick(this.selectedId);
     }, { tone: 'hot', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
+    el('p', 'bf-pages-roster-note', right).textContent = 'Make dark weapons in the Market. Empty spaces are for later.';
     this.select(this.selectedId, false);
   }
 

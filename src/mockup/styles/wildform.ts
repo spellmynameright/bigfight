@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { characterById } from '../../data/characters';
 import type { ConceptMotion, ConceptRig, ConceptSubject } from './types';
 import { gait, mix, motionProfile, pulse, sampleMotion, smooth, twoBone } from './motion';
 
@@ -702,7 +703,8 @@ function titan(s: Sculpture): void {
 
 function comet(s: Sculpture): void {
   const coral = s.material(0xf47565);
-  const jacket = s.material(0x395977);
+  const core = s.subject.palette.core;
+  const jacket = s.material(core === characterById('comet').palette.core ? 0x395977 : core);
   const { head, left, right } = s.humanoid({ width: 0.53, height: 1.36, head: 0.64, torso: jacket, limbs: coral });
   s.ell(head, [0, -0.03, 0.18], [0.56, 0.49, 0.4], s.cream);
   s.face(head, [0, 0, 0.51], 0.84, 'sweet');
@@ -749,7 +751,8 @@ function rex(s: Sculpture): void {
 }
 
 function frost(s: Sculpture): void {
-  const fur = s.material(0xd4ebeb, 0.85);
+  const core = s.subject.palette.core;
+  const fur = s.material(core === characterById('frost').palette.core ? 0xd4ebeb : core, 0.85);
   const blue = s.material(0x729ba9);
   const { head, left, right } = s.humanoid({ width: 0.87, height: 1.5, head: 0.7, torso: fur, limbs: fur, asymmetry: 1.13 });
   s.ell(head, [0, -0.07, 0.23], [0.53, 0.46, 0.34], blue);

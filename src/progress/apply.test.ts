@@ -465,3 +465,17 @@ function readPath(root: unknown, path: string): unknown {
   }
   return current;
 }
+
+
+test('Quick Battle counts consecutive wins and keeps its best after a loss', () => {
+  const save = freshSave();
+  const fight = (won: boolean) => applyFight(save, { mode: 'quick', characterId: 'volt', won });
+  fight(true);
+  applyFight(save, { mode: 'campaign', characterId: 'volt', won: false });
+  fight(true);
+  assert.deepEqual([save.records.quickFights, save.records.quickStreak, save.records.quickBest], [2, 2, 2]);
+  fight(false);
+  assert.deepEqual([save.records.quickFights, save.records.quickStreak, save.records.quickBest], [3, 0, 2]);
+  fight(true);
+  assert.deepEqual([save.records.quickFights, save.records.quickStreak, save.records.quickBest], [4, 1, 2]);
+});

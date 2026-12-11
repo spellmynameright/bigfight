@@ -65,9 +65,9 @@ export function statRows(parent: HTMLElement, rows: readonly StatRow[]): HTMLEle
 export function fighterStats(def: CharacterDef): StatRow[] {
   return [
     { iconName: 'bolt', label: 'SPEED', frac: def.speed / 10 },
-    { iconName: 'sword', label: 'POWER', frac: (def.power - 0.85) / 0.3 },
-    { iconName: 'weight', label: 'WEIGHT', frac: (def.weight - 80) / 40 },
-    { iconName: 'jump', label: 'JUMP', frac: (def.jumpVel - 12) / 4.5 },
+    { iconName: 'sword', label: 'HIT HARD', frac: (def.power - 0.85) / 0.3 },
+    { iconName: 'weight', label: 'HARD TO PUSH', frac: (def.weight - 80) / 40 },
+    { iconName: 'jump', label: 'JUMP HIGH', frac: (def.jumpVel - 12) / 4.5 },
   ];
 }
 
@@ -88,7 +88,7 @@ export function masteryMeter(parent: HTMLElement, xp: number): HTMLElement {
     note.textContent = 'Top level!';
   } else {
     fill.style.setProperty('--fill', `${Math.round((progress.earned / progress.need) * 100)}%`);
-    note.textContent = `${progress.need - progress.earned} XP to level ${progress.level + 1}`;
+    note.textContent = `${progress.need - progress.earned} points to next fighter level`;
   }
   return meter;
 }

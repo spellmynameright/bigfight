@@ -275,8 +275,20 @@ export const LAUNCHPAD: StageDef = {
   glowColor: 0xffb14e,
 };
 
+/** Practice uses the rooftop art with one floor so both jumps land by the bag. */
+const rooftop = STAGES.find(({ id }) => id === 'rooftop')!;
+export const LESSON_YARD: StageDef = {
+  ...rooftop,
+  id: 'lesson-yard',
+  name: 'Lesson Roof',
+  platforms: rooftop.platforms.filter(({ oneWay }) => !oneWay),
+  unlockedAtStart: false,
+};
+
 export function stageById(id: string): StageDef {
-  const def = id === LAUNCHPAD.id ? LAUNCHPAD : STAGES.find((s) => s.id === id);
+  if (id === LAUNCHPAD.id) return LAUNCHPAD;
+  if (id === LESSON_YARD.id) return LESSON_YARD;
+  const def = STAGES.find((s) => s.id === id);
   if (!def) throw new Error(`Unknown stage id: ${id}`);
   return def;
 }

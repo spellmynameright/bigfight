@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { characterById } from '../../data/characters';
 import type { ConceptMotion, ConceptRig, ConceptSubject } from './types';
 import { gait, motionProfile, pulse, sampleMotion, smooth, twoBone } from './motion';
 
@@ -500,9 +501,10 @@ function sentinel(s: Sculpture): void {
 
 function windRonin(s: Sculpture): void {
   const b = s.body;
-  s.torso(b, 1.88, 0.79, 0.89, 0.37, 'ivory');
-  s.legs(b, 1.27, 1.14, 0.21, 0.24, 'ivory');
-  const [, right] = s.arms(b, 2.2, 0.53, 1.03, 0.29, 'ivory');
+  const armour = s.subject.palette.core === characterById('kaze').palette.core ? 'ivory' : 'stone';
+  s.torso(b, 1.88, 0.79, 0.89, 0.37, armour);
+  s.legs(b, 1.27, 1.14, 0.21, 0.24, armour);
+  const [, right] = s.arms(b, 2.2, 0.53, 1.03, 0.29, armour);
   const h = s.mask(b, [0, 2.68, 0], 0.91);
   s.mesh(h, new THREE.ConeGeometry(0.64, 0.22, 8), [0, 0.33, 0], 'stone');
   s.mesh(h, new THREE.ConeGeometry(0.23, 0.37, 5), [0, 0.58, 0], 'metal');

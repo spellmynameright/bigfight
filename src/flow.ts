@@ -1,6 +1,6 @@
 import type { Game } from './Game';
 import { LEVELS, levelById } from './data/levels';
-import { MODES, MODE_TUNING } from './data/modes';
+import { MODES } from './data/modes';
 import { LAUNCHPAD, stageById } from './data/stages';
 import { bankOutcome, startBossRush, startEndless, startLaunch, startLesson, startQuick, startRoad, startWild,
   type ModeHooks, type ModeRequest } from './flowModes';
@@ -152,17 +152,16 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
   const hooks: ModeHooks = {
     onPause: () => game.screens.push(new PauseOverlay({ onQuit: hub })),
     betweenLegs: (info, proceed) => {
-      const previousLeg = MODE_TUNING.road.legs[info.nextLeg - (info.retry ? 1 : 2)];
-      const livesLeft = info.stocks ?? Math.max(0, (previousLeg?.stocks ?? 0) - info.previous.stats.stocksLost);
-      breakScreen = new LegBreakScreen(info, livesLeft, proceed, hub);
+      breakScreen = new LegBreakScreen(info, proceed, hub);
       game.screens.replace(breakScreen);
     },
     onFinish: (outcome) => {
       if (paid) return;
       paid = true;
+      const oldQuickBest = game.save.records.quickBest;
       const payouts = bankOutcome(game, outcome);
       game.screens.replace(new ResultsScreen({
-        header: modeResultsHeader(mode, outcome),
+        header: modeResultsHeader(mode, outcome, { records: game.save.records, payouts, oldQuickBest }),
         payouts,
         onRetry: retry,
         onMap: hub,

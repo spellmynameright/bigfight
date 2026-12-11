@@ -72,17 +72,17 @@ export class SettingsScreen implements Screen {
     this.stepRow(sound, 'Music', 'volMusic', 0, 1, 10);
     this.stepRow(sound, 'Effects', 'volSfx', 0, 1, 10);
     this.stepRow(sound, 'Voice', 'volVoice', 0, 1, 10);
-    this.settingSwitch(sound, 'Same sound in both ears', 'monoAudio');
+    this.settingSwitch(sound, 'Both ears match', 'monoAudio');
 
     const comfort = this.group(middle, 'heart', 'COMFORT');
     this.stepRow(comfort, 'Screen shake', 'shakeAmount', 0, 1, 4);
     this.settingSwitch(comfort, 'Bright flashes', 'flashes');
-    this.settingSwitch(comfort, 'Calm motion', 'reducedMotion', () => {
+    this.settingSwitch(comfort, 'Less movement', 'reducedMotion', () => {
       document.documentElement.classList.toggle('bf-calm', game.save.settings.reducedMotion);
     });
     this.choiceRow(comfort, 'Camera', 'camera', [
-      { value: 'dynamic', label: 'FOLLOWS' },
-      { value: 'steady', label: 'STILL' },
+      { value: 'dynamic', label: 'FOLLOWS FIGHTERS' },
+      { value: 'steady', label: 'SHOWS WHOLE STAGE' },
     ]);
     this.settingSwitch(comfort, 'Phone buzz on big hits', 'haptics');
     this.settingSwitch(comfort, 'Damage numbers', 'damageNumbers');
@@ -108,8 +108,8 @@ export class SettingsScreen implements Screen {
     const picture = this.group(middle, 'eye', 'PICTURE');
     this.choiceRow(picture, 'Picture', 'quality', [
       { value: 'auto', label: 'AUTO' },
-      { value: 'mobile', label: 'SMOOTH' },
-      { value: 'high', label: 'SHARP' },
+      { value: 'mobile', label: 'FEWER EFFECTS' },
+      { value: 'high', label: 'MORE DETAIL' },
     ], (value) => game.renderer.setQuality(value as SaveSettings['quality']));
     this.updateButton(picture);
 
@@ -270,7 +270,7 @@ export class SettingsScreen implements Screen {
   }
 
   private backup(parent: HTMLElement): void {
-    const section = this.group(parent, 'save', 'BACKUP');
+    const section = this.group(parent, 'save', 'SAVE COPY');
     section.classList.add('bf-set-backup');
     el('p', 'bf-set-note', section).textContent = 'Keep a copy of your game, or bring one over from another device.';
     const buttons = el('div', 'bf-set-buttons', section);

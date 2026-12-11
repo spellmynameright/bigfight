@@ -187,6 +187,12 @@ function applyCampaign(
 
 function applyRecords(save: SaveData, report: FightReport, fighterKnown: boolean): Payout[] {
   const payouts: Payout[] = [];
+  if (fighterKnown && report.mode === 'quick') {
+    const records = save.records;
+    records.quickFights = bumpStat(records.quickFights, 1);
+    records.quickStreak = report.won ? bumpStat(records.quickStreak, 1) : 0;
+    records.quickBest = Math.max(records.quickBest, records.quickStreak);
+  }
   if (fighterKnown && report.mode === 'road' && report.won) {
     const stored = storedTenth(report.skill, 999);
     const prev = save.records.road[report.characterId] ?? 0;

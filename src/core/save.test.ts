@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { freshSave, loadSave, normalizeSave, saveFromJson, writeSave } from './save';
+import { freshSave, keepMost, loadSave, normalizeSave, saveFromJson, writeSave } from './save';
 import type { SaveSettings } from '../data/types';
 
 const settings: SaveSettings = {
@@ -60,6 +60,9 @@ test('a version 1 save keeps its progress and fills version 2 defaults', () => {
     bossRushBest: 0,
     bossRushFrames: 0,
     bossRushCourse: 0,
+    quickFights: 0,
+    quickStreak: 0,
+    quickBest: 0,
   });
   assert.deepEqual(loaded.wild, []);
   assert.deepEqual(loaded.stats, freshSave().stats);
@@ -167,4 +170,21 @@ test('writing and loading a save keeps it', () => {
   save.mastery.volt = 80;
   writeSave(save);
   assert.deepEqual(loadSave(), normalizeSave(save));
+});
+
+
+test('old saves start Quick Battle at zero and an older streak cannot replace a newer loss', () => {
+  const old = normalizeSave({ version: 2, records: { launch: { volt: 58 } } });
+  assert.deepEqual([old.records.quickFights, old.records.quickStreak, old.records.quickBest], [0, 0, 0]);
+  assert.equal(old.records.launch.volt, 58);
+  const newer = freshSave();
+  newer.records.quickFights = 5;
+  newer.records.quickBest = 3;
+  const earlier = freshSave();
+  earlier.records.quickFights = 4;
+  earlier.records.quickStreak = 4;
+  earlier.records.quickBest = 4;
+  for (const combined of [keepMost(earlier, newer), keepMost(newer, earlier)]) {
+    assert.deepEqual([combined.records.quickFights, combined.records.quickStreak, combined.records.quickBest], [5, 0, 4]);
+  }
 });

@@ -3,8 +3,8 @@ import type { BossId } from './types';
 
 export const MODES = {
   campaign: { name: 'Campaign', description: 'Fight your way to the final boss.', opensAfter: 0 },
-  quick: { name: 'Quick Battle', description: 'Pick a stage and fight the computer.', opensAfter: 0 },
-  road: { name: 'Rumble Road', description: 'Take your fighter through six battles.', opensAfter: 3 },
+  quick: { name: 'Quick Battle', description: 'Pick a stage. Fight a computer player.', opensAfter: 0 },
+  road: { name: 'Rumble Road', description: 'Fight six battles on the road.', opensAfter: 3 },
   endless: { name: 'Endless Waves', description: 'See how many waves you can beat.', opensAfter: 2 },
   bossRush: { name: 'Boss Rush', description: 'Fight the bosses you beat and race the clock.', opensAfter: 8 },
   launch: { name: 'Big Launch', description: 'Hit the bag and see how far it flies.', opensAfter: 0 },
@@ -101,9 +101,9 @@ interface WildFight {
 }
 
 export const WILD_FIGHTS = [
-  { id: 'moonJump', name: 'Moon Jump', description: 'Jump higher in a rooftop duel.', opensAfter: 0,
+  { id: 'moonJump', name: 'Moon Jump', description: 'Jump higher in a rooftop fight.', opensAfter: 0,
     stageId: 'rooftop', rules: { gravityScale: 0.6 }, stocks: 2, mode: 'ffa', cpu: [5] },
-  { id: 'smashHour', name: 'Smash Hour', description: 'All four fighters start every life at 120%.', opensAfter: 0,
+  { id: 'smashHour', name: 'Smash Hour', description: 'All four start at 120% damage. Hits send you farther.', opensAfter: 0,
     stageId: 'cavern', rules: { startDamage: 120 }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
   { id: 'crateStorm', name: 'Crate Storm', description: 'A crate falls every two seconds.', opensAfter: 3,
     stageId: 'rooftop', rules: { crateInterval: 2 }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
@@ -113,19 +113,19 @@ export const WILD_FIGHTS = [
     stageId: 'graveyard', rules: { bossHealthScale: 0.6, timeLimitFrames: 60 * 45 },
     stocks: 3, mode: 'campaign', cpu: [], boss: 'skeletonKing' },
   // Opens with its pair, one level before crates start to drop Rage Mode: a first taste of it.
-  { id: 'rageRoom', name: 'Rage Room', description: 'Both fighters have Rage Mode all the time.', opensAfter: 6,
+  { id: 'rageRoom', name: 'Rage Room', description: 'Both fighters hit twice as hard all fight.', opensAfter: 6,
     stageId: 'ghostship', rules: { powerup: 'rageMode' }, stocks: 2, mode: 'ffa', cpu: [5] },
-  { id: 'heavyBoots', name: 'Heavy Boots', description: 'Gravity pulls everyone down faster.', opensAfter: 9,
+  { id: 'heavyBoots', name: 'Heavy Boots', description: 'Everyone falls faster.', opensAfter: 9,
     stageId: 'peak', rules: { gravityScale: 1.2 }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
   { id: 'ghostHunt', name: 'Ghost Hunt', description: 'Team up against a stronger Giant Ghost.', opensAfter: 9,
     stageId: 'peak', rules: { bossHealthScale: 1.25 }, stocks: 1, mode: 'coop', cpu: [1], boss: 'giantGhost', bossWarmup: true },
   { id: 'hammerTime', name: 'Hammer Time', description: 'Everyone swings a giant hammer.', opensAfter: 12,
     stageId: 'finale', rules: { powerup: 'giantHammer' }, stocks: 2, mode: 'teams', cpu: [3, 6, 6] },
-  { id: 'moonWaves', name: 'Moon Waves', description: 'Beat six waves with lighter gravity.', opensAfter: 12,
+  { id: 'moonWaves', name: 'Moon Waves', description: 'Jump higher. Beat six waves.', opensAfter: 12,
     stageId: 'finale', rules: { gravityScale: 0.6 }, stocks: 1, mode: 'campaign', cpu: [], generatedWaves: 6, enemyLevel: 3 },
   { id: 'freezeTag', name: 'Freeze Tag', description: 'All four fighters have a freeze ray.', opensAfter: 15,
     stageId: 'icekingdom', rules: { powerup: 'freezeRay' }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
-  { id: 'eagleStorm', name: 'Eagle Storm', description: 'Team up against a stronger Giant Eagle as crates fall every three seconds.',
+  { id: 'eagleStorm', name: 'Eagle Storm', description: 'Team up to beat a stronger Giant Eagle. Crates drop every three seconds.',
     opensAfter: 15, stageId: 'finale', rules: { bossHealthScale: 1.4, crateInterval: 3 },
     stocks: 2, mode: 'coop', cpu: [3], boss: 'giantEagle' },
 ] as const satisfies readonly WildFight[];

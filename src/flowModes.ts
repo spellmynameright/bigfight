@@ -26,7 +26,7 @@ export interface LegInfo {
   previous: FightOutcome;
   retry: boolean;
   skillX10?: number;
-  stocks?: number;
+  stocks: number;
   runFrames?: number;
   nextBoss?: NonNullable<MatchConfig['level']>['bossId'];
 }
@@ -75,7 +75,7 @@ function between(hooks: ModeHooks, info: LegInfo): Promise<void> {
 
 export async function startLaunch(game: Game, request: ModeRequest, hooks: ModeHooks): Promise<void> {
   const outcome = await playPractice(game, planLaunch(request), 'launch', hooks);
-  if (outcome) hooks.onFinish(outcome);
+  if (outcome) hooks.onFinish({ ...outcome, won: (outcome.distanceX10 ?? 0) > 0 });
 }
 
 export async function startLesson(game: Game, request: ModeRequest, hooks: ModeHooks): Promise<void> {
@@ -152,7 +152,7 @@ export async function startRoad(game: Game, request: RoadRequest, hooks: ModeHoo
     if (state.leg > total) break;
     match = planRoadLeg(request, state);
     await between(hooks, { mode: 'road', nextLeg: state.leg, totalLegs: total, previous: outcome,
-      retry: !outcome.won, skillX10: state.skillX10, nextBoss: match.level?.bossId });
+      retry: !outcome.won, stocks: match.stocks, skillX10: state.skillX10, nextBoss: match.level?.bossId });
     const next = await play(game, match, 'road', hooks, [{ label: 'Fight', value: `${state.leg}/${total}` }]);
     legs.push(next.outcome);
   }
