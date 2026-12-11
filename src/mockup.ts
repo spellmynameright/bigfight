@@ -138,9 +138,9 @@ let motionReview: MotionReview | null = null;
 function openMotionReview(move?: string): MotionReview {
   const first = !motionReview;
   motionReview ??= new MotionReview();
-  motionReview.show(chr, move);
+  motionReview.show(first && new URLSearchParams(location.search).has('cast') ? initialFighter ?? chr : chr, move);
   const back = document.querySelector<HTMLButtonElement>('.motion-review-bar button[data-back]');
-  if (first && back) {
+  if (first && back && !new URLSearchParams(location.search).has('cast')) {
     const twin = document.createElement('button');
     twin.type = 'button';
     back.before(twin);
@@ -169,6 +169,10 @@ motionLink.addEventListener('click', (event) => {
   openMotionReview();
 });
 presentationBar.appendChild(motionLink);
+const castLink = document.createElement('a');
+castLink.href = '?motion&cast';
+castLink.textContent = 'NEW MODELS';
+presentationBar.appendChild(castLink);
 presentationBar.appendChild(newLookLink);
 const galleryLink = document.createElement('a');
 galleryLink.textContent = 'ASSET GALLERY';

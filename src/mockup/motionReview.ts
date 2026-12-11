@@ -17,17 +17,23 @@
  * start), or the old animation beside the new, both turned (`turned`) or both
  * side-on (`side`, the game before the turn).
  *
+ * The cast comparison (?motion&cast) keeps both bodies in the same pose and
+ * light. Drag either one to turn the pair. On a narrow screen they stack.
+ *
  * ★ NEW LOOK (`&newlook`, `setNewLook(on)`) shows, for a fighter with looks
  * awaiting sign-off (`styles/labLooks.ts`), the game's look beside each new
  * one (a column apiece), all turned as the fight draws them, playing the same
  * move. A look read from a model file joins once it has loaded (`looksReady()`).
  */
 import * as THREE from 'three';
+import { castLook } from './styles/cast';
+import { SIDEKICKS } from '../data/sidekicks';
+import { poseIdle, poseRun, poseHit } from '../rigs/poses';
 import { CHARACTERS } from '../data/characters';
 import { BOSSES, ENEMIES } from '../data/enemies';
-import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from '../render/presentation';
+import { ARENA_PRESENTATION, KEY_LIGHT_NAME, releaseLuminanceExclusion, addPresentationEnvironment, addPresentationLights, applyPresentation, configurePresentationRenderer } from '../render/presentation';
 import { toonRamp } from '../render/toon';
-import { buildApprovedRig, type ApprovedRig } from '../rigs/ApprovedRig';
+import { buildApprovedRig, ApprovedRig } from '../rigs/ApprovedRig';
 import { stanceTurn } from '../rigs/stance';
 import { defeatSeconds, personaFor, type Defeat } from '../rigs/motionLayer';
 import {
@@ -67,7 +73,7 @@ const DEFEAT_WORDS: Readonly<Record<Defeat, string>> = {
 interface Subject {
   id: string;
   name: string;
-  group: 'Fighters' | 'Enemies' | 'Bosses';
+  group: 'Fighters' | 'Enemies' | 'Bosses' | 'Buddies';
   height: number;
   palette?: (typeof CHARACTERS)[number]['palette'];
   moves: readonly { id: string; label: string }[];
@@ -83,7 +89,94 @@ const SUBJECTS: readonly Subject[] = [
     moves: BOSS_MOVES[def.id] ?? [], stretches: move => bossStretches(def.id, move) })),
 ];
 
+const buddies = SIDEKICKS.map((def): Subject => ({
+  id: def.id, name: def.name, group: 'Buddies', height: 1,
+  moves: [{ id: 'idle', label: 'Rest' }, { id: 'run', label: 'Move' }, { id: 'hit', label: 'Get hit' }],
+  stretches: move => [{ name: move, seconds: move === 'hit' ? 0.3 : 2,
+    pose: move === 'hit' ? poseHit : move === 'run' ? t => poseRun(t, 1) : poseIdle }],
+}));
+
+/** The comparison runs the real fight scripts. Keep each character's entrance
+ * long enough to read its shape before playing its signature movement. */
+function highlight(subject: Subject): Stretch[] {
+  const stand: Stretch = { name: 'stand', seconds: 1.55, pose: poseIdle };
+  const move = subject.group === 'Fighters' ? 'attack3' : subject.moves[1]!.id;
+  return [stand, ...subject.stretches(move), ...(subject.group === 'Fighters' ? subject.stretches('win') : []),
+    { ...stand, seconds: 0.65 }];
+}
+
 export class MotionReview {
+  private readonly cast = new URLSearchParams(window.location.search).has('cast');
+  private readonly subjects = this.cast ? [...SUBJECTS, ...buddies] : SUBJECTS;
+  private yaw = 0;
+  private viewAngle() {
+    // The cast already turns fighters toward the lens. Companions use a side view.
+    return this.subject.group === 'Buddies' ? -1.16 : this.subject.group === 'Bosses' ? -0.84 : -0.45;
+  }
+  private stacked = false;
+  private paused = false;
+  private readonly retry = document.createElement('button');
+  private readonly pause = document.createElement('button');
+  private studio = this.cast;
+  private readonly plinth = new THREE.Group();
+  private key?: THREE.DirectionalLight;
+
+  private options(id: string): readonly LabLook[] {
+    return this.cast ? [castLook(id)] : labLooksFor(id);
+  }
+
+  private addTurntable(bar: HTMLElement): void {
+    this.panel.classList.add('cast-review');
+    const button = (label: string, run: () => void) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = label;
+      el.addEventListener('click', run);
+      bar.appendChild(el);
+      return el;
+    };
+    const cycle = (step: number) => {
+      const n = this.subjects.length;
+      this.pick(this.subjects[(this.subjects.indexOf(this.subject) + step + n) % n]!.id);
+    };
+    const previous = button('‹', () => cycle(-1));
+    previous.setAttribute('aria-label', 'Previous character');
+    this.fighterSelect.before(previous);
+    button('›', () => cycle(1)).setAttribute('aria-label', 'Next character');
+    this.pause.type = 'button';
+    this.pause.textContent = 'PAUSE';
+    bar.appendChild(this.pause);
+    this.pause.addEventListener('click', () => {
+      this.paused = !this.paused;
+      this.pause.textContent = this.paused ? 'PLAY' : 'PAUSE';
+    });
+    const light = button('GAME LIGHT', () => {
+      this.studio = !this.studio;
+      light.textContent = this.studio ? 'GAME LIGHT' : 'STUDIO LIGHT';
+      this.pick(this.subject.id);
+    });
+    button('TURN', () => { this.yaw += Math.PI / 4; });
+    button('RESET VIEW', () => { this.yaw = 0; this.setCloseUp(false); });
+    this.retry.type = 'button';
+    this.retry.className = 'cast-retry';
+    this.retry.hidden = true;
+    this.retry.textContent = 'RETRY MODEL';
+    this.retry.addEventListener('click', () => this.pick(this.subject.id));
+    this.panel.appendChild(this.retry);
+    this.canvas.setAttribute('aria-label', 'Drag to rotate both models');
+    let start = 0;
+    this.canvas.onpointerdown = event => {
+      if (!event.isPrimary) return;
+      start = event.clientX;
+      this.canvas.setPointerCapture(event.pointerId);
+    };
+    this.canvas.onpointermove = event => {
+      if (!event.isPrimary || !this.canvas.hasPointerCapture(event.pointerId)) return;
+      this.yaw += (event.clientX - start) * 9 / this.canvas.clientWidth;
+      start = event.clientX;
+    };
+  }
+
   private readonly panel = document.createElement('section');
   private readonly canvas = document.createElement('canvas');
   private readonly renderer: THREE.WebGLRenderer;
@@ -103,13 +196,14 @@ export class MotionReview {
   private readonly tags: HTMLSpanElement[] = [];
   private tagRow: HTMLDivElement | null = null;
   /** Looks still reading their model files, for `looksReady`. */
+  private request = 0;
   private loads: Promise<unknown> = Promise.resolve();
   private stanceView: StanceView = 'both';
   private readonly note = document.createElement('p');
   private sides: Side[] = [];
   private readonly floor = new THREE.Mesh();
   private subject: Subject = SUBJECTS[0]!;
-  private move = 'idle';
+  private move = this.cast && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'highlight' : 'idle';
   private script: Stretch[] = [];
   /** Frames into the script (including the rest before a replay). */
   private frame = 0;
@@ -127,28 +221,29 @@ export class MotionReview {
   constructor() {
     this.panel.className = 'motion-review';
     this.panel.hidden = true;
-    this.panel.setAttribute('aria-label', 'Motion review');
+    this.panel.setAttribute('aria-label', this.cast ? 'Compare character models' : 'Motion review');
 
     const bar = document.createElement('div');
     bar.className = 'motion-review-bar';
     const title = document.createElement('strong');
-    title.textContent = 'MOTION REVIEW';
+    title.textContent = this.cast ? 'CHARACTER LAB' : 'MOTION REVIEW';
     bar.appendChild(title);
-    for (const group of ['Fighters', 'Enemies', 'Bosses'] as const) {
+    for (const group of new Set(this.subjects.map(s => s.group))) {
       const optgroup = document.createElement('optgroup');
       optgroup.label = group.toUpperCase();
-      for (const subject of SUBJECTS.filter(s => s.group === group)) {
+      for (const subject of this.subjects.filter(s => s.group === group)) {
         const option = document.createElement('option');
         option.value = subject.id;
-        const looks = labLooksFor(subject.id).length;
+        const looks = this.cast ? 0 : labLooksFor(subject.id).length;
         option.textContent = subject.name.toUpperCase() + (looks > 1 ? ' ★ NEW LOOKS' : looks ? ' ★ NEW LOOK' : '');
         optgroup.appendChild(option);
       }
       this.fighterSelect.appendChild(optgroup);
     }
-    this.fighterSelect.setAttribute('aria-label', 'Who moves');
+    this.fighterSelect.setAttribute('aria-label', this.cast ? 'Character' : 'Who moves');
     this.fighterSelect.addEventListener('change', () => this.pick(this.fighterSelect.value));
     bar.appendChild(this.fighterSelect);
+    if (this.cast) this.addTurntable(bar);
     this.slowButton.type = 'button';
     this.slowButton.textContent = 'SLOW';
     this.slowButton.setAttribute('aria-pressed', 'false');
@@ -158,7 +253,7 @@ export class MotionReview {
     this.stanceButton.setAttribute('aria-label', 'Stance');
     this.stanceButton.addEventListener('click', () =>
       this.setStance(STANCE_VIEWS[(STANCE_VIEWS.indexOf(this.stanceView) + 1) % STANCE_VIEWS.length]!));
-    bar.appendChild(this.stanceButton);
+    if (!this.cast) bar.appendChild(this.stanceButton);
     this.closeButton.type = 'button';
     this.closeButton.textContent = 'CLOSE-UP';
     this.closeButton.setAttribute('aria-pressed', 'false');
@@ -167,7 +262,7 @@ export class MotionReview {
     this.lookButton.type = 'button';
     this.lookButton.className = 'motion-review-new-look';
     this.lookButton.addEventListener('click', () => this.setNewLook(!this.newLook));
-    bar.appendChild(this.lookButton);
+    if (!this.cast) bar.appendChild(this.lookButton);
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '◀ BACK TO LAB';
@@ -188,18 +283,18 @@ export class MotionReview {
     const asked = new URLSearchParams(window.location.search).get('stance');
     if (asked && (STANCE_VIEWS as readonly string[]).includes(asked)) this.stanceView = asked as StanceView;
     if (new URLSearchParams(window.location.search).has('close')) this.setCloseUp(true);
-    this.newLook = new URLSearchParams(window.location.search).has('newlook');
+    this.newLook = this.cast || new URLSearchParams(window.location.search).has('newlook');
     this.showStance();
 
     this.note.className = 'motion-review-note';
     this.note.hidden = true;
 
-    this.panel.append(bar, this.canvas, tags, this.note, this.moveBar);
+    this.panel.prepend(bar, this.canvas, tags, this.note, this.moveBar);
     document.body.appendChild(this.panel);
 
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: this.cast });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.setClearColor(ARENA_PRESENTATION ? 0x10223b : 0x8fd3ff);
+    this.renderer.setClearColor(this.cast ? 0x233556 : ARENA_PRESENTATION ? 0x10223b : 0x8fd3ff);
     configurePresentationRenderer(this.renderer);
     addPresentationLights(this.scene);
     const floor = this.floor;
@@ -207,7 +302,36 @@ export class MotionReview {
     floor.material = new THREE.MeshToonMaterial({ color: ARENA_PRESENTATION ? 0x536b85 : 0x9fe098, gradientMap: toonRamp() });
     floor.position.y = -0.1;
     applyPresentation(floor, 'stage');
-    this.scene.add(floor);
+    if (this.cast) {
+      addPresentationEnvironment(this.scene, this.renderer);
+      this.scene.environmentIntensity = 0.23;
+      const key = this.scene.getObjectByName(KEY_LIGHT_NAME);
+      if (key instanceof THREE.DirectionalLight) {
+        this.key = key;
+        key.shadow.bias = -0.00025;
+        key.shadow.radius = 3;
+        key.shadow.intensity = 0.74;
+        this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      }
+      this.renderer.setClearAlpha(0);
+      const kicker = new THREE.DirectionalLight(0x83ccff, 3);
+      kicker.position.set(3, 3, -5);
+      this.scene.add(kicker);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.77, 0.8, 0.08, 80),
+        new THREE.MeshStandardMaterial({color:0x23376b, roughness:0.53}));
+      base.position.y = -0.041;
+      base.receiveShadow = true;
+      this.plinth.add(base);
+      for (const radius of [0.69, 0.765]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.004, 6, 80),
+          new THREE.MeshBasicMaterial({color:0x79caff}));
+        rim.rotation.x = Math.PI / 2;
+        this.plinth.add(rim);
+      }
+      this.scene.add(this.plinth);
+      this.plinth.visible = false;
+    }
+    if (!this.cast) this.scene.add(floor);
     window.addEventListener('resize', () => this.resize());
   }
 
@@ -215,47 +339,80 @@ export class MotionReview {
 
   /** Shows the panel (on the Lab's fighter, enemy or boss when it is one of the game's). */
   show(fighter?: string, move?: string): void {
+    const starting = !this.open;
     this.open = true;
     this.panel.hidden = false;
     document.body.classList.add('motion-review-open');
     this.pick(fighter ?? this.subject.id);
-    if (move && this.subject.moves.some(m => m.id === move)) this.play(move);
+    if (move && this.moveButtons.has(move)) this.play(move);
     this.resize();
     this.last = performance.now();
-    requestAnimationFrame(this.loop);
+    if (starting) requestAnimationFrame(this.loop);
   }
 
   close(): void {
+    if (this.cast) {
+      location.assign(location.pathname);
+      return;
+    }
     this.open = false;
     this.panel.hidden = true;
     document.body.classList.remove('motion-review-open');
   }
 
   pick(id: string): void {
-    const subject = SUBJECTS.find(s => s.id === id) ?? SUBJECTS[0]!;
+    const subject = this.subjects.find(s => s.id === id) ?? SUBJECTS[0]!;
     this.subject = subject;
+    if (this.cast) {
+      const url = new URL(location.href);
+      url.searchParams.set('fighter', subject.id);
+      history.replaceState(null, '', url);
+    }
+    this.retry.hidden = true;
     this.fighterSelect.value = subject.id;
     this.moveButtons.clear();
     this.moveBar.replaceChildren();
-    for (const { id: move, label } of subject.moves) {
+    if (this.cast) this.moveBar.scrollLeft = 0;
+    const moves = this.cast ? [{ id: 'highlight', label: 'Show off' }, ...subject.moves] : subject.moves;
+    for (const { id: move, label } of moves) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label.toUpperCase();
-      button.addEventListener('click', () => this.play(move));
+      button.addEventListener('click', () => {
+        if (this.paused) this.pause.click();
+        this.play(move);
+      });
       this.moveButtons.set(move, button);
       this.moveBar.appendChild(button);
     }
-    if (!subject.moves.some(m => m.id === this.move)) this.move = subject.moves[0]?.id ?? 'idle';
+    if (!this.moveButtons.has(this.move)) this.move = 'idle';
     for (const side of this.sides) side.rig.dispose();
     const look = subject.palette ? { ...subjectById(subject.id), palette: subject.palette } : subjectById(subject.id);
-    const labLooks = labLooksFor(subject.id);
+    const labLooks = this.options(subject.id);
     this.lookButton.hidden = labLooks.length === 0;
     // A look read from a model file joins its column once read: pick again then.
     const unread = this.newLook ? labLooks.filter(look => look.load && !look.loaded?.()) : [];
+    const request = ++this.request;
+    this.loads = Promise.resolve();
     if (unread.length) {
       this.loads = Promise.all(unread.map(look => look.load!())).then(() => {
-        if (this.subject === subject && this.newLook) this.pick(subject.id);
-      }, (error: unknown) => console.error(error));
+        if (request === this.request && this.newLook) this.pick(subject.id);
+      }, (error: unknown) => {
+        if (request !== this.request) return;
+        if (!this.cast) { console.error(error); return; }
+        this.tags[1]!.textContent = 'COULD NOT LOAD';
+        this.retry.hidden = false;
+      });
+    }
+    if (this.key) {
+      this.key.castShadow = this.studio;
+      this.renderer.shadowMap.enabled = this.studio;
+      const extent = subject.height * 0.98;
+      const camera = this.key.shadow.camera;
+      camera.top = camera.right = extent;
+      camera.left = camera.bottom = -extent;
+      camera.updateProjectionMatrix();
+      this.key.shadow.normalBias = extent * 0.003;
     }
     const shown = labLooks.filter(look => !unread.includes(look));
     this.showStance(shown);
@@ -265,8 +422,15 @@ export class MotionReview {
       : this.stanceView === 'both' ? [[false, false, undefined], [false, true, undefined]]
       : this.stanceView === 'turned' ? [[true, true, undefined], [false, true, undefined]] : [[true, false, undefined], [false, false, undefined]];
     this.sides = columns.map(([legacy, turned, lookAsked]) => {
-      const rig = buildApprovedRig(look, subject.height, { legacy, stance: turned ? stanceTurn(look.family, look.id) : 0, look: lookAsked });
+      const options = { legacy, stance: turned ? stanceTurn(look.family, look.id) : 0, look: lookAsked };
+      const rig = this.studio ? new ApprovedRig(look, subject.height, options) : buildApprovedRig(look, subject.height, options);
       applyPresentation(rig.root, 'fighter');
+      // Both sculptures share the same neutral studio lights, with no bloom pass.
+      if (this.studio) rig.root.traverse(node => {
+        if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial) {
+          releaseLuminanceExclusion(node.material);
+        }
+      });
       rig.setFacing(1);
       rig.update(1);
       this.scene.add(rig.root);
@@ -274,19 +438,25 @@ export class MotionReview {
     });
     // A boss needs a wider floor (and depth to fall on); three columns need a longer one.
     const size = this.spread() / SPREAD;
+    this.floor.visible = !this.cast;
+    this.plinth.visible = this.cast;
+    this.plinth.scale.setScalar(subject.height * (subject.id === 'magmaSlime' ? 1.02 : 0.81));
     this.floor.scale.set(size * Math.max(1, this.sides.length / 2), 1, Math.max(1, size * 0.8));
     this.play(this.move);
     this.resize();
   }
 
   play(move: string): void {
+    if (!this.moveButtons.has(move)) return;
     this.move = move;
-    this.script = this.subject.stretches(move);
+    this.script = this.cast && move === 'highlight' ? highlight(this.subject) : this.subject.stretches(move);
+    if (this.cast) this.moveButtons.get(move)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (this.cast) this.frameCamera();
     this.frame = 0;
     for (const [id, button] of this.moveButtons) button.setAttribute('aria-pressed', String(id === move));
     // The defeat's name and length, as the fight's show reads them (defeatSeconds), then held still.
     const defeat = personaFor(this.subject.id).defeat;
-    this.note.hidden = move !== 'ko';
+    this.note.hidden = this.cast || move !== 'ko';
     this.note.textContent = `BEATEN: ${DEFEAT_WORDS[defeat].toUpperCase()} (${defeat.toUpperCase()}, ${defeatSeconds(this.subject.id).toFixed(1)} S, THEN HELD STILL)`;
     this.draw();
   }
@@ -300,6 +470,7 @@ export class MotionReview {
 
   /** Shows the game's look beside the one awaiting sign-off (for a subject that has one), or the stance columns. */
   setNewLook(on: boolean): void {
+    if (this.cast) return;
     this.newLook = on;
     const url = new URL(window.location.href);
     if (on) url.searchParams.set('newlook', '');
@@ -314,15 +485,15 @@ export class MotionReview {
     return this.loads.then(() => undefined);
   }
 
-  private showStance(shown: readonly LabLook[] = labLooksFor(this.subject.id).filter(look => !look.load || look.loaded?.())): void {
+  private showStance(shown: readonly LabLook[] = this.options(this.subject.id).filter(look => !look.load || look.loaded?.())): void {
     this.stanceButton.textContent = STANCE_LABELS[this.stanceView];
-    const looks = labLooksFor(this.subject.id);
+    const looks = this.options(this.subject.id);
     const looking = this.newLook && looks.length > 0;
     const plural = looks.length > 1 ? 'S' : '';
     this.lookButton.textContent = looking ? `★ NEW LOOK${plural}: SHOWN` : `★ NEW LOOK${plural}`;
     this.lookButton.setAttribute('aria-pressed', String(looking));
     this.stanceButton.disabled = looking;
-    const labels = looking ? ['TODAY', ...shown.map(look => `${look.label ?? '★ NEW'}, NEEDS YOUR OK!`)]
+    const labels = this.cast ? ['ORIGINAL', shown.length ? 'NEW MODEL' : 'LOADING…'] : looking ? ['TODAY', ...shown.map(look => `${look.label ?? '★ NEW'}, NEEDS YOUR OK!`)]
       : this.stanceView === 'both' ? ['SIDE-ON', 'TURNED'] : ['OLD', 'NEW'];
     this.tags.forEach((tag, i) => {
       tag.textContent = labels[i] ?? '';
@@ -356,7 +527,7 @@ export class MotionReview {
   private readonly loop = (now: number): void => {
     if (!this.open) return;
     requestAnimationFrame(this.loop);
-    this.carry += Math.min(0.1, (now - this.last) / 1000) * (this.slow ? 0.25 : 1);
+    if (!this.paused) this.carry += Math.min(0.1, (now - this.last) / 1000) * (this.slow ? 0.25 : 1);
     this.last = now;
     while (this.carry >= FRAME) {
       this.carry -= FRAME;
@@ -407,12 +578,27 @@ export class MotionReview {
    */
   private render(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2()).divideScalar(this.renderer.getPixelRatio());
-    const column = size.x / Math.max(1, this.sides.length);
+    const count = this.cast ? 2 : Math.max(1, this.sides.length);
+    const column = this.stacked ? size.x : size.x / count;
+    const row = this.stacked ? size.y / count : size.y;
+    if (this.cast && this.sides.length < 2) {
+      this.renderer.setScissorTest(false);
+      this.renderer.clear();
+    }
     this.renderer.setScissorTest(true);
     this.sides.forEach((side, index) => {
       const x = side.rig.root.position.x;
-      this.renderer.setViewport(index * column, 0, column, size.y);
-      this.renderer.setScissor(index * column, 0, column, size.y);
+      const angle = side.rig.root.rotation.y;
+      if (this.cast) side.rig.root.rotation.y += this.viewAngle() + this.yaw;
+      this.plinth.position.x = x;
+      if (this.key && this.studio) {
+        this.key.target.position.set(x, this.lookY, 0);
+        this.key.position.set(x - 8, this.lookY + 12, 9);
+      }
+      const left = this.stacked ? 0 : index * column;
+      const bottom = this.stacked ? (count - index - 1) * row : 0;
+      this.renderer.setViewport(left, bottom, column, row);
+      this.renderer.setScissor(left, bottom, column, row);
       if (this.closeUp) {
         // The close-up follows the face wherever the move takes it (a tumble, a fall).
         const face = side.rig.facePoint(this.facePoint);
@@ -425,6 +611,7 @@ export class MotionReview {
       // Each column shows its own body only: a long reach would poke into the next one.
       for (const other of this.sides) other.rig.root.visible = other === side;
       this.renderer.render(this.scene, this.camera);
+      side.rig.root.rotation.y = angle;
     });
     for (const side of this.sides) side.rig.root.visible = true;
     this.renderer.setScissorTest(false);
@@ -434,9 +621,13 @@ export class MotionReview {
     const height = this.subject.height;
     const aspect = Math.max(0.25, this.camera.aspect);
     // Fit one body in its column, with room for a flailing arm above.
-    const width = height * (this.closeUp ? 0.9 : 1.5);
+    const widths: Record<string, number> = { miniEagle: 2.32, giantEagle: this.move === 'idle' ? 1.16 : 2.05,
+      giantGhost: 1.57, zapDrone: 1.96, magmaSlime: 1.65, lavaGolem: 1.29 };
+    const bodyWidth = this.cast ? widths[this.subject.id] ?? 1.08 : 1.5;
+    const width = height * (this.closeUp ? 0.9 : bodyWidth);
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
-    const tall = height * (this.closeUp ? 0.7 : 1.8);
+    const tall = height * (this.closeUp ? 0.7 : this.cast && this.move === 'idle' ? 1.42
+      : this.cast && this.move === 'highlight' && this.subject.group !== 'Bosses' ? 1.55 : 1.8);
     this.distance = Math.max(tall / 2 / Math.tan(fov / 2), width / 2 / Math.tan(fov / 2) / aspect) * 1.05;
     this.aimCamera();
   }
@@ -444,7 +635,7 @@ export class MotionReview {
   private aimCamera(): void {
     const height = this.subject.height;
     // The close-up aims at the face each frame instead (`render`).
-    const y = height * 0.62 + this.rise * 0.85;
+    const y = height * (this.cast ? 0.55 : 0.62) + this.rise * (this.cast ? 1 : 0.85);
     this.camera.position.set(0, y + height * 0.12, this.distance);
     this.lookY = y;
   }
@@ -454,7 +645,9 @@ export class MotionReview {
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / Math.max(2, this.sides.length) / h;
+    this.stacked = this.cast && w < h;
+    this.panel.classList.toggle('cast-stacked', this.stacked);
+    this.camera.aspect = this.stacked ? w * 2 / h : w / Math.max(2, this.sides.length) / h;
     this.camera.updateProjectionMatrix();
     this.frameCamera();
   }
