@@ -304,7 +304,12 @@ export class MotionReview {
     this.note.className = 'motion-review-note';
     this.note.hidden = true;
 
-    this.panel.prepend(bar, this.canvas, tags, this.note, this.moveBar);
+    // A canvas sized against the grid directly can cover the move buttons
+    // in WebKit. Give it a containing block exactly as tall as the middle row.
+    const stage = document.createElement('div');
+    stage.className = 'motion-review-stage';
+    stage.appendChild(this.canvas);
+    this.panel.prepend(bar, stage, tags, this.note, this.moveBar);
     document.body.appendChild(this.panel);
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: this.cast });
@@ -349,7 +354,9 @@ export class MotionReview {
       this.plinth.visible = false;
     }
     if (!this.cast) this.scene.add(floor);
-    window.addEventListener('resize', () => this.resize());
+    new ResizeObserver(() => {
+      if (this.open) this.resize();
+    }).observe(stage);
   }
 
   get isOpen(): boolean { return this.open; }
