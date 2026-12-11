@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BOSSES } from '../data/enemies';
 import { LEVELS } from '../data/levels';
 import { splashSpec, type SplashFighter, type SplashInput } from './splash';
 
@@ -73,11 +74,29 @@ test('a mode fight shows the mode\'s name, colour and icon; a wild fight shows i
     mode: 'campaign', fightMode: 'wild', title: 'Beat the Clock', stageName: 'Graveyard', fighters: fighters(['volt']),
     level: { ...level(4), id: 0, name: 'Beat the Clock' },
   }), pictures);
-  assert.deepEqual([clock.title, clock.sub, clock.chip, clock.right], ['BEAT THE CLOCK', 'GRAVEYARD', 'WILD FIGHTS - BOSS FIGHT!', 'boss:skeletonKing']);
+  assert.deepEqual([clock.title, clock.sub, clock.chip, clock.right], ['BEAT THE CLOCK', 'SKELETON KING', 'WILD FIGHTS - BOSS FIGHT!', 'boss:skeletonKing']);
+  const quiet = splashSpec(input({
+    mode: 'campaign', fightMode: 'wild', title: 'Beat the Clock', stageName: 'Graveyard', fighters: fighters(['volt']),
+    level: { ...level(2), id: 0, name: 'Beat the Clock' },
+  }), pictures);
+  assert.equal(quiet.sub, 'GRAVEYARD', 'with no boss the line under a wild fight\'s name is the stage');
 
   const versus = splashSpec(input({ fightMode: 'wild', title: 'Smash Hour', fighters: fighters(['volt', 'comet']) }), pictures);
   assert.equal(versus.kind, 'versus');
   assert.equal(versus.chip, 'SMASH HOUR', 'a versus wild fight names its rule beside the stage');
+});
+
+test('outside the campaign a boss fight\'s banner names the boss as its name card does, not the level', () => {
+  const bossLevels = LEVELS.filter((l) => l.bossId);
+  assert.ok(bossLevels.length >= 4, 'every boss level is checked');
+  for (const l of bossLevels) {
+    const rush = splashSpec(input({ mode: 'campaign', fightMode: 'bossRush', level: l, fighters: fighters(['volt']) }), pictures);
+    const def = BOSSES.find((b) => b.id === l.bossId)!;
+    assert.equal(rush.title, 'BOSS RUSH');
+    assert.equal(rush.sub, def.name.toUpperCase(), `${l.name}: the banner says the boss's own name`);
+    // The campaign keeps its level's name under LEVEL n: there the level is the place on the map.
+    assert.equal(splashSpec(input({ mode: 'campaign', level: l, fighters: fighters(['volt']) }), pictures).sub, l.name.toUpperCase());
+  }
 });
 
 test('the splash pictures wear the looks the fighters fight in', () => {

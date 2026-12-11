@@ -1,7 +1,7 @@
 import { atan2, cos, hypot, sin } from '../../core/simmath';
 import { simPhase } from '../../net/simPhase';
 import type { AttackDef, ProjectileDef } from '../../data/types';
-import type { LandingStage, WarningList } from '../../render/warningMarks';
+import { scratchBody, stepScratch, type LandingStage, type WarningList } from '../../render/warningMarks';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 import type { WorldCtx } from '../Entity';
 
@@ -256,14 +256,58 @@ export class GiantEagle extends Boss {
    * hit, from where it is to the perch it flies to, the way it will fly. Each
    * feather fan shows the five paths its feathers take before they leave.
    */
-  protected override collectWarnings(list: WarningList, _stage: LandingStage): void {
+  protected override collectWarnings(list: WarningList, stage: LandingStage): void {
     const b = this.body;
     if (this.phase === 'swoopWarn' || this.phase === 'swoop') {
+      // The flight followed frame by frame as updateSwoop flies it: a box over every hit it puts out,
+      // the last one past the perch included.
       const dir = this.targetSide;
-      const endX = (dir === 1 ? this.rightX : this.leftX) + dir * SWOOP_BOX.reach;
-      const startX = b.pos.x - dir * SWOOP_BOX.w * 0.5;
-      const y = (this.phase === 'swoop' ? b.pos.y : this.swoopFeetY) + b.height * SWOOP_BOX.lift;
-      list.add('zone', (startX + endX) / 2, y, Math.abs(endX - startX), SWOOP_BOX.h, dir, this.phase === 'swoop' ? 1 : this.phaseProgress());
+      const swooping = this.phase === 'swoop';
+      const step = 1 / 60;
+      let x = b.pos.x;
+      let y = b.pos.y;
+      let vx = b.vel.x;
+      let vy = b.vel.y;
+      if (!swooping) {
+        // The rest of the warning, still settling on its perch (updatePerch, through the fight's own
+        // physics: a platform on the way stops it), then the frame it sets off on.
+        const px = this.perchSide === -1 ? this.leftX : this.rightX;
+        const py = this.perchSide === -1 ? this.leftY : this.rightY;
+        const s = scratchBody(x, y, vx, vy, 0, b.halfW, b.height, false);
+        for (let t = this.phaseTimer, i = 0; i < 240; i += 1) {
+          t = Math.max(0, t - step);
+          let dx = px - s.pos.x;
+          let dy = py - s.pos.y;
+          const len = hypot(dx, dy);
+          dx = len > 0.001 ? dx / len : 0;
+          dy = len > 0.001 ? dy / len : 0;
+          s.vel.x = moveToward(s.vel.x, dx * 5.5, 28 * step);
+          s.vel.y = moveToward(s.vel.y, dy * 5.5, 28 * step);
+          if (t === 0) s.pos.y = this.swoopFeetY;
+          stepScratch(stage.colliders);
+          if (t === 0) break;
+        }
+        x = s.pos.x;
+        y = s.pos.y;
+        vx = s.vel.x;
+        vy = s.vel.y;
+      }
+      let timer = swooping ? this.phaseTimer : SWOOP_MAX;
+      let minX = x, maxX = x, minY = y, maxY = y;
+      for (let i = 0; i < 240; i += 1) {
+        timer = Math.max(0, timer - step);
+        vy = moveToward(vy, (this.swoopFeetY - y) * 8, 34 * step);
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        if ((dir === 1 ? x >= this.rightX : x <= this.leftX) || timer === 0) break;
+        x += dir * 22 * step;
+        y += vy * step;
+      }
+      const left = minX + dir * SWOOP_BOX.reach - SWOOP_BOX.w / 2;
+      const right = maxX + dir * SWOOP_BOX.reach + SWOOP_BOX.w / 2;
+      const bottom = minY + b.height * SWOOP_BOX.lift - SWOOP_BOX.h / 2;
+      const top = maxY + b.height * SWOOP_BOX.lift + SWOOP_BOX.h / 2;
+      list.add('zone', (left + right) / 2, (bottom + top) / 2, right - left, top - bottom, dir, swooping ? 1 : this.phaseProgress());
     }
     // The first fan follows a short wait at the perch (or the rest), so its paths show through the end of that wait.
     let progress = -1;

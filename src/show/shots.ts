@@ -79,35 +79,35 @@ export function lookToward(
   return 0;
 }
 
-/** In the close shot the fighters stand this tall, as a share of the view's height. */
-export const CLOSE_FILL = 0.5;
-/** Their feet sit this far up from the bottom of the view, clear of the HUD cards along the bottom; the words have the top. */
-export const CLOSE_FEET = 0.24;
+/** In the close shot the fighters' bodies stand this tall, as a share of the view's height. */
+export const CLOSE_FILL = 0.52;
+/** Their feet sit this far up from the bottom of the view when nothing else is measured; the words have the top. */
+export const CLOSE_FEET = 0.08;
 /**
- * The part of the view the fighters stand in, as shares of its height from the top: their heads
- * no higher than `top` (the words are above it), their feet at `bottom` (clear of the HUD below).
+ * The part of the view the fighters stand in, as shares of its height from the top: nothing they
+ * hold up (a raised hand) higher than `top` (the words are above it), their feet at `bottom`.
  */
 export interface CloseBand {
   top: number;
   bottom: number;
 }
-/** With nothing measured: heads at the top of the fill, feet `CLOSE_FEET` up from the bottom. */
-export const CLOSE_BAND: Readonly<CloseBand> = { top: 1 - CLOSE_FEET - CLOSE_FILL, bottom: 1 - CLOSE_FEET };
-/** However little room the words and HUD leave, the fighters stand at least this tall in the close shot. */
-const CLOSE_FILL_MIN = 0.3;
-/** The close shot never comes nearer than this (world units from the fight plane). */
-export const CLOSE_NEAR = 4.5;
+/** With nothing measured: room for a line across the top, feet `CLOSE_FEET` up from the bottom. */
+export const CLOSE_BAND: Readonly<CloseBand> = { top: 0.2, bottom: 1 - CLOSE_FEET };
+/** The close shot never comes nearer than this (world units from the fight plane): a small fighter still fills its share. */
+export const CLOSE_NEAR = 3.2;
 /** Room left and right of the outermost fighters, world units. */
 const CLOSE_SIDE = 0.7;
 
 /**
  * The end beat's close shot: the fighters given (the winners, or the player
- * after a lost fight) standing large in the world, up to half the view tall,
- * centred, inside `band`: the words above it, the HUD below. `tops`, one per
- * subject, is how high each reaches above its body (a raised hand or weapon).
- * `depth`: how far in front of the fight's plane they stand (a lost fight's
- * player stood back on the stage), so the band holds them there and their
- * feet are not lost under the bottom of the view.
+ * after a lost fight, or a beaten boss) standing large in the world, their
+ * bodies `fill` of the view tall, centred, their feet on `band.bottom` and
+ * what they hold up no higher than `band.top` (the words are above it).
+ * `tops`, one per subject, is how high each reaches (a raised hand); the
+ * shot only widens past `fill` when a reach would cross the band's top or
+ * the fighters stand too wide for the view. `depth`: how far in front of the
+ * fight's plane they stand (a lost fight's player stood back on the stage),
+ * so their feet are not lost under the bottom of the view.
  * False when none of them is in the fight.
  */
 export function closeShot(
@@ -118,10 +118,12 @@ export function closeShot(
   band: Readonly<CloseBand> = CLOSE_BAND,
   tops?: readonly number[],
   depth = 0,
+  fill = CLOSE_FILL,
 ): boolean {
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let feet = Number.POSITIVE_INFINITY;
+  let head = Number.NEGATIVE_INFINITY;
   let top = Number.NEGATIVE_INFINITY;
   for (let i = 0; i < subjects.length; i += 1) {
     const s = subjects[i]!;
@@ -130,13 +132,13 @@ export function closeShot(
     minX = Math.min(minX, b.pos.x - b.halfW - CLOSE_SIDE);
     maxX = Math.max(maxX, b.pos.x + b.halfW + CLOSE_SIDE);
     feet = Math.min(feet, b.pos.y);
+    head = Math.max(head, b.pos.y + b.height);
     top = Math.max(top, b.pos.y + b.height, tops?.[i] ?? Number.NEGATIVE_INFINITY);
   }
   if (!Number.isFinite(minX)) return false;
   const k = 2 * Math.tan(degToRad(fovDeg) / 2);
-  // As tall as the band allows (CLOSE_FILL at most, a little head room kept), and wide enough for all of them with 10% each side.
-  const fill = Math.min(CLOSE_FILL, Math.max(CLOSE_FILL_MIN, (band.bottom - band.top) * 0.94));
-  const h = Math.max((top - feet) / fill, (maxX - minX) / (0.8 * aspect), CLOSE_NEAR * k);
+  const span = Math.max(0.05, band.bottom - band.top);
+  const h = Math.max((head - feet) / fill, (top - feet) / span, (maxX - minX) / (0.8 * aspect), CLOSE_NEAR * k);
   // Distance from the plane they stand in; the camera never goes past its far limit.
   const dist = Math.min(CAM_FAR - depth, h / k);
   const view = dist * k;

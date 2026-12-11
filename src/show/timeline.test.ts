@@ -11,7 +11,6 @@ import {
   countLook,
   endWordLook,
   FRAME,
-  koLookWeight,
   livesLeftText,
   outNoticeText,
   lossLook,
@@ -25,9 +24,13 @@ import {
   WAVE_SECONDS,
   wideShotWeight,
   WINNER_AT,
+  END_ARRIVE_AT,
+  END_TRAVEL_AT,
+  endShotWeight,
+  LOSS_WORDS_AT,
+  PLATE_AT,
   winnerPanelLook,
   winnerPlateLook,
-  winnerShotWeight,
   WORD_GONE,
   type Look,
 } from './timeline';
@@ -87,17 +90,26 @@ test('the boss look is back on the fight within one second, the plate within its
   assert.equal(bossPlateLook(look(), BOSS_PLATE_SECONDS, false).opacity, 0);
 });
 
-test('the last KO and the winner fit inside the end beat, in order', () => {
+test('the last KO and the winner fit inside the end beat, in order, with no dead second', () => {
   assert.ok(WORD_GONE < END_BEAT && BURST_SECONDS < END_BEAT);
+  assert.ok(endWordLook(look(), 0, false).opacity > 0, 'the word arrives on the last hit');
   assert.ok(endWordLook(look(), 0.1, false).opacity > 0.9);
   assert.equal(endWordLook(look(), WORD_GONE, false).opacity, 0);
-  assert.equal(koLookWeight(0.95), 0, 'the KO look ends before the winner shot takes over');
-  assert.ok(winnerShotWeight(0.92) === 0 && winnerShotWeight(1.5) > 0.9);
+  assert.ok(WORD_GONE <= PLATE_AT, 'the word is gone before the winner\'s line lands');
+  // The camera is moving by a quarter second and there, eased, by 0.8 s: never a cut.
+  assert.ok(END_TRAVEL_AT <= 0.25 && END_ARRIVE_AT <= 0.8);
+  assert.ok(endShotWeight(0.25) > 0, 'on its way within a quarter second');
+  assert.equal(endShotWeight(END_ARRIVE_AT), 1, 'there by 0.8 s');
+  let biggest = 0;
+  for (let t = 0; t <= END_BEAT; t += FRAME) biggest = Math.max(biggest, endShotWeight(t + FRAME) - endShotWeight(t));
+  assert.ok(biggest < 0.05, `eased, never a cut (largest step ${biggest.toFixed(3)})`);
+  for (const t of [0.3, 0.5, 0.79]) assert.ok([0, 1].includes(endShotWeight(t, true)), 'with reduced motion it does not travel');
   assert.ok(WINNER_AT < END_BEAT - 0.5, 'the victory pose plays for at least half a second');
-  assert.equal(winnerPlateLook(look(), 1.0, false).opacity, 0);
+  assert.equal(winnerPlateLook(look(), PLATE_AT - FRAME, false).opacity, 0);
   assert.equal(winnerPlateLook(look(), END_BEAT, false).opacity, 1);
-  assert.equal(winnerPanelLook(look(), 1.0, false).opacity, 0, 'the card comes after the line');
+  assert.equal(winnerPanelLook(look(), PLATE_AT, false).opacity, 0, 'the card comes after the line');
   assert.equal(winnerPanelLook(look(), END_BEAT, false).opacity, 1, 'and is up when the beat ends');
+  assert.equal(lossLook(look(), LOSS_WORDS_AT - FRAME, false).opacity, 0, 'a lost fight\'s kind words wait for the fall');
   assert.equal(lossPanelLook(look(), 0, false).opacity, 0);
   assert.equal(lossPanelLook(look(), END_BEAT, false).opacity, 1, 'a lost fight shows the player\'s card too');
 });

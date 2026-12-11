@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { CLOSE_BAND, closeShot, type CamPos, type CloseBand, type ShotSubject } from './shots';
+import { CLOSE_BAND, CLOSE_FILL, closeShot, type CamPos, type CloseBand, type ShotSubject } from './shots';
 
 const FOV = 40;
 
@@ -31,5 +31,26 @@ test('the close shot stands a fighter in its band, in the fight plane and in fro
         assert.ok(head >= band.top - 0.005, `${at}: head at ${head.toFixed(3)}`);
       }
     }
+  }
+});
+
+test('the close shot stands a body half the view tall, and widens only for a reach over the band or a wide group', () => {
+  for (const aspect of [16 / 9, 844 / 390, 667 / 375]) {
+    const at = `aspect ${aspect.toFixed(2)}`;
+    // A raised hand that fits under the band: the body is the fill.
+    const cam: CamPos = { x: 0, y: 0, z: 0 };
+    const s = subject(1, 2, 1.8);
+    assert.ok(closeShot(cam, [s], FOV, aspect, CLOSE_BAND, [2 + 1.8 * 1.3]));
+    const body = shareFromTop(cam, aspect, 1, 2, 0) - shareFromTop(cam, aspect, 1, 3.8, 0);
+    assert.ok(Math.abs(body - CLOSE_FILL) < 0.005, `${at}: body ${body.toFixed(3)} of the view`);
+    // A reach that would cross the band's top: the shot widens until it is under it.
+    const tall = 2 + 1.8 * 2.2;
+    assert.ok(closeShot(cam, [s], FOV, aspect, CLOSE_BAND, [tall]));
+    const reach = shareFromTop(cam, aspect, 1, tall, 0);
+    assert.ok(Math.abs(reach - CLOSE_BAND.top) < 0.005, `${at}: reach at ${reach.toFixed(3)}`);
+    // Two side by side: each still at least 35% of the view tall.
+    assert.ok(closeShot(cam, [subject(-1, 0), subject(1, 0)], FOV, aspect, CLOSE_BAND));
+    const pair = shareFromTop(cam, aspect, 1, 0, 0) - shareFromTop(cam, aspect, 1, 1.8, 0);
+    assert.ok(pair >= 0.35, `${at}: a pair stands ${pair.toFixed(3)} of the view`);
   }
 });

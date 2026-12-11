@@ -7,7 +7,8 @@
  */
 import type * as THREE from 'three';
 import type { ProjectileThreat } from '../entities/Projectile';
-import { clearShotWindows, setShotWindows, SHOT_RINGS_ORDER, WarningLayer, WarningList, predictLanding, type Landing, type LandingStage } from './warningMarks';
+import { clearShotWindows, setShotWindows } from './shotWindows';
+import { SHOT_RINGS_ORDER, WarningLayer, WarningList, predictLanding, type Landing, type LandingStage } from './warningMarks';
 
 /** Bosses and wave enemies fight on team 0. */
 const ENEMY_TEAM = 0;

@@ -227,26 +227,35 @@ export function youTagOpacity(sinceStart: number, sinceBack: number, heightPx: n
 // The last KO and the winner's moment (inside the 2.2 s end beat)
 // ---------------------------------------------------------------------------
 
-/** The word slams in, holds, then lifts away for the winner's plate. */
-export const WORD_OUT = 1.02;
-export const WORD_GONE = 1.28;
-export const WINNER_AT = 1.0;
-export const PLATE_AT = 1.12;
+/**
+ * The end beat starts on the last hit. Its word ("GAME!") slams in on that frame and is gone before
+ * the winner's line lands; the camera is already on its way to the winner (or to the boss that fell)
+ * by `END_TRAVEL_AT` and there, eased, by `END_ARRIVE_AT`: no dead second, no cut, no slow motion.
+ */
+export const END_TRAVEL_AT = 0.1;
+export const END_ARRIVE_AT = 0.8;
+export const WORD_OUT = 0.56;
+export const WORD_GONE = 0.74;
+export const WINNER_AT = END_ARRIVE_AT;
+export const PLATE_AT = END_ARRIVE_AT;
 
 export function endWordLook(out: Look, age: number, reduced: boolean): Look {
   if (age < 0 || age >= WORD_GONE) return look(out, 0);
-  const shown = window01(age, 0, reduced ? 0.12 : 0.05, WORD_OUT, WORD_GONE);
+  // Already on screen on the frame of the hit itself.
+  const shown = window01(age, -FRAME, reduced ? 0.12 : 0.05, WORD_OUT, WORD_GONE);
   if (reduced) return look(out, shown);
   const slam = 1 + 1.5 * (1 - easeOutBack(age / 0.16));
   const away = smooth((age - WORD_OUT) / (WORD_GONE - WORD_OUT));
   return look(out, shown, slam * (1 - 0.25 * away), -0.6 * away);
 }
 
-export function winnerPlateLook(out: Look, age: number, reduced: boolean): Look {
-  if (age < PLATE_AT) return look(out, 0);
-  const shown = smooth((age - PLATE_AT) / 0.14);
+/** The winner's line, or a beaten boss's, from `at` seconds into the beat. */
+export function winnerPlateLook(out: Look, age: number, reduced: boolean, at = PLATE_AT): Look {
+  if (age < at - 1e-6) return look(out, 0);
+  // On screen from its first frame, so its cue and its first sight are the same frame.
+  const shown = smooth((age - at + FRAME) / 0.14);
   if (reduced) return look(out, shown);
-  return look(out, shown, 1 + 0.4 * (1 - easeOutBack((age - PLATE_AT) / 0.2)));
+  return look(out, shown, 1 + 0.4 * (1 - easeOutBack((age - at) / 0.2)));
 }
 
 /** The winner's picture card: slides in from the left just after the line lands. `lift` is the slide (-1 to 0). */
@@ -256,7 +265,7 @@ export function winnerPanelLook(out: Look, age: number, reduced: boolean): Look 
 
 /** The player's card after a lost fight, just after the kind words. */
 export function lossPanelLook(out: Look, age: number, reduced: boolean): Look {
-  return panelLook(out, age < 0 ? -1 : age - 0.22, reduced);
+  return panelLook(out, age < 0 ? -1 : age - LOSS_WORDS_AT - 0.22, reduced);
 }
 
 function panelLook(out: Look, t: number, reduced: boolean): Look {
@@ -266,29 +275,38 @@ function panelLook(out: Look, t: number, reduced: boolean): Look {
   return look(out, shown, 1, -(1 - easeOutBack(t / 0.3)));
 }
 
-/** The camera's one hard look at the last KO. */
-export function koLookWeight(age: number): number {
-  return window01(age, 0, 0.07, 0.55, 0.95);
+/**
+ * How far the camera has gone to the end beat's subject (the winner, the boss that fell, or the
+ * player after a lost fight): on its way by `END_TRAVEL_AT`, there by `END_ARRIVE_AT`, eased. With
+ * reduced motion it does not travel: the picture changes once, when it would have arrived.
+ */
+export function endShotWeight(age: number, reduced = false): number {
+  if (age < 0) return 0;
+  if (reduced) return age >= END_ARRIVE_AT ? 1 : 0;
+  return smooth((age - END_TRAVEL_AT) / (END_ARRIVE_AT - END_TRAVEL_AT));
 }
 
-/** The camera going to the winner for the rest of the beat. */
-export function winnerShotWeight(age: number): number {
-  return smooth((age - 0.92) / 0.5);
-}
+/**
+ * When a beaten body's fall lands, by the way it falls (`Defeat` in rigs/motionLayer.ts): the knock
+ * of each defeat as drawn there. A boss's name and beaten line arrive on it, not before.
+ */
+export const DEFEAT_LANDS: Readonly<Record<string, number>> = {
+  sit: 0.55, crumble: 1.0, topple: 1.5, fade: 1.25, flop: 0.85, splat: 0.25, collapse: 0.6,
+};
 
-/** The camera going to the player taking their bow after a lost fight, as the kind words come in. */
-export function goodSportShotWeight(age: number): number {
-  return smooth((age - 0.3) / 0.6);
-}
+/** A lost fight's kind words: after the player's own fall has landed and the camera is on them. */
+export const LOSS_WORDS_AT = 0.9;
 
 export const BURST_SECONDS = 0.95;
 
-/** A lost fight's kind words fade in and stay. */
+/** A lost fight's kind words fade in at `LOSS_WORDS_AT` and stay. */
 export function lossLook(out: Look, age: number, reduced: boolean): Look {
-  if (age < 0) return look(out, 0);
-  const shown = smooth(age / 0.25);
+  const t = age - LOSS_WORDS_AT;
+  if (age < 0 || t < 0) return look(out, 0);
+  // On screen from its first frame, so its cue and its first sight are the same frame.
+  const shown = smooth((t + FRAME) / 0.25);
   if (reduced) return look(out, shown);
-  return look(out, shown, 1 + 0.3 * (1 - easeOutBack(age / 0.3)));
+  return look(out, shown, 1 + 0.3 * (1 - easeOutBack(t / 0.3)));
 }
 
 // ---------------------------------------------------------------------------

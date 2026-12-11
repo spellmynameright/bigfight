@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three';
 import { inkScale } from '../inkScale';
+import { SHOT_PANE, SHOT_WINDOW_COUNT, SHOT_WINDOW_UNIFORMS, SHOT_WINDOWS } from '../shotWindows';
 
 export const Shape = {
   Spark: 0,
@@ -68,6 +69,8 @@ export function blankSpec(): FxSpec {
 
 const VERTEX = /* glsl */ `
 uniform float uTime;
+/** A whole field moved on the fight plane: a knock-out burst kept where it was on screen while the camera moves. */
+uniform vec2 uShift;
 attribute vec4 iPos;    // x, y, z, rotation
 attribute vec4 iVel;    // vx, vy, gravity, extra
 attribute vec4 iSize;   // w0, h0, w1, h1
@@ -83,6 +86,7 @@ varying float vExtra;
 varying float vWhite;
 varying vec3 vColor;
 varying vec3 vColor2;
+varying vec2 vWorld;
 
 void main() {
   float t = uTime - iTime.x;
@@ -92,7 +96,7 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  vec2 p = iPos.xy + iVel.xy * t - vec2(0.0, 0.5 * iVel.z * t * t);
+  vec2 p = iPos.xy + uShift + iVel.xy * t - vec2(0.0, 0.5 * iVel.z * t * t);
   float grow = 1.0 - (1.0 - age) * (1.0 - age) * (1.0 - age);
   vec2 size = mix(iSize.xy, iSize.zw, grow);
   float rot = iPos.w;
@@ -106,6 +110,8 @@ void main() {
   float s = sin(rot);
   vec2 local = position.xy * size;
   vec2 world = p + vec2(local.x * c - local.y * s, local.x * s + local.y * c);
+  // Where the point lies on the fight's plane, before the pull below: the shot windows are there.
+  vWorld = world;
   // A layer sits off the fight plane only to decide what covers what: pull it
   // along the line of sight so it lands where, and as big as, it would at z = 0.
   float k = (cameraPosition.z - iPos.z) / max(cameraPosition.z, 1.0);
@@ -125,6 +131,8 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform float uFlash;
 uniform float uScale;
+${SHOT_WINDOW_UNIFORMS}
+varying vec2 vWorld;
 varying vec2 vUv;
 varying float vAge;
 varying float vShape;
@@ -136,6 +144,7 @@ varying vec3 vColor;
 varying vec3 vColor2;
 
 const float PI = 3.14159265;
+${SHOT_PANE}
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -312,7 +321,16 @@ void main() {
   float px = max(fwidth(d), 1e-4);
   float w = inkPx * uScale;
   float outline = smoothstep(-(w + 1.0) * px, -w * px, d) * ink;
-  col = mix(col, mix(vec3(0.05, 0.03, 0.09), shape == 6 ? vColor2 : vColor, 0.16), outline);
+  vec3 inkColor = mix(vec3(0.05, 0.03, 0.09), shape == 6 ? vColor2 : vColor, 0.16);
+  if (shape == 10) {
+    // A shot's trail leaves the same window round an enemy shot's ring that a warning box does, edged
+    // in its own ink, so the ring's ink meets the sky and not the trail's colour.
+    float worldPx = max(length(vec2(dFdx(vWorld.x), dFdy(vWorld.x))), length(vec2(dFdx(vWorld.y), dFdy(vWorld.y))));
+    float pane = shotPane(vWorld, worldPx, uScale);
+    if (pane < 0.0) discard;
+    outline = max(outline, step(pane, w * worldPx) * ink);
+  }
+  col = mix(col, inkColor, outline);
   gl_FragColor = vec4(col, alpha);
   #include <colorspace_fragment>
 }
@@ -462,7 +480,7 @@ export class FxField {
 /** The one material every effect layer shares (one shader program). */
 export function makeFxMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uFlash: { value: 1 }, uScale: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uFlash: { value: 1 }, uScale: { value: 1 }, uShift: { value: new THREE.Vector2() }, uWindows: SHOT_WINDOWS, uWindowCount: SHOT_WINDOW_COUNT },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
     transparent: true,

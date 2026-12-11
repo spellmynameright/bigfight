@@ -144,11 +144,15 @@ let hudCards: FakeElement[] = [];
 
 const ShowDirectorModule = await import('./ShowDirector');
 const { CLOSE_GROUND, ShowDirector, emptyFeed } = ShowDirectorModule;
+const { CLOSE_FILL, CLOSE_NEAR } = await import('./shots');
+const { SLOT_COLORS } = await import('../ui/hud/readouts');
+/** A lost fight's player sat down is framed as if this share of their height stood (ShowDirector). */
+const SAT_SHARE = 0.78;
 const { DEFAULT_FX_SETTINGS } = await import('../render/fx/viewSettings');
 const { events } = await import('../core/events');
 const { TOUCH_SEE_THROUGH } = await import('../input/touch');
 const { showReady } = await import('./poses');
-const { COUNT_END, PLATE_AT, SPLASH_GONE, WINNER_AT, YOU_BACK_SECONDS, YOU_START_SECONDS } = await import('./timeline');
+const { COUNT_END, END_ARRIVE_AT, LOSS_WORDS_AT, PLATE_AT, SPLASH_GONE, WINNER_AT, YOU_BACK_SECONDS, YOU_START_SECONDS } = await import('./timeline');
 
 type Settings = typeof DEFAULT_FX_SETTINGS;
 
@@ -182,12 +186,16 @@ const STAGE = {
 /** Where the fight camera puts itself every frame in these tests. */
 const BASE = new THREE.Vector3(0, 3, 16);
 
-function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign'; characters?: string[]; skins?: string[]; shots?: string[] } = {}) {
+function setup(opts: {
+  settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign'; characters?: string[]; skins?: string[]; shots?: string[];
+  /** Where each fighter starts (default two at -4 and 4 in a versus fight, one at 0 in the campaign). */
+  xs?: number[];
+} = {}) {
   const settings: Settings = { ...DEFAULT_FX_SETTINGS, ...opts.settings };
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
   const mode = opts.mode ?? 'ffa';
-  const players = mode === 'ffa' ? [fighter(-4), fighter(4)] : [fighter(0)];
+  const players = (opts.xs ?? (mode === 'ffa' ? [-4, 4] : [0])).map(fighter);
   const director = new ShowDirector({
     scene, camera, stage: STAGE, settings: () => settings, touch: opts.touch ?? false, localSlot: 0, mode,
     level: null, fighters: players.map((_, slot) => ({ slot, characterId: opts.characters?.[slot] ?? 'volt', nickname: '', teamId: slot + 1, skin: opts.skins?.[slot] })),
@@ -220,6 +228,8 @@ function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ff
 /** The last KO: slot 1 knocked out past the right edge, slot 0 wins, the end beat starts. */
 function endFight(t: ReturnType<typeof setup>): void {
   const loser = t.players[1]!;
+  // The fight sends the ring-out as the fighter leaves, before it hides them.
+  events.emit('ko', { pos: { x: 25, y: 2 }, isPlayer: true, color: loser.def.palette.glow, slot: 1, stocksLeft: 0, side: 'right', dir: { x: 1, y: 0 } } as never);
   loser.alive = false;
   loser.stocks = 0;
   loser.body.pos.x = 25;
@@ -341,7 +351,7 @@ test('the winner plate names the winner in their colour inside the end beat', ()
   t.director.dispose();
 });
 
-test('with reduced motion, flashes off and no shake: nothing of the show grows, flies, flashes or moves the camera', () => {
+test('with reduced motion, flashes off and no shake: nothing of the show grows, flies or flashes, and the camera only cuts once to the winner', () => {
   clearDom();
   const t = setup({ settings: { reducedMotion: true, flashes: false, shakeAmount: 0 } });
   // Each time a word is up is checked on its own: a word may show again elsewhere after it has faded out.
@@ -363,8 +373,11 @@ test('with reduced motion, flashes off and no shake: nothing of the show grows, 
       size.add(/scale\(([^)]*)\)/.exec(tr)?.[1] ?? '');
       scales.set(key, size);
     }
-    assert.ok(t.camera.position.equals(BASE), `camera moved at frame ${t.feed.frame}`);
+    if (!t.feed.ended) assert.ok(t.camera.position.equals(BASE), `camera moved at frame ${t.feed.frame}`);
+    else cams.add(t.camera.position.toArray().map((n) => n.toFixed(4)).join(','));
   };
+  /** Where the camera stood in the end beat: the fight's own, then one cut to the close shot. */
+  const cams = new Set<string>();
   for (let i = 0; i < 300; i += 1) {
     t.step();
     record();
@@ -383,6 +396,8 @@ test('with reduced motion, flashes off and no shake: nothing of the show grows, 
     t.feed.endBeatLeft = Math.max(0, 2.2 - i / 60);
     t.step();
     record();
+    const cut = i >= Math.round(END_ARRIVE_AT * 60);
+    assert.equal(t.camera.position.equals(BASE), !cut, `${cut ? 'cut to the winner' : 'the fight\'s own view'} at beat frame ${i}`);
     const u = (t.burst as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms;
     if (t.burst.position.y > -1000) {
       burstGrow = Math.max(burstGrow, u.uGrow!.value as number);
@@ -396,6 +411,7 @@ test('with reduced motion, flashes off and no shake: nothing of the show grows, 
   assert.ok(scales.size >= 4, `count, card, pickup, end word and plate were all checked (${scales.size})`);
   const pickup = [...scales.keys()].filter((key) => key.includes('sh-pick'));
   assert.equal(pickup.length, 2, `the pickup name shows in the middle, then by the fighter (${pickup.join(', ')})`);
+  assert.equal(cams.size, 2, `the camera cut once and held (${[...cams].join(' / ')})`);
   assert.equal(burstGrow, 0, 'the burst does not grow');
   assert.equal(burstSpin, 0, 'the burst does not spin');
   assert.ok(burstStrength > 0 && burstStrength <= 0.3, `the burst is a soft tint, not a flash (${burstStrength})`);
@@ -429,7 +445,7 @@ function lavaGolem(x: number) {
   };
 }
 
-test('the winner plate takes its own spot as the last KO word lifts away, not one pushed aside by it', () => {
+test('the winner plate comes only once the last KO word has gone: one big word at a time, at its own spot', () => {
   clearDom();
   const t = setup();
   for (let i = 0; i < 300; i += 1) t.step();
@@ -445,7 +461,7 @@ test('the winner plate takes its own spot as the last KO word lifts away, not on
     if (word) both += 1;
     first ||= /translate\(([-\d.]+px, [-\d.]+px)\)/.exec(plate.styles.get('transform') ?? '')?.[1] ?? '';
   }
-  assert.ok(both > 3, `the plate came in while the word was still lifting away (${both} frames)`);
+  assert.equal(both, 0, `the plate never shares the screen with the word (${both} frames)`);
   assert.equal(first, `960px, ${Math.round(1080 * 0.2)}px`, 'where the line wants to be: across the top, with the card under it');
   t.director.dispose();
 });
@@ -471,10 +487,10 @@ test('a boss that arrives during the countdown gets its plate once GO! is gone: 
 test('a wave word arriving while the boss plate is up keeps clear of it: words never land on each other', () => {
   clearDom();
   const t = setup({ mode: 'campaign', settings: { camera: 'steady' } });
-  // A big fighter in the middle pushes the wave word to a side, where the plate is.
+  // A tall fighter in the middle pushes the wave word to a side, where the plate is.
   const p = t.players[0]!;
-  p.body.pos.y = -12;
-  p.body.height = 32;
+  p.body.pos.y = -3;
+  p.body.height = 14;
   t.feed.frame = 400;
   t.feed.boss = lavaGolem(7) as never;
   const box = (el: FakeElement) => {
@@ -725,7 +741,7 @@ test('with no spot clear of every fighter, the count still keeps clear of the pl
   t.director.dispose();
 });
 
-test('a boss plate with neither side clear keeps clear of the player\'s own fighter when it has room', () => {
+test('a boss plate with neither side clear is not shown, rather than sit over anyone', () => {
   clearDom();
   const t = setup({ settings: { camera: 'steady' } });
   // The boss fills the right; another fighter fills the top left, a HUD block the bottom left, and
@@ -746,18 +762,13 @@ test('a boss plate with neither side clear keeps clear of the player\'s own figh
   hudBlocks = [block];
   t.feed.frame = 400;
   t.feed.boss = boss as never;
-  const hits: string[] = [];
   let up = 0;
   for (let i = 0; i < 160; i += 1) {
     t.step();
-    const plate = t.word('sh-boss');
-    if (plate.styles.get('visibility') !== 'visible') continue;
-    up += 1;
-    if (overlaps(drawnBox(plate), bodyBox(t.camera, you))) hits.push(`${t.feed.frame - 1}`);
+    if (t.word('sh-boss').styles.get('visibility') === 'visible') up += 1;
   }
   hudBlocks = [];
-  assert.ok(up > 30, `the plate was up (${up} frames)`);
-  assert.deepEqual(hits, [], `the plate covered the player's fighter on frames ${hits.slice(0, 6).join(', ')}`);
+  assert.equal(up, 0, `the plate was up over the fight for ${up} frames`);
   t.director.dispose();
 });
 
@@ -769,12 +780,17 @@ test('a boss plate that has been read leaves when its spot is taken, rather than
   const up = () => t.word('sh-boss').styles.get('visibility') === 'visible';
   const wall = new FakeElement('div');
   wall.box = { left: 0, top: 0, right: 1920, bottom: 1080, width: 1920, height: 1080 };
-  // Early on, a taken spot only moves it.
+  // Early on, a taken spot only moves it: the boss is right of the middle, so the plate sits on the
+  // left, and a block over the left sends it to the right.
+  const half = new FakeElement('div');
+  half.box = { left: 0, top: 0, right: 960, bottom: 1080, width: 960, height: 1080 };
   for (let i = 0; i < 18; i += 1) t.step();
   assert.ok(up(), 'the plate is up');
-  hudBlocks = [wall];
+  assert.ok(drawnBox(t.word('sh-boss')).r < 960, 'on the left, away from the boss');
+  hudBlocks = [half];
   for (let i = 0; i < 25; i += 1) t.step();
   assert.ok(up(), 'not yet read: it stays up');
+  assert.ok(drawnBox(t.word('sh-boss')).l > 960, 'on the right now');
   hudBlocks = [];
   for (let i = 0; i < 40; i += 1) t.step();
   assert.ok(up(), 'still up at 1.4 s');
@@ -795,6 +811,55 @@ test('a boss plate that has been read leaves when its spot is taken, rather than
   t.feed.frame = cut - 10;
   t.step();
   assert.ok(up(), 'up again after the rewind');
+  t.director.dispose();
+});
+
+test('the boss plate leaves on the first frame the boss draws a warning, and stays gone: nothing is over the fight once it acts', () => {
+  clearDom();
+  const t = setup();
+  t.feed.frame = 400;
+  t.feed.boss = lavaGolem(7) as never;
+  const up = () => t.word('sh-boss').styles.get('visibility') === 'visible';
+  for (let i = 0; i < 30; i += 1) t.step();
+  assert.ok(up(), 'the plate is up while the boss only arrives');
+  // The boss draws where its first hit will land (sent before the show's frame, as the fight does).
+  events.emit('warningMarks', { shapes: [], count: 1 } as never);
+  t.step();
+  assert.ok(!up(), 'it left on the frame the warning was drawn');
+  for (let i = 0; i < 60; i += 1) {
+    t.step();
+    assert.ok(!up(), `it stays gone after the warning (frame ${t.feed.frame - 1})`);
+  }
+  t.director.dispose();
+});
+
+test('the boss plate never sits over a wave enemy', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  t.feed.frame = 400;
+  t.feed.boss = lavaGolem(7) as never;
+  // Enemies up where the plate would sit on the side away from the boss, and on the boss's side too.
+  const mobs = [-10, -8, -6, -4, 4, 6, 8].map((x) => {
+    const mob = fighter(x);
+    mob.body.pos.y = 5;
+    mob.body.height = 3;
+    return mob;
+  });
+  const hits: string[] = [];
+  for (const withMobs of [false, true]) {
+    t.feed.frame = 400;
+    t.feed.mobs = withMobs ? mobs as never : [];
+    let up = 0;
+    for (let i = 0; i < 120; i += 1) {
+      t.step();
+      const plate = t.word('sh-boss');
+      if (plate.styles.get('visibility') !== 'visible') continue;
+      up += 1;
+      if (withMobs && mobs.some((mob) => overlaps(drawnBox(plate), bodyBox(t.camera, mob)))) hits.push(`${t.feed.frame - 1}`);
+    }
+    if (!withMobs) assert.ok(up > 60, `with no enemies the plate is up where they would stand (${up} frames)`);
+  }
+  assert.deepEqual(hits, [], `the plate was over an enemy on frames ${hits.slice(0, 6).join(', ')}`);
   t.director.dispose();
 });
 
@@ -936,11 +1001,14 @@ test('a phone button fades over an enemy, any part of the boss and a warning mar
     const k = -camera.position.z / dir.z;
     return { x: camera.position.x + dir.x * k, y: camera.position.y + dir.y * k };
   };
+  // The see-through is worked out on every other frame: two frames are always enough.
   const faded = (why: string) => {
+    t.step();
     t.step();
     assert.equal(attack.classes.has(TOUCH_SEE_THROUGH), true, why);
   };
   const solid = (why: string) => {
+    t.step();
     t.step();
     assert.equal(attack.classes.has(TOUCH_SEE_THROUGH), false, why);
   };
@@ -1031,6 +1099,40 @@ function runBeat(t: ReturnType<typeof setup>, frames: number, from = 0): void {
   }
 }
 
+test('the held end shot is still: a shake running as the fight ends has left the camera by the time it arrives', () => {
+  clearDom();
+  const t = setup();
+  while (t.feed.frame < 300) t.step();
+  endFight(t);
+  // The fight camera shakes every frame, as a ring-out's slam does: a turn and a kick.
+  const shake = { pitch: 0.03, yaw: -0.02, roll: 0.04, kx: 0.5, ky: -0.4 };
+  const shaken = () => {
+    t.camera.rotation.set(shake.pitch, shake.yaw, shake.roll);
+    t.camera.position.set(BASE.x + shake.kx, BASE.y + shake.ky, BASE.z);
+  };
+  const turns: number[] = [];
+  const at: THREE.Vector3[] = [];
+  for (let i = 0; i < 120; i += 1) {
+    t.feed.endBeatLeft = Math.max(0, 2.2 - i / 60);
+    // The fight camera places itself shaken, then the show runs.
+    shaken();
+    t.director.update(1 / 60, t.feed);
+    t.feed.frame += 1;
+    const r = t.camera.rotation;
+    turns.push(Math.abs(r.x) + Math.abs(r.y) + Math.abs(r.z));
+    at.push(t.camera.position.clone());
+  }
+  assert.ok(turns[0]! > 0.05, `the shake is there as the fight ends (${turns[0]!.toFixed(3)})`);
+  const arrived = Math.ceil(END_ARRIVE_AT * 60) + 1;
+  for (let i = arrived; i < turns.length; i += 1) {
+    assert.ok(turns[i]! < 1e-9, `frame ${i} of the end beat: the held shot is still turned by ${turns[i]!.toExponential(2)}`);
+    assert.ok(at[i]!.distanceTo(at[arrived]!) < 1e-6, `frame ${i}: the held shot moved ${at[i]!.distanceTo(at[arrived]!).toExponential(2)}`);
+  }
+  // On the way in, the turn only ever fades.
+  for (let i = 1; i < arrived; i += 1) assert.ok(turns[i]! <= turns[i - 1]! + 1e-9, `frame ${i}: the turn grew on the way in`);
+  t.director.dispose();
+});
+
 test('every show moment sends its cue once, on the frame it lands', () => {
   clearDom();
   let t!: ReturnType<typeof setup>;
@@ -1059,6 +1161,7 @@ test('every show moment sends its cue once, on the frame it lands', () => {
     ['dropIn', 420],
     ['bossArrive', 500],
     ['slam', 600],
+    ['ringOut', 600],
     ['winner', 600 + Math.round(PLATE_AT * 60)],
   ]);
   t.director.dispose();
@@ -1084,8 +1187,9 @@ test('a moment rolled back and played again on the same frame is not cued twice;
   endFight(t);
   runBeat(t, 10);
   cues.off();
-  assert.deepEqual(replayed, [['slam', 300]], 'the same KO is cued once');
-  assert.deepEqual(cues.heard, [['slam', 300], ['slam', 362]]);
+  const winner = 300 + Math.round(PLATE_AT * 60);
+  assert.deepEqual(replayed, [['slam', 300], ['ringOut', 300], ['winner', winner]], 'the same KO is cued once');
+  assert.deepEqual(cues.heard, [['slam', 300], ['ringOut', 300], ['winner', winner], ['slam', 362], ['ringOut', 362]]);
   t.director.dispose();
 });
 
@@ -1127,7 +1231,7 @@ test('a lost fight gets its beat: kind words, the player\'s own card, and one lo
   const panel = t.word('sh-winpanel');
   assert.equal(panel.styles.get('visibility'), 'visible', 'the player\'s card is up');
   assert.deepEqual(panel.children.map((c) => c.hidden), [false]);
-  assert.deepEqual(cues.heard, [['loss', 306]]);
+  assert.deepEqual(cues.heard, [['loss', 300 + Math.round(LOSS_WORDS_AT * 60)]]);
   t.director.dispose();
 });
 
@@ -1553,45 +1657,65 @@ test('YOU over the player at the start, after dropping back in, and while drawn 
 });
 
 /** A fighter whose rig has a root the show can turn, set as the rig sets it (facing right: 0, left: pi). */
-function turnable(f: TestFighter, facing: 1 | -1) {
+/**
+ * A rig with a root the show may turn, as the approved rig has it: the root holds the facing
+ * (0 facing right; facing left, pi side-on or -pi drawn turned), and a child below it holds the
+ * stance's own turn toward the camera (`stance`, read back as `drawnTurn`).
+ */
+function turnable(f: TestFighter, facing: 1 | -1, stance = 0) {
   const root = new THREE.Group();
-  const base = facing === 1 ? 0 : Math.PI;
+  const base = facing === 1 ? 0 : stance > 0 ? -Math.PI : Math.PI;
   root.rotation.y = base;
-  (f.rig as { root?: THREE.Object3D }).root = root;
-  return { root, base, rigUpdate: () => { root.rotation.y = base; } };
+  const child = new THREE.Group();
+  child.rotation.y = -stance * Math.cos(base);
+  root.add(child);
+  Object.assign(f.rig, { root, drawnTurn: stance });
+  /** How far the drawn front is off the camera's line (+z), radians. */
+  const front = () => {
+    const yaw = root.rotation.y + child.rotation.y;
+    return Math.acos(Math.max(-1, Math.min(1, -Math.sin(yaw))));
+  };
+  return { root, base, front, rigUpdate: () => { root.rotation.y = base; } };
 }
 
 test('the winner and the one beside them turn to face the camera for the moment, eased in, the fight\'s facing untouched', () => {
-  clearDom();
-  const t = setup();
-  const { TURN, TURN_AT, TURN_SECONDS } = ShowDirectorModule;
-  const a = turnable(t.players[0]!, 1);
-  const b = turnable(t.players[1]!, -1);
-  while (t.feed.frame < 300) t.step();
-  endFight(t);
-  t.players[1]!.alive = true;
-  let last = a.root.rotation.y;
-  let biggest = 0;
-  for (let i = 0; i < 132; i += 1) {
-    // The rig sets its own facing in every update before the show runs.
-    a.rigUpdate();
-    b.rigUpdate();
-    runBeat(t, 1, i);
-    biggest = Math.max(biggest, Math.abs(a.root.rotation.y - last));
-    last = a.root.rotation.y;
-    if (i === Math.floor(TURN_AT * 60) - 1) assert.equal(a.root.rotation.y, a.base, 'not before the moment');
+  const { END_FRONT, END_TURN, TURN_AT, TURN_SECONDS } = ShowDirectorModule;
+  for (const stance of [0, 0.6, 0.7]) {
+    clearDom();
+    const t = setup();
+    const a = turnable(t.players[0]!, 1, stance);
+    const b = turnable(t.players[1]!, -1, stance);
+    const at = `stance ${stance}`;
+    while (t.feed.frame < 300) t.step();
+    endFight(t);
+    t.players[1]!.alive = true;
+    let last = a.root.rotation.y;
+    let biggest = 0;
+    for (let i = 0; i < 132; i += 1) {
+      // The rig sets its own facing in every update before the show runs.
+      a.rigUpdate();
+      b.rigUpdate();
+      runBeat(t, 1, i);
+      biggest = Math.max(biggest, Math.abs(a.root.rotation.y - last));
+      last = a.root.rotation.y;
+      if (i === Math.floor(TURN_AT * 60) - 1) assert.equal(a.root.rotation.y, a.base, `${at}: not before the moment`);
+    }
+    // Whatever the stance had turned, the front ends the same angle off the camera's line, each side.
+    assert.ok(Math.abs(a.front() - END_FRONT) < 1e-6, `${at}, facing right: front ${(a.front() * 180 / Math.PI).toFixed(2)} deg off the camera`);
+    assert.ok(Math.abs(b.front() - END_FRONT) < 1e-6, `${at}, facing left: front ${(b.front() * 180 / Math.PI).toFixed(2)} deg off the camera`);
+    assert.ok(Math.abs(a.root.rotation.y - (a.base - (END_TURN - stance))) < 1e-6, `${at}: only the difference is written, facing right`);
+    assert.ok(Math.abs(b.root.rotation.y - (b.base + (END_TURN - stance))) < 1e-6, `${at}: and facing left`);
+    const step = (END_TURN - stance) / (TURN_SECONDS * 60);
+    assert.ok(biggest < step * 1.6 + 1e-9, `${at}: eased over ${TURN_SECONDS} s, never a pop (largest step ${biggest.toFixed(3)})`);
+    // A frame with no rig update keeps the turn, and does not turn it twice.
+    runBeat(t, 1, 131);
+    assert.ok(Math.abs(a.front() - END_FRONT) < 1e-6, `${at}: held, not turned again`);
+    // A finish rolled back: the rig's own facing comes back.
+    undoEnd(t);
+    t.step();
+    assert.equal(a.root.rotation.y, a.base, `${at}: back to the fight\'s facing when the finish is undone`);
+    t.director.dispose();
   }
-  assert.ok(Math.abs(a.root.rotation.y - (a.base - TURN)) < 1e-6, `facing right, it turns its front to the camera (${a.root.rotation.y})`);
-  assert.ok(Math.abs(b.root.rotation.y - (b.base + TURN)) < 1e-6, `facing left, the other way (${b.root.rotation.y})`);
-  assert.ok(biggest < TURN / (TURN_SECONDS * 60) * 1.6, `eased over ${TURN_SECONDS} s, never a pop (largest step ${biggest.toFixed(3)})`);
-  // A frame with no rig update keeps the turn, and does not turn it twice.
-  runBeat(t, 1, 131);
-  assert.ok(Math.abs(a.root.rotation.y - (a.base - TURN)) < 1e-6, 'held, not turned again');
-  // A finish rolled back: the rig's own facing comes back.
-  undoEnd(t);
-  t.step();
-  assert.equal(a.root.rotation.y, a.base, 'back to the fight\'s facing when the finish is undone');
-  t.director.dispose();
 });
 
 test('the winner\'s burst: behind them, in their colour, from their moment to the end of the beat; still with reduced motion', () => {
@@ -1611,7 +1735,10 @@ test('the winner\'s burst: behind them, in their colour, from their moment to th
     assert.ok(burst.position.y > -1000, 'and stays to the end of the beat');
     assert.ok(Math.abs(burst.position.x - winner.body.pos.x) < 1e-6, 'centred on the winner');
     assert.ok(burst.position.z < 0, 'behind the fighters');
-    assert.ok(burst.scale.x < winner.body.height * 1.5, 'it frames the winner, it never fills the screen');
+    // Tall enough to frame the close shot (70% of the view at least), never as wide as the screen.
+    const viewH = 2 * Math.tan(THREE.MathUtils.degToRad(t.camera.fov) / 2) * (t.camera.position.z - burst.position.z);
+    assert.ok(2 * burst.scale.y >= 0.7 * viewH, `it reaches ${(2 * burst.scale.y / viewH).toFixed(2)} of the view's height`);
+    assert.ok(2 * burst.scale.x < viewH * t.camera.aspect * 0.8, 'it frames the winner, it never fills the screen');
     const u = burst.material.uniforms;
     assert.equal(u.uColor!.value.getHex(), 0x28c7fa, 'in player 1\'s colour');
     if (reducedMotion) {
@@ -1624,47 +1751,51 @@ test('the winner\'s burst: behind them, in their colour, from their moment to th
   }
 });
 
-test('a raised hand or weapon keeps the close shot wide enough for the words above it', () => {
-  clearDom();
-  const t = setup({ mode: 'campaign' });
-  const me = t.players[0]!;
-  const root = new THREE.Group();
-  const elbowL = new THREE.Object3D();
-  const elbowR = new THREE.Object3D();
-  const socket = new THREE.Object3D();
-  root.add(elbowL, elbowR);
-  elbowR.add(socket);
-  // An arm thrown up: the elbow at the top of the head, the wrist 0.4 above it.
-  elbowL.position.set(-0.3, 1.6, 0);
-  elbowR.position.set(0.3, 1.6, 0);
-  socket.position.set(0, 0.4, 0);
-  root.updateMatrixWorld(true);
-  Object.assign(me.rig, { root, joints: { foreArmL: elbowL, foreArmR: elbowR }, weaponSocket: socket });
-  while (t.feed.frame < 300) t.step();
-  t.feed.ended = true;
-  t.feed.won = true;
-  t.feed.endBeatLeft = 2.2;
-  runBeat(t, 132);
-  const raised = t.camera.position.z;
-  // The hand's top (wrist, and the hand over it), as a share of the view from its top, against the band the words leave.
-  t.camera.updateMatrixWorld();
-  const hand = new THREE.Vector3(0.3, 1.6 + 0.4 + 0.15, 0).project(t.camera);
-  const band = t.director['band'] as { top: number };
-  assert.ok((1 - hand.y) / 2 >= band.top - 1e-3, `the raised hand is under the words (${((1 - hand.y) / 2).toFixed(3)} against ${band.top.toFixed(3)})`);
-  t.director.dispose();
-
-  clearDom();
-  const u = setup({ mode: 'campaign' });
-  while (u.feed.frame < 300) u.step();
-  u.feed.ended = true;
-  u.feed.won = true;
-  u.feed.endBeatLeft = 2.2;
-  runBeat(u, 132);
-  assert.ok(raised > u.camera.position.z, `the camera stands back for the raised arm (${raised.toFixed(2)} against ${u.camera.position.z.toFixed(2)})`);
-  u.director.dispose();
+test('a raised hand stays under the end line: the line shrinks to stand over it, and the camera stands back only for a reach it cannot clear', () => {
+  const run = (wrist: number) => {
+    clearDom();
+    const t = setup({ mode: 'campaign' });
+    const me = t.players[0]!;
+    const root = new THREE.Group();
+    const elbowL = new THREE.Object3D();
+    const elbowR = new THREE.Object3D();
+    const socket = new THREE.Object3D();
+    root.add(elbowL, elbowR);
+    elbowR.add(socket);
+    // An arm thrown up: the elbow at the top of the head, the wrist `wrist` above it.
+    elbowL.position.set(-0.3, 1.6, 0);
+    elbowR.position.set(0.3, 1.6, 0);
+    socket.position.set(0, wrist, 0);
+    root.updateMatrixWorld(true);
+    Object.assign(me.rig, { root, joints: { foreArmL: elbowL, foreArmR: elbowR }, weaponSocket: socket });
+    while (t.feed.frame < 300) t.step();
+    t.feed.ended = true;
+    t.feed.won = true;
+    t.feed.endBeatLeft = 2.2;
+    runBeat(t, 132);
+    t.camera.updateMatrixWorld();
+    const px = (y: number) => (1 - new THREE.Vector3(0, y, 0).project(t.camera).y) / 2 * 1080;
+    const body = (px(0) - px(1.6)) / 1080;
+    const hand = px(1.6 + wrist + 0.15);
+    const plate = t.word('sh-plate');
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(plate.styles.get('transform') ?? '')!;
+    const bottom = Number(m[2]) + (plate.offsetHeight * Number(m[3])) / 2;
+    const z = t.camera.position.z;
+    t.director.dispose();
+    return { body, hand, bottom, z, scale: Number(m[3]) };
+  };
+  const plain = run(0);
+  const raised = run(0.4);
+  const high = run(1.6);
+  for (const [name, r] of [['a fist raised', raised], ['an arm thrown high', high]] as const) {
+    assert.ok(r.bottom <= r.hand + 1e-6, `${name}: the line's foot (${r.bottom.toFixed(1)} px) is over the hand (${r.hand.toFixed(1)} px)`);
+  }
+  assert.ok(Math.abs(raised.body - CLOSE_FILL) < 0.01, `a raised fist keeps the winner ${CLOSE_FILL} of the view (${raised.body.toFixed(3)})`);
+  assert.ok(Math.abs(raised.z - plain.z) < 1e-6, 'and the camera where it was');
+  assert.ok(high.z > plain.z, `a reach the shrunk line cannot clear stands the camera back (${high.z.toFixed(2)} against ${plain.z.toFixed(2)})`);
 });
 
-test('a lost fight with the player already out stands their fighter back on the floor for the bow, and puts it away if the finish is undone', () => {
+test('a lost fight with the player already out stands their fighter back on the floor to play their own fall before the kind words, and puts it away if the finish is undone', () => {
   clearDom();
   const t = setup({ mode: 'campaign' });
   const me = t.players[0]!;
@@ -1672,8 +1803,13 @@ test('a lost fight with the player already out stands their fighter back on the 
   group.visible = false;
   let updates = 0;
   const facings: number[] = [];
+  const falls: [string, number, number][] = [];
   Object.assign(me, { group });
-  Object.assign(me.rig, { update: () => { updates += 1; }, setFacing: (f: number) => facings.push(f) });
+  Object.assign(me.rig, {
+    update: () => { updates += 1; },
+    setFacing: (f: number) => facings.push(f),
+    setPose: (pose: { motion?: { kind: string; time?: number } }, blend: number) => falls.push([pose.motion?.kind ?? '', pose.motion?.time ?? -1, blend]),
+  });
   while (t.feed.frame < 300) t.step();
   me.alive = false;
   me.stocks = 0;
@@ -1681,15 +1817,27 @@ test('a lost fight with the player already out stands their fighter back on the 
   t.feed.ended = true;
   t.feed.won = false;
   const k = 2 * Math.tan(THREE.MathUtils.degToRad(t.camera.fov) / 2);
-  runBeat(t, 100);
+  let wordsAt = -1;
+  falls.length = 0;
+  for (let i = 0; i < 100; i += 1) {
+    runBeat(t, 1, i);
+    if (wordsAt < 0 && t.word('sh-plate').styles.get('visibility') === 'visible') wordsAt = i;
+  }
+  // Their own fall from the first frame of the beat (its first frames blended in), the kind words after it.
+  assert.deepEqual(falls.slice(0, 5).map(([kind, time, blend]) => [kind, Math.round(time * 60), blend]),
+    [['ko', 0, 0.5], ['ko', 1, 0.5], ['ko', 2, 0.5], ['ko', 3, 0.5], ['ko', 4, 1]]);
+  assert.ok(falls.every(([kind]) => kind === 'ko'), 'only the fall, no bow');
+  assert.equal(wordsAt, Math.round(LOSS_WORDS_AT * 60), 'the kind words come once the fall has played');
   assert.equal(group.visible, true, 'their fighter is back in the picture');
   assert.equal(group.position.y, STAGE.platforms[0]!.y, 'standing on the floor');
   assert.ok(Math.abs(group.position.x - STAGE.respawnPoint.x) < 1e-6, 'in the middle of it');
-  assert.ok(updates >= 99, 'playing its good-sport gesture');
+  assert.ok(updates >= 99, 'playing its fall');
   assert.deepEqual(facings, [1]);
   assert.ok(Math.abs(t.camera.position.x - group.position.x) < 0.05, 'the camera is on them');
   const fill = me.body.height / ((t.camera.position.z - group.position.z) * k);
-  assert.ok(fill > 0.35, `and they fill the view (${fill.toFixed(2)})`);
+  // Framed by most of their height so they sit large (as near as the close shot may come).
+  const want = Math.min(CLOSE_FILL / SAT_SHARE, me.body.height / (CLOSE_NEAR * k));
+  assert.ok(fill > CLOSE_FILL && Math.abs(fill - want) < 0.01, `framed so they sit large: standing they would be ${fill.toFixed(2)} of the view`);
   // They stand in front of the fight's plane: their feet still land on the band's floor, with floor left below them.
   t.camera.updateMatrixWorld();
   const feet = (1 - group.position.clone().project(t.camera).y) / 2;
@@ -1722,5 +1870,383 @@ test('in the close shot the end line keeps its band over the winner, even with a
   const wordY = t.director['bandWordY'] as number;
   assert.ok(t.director['closeUp'], 'in the close shot');
   assert.ok(Math.abs(y - wordY) <= 1, `the line stays in its band (${y} against ${wordY.toFixed(0)})`);
+  t.director.dispose();
+});
+
+/** A fighter the fight draws: its picture placed at its body on every step, its poses and shadow kept. */
+function drawable(f: TestFighter) {
+  const group = new THREE.Group();
+  const poses: { kind: string; blend: number }[] = [];
+  const shadows: (number | null)[] = [];
+  Object.assign(f, { group });
+  Object.assign(f.rig, {
+    setPose: (pose: { motion?: { kind: string } }, blend: number) => poses.push({ kind: pose.motion?.kind ?? '', blend }),
+    setShadow: (y: number | null) => shadows.push(y),
+  });
+  return { group, poses, shadows, sync: () => group.position.set(f.body.pos.x, f.body.pos.y, 0) };
+}
+
+/** One fight step for a body in the air: gravity, and a landing on the test floor (x within 10 of 0, top at 0). */
+function fall(f: TestFighter): void {
+  if (f.body.grounded) return;
+  f.body.vel.y -= 30 / 60;
+  f.body.pos.x += f.body.vel.x / 60;
+  f.body.pos.y += f.body.vel.y / 60;
+  if (Math.abs(f.body.pos.x) <= 10 && f.body.pos.y <= 0 && f.body.vel.y < 0) {
+    f.body.pos.y = 0;
+    f.body.vel.x = 0;
+    f.body.vel.y = 0;
+    f.body.grounded = true;
+  }
+}
+
+const camV = new THREE.Vector3();
+
+/** Where a world point is drawn, as a share of the view's height from its top. */
+function fromTop(camera: THREE.PerspectiveCamera, x: number, y: number): number {
+  camera.updateMatrixWorld();
+  return (1 - new THREE.Vector3(x, y, 0).project(camera).y) / 2;
+}
+
+test('a winner still in the air past the edge when the fight ends is held there in a leap, large in the close shot, not falling with the fight', () => {
+  // Past the right edge falling, and past the left edge still rising.
+  for (const [x, y, vx, vy] of [[12, 3, 3, -6], [-13, 6, -2, 4]] as const) {
+    clearDom();
+    const t = setup();
+    const me = t.players[0]!;
+    const d = drawable(me);
+    while (t.feed.frame < 300) {
+      d.sync();
+      t.step();
+    }
+    Object.assign(me.body, { grounded: false, pos: { x, y }, vel: { x: vx, y: vy } });
+    endFight(t);
+    const at = `from (${x}, ${y})`;
+    const drawn: [number, number][] = [];
+    for (let i = 0; i < 132; i += 1) {
+      fall(me);
+      d.sync();
+      runBeat(t, 1, i);
+      drawn.push([d.group.position.x, d.group.position.y]);
+    }
+    assert.ok(me.body.pos.y < y - 20, `${at}: the fight let them fall on (${me.body.pos.y.toFixed(1)})`);
+    const [hx, hy] = drawn[drawn.length - 1]!;
+    assert.ok(Math.hypot(hx - x, hy - y) < 1.3, `${at}: drawn held near where they were (${hx.toFixed(2)}, ${hy.toFixed(2)})`);
+    for (const [px, py] of drawn.slice(-60)) assert.ok(Math.hypot(px - hx, py - hy) < 1e-3, `${at}: and still there, not drifting`);
+    let biggest = 0;
+    for (let i = 1; i < drawn.length; i += 1) biggest = Math.max(biggest, Math.hypot(drawn[i]![0] - drawn[i - 1]![0], drawn[i]![1] - drawn[i - 1]![1]));
+    assert.ok(biggest < 0.2, `${at}: it glides to a stop, never a jump (largest step ${biggest.toFixed(3)})`);
+    const last = d.poses[d.poses.length - 1]!;
+    assert.deepEqual([last.kind, last.blend], ['jump', 1], `${at}: a leap at its top, not a stance on nothing`);
+    assert.equal(d.shadows[d.shadows.length - 1], null, `${at}: no shadow with no floor under them`);
+    // Large in the shot: the body CLOSE_FILL of the view, the line clear over their head.
+    const head = fromTop(t.camera, hx, hy + me.body.height);
+    const body = fromTop(t.camera, hx, hy) - head;
+    assert.ok(Math.abs(body - CLOSE_FILL) < 0.01, `${at}: ${body.toFixed(3)} of the view tall`);
+    assert.ok(Math.abs(t.camera.position.x - hx) < 0.05, `${at}: the camera is on them`);
+    const plate = t.word('sh-plate');
+    assert.equal(plate.styles.get('visibility'), 'visible');
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(plate.styles.get('transform') ?? '')!;
+    assert.ok(Number(m[2]) + (plate.offsetHeight * Number(m[3])) / 2 <= head * 1080, `${at}: the line is over their head`);
+    t.director.dispose();
+  }
+});
+
+test('GAME! answers to where a held winner is drawn: the fight\'s own body put where the word stands moves it nowhere', () => {
+  const ndc = new THREE.Vector3();
+  const ray = new THREE.Vector3();
+  let control: { transform: string; x: number; y: number }[] = [];
+  // First the fight's body falls away as it does; then, every frame, it is put right under where GAME! stood.
+  for (const under of [false, true]) {
+    clearDom();
+    const t = setup();
+    const me = t.players[0]!;
+    const d = drawable(me);
+    while (t.feed.frame < 300) {
+      d.sync();
+      t.step();
+    }
+    Object.assign(me.body, { grounded: false, pos: { x: 12, y: 3 }, vel: { x: 0, y: 0 } });
+    endFight(t);
+    const seen: { transform: string; x: number; y: number }[] = [];
+    let compared = 0;
+    for (let i = 0; i < 40; i += 1) {
+      const was = control[i];
+      // From the frame after the hold begins (the winner drawn at the fight's place until then).
+      if (under && was && i > 0) {
+        // The world point on the fight's plane drawn at the word's centre, with this frame's camera.
+        t.camera.updateMatrixWorld();
+        ndc.set((was.x / 1920) * 2 - 1, 1 - (was.y / 1080) * 2, 0.5).unproject(t.camera);
+        ray.copy(ndc).sub(t.camera.position).normalize();
+        const k = -t.camera.position.z / ray.z;
+        Object.assign(me.body, {
+          grounded: false,
+          pos: { x: t.camera.position.x + ray.x * k, y: t.camera.position.y + ray.y * k - me.body.height / 2 },
+          vel: { x: 0, y: 0 },
+        });
+      } else fall(me);
+      if (i === 0) d.sync();
+      runBeat(t, 1, i);
+      const word = t.word('sh-word');
+      const transform = word.styles.get('visibility') === 'visible' ? word.styles.get('transform') ?? '' : '';
+      const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(transform);
+      seen.push({ transform, x: m ? Number(m[1]) : 0, y: m ? Number(m[2]) : 0 });
+      if (under && was?.transform) {
+        assert.equal(transform, was.transform, `beat frame ${i}: GAME! stands where it stood, the same size`);
+        compared += 1;
+      }
+    }
+    if (under) assert.ok(compared > 20, `GAME! compared on ${compared} frames`);
+    else control = seen;
+    t.director.dispose();
+  }
+});
+
+test('over the stage: a winner who lands before their moment stands for it; one still up when it comes is held from that frame', () => {
+  for (const [vy, held] of [[0, false], [14, true]] as const) {
+    clearDom();
+    const t = setup();
+    const me = t.players[0]!;
+    const d = drawable(me);
+    while (t.feed.frame < 300) {
+      d.sync();
+      t.step();
+    }
+    Object.assign(me.body, { grounded: false, pos: { x: -2, y: 1.5 }, vel: { x: 0, y: vy } });
+    endFight(t);
+    let heldFrom = -1;
+    let victoryFrom = -1;
+    for (let i = 0; i < 132; i += 1) {
+      fall(me);
+      d.sync();
+      const n = d.poses.length;
+      runBeat(t, 1, i);
+      const kinds = d.poses.slice(n).map((p) => p.kind);
+      if (heldFrom < 0 && kinds.includes('jump')) heldFrom = i;
+      if (victoryFrom < 0 && kinds.includes('victory')) victoryFrom = i;
+    }
+    const moment = Math.round(WINNER_AT * 60);
+    if (held) {
+      assert.equal(heldFrom, moment, 'still up when the moment comes: held from that frame');
+      assert.equal(victoryFrom, -1, 'never a stance in the air');
+      assert.equal(typeof d.shadows[d.shadows.length - 1], 'number', 'its shadow on the floor under it');
+    } else {
+      assert.equal(heldFrom, -1, 'down before the moment: never held');
+      assert.equal(victoryFrom, moment, 'it plays its win standing, on time');
+    }
+    t.director.dispose();
+  }
+});
+
+test('the end word stays on its side of a winner the camera carries across the screen: it never jumps under them and back', () => {
+  // The lead's take: the winner past the right edge, the camera travelling in on them through the word's column.
+  for (const [x, y, vx, vy] of [[12, 3, 3, -6], [-12, 3, -3, -6], [9, 4, 0, 2]] as const) {
+    clearDom();
+    const t = setup();
+    const me = t.players[0]!;
+    const d = drawable(me);
+    // The word as big as the game draws it at 1920 (the fake page sizes it by its letters).
+    Object.defineProperty(t.word('sh-word'), 'offsetWidth', { get: () => 880 });
+    Object.defineProperty(t.word('sh-word'), 'offsetHeight', { get: () => 240 });
+    while (t.feed.frame < 300) {
+      d.sync();
+      t.step();
+    }
+    Object.assign(me.body, { grounded: false, pos: { x, y }, vel: { x: vx, y: vy } });
+    endFight(t);
+    const at = `from (${x}, ${y})`;
+    const ys: number[] = [];
+    let over = 0;
+    for (let i = 0; i < 132; i += 1) {
+      fall(me);
+      d.sync();
+      runBeat(t, 1, i);
+      const word = t.word('sh-word');
+      if (word.styles.get('visibility') !== 'visible' || Number(word.styles.get('opacity') ?? 1) < 0.05) continue;
+      const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(word.styles.get('transform') ?? '')!;
+      const wy = Number(m[2]);
+      ys.push(wy);
+      // The word's box against where the winner is drawn.
+      const half = (word.offsetHeight * Number(m[3])) / 2;
+      const head = fromTop(t.camera, d.group.position.x, d.group.position.y + me.body.height) * 1080;
+      const feet = fromTop(t.camera, d.group.position.x, d.group.position.y) * 1080;
+      const wx = Number(m[1]);
+      const halfW = (word.offsetWidth * Number(m[3])) / 2;
+      camV.set(d.group.position.x, d.group.position.y, 0).project(t.camera);
+      const fx = ((camV.x + 1) / 2) * 1920;
+      if (Math.abs(fx - wx) < halfW && wy + half > head && wy - half < feet) over += 1;
+    }
+    assert.ok(ys.length > 20, `${at}: the word is up (${ys.length} frames)`);
+    let biggest = 0;
+    for (let i = 1; i < ys.length; i += 1) biggest = Math.max(biggest, Math.abs(ys[i]! - ys[i - 1]!));
+    assert.ok(biggest < 1080 * 0.05, `${at}: the word glides, never jumps (largest step ${biggest.toFixed(0)} px)`);
+    assert.equal(over, 0, `${at}: never drawn on the winner (${over} frames)`);
+    t.director.dispose();
+  }
+});
+
+test('two winners on one floor gather together as the camera comes to them, each large in the shot', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign', xs: [-6, 6] });
+  const ds = t.players.map(drawable);
+  while (t.feed.frame < 300) {
+    for (const d of ds) d.sync();
+    t.step();
+  }
+  t.feed.ended = true;
+  t.feed.won = true;
+  for (let i = 0; i < 132; i += 1) {
+    for (const d of ds) d.sync();
+    runBeat(t, 1, i);
+  }
+  const [a, b] = ds.map((d) => d.group.position.x) as [number, number];
+  const gap = b - a;
+  assert.ok(Math.abs(gap - (0.4 * 2 + 0.45)) < 1e-6, `side by side (${gap.toFixed(3)} apart)`);
+  assert.ok(Math.abs((a + b) / 2) < 1e-6, 'around where they stood together');
+  assert.deepEqual(t.players.map((p) => p.body.pos.x), [-6, 6], 'the fight\'s own fighters are not moved');
+  for (const x of [a, b]) {
+    const tall = fromTop(t.camera, x, 0) - fromTop(t.camera, x, 1.6);
+    assert.ok(tall >= 0.35, `each stands ${tall.toFixed(3)} of the view`);
+  }
+  t.director.dispose();
+});
+
+test('a beaten boss falls on the stage in its own defeat, its name with BEATEN! when the fall lands, and nothing over it before', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  const group = new THREE.Group();
+  const kos: [string, number, number][] = [];
+  let updates = 0;
+  const boss = {
+    alive: false, bossId: 'lavaGolem', state: 'ko', group,
+    body: { pos: { x: 3, y: 4 }, height: 3, halfW: 1.2, grounded: false },
+    bossDef: { name: 'Lava Golem', title: 'King of the Deep', palette: { glow: 0xff7a2a } },
+    rig: {
+      setPose: (pose: { motion?: { kind: string; time?: number } }, blend: number) => kos.push([pose.motion?.kind ?? '', pose.motion?.time ?? -1, blend]),
+      update: () => { updates += 1; },
+      setGhostOpacity: () => {},
+      setShadow: () => {},
+    },
+  };
+  // In the fight from frame 100, beaten at 300: the fight hides it.
+  boss.alive = true;
+  while (t.feed.frame < 300) {
+    if (t.feed.frame === 100) t.feed.boss = boss as never;
+    t.step();
+  }
+  const cues = listenCues(() => t);
+  boss.alive = false;
+  group.visible = false;
+  kos.length = 0;
+  updates = 0;
+  t.feed.bossDefeated = true;
+  t.feed.ended = true;
+  t.feed.won = true;
+  let plateAt = -1;
+  let wordUp = 0;
+  const ys: number[] = [];
+  for (let i = 0; i < 132; i += 1) {
+    runBeat(t, 1, i);
+    if (i === 0) assert.equal(Math.round((t.director['bossLands' as never] as unknown as number) * 60), 60, 'the golem\'s crumble lands a second in');
+    ys.push(group.position.y);
+    if (plateAt < 0 && t.word('sh-plate').styles.get('visibility') === 'visible') plateAt = i;
+    if (t.word('sh-word').styles.get('visibility') === 'visible') wordUp += 1;
+  }
+  cues.off();
+  assert.equal(group.visible, true, 'drawn through its fall');
+  assert.equal(ys[ys.length - 1], 0, 'on the floor at the end');
+  assert.ok(ys.every((y, i) => i === 0 || y <= ys[i - 1]!), 'falling, never rising');
+  assert.deepEqual(kos.slice(0, 5).map(([k, time, b]) => [k, Math.round(time * 60), b]), [['ko', 0, 0.5], ['ko', 1, 0.5], ['ko', 2, 0.5], ['ko', 3, 0.5], ['ko', 4, 1]]);
+  assert.ok(updates >= 131, 'its rig is played every frame');
+  assert.equal(wordUp, 0, 'no word over its fall');
+  assert.equal(plateAt, 60, 'its name comes when the fall lands');
+  assert.equal(t.word('sh-plate').children[0]!.textContent, 'LAVA GOLEM BEATEN!');
+  assert.ok(Math.abs(t.camera.position.x - 3) < 0.05, 'the camera holds on it');
+  assert.deepEqual(cues.heard, [['bossDown', 360], ['winner', 360]], 'its landing and its name are cued together, and no slam');
+  assert.equal(t.scene.getObjectByName('show-winner-burst')!.position.y < -1000, true, 'no winner burst over it');
+  // Undone by a rollback: hidden again.
+  t.feed.ended = false;
+  t.feed.won = false;
+  t.step();
+  assert.equal(group.visible, false);
+  t.director.dispose();
+});
+
+test('a ring-out ending the fight is marked at the edge of the view where they left, in their colour, kept there while the camera moves, bigger for a harder launch', () => {
+  const run = (speed: number) => {
+    clearDom();
+    const t = setup();
+    while (t.feed.frame < 300) t.step();
+    t.players[1]!.body.vel.x = speed;
+    endFight(t);
+    const ndc: [number, number][] = [];
+    let radius = 0;
+    let color = 0;
+    for (let i = 0; i < 50; i += 1) {
+      runBeat(t, 1, i);
+      if (t.burst.position.y < -1000) continue;
+      t.camera.updateMatrixWorld();
+      const v = t.burst.position.clone().project(t.camera);
+      ndc.push([v.x, v.y]);
+      const viewH = 2 * Math.tan(THREE.MathUtils.degToRad(t.camera.fov) / 2) * (t.camera.position.z - t.burst.position.z);
+      radius = t.burst.scale.x / viewH;
+      color = ((t.burst as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms.uColor!.value as THREE.Color).getHex(THREE.SRGBColorSpace);
+    }
+    const moved = t.camera.position.distanceTo(BASE);
+    t.director.dispose();
+    return { ndc, radius, color, moved };
+  };
+  const soft = run(12);
+  const hard = run(40);
+  assert.equal(soft.ndc.length, 50, 'from the hit on');
+  assert.ok(soft.moved > 1, 'the camera went to the winner meanwhile');
+  const [x0, y0] = soft.ndc[0]!;
+  assert.ok(x0 > 0.6, `at the right edge, where they left (${x0.toFixed(2)})`);
+  for (const [x, y] of soft.ndc) assert.ok(Math.abs(x - x0) < 1e-4 && Math.abs(y - y0) < 1e-4, 'kept at its place on the screen');
+  assert.equal(soft.color, new THREE.Color(SLOT_COLORS[1]!).getHex(), 'in the colour of the fighter who left (player 2)');
+  assert.ok(hard.radius > soft.radius * 1.4, `a harder launch, a bigger mark (${soft.radius.toFixed(3)} to ${hard.radius.toFixed(3)})`);
+});
+
+test('the end line moves to stay over a hand still rising after it comes up, from the frame the hand rises, either hand', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  const me = t.players[0]!;
+  const root = new THREE.Group();
+  const elbowL = new THREE.Object3D();
+  const elbowR = new THREE.Object3D();
+  const socket = new THREE.Object3D();
+  root.add(elbowL, elbowR);
+  elbowR.add(socket);
+  elbowL.position.set(-0.3, 1.2, 0);
+  elbowR.position.set(0.3, 1.2, 0);
+  root.updateMatrixWorld(true);
+  // The win move throws the arm up over its first second: the wrist climbs from the elbow to 1.6 above it.
+  Object.assign(me.rig, {
+    root, joints: { foreArmL: elbowL, foreArmR: elbowR }, weaponSocket: socket,
+    setPose: (pose: { motion?: { kind: string; time?: number } }) => {
+      const up = pose.motion?.kind === 'victory' ? Math.min(1.6, (pose.motion.time ?? 0) * 1.6) : 0.05;
+      socket.position.set(0, up, 0);
+      // The other arm goes up with it, higher: its elbow climbs half as far as the wrist does.
+      elbowL.position.set(-0.3, 1.2 + up / 2, 0);
+    },
+  });
+  while (t.feed.frame < 300) t.step();
+  t.feed.ended = true;
+  t.feed.won = true;
+  let checked = 0;
+  for (let i = 0; i < 132; i += 1) {
+    runBeat(t, 1, i);
+    const plate = t.word('sh-plate');
+    if (plate.styles.get('visibility') !== 'visible') continue;
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(plate.styles.get('transform') ?? '')!;
+    const foot = Number(m[2]) + (plate.offsetHeight * Number(m[3])) / 2;
+    const hand = fromTop(t.camera, 0.3, 1.2 + socket.position.y + 0.15) * 1080;
+    assert.ok(foot <= hand + 1e-6, `beat frame ${i}: the line's foot (${foot.toFixed(1)} px) is over the hand (${hand.toFixed(1)} px)`);
+    // The other hand: its elbow, a forearm as long as the weapon arm's, and the hand's room.
+    const other = fromTop(t.camera, -0.3, elbowL.position.y + socket.position.y + 0.15) * 1080;
+    assert.ok(foot <= other + 1e-6, `beat frame ${i}: the line's foot (${foot.toFixed(1)} px) is over the other hand (${other.toFixed(1)} px)`);
+    checked += 1;
+  }
+  assert.ok(checked > 60, `checked while the line was up (${checked} frames)`);
   t.director.dispose();
 });

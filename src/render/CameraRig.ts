@@ -39,6 +39,16 @@ const LAUNCH_FAR = 22;
 const FLOOR_MIN = 0.02;
 /** How far below a platform top its front face reads (world units). */
 const FLOOR_FACE = 0.7;
+/**
+ * The view never shows more than this share of its height below the stage's floor line (the top of
+ * its lowest platform): a fighter falling to a knock-out leaves by the bottom edge, and the stage's
+ * underside never fills the screen.
+ */
+export const BELOW_FLOOR_MAX = 0.3;
+/** A knock-out's burst is drawn at least this share of the view in from its sides. */
+const SAFE_SIDE = 0.04;
+/** A fighter under the floor line is framed as if no more than this far under it (world units). */
+export const FALL_FRAME = 1.2;
 /** A ledge this close to the action is pulled into frame so the drop reads. */
 const LEDGE_REACH = 4;
 /** How far past a thumb's corner (share of the view) the camera sets the fighter it moves out from under it. */
@@ -209,6 +219,8 @@ export class CameraRig {
   private readonly offsets: ShakeOffsets = { roll: 0, pitch: 0, yaw: 0, x: 0, y: 0 };
 
   private stage: CameraStage | null = null;
+  /** The top of the stage's lowest platform, or null with no stage. */
+  private floorLine: number | null = null;
   private readonly box: FrameBox = { minX: 0, maxX: 0, feetY: 0, topY: 0, floorY: null };
   private target: FrameTarget = { x: 0, y: 4, dist: CAM_FAR };
   private hasTarget = false;
@@ -256,6 +268,7 @@ export class CameraRig {
   /** The stage whose platforms and blast lines bound the view. */
   setStage(stage: CameraStage): void {
     this.stage = stage;
+    this.floorLine = floorLine(stage);
   }
 
   /** Jump straight to the next framing (fight start, a new round). */
@@ -303,6 +316,39 @@ export class CameraRig {
   /** The visible rectangle of the fight plane (z = 0) this frame, ignoring shake rotation. */
   viewRect(): ViewRect {
     return this.view;
+  }
+
+  /**
+   * The nearest point to (x, y) on the fight plane that is on screen and clear of the HUD: above the
+   * fighter cards (and on a phone the thumbs) along the bottom, under the bars along the top, and on
+   * a phone out of the stick's and the buttons' corners. Where a knock-out's burst is drawn.
+   */
+  safePoint(x: number, y: number, out: { x: number; y: number }): { x: number; y: number } {
+    const v = this.view;
+    const w = v.right - v.left;
+    const h = v.top - v.bottom;
+    if (!(w > 0 && h > 0)) {
+      out.x = x;
+      out.y = y;
+      return out;
+    }
+    let sx = clamp((x - v.left) / w, SAFE_SIDE, 1 - SAFE_SIDE);
+    let sy = clamp((y - v.bottom) / h, this.touch ? FEET_MIN_TOUCH : FEET_MIN_DESK, HEAD_MAX);
+    const zones = this.thumbs?.();
+    if (zones) {
+      // Out of a corner the short way: up over it, or sideways into the middle.
+      if (sx > zones.right.left - THUMB_PAD && sy < zones.right.top + THUMB_PAD) {
+        if (zones.right.top + THUMB_PAD - sy <= sx - (zones.right.left - THUMB_PAD)) sy = zones.right.top + THUMB_PAD;
+        else sx = zones.right.left - THUMB_PAD;
+      }
+      if (sx < zones.left.right + THUMB_PAD && sy < zones.left.top + THUMB_PAD) {
+        if (zones.left.top + THUMB_PAD - sy <= zones.left.right + THUMB_PAD - sx) sy = zones.left.top + THUMB_PAD;
+        else sx = zones.left.right + THUMB_PAD;
+      }
+    }
+    out.x = v.left + sx * w;
+    out.y = v.bottom + sy * h;
+    return out;
   }
 
   /**
@@ -356,10 +402,10 @@ export class CameraRig {
     box.topY = Number.NEGATIVE_INFINITY;
     let sumX = 0;
     for (let i = 0; i < keep.length; i += 1) {
-      addSubject(box, keep[i]!);
+      addSubject(box, keep[i]!, this.floorLine);
       sumX += keep[i]!.body.pos.x;
     }
-    for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) if (pick[s]) addSubject(box, pick[s]!);
+    for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) if (pick[s]) addSubject(box, pick[s]!, this.floorLine);
     if (!Number.isFinite(box.minX)) return; // nobody to frame: hold the last view
 
     box.floorY = null;
@@ -466,7 +512,7 @@ export class CameraRig {
     box.topY = body.pos.y + body.height;
     if (!airborne || (Math.abs(body.pos.x - player.body.pos.x) < 4 && Math.abs(body.pos.y - player.body.pos.y) < 2.7)) {
       this.keep.push(player);
-      addSubject(box, player);
+      addSubject(box, player, null);
     }
     if (airborne && !calm) {
       box.minX += Math.min(0, vx * .075);
@@ -520,6 +566,8 @@ export class CameraRig {
         this.baseY = damp(this.baseY, target.y, panRate, dt);
         this.keepInFrame(fov, aspect);
       }
+      // Never more than a little below the floor line, so the pan back up starts from there.
+      if (this.floorLine !== null && !this.launchView) this.baseY = Math.max(this.baseY, lowestCentre(this.floorLine, viewHeight(this.baseZ, fov)));
     }
 
     // Ring-out punch-in, backed off until every living fighter still fits.
@@ -547,6 +595,9 @@ export class CameraRig {
         break;
       }
     }
+
+    // The punch-in leans toward a knock-out, which may be under the stage: still no lower than the floor allows.
+    if (this.floorLine !== null && !this.launchView) py = Math.max(py, lowestCentre(this.floorLine, viewHeight(pz, fov)));
 
     const o = this.shake.update(dt,
       this.launchView && (settings.camera === 'steady' || motionReduced(settings)) ? 0 : shakeStrength(settings),
@@ -578,11 +629,12 @@ export class CameraRig {
     const my = 2 * h * EDGE_ZONE;
     for (let i = 0; i < this.keep.length; i += 1) {
       const b = this.keep[i]!.body;
+      const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
       if (
         b.pos.x - b.halfW < this.baseX - w + mx ||
         b.pos.x + b.halfW > this.baseX + w - mx ||
-        b.pos.y < this.baseY - h + my ||
-        b.pos.y + b.height > this.baseY + h - my
+        feet < this.baseY - h + my ||
+        feet + b.height > this.baseY + h - my
       ) {
         return true;
       }
@@ -602,8 +654,9 @@ export class CameraRig {
       const b = keep[i]!.body;
       minX = Math.min(minX, b.pos.x - b.halfW);
       maxX = Math.max(maxX, b.pos.x + b.halfW);
-      minY = Math.min(minY, b.pos.y);
-      maxY = Math.max(maxY, b.pos.y + b.height);
+      const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
+      minY = Math.min(minY, feet);
+      maxY = Math.max(maxY, feet + b.height);
     }
     const k = 2 * Math.tan(degToRad(fov) / 2);
     const scale = 1 - 2 * HARD_MARGIN;
@@ -633,11 +686,12 @@ export class CameraRig {
     const my = 2 * h * 0.03;
     for (let i = 0; i < this.keep.length; i += 1) {
       const b = this.keep[i]!.body;
+      const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
       if (
         b.pos.x - b.halfW < x - w + mx ||
         b.pos.x + b.halfW > x + w - mx ||
-        b.pos.y < y - h + my ||
-        b.pos.y + b.height > y + h - my
+        feet < y - h + my ||
+        feet + b.height > y + h - my
       ) {
         return false;
       }
@@ -646,12 +700,30 @@ export class CameraRig {
   }
 }
 
-function addSubject(box: FrameBox, s: CameraSubject): void {
+function addSubject(box: FrameBox, s: CameraSubject, floor: number | null): void {
   const b = s.body;
+  const feet = framedFeet(b.pos.y, floor);
   box.minX = Math.min(box.minX, b.pos.x - b.halfW);
   box.maxX = Math.max(box.maxX, b.pos.x + b.halfW);
-  box.feetY = Math.min(box.feetY, b.pos.y);
-  box.topY = Math.max(box.topY, b.pos.y + b.height);
+  box.feetY = Math.min(box.feetY, feet);
+  box.topY = Math.max(box.topY, feet + b.height);
+}
+
+/** Where a fighter's feet are framed: where they are, or no more than `FALL_FRAME` under the floor line. */
+export function framedFeet(feet: number, floor: number | null): number {
+  return floor === null ? feet : Math.max(feet, floor - FALL_FRAME);
+}
+
+/** The top of the stage's lowest platform: its floor line. */
+export function floorLine(stage: CameraStage): number | null {
+  let low = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < stage.platforms.length; i += 1) low = Math.min(low, stage.platforms[i]!.y);
+  return Number.isFinite(low) ? low : null;
+}
+
+/** The lowest the middle of a view `h` tall may sit: its bottom edge no more than `BELOW_FLOOR_MAX` of it under `floor`. */
+export function lowestCentre(floor: number, h: number): number {
+  return floor - BELOW_FLOOR_MAX * h + h / 2;
 }
 
 /** Highest platform under x at or below the feet; else the nearest one within reach, for recoveries. */

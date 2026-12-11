@@ -1,7 +1,8 @@
 /**
  * The last pass of a frame: lines that must stay crisp and exactly coloured
- * (the warnings' ink and the rings on shots) are drawn over the finished
- * picture, after the glow and the colour grade. In the scene pass a boss's
+ * (the warnings and the rings on shots) are drawn over the finished picture,
+ * after the glow and the colour grade, and never over a body: the bodies are
+ * drawn first into a mask (`bodyMask.ts`) that every line skips. In the scene pass a boss's
  * glow spread over a thin ink line and the grade dulled its red; here neither
  * touches them.
  *
@@ -11,6 +12,7 @@
  * lowest first, and only while they hang in the scene being drawn.
  */
 import type * as THREE from 'three';
+import { clearBodyMask, drawBodyMask } from './bodyMask';
 
 /** The camera layer the last pass draws. */
 export const OVERLAY_LAYER = 5;
@@ -63,6 +65,8 @@ export function drawOverlay(renderer: THREE.WebGLRenderer, scene: THREE.Object3D
   for (const e of entries) {
     if (!shownIn(e.root, scene) || !anyShown(e.root)) continue;
     if (mask === -1) {
+      // The bodies first: no line in this pass is drawn over one.
+      drawBodyMask(renderer, scene as THREE.Scene, camera);
       mask = camera.layers.mask;
       autoClear = renderer.autoClear;
       camera.layers.set(OVERLAY_LAYER);
@@ -70,6 +74,7 @@ export function drawOverlay(renderer: THREE.WebGLRenderer, scene: THREE.Object3D
     }
     renderer.render(e.root, camera);
   }
+  if (mask === -1) clearBodyMask();
   if (mask !== -1) {
     camera.layers.mask = mask;
     renderer.autoClear = autoClear;

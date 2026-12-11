@@ -15,8 +15,8 @@ import type { Rect, RectList } from './layout';
 const SELECTORS = ['#touch [data-touch-block="attack"]', '#touch [data-touch-block="jump"]', '#touch [data-touch-block="weapon"]', '#touch .tc-stick'] as const;
 /** Pixels a body may poke under a button's rim before it counts as behind it. */
 const RIM = 6;
-/** Frames between reads of where the buttons are drawn. */
-const READ_EVERY = 30;
+/** Updates between reads of where the buttons are drawn (the show updates this on every other frame: half a second). */
+const READ_EVERY = 15;
 
 interface Button {
   el: HTMLElement;

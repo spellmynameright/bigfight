@@ -11,7 +11,7 @@ import { simPhase } from '../net/simPhase';
 import { buildColliders } from '../physics/collision';
 import { Fighter } from '../entities/Fighter';
 import { CHARACTERS } from '../data/characters';
-import { arrowPhase, boxReach, FIGHTER_HALF_W, FIGHTER_TALL, footings, INK_PX, markLook, PATCH_FLAT, POP, predictLanding, safeBadge, safeGaps, SNAP_FROM, WarningList, type LandingStage } from './warningMarks';
+import { boxReach, FIGHTER_HALF_W, FIGHTER_TALL, footings, INK_PX, markLook, PATCH_FLAT, POP, predictLanding, safeBadge, safeGaps, SNAP_FROM, STREAK_SHARE, streakPhase, WarningList, type LandingStage } from './warningMarks';
 
 const ATTACK: AttackDef = {
   id: 'test', damage: 1, baseKb: 1, kbGrowth: 0, angleDeg: 45, windup: 0, active: 0.1, recover: 0,
@@ -217,21 +217,21 @@ test('a safe place stands on its floor with its tick badge above it, and never s
   }
 });
 
-test("a hit's arrows point the way they run: the tip leads, the arms trail", () => {
-  const period = 3;
+test("a hit's speed lines run the way the hit goes, their bright head leading", () => {
+  const period = 1.6;
+  const seed = 0.37;
   // Which way the pattern runs: the spot a whole run-step on matches the spot before it.
   const step = 0.1;
-  const ahead = Math.abs(arrowPhase(0.4 + step * period, 0, period, 0.2 + step) - arrowPhase(0.4, 0, period, 0.2)) < 1e-9;
-  const behind = Math.abs(arrowPhase(0.4 - step * period, 0, period, 0.2 + step) - arrowPhase(0.4, 0, period, 0.2)) < 1e-9;
-  assert.ok(ahead && !behind, 'the arrows run toward the way the hit goes');
-  // The same arrow off the centre line: the nearest spot with the tip's phase is behind the tip.
-  const tip = arrowPhase(0, 0, period, 0);
-  let best = Infinity;
-  for (let a = -1.5; a <= 1.5; a += 0.001) {
-    const d = Math.abs(arrowPhase(a, 0.5, period, 0) - tip);
-    if (Math.min(d, 1 - d) < 1e-3 && Math.abs(a) < Math.abs(best)) best = a;
-  }
-  assert.ok(best < -0.05, `its arms trail the tip (${best.toFixed(3)})`);
+  const ahead = Math.abs(streakPhase(0.4 + step * period, period, 0.2 + step, seed) - streakPhase(0.4, period, 0.2, seed)) < 1e-9;
+  const behind = Math.abs(streakPhase(0.4 - step * period, period, 0.2 + step, seed) - streakPhase(0.4, period, 0.2, seed)) < 1e-9;
+  assert.ok(ahead && !behind, 'the lines run toward the way the hit goes');
+  // Along one line the phase grows toward +along, and the shader's brightness grows with it: the head is the leading end.
+  let line = -1;
+  for (let a = 0; a < period; a += 0.001) if (streakPhase(a, period, 0, seed) < 1e-3) { line = a; break; }
+  assert.ok(line >= 0, 'a line starts in one period');
+  const tail = streakPhase(line + 0.05, period, 0, seed);
+  const head = streakPhase(line + STREAK_SHARE * period - 0.05, period, 0, seed);
+  assert.ok(head > tail && head < STREAK_SHARE, `brighter toward +along (${tail.toFixed(3)} then ${head.toFixed(3)})`);
 });
 
 test('the ink is thick enough to read on the brightest sky', () => {

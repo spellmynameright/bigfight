@@ -1,7 +1,7 @@
 import { cos, sin } from '../../core/simmath';
 import { simPhase } from '../../net/simPhase';
 import type { AttackDef, ProjectileDef } from '../../data/types';
-import { boxReach, footings, predictLanding, safeGaps, type Footing, type LandingStage, type WarningList } from '../../render/warningMarks';
+import { airState, boxReach, chargePath, footings, markCharge, markWindUp, predictLanding, safeGaps, shotStopsAtOnce, stepsLeft, windUp, type Footing, type LandingStage, type WarningList } from '../../render/warningMarks';
 import type { WorldCtx } from '../Entity';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 
@@ -161,6 +161,9 @@ const PHASE_NAMES: readonly GolemPhase[] = [
 const STALK_MIN = 0.6;
 /** Where each hit lands, from the golem's feet: shared by the hit and the warning drawn for it. */
 const PUNCH_BOX = { reach: 1.35, lift: 0.34, w: 3.6, h: 2.8 } as const;
+/** Share of his sideways speed each wind-up step keeps (the `vel.x *=` in `pattern`): for the warnings. */
+const PUNCH_KEEP = 0.8;
+const RAMPAGE_KEEP = 0.75;
 const RAMPAGE_BOX = { reach: 0.6, lift: 0.4, w: 2.6, h: 3.2 } as const;
 /** The rampage stops this far inside the blast line, so he never charges off the stage. */
 const RAMPAGE_EDGE = 3.4;
@@ -201,6 +204,10 @@ export class LavaGolem extends Boss {
   private readonly eruptionDanger: [number, number][] = [];
   private rampageDir: 1 | -1 = 1;
   private rampageUsed = false;
+  /** View only: the charge's path for its warning, and where it stops. */
+  private readonly rampagePath: number[] = [];
+  private rampageEdge = 0;
+  private readonly rampageStops = (x: number): boolean => (this.rampageDir === 1 ? x > this.rampageEdge : x < this.rampageEdge);
 
   constructor(
     drops: BossDropCallback,
@@ -459,10 +466,15 @@ export class LavaGolem extends Boss {
     const b = this.body;
     switch (this.phase) {
       case 'punchTelegraph':
-      case 'punchActive':
-        list.add('zone', b.pos.x + this.facing * (b.halfW + PUNCH_BOX.reach), b.pos.y + b.height * PUNCH_BOX.lift,
-          PUNCH_BOX.w, PUNCH_BOX.h, this.facing, this.phase === 'punchActive' ? 1 : this.phaseProgress());
+      case 'punchActive': {
+        // Where the punch lands: his body carried through the rest of the wind-up and the punch by the fight's
+        // own physics, so a punch wound up on the way down is marked where he will be, not where he is.
+        const active = this.phase === 'punchActive';
+        markWindUp(list, stage.colliders, b.pos.x, b.pos.y, b.vel.x, b.vel.y, airState(this.state), PUNCH_KEEP, b.gravityScale, b.halfW, b.height,
+          active ? 0 : stepsLeft(this.phaseTimer), stepsLeft(active ? this.phaseTimer : PUNCH_ACTIVE), this.facing,
+          PUNCH_BOX.reach, PUNCH_BOX.lift, PUNCH_BOX.w, PUNCH_BOX.h, active ? 1 : this.phaseProgress());
         break;
+      }
       case 'volleyTelegraph':
         list.add('charge', b.pos.x, b.pos.y + b.height * 0.72, b.height * 1.2, b.height * 1.2, 0, this.phaseProgress());
         break;
@@ -474,13 +486,17 @@ export class LavaGolem extends Boss {
         break;
       case 'rampageTelegraph':
       case 'rampageActive': {
+        // The lane he will charge, followed through the fight's own physics: off a platform it falls with him.
         const dir = this.rampageDir;
-        const edge = dir === 1 ? stage.blast.right - RAMPAGE_EDGE : stage.blast.left + RAMPAGE_EDGE;
+        this.rampageEdge = dir === 1 ? stage.blast.right - RAMPAGE_EDGE : stage.blast.left + RAMPAGE_EDGE;
         const run = this.phase === 'rampageActive' ? this.phaseTimer : RAMPAGE_ACTIVE;
-        const stop = dir === 1 ? Math.min(edge, b.pos.x + RAMPAGE_SPEED * run) : Math.max(edge, b.pos.x - RAMPAGE_SPEED * run);
-        const front = stop + dir * (b.halfW + RAMPAGE_BOX.reach + RAMPAGE_BOX.w / 2);
-        const back = b.pos.x - dir * b.halfW;
-        list.add('zone', (front + back) / 2, b.pos.y + b.height * RAMPAGE_BOX.lift, Math.abs(front - back), RAMPAGE_BOX.h, dir,
+        // The charge starts where the rest of the wind-up leaves him (he may still be coming down).
+        const from = this.phase === 'rampageActive'
+          ? windUp(b.pos.x, b.pos.y, b.vel.x, b.vel.y, airState(this.state), 1, b.gravityScale, b.halfW, b.height, 0, stage.colliders)
+          : windUp(b.pos.x, b.pos.y, b.vel.x, b.vel.y, airState(this.state), RAMPAGE_KEEP, b.gravityScale, b.halfW, b.height, stepsLeft(this.phaseTimer), stage.colliders);
+        chargePath(from.x, from.y, from.vy, dir * RAMPAGE_SPEED, b.gravityScale, b.halfW, b.height,
+          Math.round(run * 60) + 1, stage.colliders, this.rampageStops, this.rampagePath);
+        markCharge(list, this.rampagePath, dir, b.halfW + RAMPAGE_BOX.reach, b.height * RAMPAGE_BOX.lift, RAMPAGE_BOX.w, RAMPAGE_BOX.h,
           this.phase === 'rampageActive' ? 1 : this.phaseProgress());
         break;
       }
@@ -505,8 +521,11 @@ export class LavaGolem extends Boss {
     }
     const reach = SHOCKWAVE.speed * SHOCKWAVE.lifetime;
     const waveY = b.pos.y + ERUPT_WAVE_LIFT;
-    for (const dir of [-1, 1]) {
-      list.add('zone', x + dir * (0.6 + reach / 2), waveY, reach, SHOCKWAVE.radius * 2, dir, progress);
+    // Fired low over a solid floor a wave bursts on its first step and runs nowhere: not marked, and no danger.
+    const runs = [-1, 1].map((dir) => !shotStopsAtOnce(x + dir * 0.6, waveY, dir * SHOCKWAVE.speed, 0, SHOCKWAVE.radius, stage));
+    for (const [i, dir] of [-1, 1].entries()) {
+      // From where it starts to where it ends, and its own size past both ends.
+      if (runs[i]) list.add('zone', x + dir * (0.6 + reach / 2), waveY, reach + SHOCKWAVE.radius * 2, SHOCKWAVE.radius * 2, dir, progress);
     }
     // Green where a fighter can stand and nothing lands: every bit of ground the bursts and the floor waves miss.
     for (const ground of footings(stage, SAFE_GAP, this.eruptionGround)) {
@@ -517,7 +536,8 @@ export class LavaGolem extends Boss {
         if (half > 0) danger.push([bx - half, bx + half]);
       }
       const wave = boxReach(waveY, SHOCKWAVE.radius, ground.y);
-      if (wave > 0) danger.push([x - 0.6 - reach - wave, x + 0.6 + reach + wave]);
+      if (wave > 0 && runs[0]) danger.push([x - 0.6 - reach - wave, x - 0.6 + wave]);
+      if (wave > 0 && runs[1]) danger.push([x + 0.6 - wave, x + 0.6 + reach + wave]);
       for (const [a, c] of safeGaps(danger, ground.minX + 0.3, ground.maxX - 0.3, SAFE_GAP)) {
         list.add('safe', (a + c) / 2, ground.y, Math.min(SAFE_WIDE, c - a), SAFE_TALL, 0, progress);
       }

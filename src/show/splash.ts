@@ -10,6 +10,7 @@
  * pictures, when the fight is set up. Each frame it is placed from the fight
  * frame alone, writing to the page only when something visibly changes.
  */
+import { BOSSES } from '../data/enemies';
 import { MODES, type FightMode } from '../data/modes';
 import type { LevelDef } from '../data/types';
 import type { MatchModeId } from '../match/MatchConfig';
@@ -126,7 +127,9 @@ export function splashSpec(input: SplashInput, pictures: SplashPictures): Splash
   const local = input.fighters.find((f) => f.slot === input.localSlot) ?? input.fighters[0];
   if (local) spec.left = pictures.fighter(local.characterId, local.skin);
   if (level?.bossId) spec.right = pictures.boss(level.bossId);
-  const where = level?.name ? level.name.toUpperCase() : stage;
+  // Outside the campaign a boss fight names the boss itself, as its name card will: one boss, one name.
+  const boss = fightMode && level?.bossId ? BOSSES.find((b) => b.id === level.bossId) : undefined;
+  const where = boss ? boss.name.toUpperCase() : level?.name ? level.name.toUpperCase() : stage;
   if (fightMode) {
     const modeName = MODES[fightMode].name.toUpperCase();
     spec.title = input.title ? input.title.toUpperCase() : modeName;

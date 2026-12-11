@@ -5,7 +5,7 @@ import { CAM_FOV } from '../config';
 import { STAGES } from '../data/stages';
 import type { SaveSettings } from '../data/types';
 import { thumbZones, touchLayout } from '../input/touchLayout';
-import { CAM_FAR, CAM_NEAR, CameraRig, viewHeight, type CameraSubject } from './CameraRig';
+import { BELOW_FLOOR_MAX, CAM_FAR, CAM_NEAR, CameraRig, floorLine, viewHeight, type CameraSubject } from './CameraRig';
 import { DEFAULT_FX_SETTINGS, type FxSettings } from './fx/viewSettings';
 
 const rooftop = STAGES.find((stage) => stage.id === 'rooftop')!;
@@ -327,4 +327,85 @@ test('shake asked for on the steady camera does not carry over when the player s
   live.camera = 'dynamic';
   run(r, players, 1);
   assert.deepEqual([cam.rotation.x, cam.rotation.y, cam.rotation.z], [0, 0, 0]);
+});
+
+/** The most of the view's height the fight camera may show under the stage's floor line (the lead's bound for this round). */
+const MOST_UNDER_FLOOR = 0.3;
+
+test('a fighter falling to a knock-out under the stage never pulls the view more than a little under the floor line, on every stage', () => {
+  assert.ok(BELOW_FLOOR_MAX <= MOST_UNDER_FLOOR, `the camera's own bound (${BELOW_FLOOR_MAX}) is inside the set amount`);
+  let checked = 0;
+  for (const stage of STAGES) {
+    const floor = floorLine(stage)!;
+    for (const [aspect, touch] of [[16 / 9, false], [844 / 390, true], [667 / 375, true]] as const) {
+      // The one left standing across the stage, and at the edge they were knocked from (the camera close in).
+      for (const near of [false, true]) {
+        const cam = camera(aspect);
+        const live: FxSettings = { ...DEFAULT_FX_SETTINGS, shake: false };
+        const r = new CameraRig(cam, { settings: () => live, touch, seed: 7 });
+        r.setStage(stage);
+        const main = stage.platforms.reduce((a, b) => (b.w > a.w ? b : a));
+        const stander = fighter(near ? main.x + main.w / 2 - 0.8 : main.x - main.w * 0.25, main.y);
+        const at = `${stage.id} at ${aspect.toFixed(2)}${near ? ', the other at the edge' : ''}`;
+        const faller = fighter(main.x + main.w / 2 + 1, main.y);
+        run(r, [stander, faller], 60);
+        const standerTall = screen(cam, stander.body.pos.x, stander.body.pos.y + 1.8).y - screen(cam, stander.body.pos.x, stander.body.pos.y).y;
+        // The faller drops at the fall speed from the floor to the blast line, a ring-out punch-in toward where it goes out.
+        for (let y = main.y; y > stage.blast.bottom; y -= 22 / 60) {
+          faller.body.pos.y = y;
+          if (y - 22 / 60 <= stage.blast.bottom) r.punchIn(faller.body.pos.x, stage.blast.bottom, 0.2);
+          run(r, [stander, faller], 1);
+          const h = viewHeight(cam.position.z, CAM_FOV);
+          const bottom = cam.position.y - h / 2;
+          assert.ok(bottom >= floor - MOST_UNDER_FLOOR * h - 1e-6,
+            `${at}: the view shows ${((floor - bottom) / h * 100).toFixed(1)}% of its height under the floor line, with the faller at ${y.toFixed(1)}`);
+          checked += 1;
+        }
+        for (let i = 0; i < 30; i += 1) run(r, [stander, faller], 1);
+        const tall = screen(cam, stander.body.pos.x, stander.body.pos.y + 1.8).y - screen(cam, stander.body.pos.x, stander.body.pos.y).y;
+        assert.ok(tall >= standerTall * 0.8, `${at}: the fighter left standing keeps its size (${(standerTall * 100).toFixed(1)}% then ${(tall * 100).toFixed(1)}%)`);
+      }
+    }
+  }
+  assert.ok(checked > 1000, `${checked} frames checked`);
+});
+
+test('a knock-out burst is drawn inside the screen, clear of the fighter cards, the bars and a phone\'s thumbs, and a point already clear stays put', () => {
+  const sizes = [
+    { w: 1920, h: 1080, touch: false, safe: { left: 0, top: 0, right: 0, bottom: 0 } },
+    { w: 844, h: 390, touch: true, safe: { left: 47, top: 0, right: 47, bottom: 21 } },
+    { w: 667, h: 375, touch: true, safe: { left: 0, top: 0, right: 0, bottom: 0 } },
+  ];
+  let moved = 0;
+  for (const size of sizes) {
+    const zones = size.touch ? thumbZones(touchLayout({ width: size.w, height: size.h, safe: size.safe, scale: 1, statusBottom: 0 }), size.w, size.h) : null;
+    const cam = camera(size.w / size.h);
+    const r = new CameraRig(cam, { settings: () => DEFAULT_FX_SETTINGS, touch: size.touch, seed: 7, ...(zones ? { thumbs: () => zones, localIndex: 0 } : {}) });
+    r.setStage(rooftop);
+    run(r, [fighter(-2), fighter(2)], 120);
+    const v = r.viewRect();
+    const w = v.right - v.left;
+    const h = v.top - v.bottom;
+    const out = { x: 0, y: 0 };
+    for (let i = -4; i <= 24; i += 1) {
+      for (let j = -4; j <= 24; j += 1) {
+        const x = v.left + (i / 20) * w;
+        const y = v.bottom + (j / 20) * h;
+        r.safePoint(x, y, out);
+        const sx = (out.x - v.left) / w;
+        const sy = (out.y - v.bottom) / h;
+        const where = `${size.w}x${size.h}: (${(i / 20).toFixed(2)}, ${(j / 20).toFixed(2)}) drawn at (${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+        assert.ok(sx >= 0.04 - 1e-9 && sx <= 0.96 + 1e-9, `${where} is inside the sides`);
+        assert.ok(sy >= (size.touch ? 0.24 : 0.19) - 1e-9 && sy <= 0.84 + 1e-9, `${where} is clear of the cards and the bars`);
+        if (zones) {
+          assert.ok(!(sx > zones.right.left && sy < zones.right.top), `${where} is clear of the buttons`);
+          assert.ok(!(sx < zones.left.right && sy < zones.left.top), `${where} is clear of the stick`);
+        }
+        const clear = i / 20 >= 0.1 && i / 20 <= 0.6 && j / 20 >= 0.7 && j / 20 <= 0.8;
+        if (clear) assert.ok(Math.abs(out.x - x) < 1e-9 && Math.abs(out.y - y) < 1e-9, `${where} was already clear and stays put`);
+        if (Math.abs(out.x - x) > 1e-9 || Math.abs(out.y - y) > 1e-9) moved += 1;
+      }
+    }
+  }
+  assert.ok(moved > 500, `${moved} points moved`);
 });

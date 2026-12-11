@@ -64,6 +64,14 @@ export function winnerLine(
   return out;
 }
 
+/** The plate over a beaten boss, in its own colour, when its fall lands. */
+export function bossBeatenLine(out: WinnerLine, name: string, color: string): WinnerLine {
+  out.text = `${name} BEATEN!`;
+  out.sub = '';
+  out.color = color;
+  return out;
+}
+
 /** What a lost fight says. */
 export type LossKind = 'campaign' | 'wild' | 'endless' | 'time';
 

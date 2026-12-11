@@ -117,7 +117,7 @@ test('effects come from a fixed pool: a flood of hits reuses it and everything i
   assert.equal(fx.front.capacity + fx.back.capacity, capacity);
   assert.ok(fx.front.liveCount(0.02) <= fx.front.capacity);
   for (let t = 0; t < 2; t += DT) fx.update(DT);
-  assert.equal(fx.front.liveCount(2.1) + fx.back.liveCount(2.1), 0, 'an effect lingers after two seconds');
+  assert.equal(fx.front.liveCount(2.1) + fx.back.liveCount(2.1) + fx.edgeBack.liveCount(2.1) + fx.edgeFront.liveCount(2.1), 0, 'an effect lingers after two seconds');
   assert.equal(fx.numbers.liveDigits(2.1), 0);
   fx.dispose();
 });
@@ -126,7 +126,7 @@ test('a KO burst grows from a mob to a match fighter to a last stock', () => {
   const live = (size: 0 | 1 | 2): [number, number] => {
     const { fx } = setup();
     fx.koBurst({ x: 30, y: 2 }, { x: 1, y: 0 }, 0xff5a3e, size);
-    const n: [number, number] = [fx.back.liveCount(0.01), fx.front.liveCount(0.01)];
+    const n: [number, number] = [fx.edgeBack.liveCount(0.01), fx.edgeFront.liveCount(0.01)];
     fx.dispose();
     return n;
   };
@@ -140,7 +140,7 @@ test('a KO burst grows from a mob to a match fighter to a last stock', () => {
 test('the fight adds its effect meshes to the scene at once and takes them all away when it ends', () => {
   const { scene, fx } = setup();
   const meshes = scene.children.length;
-  assert.equal(meshes, 4, 'back layer, front layer, shot trails and numbers');
+  assert.equal(meshes, 6, "back layer, front layer, shot trails, the knock-out burst's two layers and numbers");
   for (const child of scene.children) assert.equal(child.visible, true, 'a mesh hidden by visible=false is never compiled ahead');
   fx.dispose();
   assert.equal(scene.children.length, 0);
@@ -181,8 +181,8 @@ test('a ring-out has body: smoke thrown back toward the stage, a scorch that sta
   const burst = (kb: number | null) => {
     const { bus, fx } = setup();
     const made: { shape: number; x: number; vx: number; w1: number; life: number; color: number }[] = [];
-    const spawn = fx.back.spawn.bind(fx.back);
-    fx.back.spawn = (spec, now) => {
+    const spawn = fx.edgeBack.spawn.bind(fx.edgeBack);
+    fx.edgeBack.spawn = (spec, now) => {
       made.push({ shape: spec.shape, x: spec.x, vx: spec.vx, w1: Math.abs(spec.w1), life: spec.life, color: spec.color });
       spawn(spec, now);
     };
@@ -214,9 +214,9 @@ test('a ring-out has body: smoke thrown back toward the stage, a scorch that sta
   assert.ok(hard.scorch.x < hard.ring.x - 0.5, `scorch at ${hard.scorch.x}, the edge at ${hard.ring.x}`);
   // After the rest has gone the scorch is still there, then it goes too.
   for (let t = 0; t < longest + 0.05; t += DT) hard.fx.update(DT);
-  assert.ok(hard.fx.back.liveCount(fxTime()) >= 1, 'the scorch stays after the rest');
+  assert.ok(hard.fx.edgeBack.liveCount(fxTime()) >= 1, 'the scorch stays after the rest');
   for (let t = 0; t < hard.scorch.life; t += DT) hard.fx.update(DT);
-  assert.equal(hard.fx.back.liveCount(fxTime()), 0, 'then it has gone');
+  assert.equal(hard.fx.edgeBack.liveCount(fxTime()), 0, 'then it has gone');
   for (const b of [soft, hard, fell]) b.fx.dispose();
 });
 
@@ -244,4 +244,59 @@ test('a hit is a bold colour as the eye sees it, even from a pale team colour, s
     }
   }
   fx.dispose();
+});
+
+test('a knock-out burst stays where it was drawn on screen while the camera travels away, then lets go', () => {
+  const { bus, camera, fx } = setup();
+  const player = { alive: true, body: { pos: { x: 0, y: 0 }, height: 1.8, halfW: 0.42 } };
+  const made: { x: number; y: number }[] = [];
+  const spawn = fx.edgeBack.spawn.bind(fx.edgeBack);
+  fx.edgeBack.spawn = (spec, now) => {
+    made.push({ x: spec.x, y: spec.y });
+    spawn(spec, now);
+  };
+  bus.emit('ko', ko({ slot: 1, dir: { x: 1, y: 0 } }));
+  fx.update(DT);
+  const ring = made[1]!;
+  const at = (v: { left: number; right: number; bottom: number; top: number }, x: number, y: number) =>
+    [(x - v.left) / (v.right - v.left), (y - v.bottom) / (v.top - v.bottom)];
+  const shift = fx['edgeMaterial'].uniforms.uShift!.value as THREE.Vector2;
+  const start = at(camera.viewRect(), ring.x + shift.x, ring.y + shift.y);
+  assert.ok(start[0]! > 0 && start[0]! < 1 && start[1]! > 0 && start[1]! < 1, `drawn inside the screen at ${start}`);
+  // The camera goes off to a fighter far to the left for a second.
+  player.body.pos.x = -12;
+  let moved = 0;
+  for (let i = 0; i < 60; i += 1) {
+    camera.follow([player], null, []);
+    camera.update(DT);
+    fx.update(DT);
+    const now = at(camera.viewRect(), ring.x + shift.x, ring.y + shift.y);
+    moved = Math.max(moved, Math.abs(shift.x));
+    assert.ok(Math.abs(now[0]! - start[0]!) < 1e-9 && Math.abs(now[1]! - start[1]!) < 1e-9, `frame ${i}: the burst moved on screen from ${start} to ${now}`);
+  }
+  assert.ok(moved > 2, `the camera did travel (the burst was carried ${moved.toFixed(2)})`);
+  for (let t = 0; t < 2.2; t += DT) fx.update(DT);
+  assert.equal(shift.x, 0, 'once the burst has gone its layers are back in place');
+  fx.dispose();
+});
+
+test('a knock-out hit\'s punch-in lasts as long as the fight\'s own freeze: four frames, a short punch; nothing holds the picture past it', () => {
+  const lasts = (stopFrames: number): number => {
+    const { bus, fx, camera } = setup();
+    bus.emit('hit', hit({ lethal: true, launched: true, tier: 3, kb: 30, stopFrames }));
+    let frames = 0;
+    for (let i = 0; i < 120; i += 1) {
+      fx.update(DT);
+      camera.update(DT);
+      if (camera.punch > 0.001) frames = i + 1;
+    }
+    fx.dispose();
+    return frames;
+  };
+  const short = lasts(4);
+  const long = lasts(16);
+  assert.ok(short > 0, 'a knock-out hit punches in');
+  // In, held for the freeze, out: a 4-frame freeze is over in well under half a second.
+  assert.ok(short <= Math.ceil((4 / 60 + 0.35) * 60) + 2, `a 4-frame freeze punched in for ${short} frames`);
+  assert.equal(long - short, 12, `the punch follows the freeze, frame for frame (16 frames: ${long}, 4 frames: ${short})`);
 });

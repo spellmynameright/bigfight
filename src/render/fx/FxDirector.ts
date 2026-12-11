@@ -37,6 +37,10 @@ export const HAPTIC_GAP = 0.12;
 const HAPTIC_MAX_MS = 80;
 
 const BACK_CAPACITY = 128;
+/** Room in each of the knock-out burst's own layers: two last-stock bursts at once. */
+const EDGE_CAPACITY = 96;
+/** How long a knock-out burst is held at its place on screen: longer than its scorch lasts. */
+const PIN_SECONDS = 2;
 const FRONT_CAPACITY = 320;
 /**
  * Shot trails have their own ring, so a hail of shots never pushes hit effects out early. They lie
@@ -103,6 +107,16 @@ export class FxDirector {
   private readonly expectedShakes: number[] = [];
   private lastBuzz = Number.NEGATIVE_INFINITY;
   private readonly origin = { x: 0, y: 0 };
+  /**
+   * The knock-out burst's own layers (behind and in front of the fighters), on their own material: the
+   * whole burst is moved each frame so it stays where it was drawn on screen while the camera travels,
+   * so a burst put inside the screen's clear part stays there. View only.
+   */
+  private readonly edgeMaterial: THREE.ShaderMaterial;
+  readonly edgeBack: FxField;
+  readonly edgeFront: FxField;
+  /** Where the last burst was drawn: its place on the fight plane, its place on screen, and until when. */
+  private readonly pin = { x: 0, y: 0, sx: 0, sy: 0, until: Number.NEGATIVE_INFINITY };
   /** Each fighter's last launch: its speed and when (fx time). */
   private readonly launches = new Map<number, { kb: number; at: number }>();
 
@@ -122,7 +136,10 @@ export class FxDirector {
     this.back = new FxField(this.material, BACK_CAPACITY, BACK_Z, -1);
     this.front = new FxField(this.material, FRONT_CAPACITY, FRONT_Z, 30);
     this.trail = new FxField(this.material, TRAIL_CAPACITY, TRAIL_Z, 29);
-    scene.add(this.back.mesh, this.front.mesh, this.trail.mesh);
+    this.edgeMaterial = makeFxMaterial();
+    this.edgeBack = new FxField(this.edgeMaterial, EDGE_CAPACITY, BACK_Z, -1);
+    this.edgeFront = new FxField(this.edgeMaterial, EDGE_CAPACITY, FRONT_Z, 30);
+    scene.add(this.back.mesh, this.front.mesh, this.trail.mesh, this.edgeBack.mesh, this.edgeFront.mesh);
     this.numbers = new DamageNumbers(scene);
 
     const bus = options.bus ?? globalEvents;
@@ -147,9 +164,16 @@ export class FxDirector {
     u.uFlash!.value = this.settings().flashes ? 1 : SOFT_TINT;
     fighterFx.viewScale = clamp(this.camera.distance / 12, 1, 2.2);
     fighterFx.update(dt);
+    const e = this.edgeMaterial.uniforms;
+    e.uTime!.value = now;
+    e.uFlash!.value = u.uFlash!.value;
+    e.uScale!.value = u.uScale!.value;
+    this.pinBurst(now);
     this.back.flush();
     this.front.flush();
     this.trail.flush();
+    this.edgeBack.flush();
+    this.edgeFront.flush();
     this.numbers.update(now);
   }
 
@@ -160,7 +184,10 @@ export class FxDirector {
     this.back.dispose();
     this.front.dispose();
     this.trail.dispose();
+    this.edgeBack.dispose();
+    this.edgeFront.dispose();
     this.material.dispose();
+    this.edgeMaterial.dispose();
     this.numbers.dispose();
     driveFxClock(null);
   }
@@ -183,6 +210,7 @@ export class FxDirector {
   koBurst(pos: Vec2, dir: Vec2, color: number, size: 0 | 1 | 2, strength = 1): void {
     const now = fxTime();
     const o = this.edgePoint(pos, dir);
+    this.pinAt(o.x, o.y, now);
     const back = Math.atan2(-dir.y, -dir.x);
     color = vivid(color);
     const reach = this.reach();
@@ -207,7 +235,7 @@ export class FxDirector {
       s.color2 = WHITE;
       s.white = white;
       s.seed = this.rand();
-      this.back.spawn(s, now);
+      this.edgeBack.spawn(s, now);
     }
 
     reset(s, Shape.Ring, o.x, o.y);
@@ -219,7 +247,7 @@ export class FxDirector {
     s.white = white;
     s.param = 0.16;
     s.seed = this.rand();
-    this.back.spawn(s, now);
+    this.edgeBack.spawn(s, now);
 
     reset(s, Shape.Jagged, o.x, o.y);
     s.rot = this.rand() * Math.PI * 2;
@@ -231,7 +259,7 @@ export class FxDirector {
     s.white = white;
     s.param = 11;
     s.seed = this.rand();
-    this.back.spawn(s, now);
+    this.edgeBack.spawn(s, now);
 
     // Smoke: inked puffs thrown back toward the stage, slowing and rising as they spread.
     const puffs = Math.round((size === 2 ? 9 : size === 1 ? 7 : 4) * k);
@@ -253,7 +281,7 @@ export class FxDirector {
       s.color2 = DUST_SHADE;
       s.white = 0;
       s.seed = this.rand();
-      this.back.spawn(s, now);
+      this.edgeBack.spawn(s, now);
     }
 
     // The scorch: a dark jagged mark where it went out, held a moment after the rest has gone. The edge
@@ -271,7 +299,7 @@ export class FxDirector {
     s.white = 0;
     s.param = 9;
     s.seed = this.rand();
-    this.back.spawn(s, now);
+    this.edgeBack.spawn(s, now);
 
     const chunks = size === 2 ? 22 : size === 1 ? 14 : 8;
     for (let i = 0; i < chunks; i += 1) {
@@ -290,7 +318,7 @@ export class FxDirector {
       s.color2 = DARK_ACCENT;
       s.white = 0;
       s.seed = this.rand();
-      this.front.spawn(s, now);
+      this.edgeFront.spawn(s, now);
     }
   }
 
@@ -648,7 +676,39 @@ export class FxDirector {
     return clamp(this.camera.distance / 13, 1, 1.85);
   }
 
-  /** The point on the visible screen edge nearest to where `pos` left it, stepping back along -dir. */
+  /** Holds a burst drawn at (x, y) at its place on screen from now on (its longest part lasts under 2 s). */
+  private pinAt(x: number, y: number, now: number): void {
+    const v = this.camera.viewRect();
+    const w = v.right - v.left;
+    const h = v.top - v.bottom;
+    const pin = this.pin;
+    pin.x = x;
+    pin.y = y;
+    pin.sx = w > 0 ? (x - v.left) / w : 0.5;
+    pin.sy = h > 0 ? (y - v.bottom) / h : 0.5;
+    pin.until = now + PIN_SECONDS;
+    this.edgeMaterial.uniforms.uShift!.value.set(0, 0);
+  }
+
+  /** Moves the burst's layers so it is where it was on screen, whatever the camera has done since. */
+  private pinBurst(now: number): void {
+    const shift = this.edgeMaterial.uniforms.uShift!.value as THREE.Vector2;
+    const pin = this.pin;
+    if (now > pin.until) {
+      shift.set(0, 0);
+      return;
+    }
+    const v = this.camera.viewRect();
+    const w = v.right - v.left;
+    const h = v.top - v.bottom;
+    if (!(w > 0 && h > 0)) return;
+    shift.set(v.left + pin.sx * w - pin.x, v.bottom + pin.sy * h - pin.y);
+  }
+
+  /**
+   * The point on the visible screen edge nearest to where `pos` left it, stepping back along -dir,
+   * then moved into the clear part of the screen (CameraRig.safePoint): the burst always shows whole.
+   */
   private edgePoint(pos: Vec2, dir: Vec2): { x: number; y: number } {
     const v = this.camera.viewRect();
     const inset = 0.35;
@@ -668,9 +728,8 @@ export class FxDirector {
       x -= dir.x * k;
       y -= dir.y * k;
     }
-    this.origin.x = clamp(x, l, r);
-    this.origin.y = clamp(y, b, t);
-    return this.origin;
+    // Then inside the screen's clear part: never under the fighter cards, the bars or a phone's thumbs.
+    return this.camera.safePoint(clamp(x, l, r), clamp(y, b, t), this.origin);
   }
 
   private buzz(ms: number): void {
