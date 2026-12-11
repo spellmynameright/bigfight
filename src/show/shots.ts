@@ -23,7 +23,25 @@ export interface CamPos {
 /** Margin every living fighter keeps from the edge during a show shot (share of the view). */
 const SHOT_MARGIN = 0.05;
 
-/** True when every living subject fits inside the view from (x, y) at distance z. */
+/**
+ * The lowest a standing fighter's feet may sit in a show shot, as the fight camera keeps them: `low` of
+ * the view's height up from its bottom (clear of the fighter cards, or on a phone the thumbs), for every
+ * subject at or over `floor`, the top of the stage's lowest platform.
+ */
+export interface FeetLine {
+  readonly floor: number;
+  readonly low: number;
+}
+
+/** A subject this little under the floor line still stands on it. */
+const ON_FLOOR = 0.05;
+
+/** True when a body with its feet at `feetY` counts as standing for `line`. */
+export function standsOver(line: FeetLine, feetY: number): boolean {
+  return feetY >= line.floor - ON_FLOOR;
+}
+
+/** True when every living subject fits inside the view from (x, y) at distance z (and, given `feet`, stands no lower than its line). */
 export function subjectsFit(
   subjects: readonly (ShotSubject | null)[],
   x: number,
@@ -31,6 +49,7 @@ export function subjectsFit(
   z: number,
   fovDeg: number,
   aspect: number,
+  feet: FeetLine | null = null,
 ): boolean {
   const h = Math.tan(degToRad(fovDeg) / 2) * z;
   const w = h * aspect;
@@ -42,14 +61,20 @@ export function subjectsFit(
     const b = s.body;
     if (b.pos.x - b.halfW < x - w + mx || b.pos.x + b.halfW > x + w - mx) return false;
     if (b.pos.y < y - h + my || b.pos.y + b.height > y + h - my) return false;
+    if (feet && standsOver(feet, b.pos.y) && b.pos.y < y - h + 2 * h * feet.low) return false;
   }
   return true;
 }
 
 /**
  * A look toward a point: lean the view centre `lean` of the way to it and come
- * `zoom` times closer, backed off until every living subject still fits. Writes
- * the result into `out` and returns how much of the look survived (0 to 1).
+ * `zoom` times closer, backed off until every living subject still fits (the
+lean kept without coming closer where only that fits). Given
+ * `feet`, a look that would sink a standing subject's feet under the line is
+ * held lower, so they stay over it. Writes the
+ * result into `out` and returns how much of the look survived (0 to 1). The
+ * share comes in eighths, so it can jump from one frame to the next: the show
+ * eases the view it draws (`stepToward`).
  */
 export function lookToward(
   out: CamPos,
@@ -61,16 +86,30 @@ export function lookToward(
   subjects: readonly (ShotSubject | null)[],
   fovDeg: number,
   aspect: number,
+  feet: FeetLine | null = null,
 ): number {
+  // The lowest standing feet: a look that would sink them under their line is held at its height instead.
+  let low = Number.POSITIVE_INFINITY;
+  if (feet) {
+    for (let i = 0; i < subjects.length; i += 1) {
+      const s = subjects[i];
+      if (s && s.alive && standsOver(feet, s.body.pos.y)) low = Math.min(low, s.body.pos.y);
+    }
+  }
+  const k = Math.tan(degToRad(fovDeg) / 2) * 2;
   for (let f = 1; f > 0.001; f -= 0.125) {
-    const z = base.z / (1 + (zoom - 1) * f);
-    const x = base.x + (px - base.x) * lean * f;
-    const y = base.y + (py - base.y) * lean * f;
-    if (subjectsFit(subjects, x, y, z, fovDeg, aspect)) {
-      out.x = x;
-      out.y = y;
-      out.z = z;
-      return f;
+    // Closer if there is room, else the lean alone.
+    for (let near = f; near >= 0; near -= f) {
+      const z = base.z / (1 + (zoom - 1) * near);
+      const x = base.x + (px - base.x) * lean * f;
+      let y = base.y + (py - base.y) * lean * f;
+      if (feet && Number.isFinite(low)) y = Math.min(y, Math.max(low + z * k * (0.5 - feet.low), Math.min(y, base.y)));
+      if (subjectsFit(subjects, x, y, z, fovDeg, aspect, feet)) {
+        out.x = x;
+        out.y = y;
+        out.z = z;
+        return f;
+      }
     }
   }
   out.x = base.x;
@@ -146,6 +185,29 @@ export function closeShot(
   out.y = feet - (1 - band.bottom) * view + view / 2;
   out.z = depth + dist;
   return true;
+}
+
+/**
+ * The most a show shot moves the drawn view in a sixtieth of a second, outside the shake: this share of
+ * the view's height across or up, and of its distance in or out. The fight camera's own limit
+ * (`MAX_VIEW_STEP` in `render/CameraRig.ts`), so the two moving together never move further.
+ */
+export const SHOT_MAX_STEP = 0.025;
+
+/** A fight camera move past this many times its own limit is a cut (a snap to a new framing), not a move. */
+const CUT = 1.5;
+
+/**
+ * One axis of a show shot's offset from the fight camera, stepped toward `want` from `prev` so the drawn
+ * view (the camera's move this frame, `camStep`, plus the offset's) moves no more than `most`. `camMost`
+ * is the fight camera's own limit, measured on its own view: a move well past it is the camera's cut, and
+ * the offset then keeps to `most` itself.
+ */
+export function stepToward(want: number, prev: number, camStep: number, most: number, camMost: number): number {
+  const cut = Math.abs(camStep) > camMost * CUT;
+  const lo = cut ? prev - most : prev - most - camStep;
+  const hi = cut ? prev + most : prev + most - camStep;
+  return want < lo ? lo : want > hi ? hi : want;
 }
 
 /** Move `pos` the share `w` of the way to `target`. */

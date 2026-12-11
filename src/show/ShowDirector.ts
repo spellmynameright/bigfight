@@ -18,12 +18,13 @@
  * set of points in the scene.
  */
 import * as THREE from 'three';
+import { ATTACK_TOKENS } from '../config';
 import { events as globalEvents, type EventBus, type GameEvents, type ShowCueId } from '../core/events';
 import type { LevelDef, PlatformDef, PowerupId } from '../data/types';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { endlessStockBonus, waveTier } from '../match/waves';
 import type { MatchModeId } from '../match/MatchConfig';
-import { steadyTarget, type CameraStage, type ViewRect } from '../render/CameraRig';
+import { FEET_LOW_DESK, FEET_LOW_TOUCH, floorLine, steadyTarget, viewHeight, type CameraStage, type ViewRect } from '../render/CameraRig';
 import { waveBanner } from '../ui/hud/readouts';
 import { FlashGate } from '../render/fx/flashGate';
 import { motionReduced, type FxSettings } from '../render/fx/viewSettings';
@@ -49,12 +50,14 @@ import { Confetti, CONFETTI_SECONDS, type ConfettiState } from './confetti';
 import { Splash, splashSpec, type SplashBox } from './splash';
 import { BURST_Z, ShowBurst, type BurstState } from './ShowBurst';
 import { WinnerBurst, WINNER_BURST_REACH, WINNER_BURST_TALL, WINNER_BURST_Z, type WinnerBurstState } from './winnerBurst';
-import { blendToward, CLOSE_FILL, closeShot, lookToward, type CamPos, type CloseBand, type ShotSubject } from './shots';
+import {
+  blendToward, CLOSE_FILL, closeShot, lookToward, SHOT_MAX_STEP, standsOver, stepToward, type CamPos, type CloseBand, type FeetLine, type ShotSubject,
+} from './shots';
 import { Sprite } from './sprite';
 import { SeeThrough } from './thumbs';
 import { findWearyMark } from '../render/WaveWearyMark';
 import { forEachDrawnMark, type WarningShape } from '../render/warningMarks';
-import { DangerRim } from '../render/dangerRim';
+import { DangerRim, RIM_BEHIND } from '../render/dangerRim';
 import {
   bossLookWeight,
   bossPlateLook,
@@ -139,6 +142,13 @@ export interface ShowBoss extends ShotSubject {
     setShadow?(groundLocalY: number | null, airborneT: number): void;
   };
   /** The boss's whole picture: a phone control over any of it goes see-through. */
+  readonly group?: THREE.Object3D;
+}
+
+/** An enemy as the show reads it for its wind-up: the fight's own mob (a practice target has no brain). */
+interface WindUpSubject extends ShotSubject {
+  readonly brainState?: string;
+  readonly facing?: number;
   readonly group?: THREE.Object3D;
 }
 
@@ -412,6 +422,8 @@ export class ShowDirector {
   private thumbFrame = 0;
   /** A boss winding up: the rim around it in the danger colour, from the marks it drew this frame. */
   private readonly dangerRim = new DangerRim();
+  /** Enemies winding up (at most `ATTACK_TOKENS` at once): the same rim round each, kept on its enemy until it strikes. */
+  private readonly enemyRims = Array.from({ length: ATTACK_TOKENS }, () => ({ rim: new DangerRim(RIM_BEHIND), owner: null as WindUpSubject | null }));
   private marks: readonly WarningShape[] = [];
   private markCount = 0;
   /** A lost fight's player, stood back on the stage for their bow when their fighter is already out (view only). */
@@ -423,6 +435,11 @@ export class ShowDirector {
   private lossSubject: ShotSubject | null = null;
   /** Per fighter: the highest its head, hands or weapon have reached in the end beat (world units). */
   private readonly reachTops: number[] = [];
+  /** Per fighter: the highest the tip of what it holds up has reached in the end beat, above its feet (world units). */
+  private readonly heldTops: number[] = [];
+  /** This frame, per fighter in `this.winners`: how high what it holds up reaches (world units). */
+  private readonly helds: number[] = [];
+  private readonly heldBox = new THREE.Box3();
   private readonly bossPlate: Word;
   private readonly pickup: Word;
   /** "YOU'RE OUT!" while the player is out and the fight goes on, and who it was made for. */
@@ -460,6 +477,15 @@ export class ShowDirector {
   private readonly v = new THREE.Vector3();
   private readonly pos: CamPos = { x: 0, y: 0, z: 0 };
   private readonly target: CamPos = { x: 0, y: 0, z: 0 };
+  /**
+   * The in-fight shots' offset from the fight camera last frame, and where that camera stood without
+   * its shake: the drawn view is eased from them (`easeMoves`). `eased` false: nothing to ease from.
+   */
+  private readonly offset: CamPos = { x: 0, y: 0, z: 0 };
+  private readonly fightCam: CamPos = { x: 0, y: 0, z: 0 };
+  private eased = false;
+  /** Standing fighters' feet stay over this line in a show shot, as the fight camera keeps them (null: the stage has no floor line). */
+  private readonly feetLine: FeetLine | null;
   /** Where the close shot stands the fighters (shares of the view's height), and the end line's centre above them (px). */
   private readonly band: CloseBand = { top: 0, bottom: 1 };
   private bandWordY = 0;
@@ -468,6 +494,8 @@ export class ShowDirector {
   /** The highest the framed fighters reach this frame (world), and where that is on the page (CSS pixels). */
   private shotTop = 0;
   private shotX = 0;
+  /** How high a weapon held up reaches: the words keep clear of it too, though the camera frames only the hands. */
+  private heldTop = Number.NEGATIVE_INFINITY;
   private reachPx = 0;
   /** The end line's size in the close shot, so it stands clear over a raised hand. */
   private wordShrink = 1;
@@ -503,6 +531,8 @@ export class ShowDirector {
     this.opts = opts;
     this.deps = deps;
     this.bus = opts.bus ?? globalEvents;
+    const floor = floorLine(opts.stage);
+    this.feetLine = floor === null ? null : { floor, low: opts.touch ? FEET_LOW_TOUCH : FEET_LOW_DESK };
     const parent = opts.parent === undefined ? document.getElementById('ui') : opts.parent;
     this.root = document.createElement('div');
     this.root.className = `sh${opts.touch ? ' sh--touch' : ''}`;
@@ -566,6 +596,7 @@ export class ShowDirector {
     this.unsubs.length = 0;
     this.seeThrough?.dispose();
     this.dangerRim.dispose();
+    for (const e of this.enemyRims) e.rim.dispose();
     this.burst.dispose();
     this.confetti.dispose();
     this.winnerBurst.dispose();
@@ -593,6 +624,7 @@ export class ShowDirector {
     const winAge = feed.won ? endAge : -1;
     const lossAge = feed.won ? -1 : endAge;
     if (endAge < 0 && this.reachTops.length > 0) this.reachTops.length = 0;
+    if (endAge < 0 && this.heldTops.length > 0) this.heldTops.length = 0;
     this.trackWaves(feed);
     this.trackPickup(feed);
     this.trackTired(frame);
@@ -605,7 +637,7 @@ export class ShowDirector {
     this.poses(feed, frame, winAge, lossAge, bossAge);
     this.face(feed, winAge, lossAge);
     // Camera next, so everything placed on the page matches this frame's view.
-    this.shoot(feed, frame, bossAge, winAge, lossAge, cameraMoves, reduced, settings.camera === 'steady');
+    this.shoot(feed, frame, bossAge, winAge, lossAge, cameraMoves, reduced, settings.camera === 'steady', _dt);
     this.projectFighters(feed);
 
     const anyUp = frame < SPLASH_GONE + 90 || plateAge >= 0 && plateAge < BOSS_PLATE_SECONDS || endAge >= 0
@@ -642,7 +674,33 @@ export class ShowDirector {
     const boss = feed.boss;
     this.dangerRim.update(boss?.alive ? boss.group ?? null : null, this.marks, this.markCount, !reduced, _dt);
     this.markCount = 0;
+    this.drawEnemyWindUps(feed, !reduced, _dt);
     this.cues(frame, bossAge, winAge, lossAge);
+  }
+
+  /**
+   * An enemy winding up keeps its own colours (the tint is a light wash) and wears the danger rim, swelling on
+   * its front, where the hit comes out, until it strikes. View only.
+   */
+  private drawEnemyWindUps(feed: ShowFeed, moving: boolean, dt: number): void {
+    const rims = this.enemyRims;
+    const mobs = feed.mobs as readonly WindUpSubject[];
+    const winding = (m: WindUpSubject | null): boolean => !!m && m.alive && m.brainState === 'windup' && !!m.group?.visible && !feed.ended;
+    for (const e of rims) if (e.owner && (!winding(e.owner) || !mobs.includes(e.owner))) e.owner = null;
+    for (const m of mobs) {
+      if (!winding(m) || rims.some((e) => e.owner === m)) continue;
+      const free = rims.find((e) => e.owner === null);
+      if (free) free.owner = m;
+    }
+    for (const e of rims) {
+      const m = e.owner;
+      if (!m) {
+        e.rim.updateAt(null, 0, 0, moving, dt);
+        continue;
+      }
+      const b = m.body;
+      e.rim.updateAt(m.group ?? null, b.pos.x + (m.facing ?? 1) * (b.halfW + 0.6), b.pos.y + b.height * 0.5, moving, dt);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -796,9 +854,11 @@ export class ShowDirector {
 
   private shoot(
     feed: ShowFeed, frame: number, bossAge: number, winAge: number, lossAge: number, moves: boolean, reduced: boolean, steady: boolean,
+    dt: number,
   ): void {
     const camera = this.opts.camera;
     this.closeUp = false;
+    if (!moves) this.eased = false;
     // The end beat's shot is kept with reduced motion too (as one cut, when the camera would have
     // arrived); only a camera told to stay still keeps the fight's own view.
     const endShot = !steady && (winAge >= 0 || lossAge >= 0);
@@ -831,10 +891,11 @@ export class ShowDirector {
         if (w > 0) {
           subjects.push(boss);
           const b = boss.body;
-          lookToward(this.target, pos, b.pos.x, b.pos.y + b.height * 0.5, 0.5, 1.15, subjects, fov, aspect);
+          lookToward(this.target, pos, b.pos.x, b.pos.y + b.height * 0.5, 0.5, 1.15, subjects, fov, aspect, this.feetLine);
           blendToward(pos, this.target, w);
         }
       }
+      this.easeMoves(pos, subjects, fov, dt);
     }
 
     if (endShot) {
@@ -855,9 +916,65 @@ export class ShowDirector {
     }
     camera.updateMatrixWorld();
     if (this.closeUp) {
-      const v = this.v.set(this.shotX, this.shotTop, this.shotDepth).project(camera);
+      const v = this.v.set(this.shotX, Math.max(this.shotTop, this.heldTop), this.shotDepth).project(camera);
       this.reachPx = (1 - v.y) * 0.5 * this.height;
     }
+  }
+
+  /**
+   * The in-fight shots (the opening's wide view, the look at an arriving boss) as drawn: `pos`, where
+   * they would put the camera, is eased so the view moves no more in a frame than the fight camera's own
+   * limit outside its shake (`SHOT_MAX_STEP`), and lowered where it would put a standing fighter's feet
+   * under the line the fight camera keeps them over. The first frame the show moves the camera is a cut.
+   */
+  private easeMoves(pos: CamPos, subjects: readonly (ShotSubject | null)[], fov: number, dt: number): void {
+    const camera = this.opts.camera;
+    const view = this.opts.cameraView?.() ?? null;
+    const cx = view && view.right > view.left ? (view.left + view.right) / 2 : camera.position.x;
+    const cy = view && view.top > view.bottom ? (view.bottom + view.top) / 2 : camera.position.y;
+    const cz = camera.position.z;
+    const off = this.offset;
+    const was = this.fightCam;
+    let ox = pos.x - camera.position.x;
+    let oy = pos.y - camera.position.y;
+    let oz = pos.z - camera.position.z;
+    if (this.eased) {
+      // The drawn view's limit is measured on the view as drawn; the fight camera's own, on its own view.
+      const k = Math.max(0, dt) * 60;
+      const across = viewHeight(was.z + off.z, fov) * SHOT_MAX_STEP * k;
+      const depth = (was.z + off.z) * SHOT_MAX_STEP * k;
+      const camAcross = viewHeight(was.z, fov) * SHOT_MAX_STEP * k;
+      const camDepth = was.z * SHOT_MAX_STEP * k;
+      ox = stepToward(ox, off.x, cx - was.x, across, camAcross);
+      oy = stepToward(oy, off.y, cy - was.y, across, camAcross);
+      oz = stepToward(oz, off.z, cz - was.z, depth, camDepth);
+    }
+    // Feet over their line, from the view as it is drawn (the fight camera's own place keeps them there).
+    const line = this.feetLine;
+    if (line) {
+      let low = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < subjects.length; i += 1) {
+        const s = subjects[i];
+        if (s && s.alive && standsOver(line, s.body.pos.y)) low = Math.min(low, s.body.pos.y);
+      }
+      if (Number.isFinite(low)) {
+        // At the drawn distance, and never worse than the fight camera's own place (a fighter it has let under).
+        const h = viewHeight(cz + oz, fov);
+        const own = viewHeight(cz, fov);
+        const most = low + h / 2 - line.low * h + Math.max(0, cy - (low + own / 2 - line.low * own));
+        if (cy + oy > most) oy = most - cy;
+      }
+    }
+    off.x = ox;
+    off.y = oy;
+    off.z = oz;
+    was.x = cx;
+    was.y = cy;
+    was.z = cz;
+    this.eased = true;
+    pos.x = camera.position.x + ox;
+    pos.y = camera.position.y + oy;
+    pos.z = camera.position.z + oz;
   }
 
   /**
@@ -893,6 +1010,7 @@ export class ShowDirector {
     if (!ok) return false;
     let top = Number.NEGATIVE_INFINITY;
     let x = 0;
+    let held = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < this.winners.length; i += 1) {
       const b = this.winners[i]!.body;
       const t = Math.max(b.pos.y + b.height, tops?.[i] ?? Number.NEGATIVE_INFINITY);
@@ -900,8 +1018,11 @@ export class ShowDirector {
         top = t;
         x = b.pos.x;
       }
+      if (tops) held = Math.max(held, this.helds[i] ?? Number.NEGATIVE_INFINITY);
     }
     this.shotTop = top;
+    this.heldTop = held;
+
     this.shotX = x;
     this.shotDepth = depth;
     return true;
@@ -1218,12 +1339,15 @@ export class ShowDirector {
 
   /**
    * How high each fighter in `this.winners` reaches in the end beat: its head, and its hands raised
-   * in its win move (a weapon held up may pass the words; a hand may not). The most seen so far in
-   * the beat above its feet, so the close shot never bobs with the move, and never grows with a fall.
+   * in its win move. The most seen so far in the beat above its feet, so the close shot never bobs
+   * with the move, and never grows with a fall. How high what it holds up reaches goes to
+   * `this.helds`: the camera frames the hands, so the winner stays large, and the words shrink and
+   * lift to keep clear of a sword held up as well.
    */
   private winnerTops(feed: ShowFeed): number[] {
     const tops = this.tops;
     tops.length = 0;
+    this.helds.length = 0;
     for (let i = 0; i < this.winners.length; i += 1) {
       const w = this.winners[i]!;
       // The lost player stood back on the stage is their own fighter's rig in a new place; a
@@ -1256,14 +1380,27 @@ export class ShowDirector {
           top = Math.max(top, this.reachV.y + forearm + HAND_ROOM);
         }
       }
+      let held = top;
+      if (rig?.weaponSocket) {
+        // What the fighter holds, as it is drawn this frame.
+        rig.weaponSocket.updateWorldMatrix(true, true);
+        const box = this.heldBox.setFromObject(rig.weaponSocket);
+        if (!box.isEmpty()) held = Math.max(held, box.max.y + HAND_ROOM);
+      }
       if (slot >= 0) {
         const seen = this.reachTops[slot];
         const over = top - b.pos.y;
         const most = seen !== undefined && Number.isFinite(seen) ? Math.max(seen, over) : over;
         this.reachTops[slot] = most;
         top = b.pos.y + most;
+        const heldSeen = this.heldTops[slot];
+        const heldOver = held - b.pos.y;
+        const heldMost = heldSeen !== undefined && Number.isFinite(heldSeen) ? Math.max(heldSeen, heldOver) : heldOver;
+        this.heldTops[slot] = heldMost;
+        held = b.pos.y + heldMost;
       }
       tops.push(top);
+      this.helds.push(Math.max(top, held));
     }
     return tops;
   }
@@ -1467,7 +1604,7 @@ export class ShowDirector {
     let y = this.height * 0.2;
     this.wordShrink = 1;
     if (close) {
-      // Over the fighters' heads and raised hands: at its place when it clears them, else shrunk
+      // Over the fighters' heads, raised hands and what they hold up: at its place when it clears them, else shrunk
       // (never below `WORD_MIN`, which the camera left room for) and lifted to stand over them.
       if (plate.dirty) this.measure(plate);
       const full = (plate.h + GAP) * plate.fit;
@@ -1912,13 +2049,14 @@ export class ShowDirector {
       } else {
         cardTag.sprite.place(0, 0, 0, 1);
       }
-      // Dropping back in: the fighter is in view again, and the card says the rest.
-      if (state === 2) {
+      // Dropping back in: the fighter is in view again, and the card says the rest. While a card carries the
+      // words there is nothing to add: the beam shows where they come back, so no bare mark waits for it.
+      if (state === 2 || card) {
         life.sprite.place(0, 0, 0, 1);
         continue;
       }
-      // Waiting: where they will drop back in, an arrow in their colour, with the words only when there is no card to carry them.
-      this.setWord(life, card ? '' : text, '', 'is-wait');
+      // Waiting with no card: the words over an arrow in their colour, at where they will drop back in.
+      this.setWord(life, text, '', 'is-wait');
       if (life.dirty) this.measure(life);
       this.project(respawn.x + this.opts.respawnOffsetX(i), respawn.y - 0.4);
       // The drop-in point is often above the view: the tag waits at the edge, pointing down.

@@ -95,8 +95,11 @@ export class WarningList {
 
 /** The danger colours: a red fill, its near-black ink, and the hot highlight for arrows and glow. */
 export const DANGER = { fill: 0xff3048, ink: 0x120004, light: 0xffe08a } as const;
-/** The safe colours: a green as solid on an orange sky as on a blue one, its ink, and the tick's white. */
-export const SAFE = { fill: 0x2fd86a, ink: 0x00230f, light: 0xffffff } as const;
+/**
+ * The safe colours: a green as solid on an orange sky as on a blue one, its ink, and the tick's white. The ink is
+ * as dark as the danger ink: a dark green lighter than that read under 4.5 against Volcano's mid-tone sky.
+ */
+export const SAFE = { fill: 0x2fd86a, ink: 0x000602, light: 0xffffff } as const;
 
 /** Ink and colour rim widths in drawing-buffer pixels at 1080 rows. */
 export const INK_PX = 5;
@@ -491,6 +494,10 @@ const FIELD_FRAGMENT = /* glsl */ `
     float halo = max(${HALO_PX.toFixed(1)} * uScale, ${HALO_MIN_PX.toFixed(1)}) * perPx;
     float glow = ${FIELD_GLOW_PX.toFixed(1)} * uScale * perPx;
     float rim = ${RIM_PX.toFixed(1)} * uScale * perPx;
+    // How far in the rolling edge's troughs reach, and a pixel more: where a landing's ring has closed to
+    // within this of its patch, the floor between them is filled with ink, so no thin line of floor shows.
+    float seal = (${FIELD_RIPPLE_PX.toFixed(1)} * uScale + 1.5) * perPx;
+    bool sealed = false;
 
     // One shape: the union of every mark, so marks that overlap merge with no line between them.
     // Inside it, each point takes the look (direction, progress) of the mark whose edge is farthest.
@@ -535,8 +542,10 @@ const FIELD_FRAGMENT = /* glsl */ `
         qi = vec2(-p.y, p.x);
         li = 2.0 * a.w;
         ei = atan(p.y / a.w, p.x / a.z) * 0.5 * (a.z + a.w);
-        float r = abs(ellipse(p, a.zw * c.z));
+        float sr = ellipse(p, a.zw * c.z);
+        float r = abs(sr);
         if (r < ring) { ring = r; ringSnap = c.y; }
+        if (sr < 0.0 && di < seal && -sr < 0.7 * rim + ink + halo + seal) sealed = true;
       }
       if (di < d) { d = di; q = qi; len = li; progress = c.x; snap = c.y; kind = b.z; lp = p; ab = a.zw; fade = c.w; edgeAt = ei; }
     }
@@ -556,7 +565,12 @@ const FIELD_FRAGMENT = /* glsl */ `
     // The rolling edge: crests on the hit's edge, troughs a few pixels in, running the way the hit goes.
     float roll = 0.5 - 0.5 * cos(6.28318 * (edgeAt / ${FIELD_RIPPLE.toFixed(2)} - uTime * 1.1));
     float inside = -d - ${FIELD_RIPPLE_PX.toFixed(1)} * uScale * perPx * roll;
-    if (inside < 0.0) discard;
+    if (inside < 0.0) {
+      if (!sealed) discard;
+      gl_FragColor = vec4(uInk, 1.0);
+      #include <colorspace_fragment>
+      return;
+    }
     if (inside < halo) {
       // The light line, on the hit's very edge: white, as every mark's, so the edge reads on any sky.
       color = vec3(1.0);

@@ -36,6 +36,16 @@ const HAPTIC_MAX_MS = 80;
 const BACK_CAPACITY = 128;
 /** Room in each of the knock-out burst's own layers: two last-stock bursts at once. */
 const EDGE_CAPACITY = 96;
+/** A knock-out burst's ring at its widest, as a share of the view's height, at strength 1: a match fighter, a last stock. */
+const BURST_RING_SHARE = [0.11, 0.13] as const;
+/** How far its streaks reach back into the stage, and how far anything of it goes, in the ring's widths from its middle. */
+const STREAK_REACH = 1.6;
+const BURST_REACH = 1.9;
+/** An ordinary enemy's mark: its widest (world units; a fighter stands 1.8) and how long it lasts (seconds). */
+export const MARK_WIDTH = 1.6;
+export const MARK_LIFE = 0.26;
+/** How many frames an enemy's ring-out waits for the wave to say it was its last (the wave hears it the next frame). */
+const LAST_ENEMY_FRAMES = 2;
 /** How long a knock-out burst is held at its place on screen: longer than its scorch lasts. */
 const PIN_SECONDS = 2;
 const FRONT_CAPACITY = 320;
@@ -102,6 +112,8 @@ export class FxDirector {
   private readonly unsubs: (() => void)[] = [];
   private lastBuzz = Number.NEGATIVE_INFINITY;
   private readonly origin = { x: 0, y: 0 };
+  private readonly fitPoint = { x: 0, y: 0 };
+  private readonly fitBest = { x: 0, y: 0, score: -1 };
   /**
    * The knock-out burst's own layers (behind and in front of the fighters), on their own material: the
    * whole burst is moved each frame so it stays where it was drawn on screen while the camera travels,
@@ -112,6 +124,8 @@ export class FxDirector {
   readonly edgeFront: FxField;
   /** Where the last burst was drawn: its place on the fight plane, its place on screen, and until when. */
   private readonly pin = { x: 0, y: 0, sx: 0, sy: 0, until: Number.NEGATIVE_INFINITY };
+  /** The last ordinary enemy out of the stage, for a few frames: if it was its wave's last, it gets the big burst. */
+  private readonly lastEnemy = { x: 0, y: 0, dx: 0, dy: 0, color: 0, frames: -1 };
   /** Each fighter's last launch: its speed and when (fx time). */
   private readonly launches = new Map<number, { kb: number; at: number }>();
 
@@ -141,6 +155,7 @@ export class FxDirector {
     this.unsubs.push(
       bus.on('hit', (e) => this.onHit(e)),
       bus.on('ko', (e) => this.onKo(e)),
+      bus.on('waveCleared', () => this.onWaveCleared()),
       bus.on('jump', (e) => this.onJump(e)),
       bus.on('land', (e) => this.onLand(e)),
       bus.on('attackStart', (e) => this.onAttackStart(e)),
@@ -162,6 +177,7 @@ export class FxDirector {
     e.uTime!.value = now;
     e.uFlash!.value = u.uFlash!.value;
     e.uScale!.value = u.uScale!.value;
+    if (this.lastEnemy.frames >= 0 && ++this.lastEnemy.frames > LAST_ENEMY_FRAMES) this.lastEnemy.frames = -1;
     this.pinBurst(now);
     this.back.flush();
     this.front.flush();
@@ -195,34 +211,41 @@ export class FxDirector {
   }
 
   /**
-   * A ring-out burst at the edge of the screen pointing back into the stage
-   * along -dir. `size` is 0 for a mob, 1 for a match fighter, 2 for a last stock;
-   * `strength` (about 0.7 to 1.3) is how hard the launch was. It has body: streaks
-   * and inked smoke puffs thrown back toward the stage, a ring, a jagged burst,
-   * chunks, and a dark scorch left at the edge for a moment after.
+   * A ring-out burst pointing back into the stage along -dir, from where the fighter left the screen.
+   * `size` is 0 for an ordinary enemy (a small, quick mark), 1 for a match fighter, a boss or the last
+   * enemy of a wave, 2 for a last stock; `strength` (about 0.7 to 1.3) is how hard the launch was. The
+   * big burst has body: streaks and inked smoke puffs thrown back toward the stage, a ring, a jagged
+   * burst, chunks, and a dark scorch for a moment after. It is sized from the view, and the whole of it
+   * is drawn inside the screen's clear part (never under the cards), so it reads as one shape.
    */
   koBurst(pos: Vec2, dir: Vec2, color: number, size: 0 | 1 | 2, strength = 1): void {
+    if (size === 0) {
+      this.koMark(pos, dir, color);
+      return;
+    }
     const now = fxTime();
-    const o = this.edgePoint(pos, dir);
-    this.pinAt(o.x, o.y, now);
-    const back = Math.atan2(-dir.y, -dir.x);
-    color = vivid(color);
-    const reach = this.reach();
+    const back = backAngle(dir);
+    const v = this.camera.viewRect();
     const k = strength;
+    // The ring at its widest; everything else is drawn in its terms.
+    const r = (v.top - v.bottom) * BURST_RING_SHARE[size === 2 ? 1 : 0] * k;
+    const o = this.fit(pos, dir, back, r, BURST_REACH * r);
+    this.pinAt(o.x, o.y, now);
+    color = vivid(color);
     const white = this.flashGate.admit(now) > 0 ? 1 : 0;
     const s = this.spec;
 
-    const columns = size === 2 ? 7 : size === 1 ? 5 : 3;
-    const length = (size === 2 ? 10 : size === 1 ? 7 : 4) * reach * k;
+    const columns = size === 2 ? 7 : 5;
+    const length = STREAK_REACH * r;
     for (let i = 0; i < columns; i += 1) {
       const spread = (i / (columns - 1) - 0.5) * 1.15;
       const a = back + spread + (this.rand() - 0.5) * 0.12;
-      const len = length * (0.65 + 0.35 * (1 - Math.abs(spread)) + this.rand() * 0.15);
+      const len = length * (0.6 + 0.3 * (1 - Math.abs(spread)) + this.rand() * 0.1);
       reset(s, Shape.Streak, o.x + Math.cos(a) * len * 0.5, o.y + Math.sin(a) * len * 0.5);
-      s.rot = a + Math.PI; // head at the edge, tail into the stage
+      s.rot = a + Math.PI; // head at the burst, tail into the stage
       s.w0 = len;
       s.w1 = len;
-      s.h0 = (size === 0 ? 0.5 : 0.85) * reach * (1 - Math.abs(spread) * 0.5);
+      s.h0 = 0.22 * r * (1 - Math.abs(spread) * 0.5);
       s.h1 = s.h0 * 0.6;
       s.life = size === 2 ? 0.8 : 0.6;
       s.color = color;
@@ -233,8 +256,8 @@ export class FxDirector {
     }
 
     reset(s, Shape.Ring, o.x, o.y);
-    s.w0 = s.h0 = 1.2 * reach;
-    s.w1 = s.h1 = (size === 2 ? 9 : size === 1 ? 7 : 4.5) * reach * k;
+    s.w0 = s.h0 = 0.34 * r;
+    s.w1 = s.h1 = 2 * r;
     s.life = 0.42;
     s.color = color;
     s.color2 = WHITE;
@@ -245,8 +268,8 @@ export class FxDirector {
 
     reset(s, Shape.Jagged, o.x, o.y);
     s.rot = this.rand() * Math.PI * 2;
-    s.w0 = s.h0 = 1.6 * reach;
-    s.w1 = s.h1 = (size === 2 ? 5.2 : size === 1 ? 4 : 2.6) * reach * k;
+    s.w0 = s.h0 = 0.46 * r;
+    s.w1 = s.h1 = 1.15 * r;
     s.life = 0.45;
     s.color = color;
     s.color2 = DARK_ACCENT;
@@ -256,19 +279,18 @@ export class FxDirector {
     this.edgeBack.spawn(s, now);
 
     // Smoke: inked puffs thrown back toward the stage, slowing and rising as they spread.
-    const puffs = Math.round((size === 2 ? 9 : size === 1 ? 7 : 4) * k);
+    const puffs = Math.round((size === 2 ? 9 : 7) * k);
     for (let i = 0; i < puffs; i += 1) {
       const a = back + (i / Math.max(1, puffs - 1) - 0.5) * 1.5 + (this.rand() - 0.5) * 0.25;
-      const speed = (2.2 + this.rand() * 3.2) * k * Math.sqrt(reach);
-      const along = (0.4 + this.rand() * 0.9) * reach;
+      const speed = (0.5 + this.rand() * 0.6) * r;
+      const along = (0.15 + this.rand() * 0.25) * r;
       reset(s, Shape.Dust, o.x + Math.cos(a) * along, o.y + Math.sin(a) * along);
       s.vx = Math.cos(a) * speed;
       s.vy = Math.sin(a) * speed;
-      s.gravity = -1.6;
-      const big = (size === 0 ? 0.65 : 1) * reach * k;
-      s.w0 = (0.55 + this.rand() * 0.25) * big;
+      s.gravity = -0.45 * r;
+      s.w0 = (0.16 + this.rand() * 0.07) * r;
       s.h0 = s.w0 * 0.8;
-      s.w1 = (1.5 + this.rand() * 0.7) * big;
+      s.w1 = (0.43 + this.rand() * 0.2) * r;
       s.h1 = s.w1 * 0.8;
       s.life = 0.7 + this.rand() * 0.35;
       s.color = DUST;
@@ -278,16 +300,12 @@ export class FxDirector {
       this.edgeBack.spawn(s, now);
     }
 
-    // The scorch: a dark jagged mark where it went out, held a moment after the rest has gone. The edge
-    // point is on the view's border, so it sits its own size further in, where all of it shows.
-    const scorch = (size === 2 ? 2.6 : size === 1 ? 2.1 : 1.3) * reach * k;
-    const inward = scorch * 0.6;
-    const d = Math.hypot(dir.x, dir.y) || 1;
-    reset(s, Shape.Jagged, o.x - (dir.x / d) * inward, o.y - (dir.y / d) * inward);
+    // The scorch: a dark jagged mark in the middle of it, held a moment after the rest has gone.
+    reset(s, Shape.Jagged, o.x, o.y);
     s.rot = this.rand() * Math.PI * 2;
-    s.w0 = s.h0 = scorch;
+    s.w0 = s.h0 = 0.6 * r;
     s.w1 = s.h1 = s.w0 * 1.08;
-    s.life = size === 0 ? 1.1 : 1.7;
+    s.life = 1.7;
     s.color = SCORCH;
     s.color2 = DARK_ACCENT;
     s.white = 0;
@@ -295,24 +313,78 @@ export class FxDirector {
     s.seed = this.rand();
     this.edgeBack.spawn(s, now);
 
-    const chunks = size === 2 ? 22 : size === 1 ? 14 : 8;
+    const chunks = size === 2 ? 22 : 14;
     for (let i = 0; i < chunks; i += 1) {
       const a = back + (this.rand() - 0.5) * 1.8;
-      const speed = (7 + this.rand() * 10) * Math.sqrt(reach);
+      const speed = (1.2 + this.rand() * 1.2) * r;
       reset(s, Shape.Debris, o.x, o.y);
       s.rot = this.rand() * Math.PI;
       s.vx = Math.cos(a) * speed;
       s.vy = Math.sin(a) * speed;
-      s.gravity = 20;
+      s.gravity = 1.5 * r;
       s.extra = (this.rand() - 0.5) * 18;
-      s.w0 = s.h0 = (0.22 + this.rand() * 0.25) * reach;
+      s.w0 = s.h0 = (0.063 + this.rand() * 0.07) * r;
       s.w1 = s.h1 = s.w0 * 0.6;
-      s.life = 0.65 + this.rand() * 0.4;
+      s.life = 0.55 + this.rand() * 0.25;
       s.color = i % 3 === 0 ? WHITE : color;
       s.color2 = DARK_ACCENT;
       s.white = 0;
       s.seed = this.rand();
       this.edgeFront.spawn(s, now);
+    }
+  }
+
+  /**
+   * An ordinary enemy out of the stage: a small, quick mark where it left, a ring, a pop and three short
+   * streaks back toward the stage, no wider than `MARK_WIDTH` and gone in `MARK_LIFE`, all of it inside
+   * the screen's clear part. Drawn with the fight's own effects, so a burst still on screen keeps its place.
+   */
+  private koMark(pos: Vec2, dir: Vec2, color: number): void {
+    const now = fxTime();
+    const back = backAngle(dir);
+    const r = MARK_WIDTH / 2;
+    const o = this.fit(pos, dir, back, r, r);
+    color = vivid(color);
+    const white = this.flashGate.admit(now) > 0 ? 1 : 0;
+    const s = this.spec;
+
+    reset(s, Shape.Ring, o.x, o.y);
+    s.w0 = s.h0 = 0.4 * r;
+    s.w1 = s.h1 = 2 * r;
+    s.life = MARK_LIFE;
+    s.color = color;
+    s.color2 = WHITE;
+    s.white = white;
+    s.param = 0.16;
+    s.seed = this.rand();
+    this.back.spawn(s, now);
+
+    reset(s, Shape.Jagged, o.x, o.y);
+    s.rot = this.rand() * Math.PI * 2;
+    s.w0 = s.h0 = 0.5 * r;
+    s.w1 = s.h1 = 1.2 * r;
+    s.life = MARK_LIFE * 0.8;
+    s.color = color;
+    s.color2 = DARK_ACCENT;
+    s.white = white;
+    s.param = 11;
+    s.seed = this.rand();
+    this.back.spawn(s, now);
+
+    for (let i = 0; i < 3; i += 1) {
+      const a = back + (i - 1) * 0.5;
+      const len = r * (i === 1 ? 0.95 : 0.75);
+      reset(s, Shape.Streak, o.x + Math.cos(a) * len * 0.5, o.y + Math.sin(a) * len * 0.5);
+      s.rot = a + Math.PI;
+      s.w0 = s.w1 = len;
+      s.h0 = 0.2 * r;
+      s.h1 = s.h0 * 0.6;
+      s.life = MARK_LIFE * 0.75;
+      s.color = color;
+      s.color2 = WHITE;
+      s.white = white;
+      s.seed = this.rand();
+      this.back.spawn(s, now);
     }
   }
 
@@ -541,9 +613,27 @@ export class FxDirector {
 
   private onKo(k: KoEvent): void {
     const fighter = k.slot >= 0;
-    const size: 0 | 1 | 2 = !fighter ? 0 : k.stocksLeft === 0 ? 2 : 1;
-    this.koBurst(k.pos, k.dir, k.color, size, fighter ? this.koStrength(k.slot) : 1);
-    if (fighter && k.slot === this.localSlot) this.buzz(HAPTIC_MAX_MS);
+    if (!fighter) {
+      this.koMark(k.pos, k.dir, k.color);
+      const last = this.lastEnemy;
+      last.x = k.pos.x;
+      last.y = k.pos.y;
+      last.dx = k.dir.x;
+      last.dy = k.dir.y;
+      last.color = k.color;
+      last.frames = 0;
+      return;
+    }
+    this.koBurst(k.pos, k.dir, k.color, k.stocksLeft === 0 ? 2 : 1, this.koStrength(k.slot));
+    if (k.slot === this.localSlot) this.buzz(HAPTIC_MAX_MS);
+  }
+
+  /** A wave just ended: if an enemy went out of the stage a moment ago, it was the last, and gets the big burst. */
+  private onWaveCleared(): void {
+    const last = this.lastEnemy;
+    if (last.frames < 0) return;
+    last.frames = -1;
+    this.koBurst({ x: last.x, y: last.y }, { x: last.dx, y: last.dy }, last.color, 1);
   }
 
   private onJump(j: GameEvents['jump']): void {
@@ -708,6 +798,67 @@ export class FxDirector {
     return this.camera.safePoint(clamp(x, l, r), clamp(y, b, t), this.origin);
   }
 
+  /**
+   * Where to put a burst of radius `r` whose streaks and smoke reach `reach` back into the stage (along
+   * the angle `back`): from where the fighter left the screen, moved in until all of it is on the
+   * screen's clear part (CameraRig.safePoint). Where the clear part there is too small for it (a phone's
+   * button corner), it is tried further along toward the middle of the view, and the first place it
+   * fits is taken (or, if none, the one where most of it does).
+   */
+  private fit(pos: Vec2, dir: Vec2, back: number, r: number, reach: number): { x: number; y: number } {
+    const start = this.edgePoint(pos, dir);
+    const sx = start.x;
+    const sy = start.y;
+    const v = this.camera.viewRect();
+    const mx = (v.left + v.right) / 2;
+    const my = (v.top + v.bottom) / 2;
+    const o = this.origin;
+    const best = this.fitBest;
+    best.score = -1;
+    for (let step = 0; step <= FIT_STEPS; step += 1) {
+      const t = step / FIT_STEPS;
+      o.x = sx + (mx - sx) * t;
+      o.y = sy + (my - sy) * t;
+      for (let pass = 0; pass < 4; pass += 1) this.fitPass(o, back, r, reach, true);
+      this.camera.safePoint(o.x, o.y, o);
+      const score = this.fitPass(o, back, r, reach, false);
+      if (score > best.score) {
+        best.score = score;
+        best.x = o.x;
+        best.y = o.y;
+      }
+      if (score === FIT_POINTS) break;
+    }
+    o.x = best.x;
+    o.y = best.y;
+    return o;
+  }
+
+  /**
+   * One pass over the points round a burst at `o`: with `move`, shifts `o` so each in turn comes onto the
+   * clear part; without, counts how many already are.
+   */
+  private fitPass(o: { x: number; y: number }, back: number, r: number, reach: number, move: boolean): number {
+    const p = this.fitPoint;
+    let clear = 0;
+    for (let i = 0; i < FIT_POINTS; i += 1) {
+      const ring = i < FIT_ANGLES.length;
+      const a = ring ? FIT_ANGLES[i]! : back + (i - FIT_ANGLES.length - 1) * 0.6;
+      const d = ring ? r : reach;
+      const x = o.x + Math.cos(a) * d;
+      const y = o.y + Math.sin(a) * d;
+      this.camera.safePoint(x, y, p);
+      const dx = p.x - x;
+      const dy = p.y - y;
+      if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) clear += 1;
+      if (move) {
+        o.x += dx;
+        o.y += dy;
+      }
+    }
+    return clear;
+  }
+
   private buzz(ms: number): void {
     const settings = this.settings();
     if (!settings.haptics || !this.vibrate) return;
@@ -728,6 +879,18 @@ function reset(s: FxSpec, shape: Shape, x: number, y: number): void {
   s.gravity = 0;
   s.extra = 0;
   s.param = 0;
+}
+
+/** Eight ways round a burst's ring, for fitting it on the screen. */
+const FIT_ANGLES = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
+/** Those and three toward the stage, where its streaks and smoke reach. */
+const FIT_POINTS = FIT_ANGLES.length + 3;
+/** Places tried from the screen's edge to the middle of the view. */
+const FIT_STEPS = 12;
+
+/** The way back into the stage from a knock-out that went along `dir` (straight down when it has none). */
+function backAngle(dir: Vec2): number {
+  return Math.hypot(dir.x, dir.y) > 1e-6 ? Math.atan2(-dir.y, -dir.x) : -Math.PI / 2;
 }
 
 function defaultVibrate(): ((ms: number) => boolean) | null {

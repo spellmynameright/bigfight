@@ -22,6 +22,13 @@ export const STRIKE_PX = 6;
 export const STRIKE_REACH = 1.3;
 /** Pulses a second on the striking part. */
 export const PULSE_HZ = 3;
+/**
+ * How far back along the line of sight an enemy's rim is drawn (world units): deeper than its body is thick, so
+ * only the body's outer edge wears it and none of it shows across the body itself (a fist held in front of the
+ * chest included); shallower than the floor reaches back. A boss's rim stays at its body (0), in front of the
+ * glow an angry boss wears round it.
+ */
+export const RIM_BEHIND = 1.2;
 /** A dark line just outside the rim (pixels of a 1080-line view), so the boss's edge is ink on any sky. */
 export const RIM_INK_PX = 2.5;
 
@@ -33,6 +40,7 @@ const VERTEX = /* glsl */ `
   uniform float strikePx;
   uniform float outerPx;
   uniform float reach;
+  uniform float behind;
   uniform vec3 strike;
   uniform vec2 resolution;
   void main() {
@@ -57,6 +65,12 @@ const VERTEX = /* glsl */ `
     float ink = clamp( ${OUTLINE_WORLD} * pixelsPerUnit, inkPx, inkPx * ${OUTLINE_BOLDEST} );
     float near = 1.0 - smoothstep( 0.0, reach, distance( world.xyz, strike ) );
     float px = ink + rimPx + strikePx * near + outerPx;
+    // Pushed back along the line of sight, staying where it is on screen: any part of the body, a fist held
+    // in front of the chest included, is nearer and covers it, so only the body's outer edge wears it.
+    vec4 seen = viewMatrix * world;
+    seen.xyz *= ( seen.z - behind ) / min( seen.z, -1e-4 );
+    vec4 back = projectionMatrix * seen;
+    clip = vec4( clip.xy / clip.w * back.w, back.z, back.w );
     if ( len > 1e-6 ) clip.xy += screenDir / len * ( 2.0 * px / resolution ) * clip.w;
     if ( live <= 1e-12 ) clip = vec4( 2.0, 2.0, 2.0, 1.0 );
     gl_Position = clip;
@@ -140,13 +154,18 @@ function rimMaterial(color: number, offset: number, shared: Record<string, THREE
 
 export class DangerRim {
   /** The pulse and the striking part, shared by the rim and its outer ink. */
-  private readonly shared = { pulse: { value: 1 }, strike: { value: new THREE.Vector3(0, -1e4, 0) } };
+  private readonly shared = { pulse: { value: 1 }, strike: { value: new THREE.Vector3(0, -1e4, 0) }, behind: { value: 0 } };
   private readonly material = rimMaterial(DANGER.fill, 2, this.shared);
   private readonly inkMaterial = rimMaterial(DANGER.ink, 4, this.shared);
   private mesh: RimMesh | null = null;
   private ink: RimMesh | null = null;
   private root: THREE.Object3D | null = null;
   private time = 0;
+
+  /** `behind`: how far back along the line of sight the rim is drawn (`RIM_BEHIND` for an enemy, 0 for a boss). */
+  constructor(behind = 0) {
+    this.shared.behind.value = behind;
+  }
 
   /**
    * Shows the rim on `root` (the boss's picture) while it draws danger marks (`shapes`, the first
@@ -164,7 +183,15 @@ export class DangerRim {
         }
       }
     }
-    if (!root || !mark) {
+    this.updateAt(mark ? root : null, mark?.x ?? 0, mark?.y ?? 0, moving, dt);
+  }
+
+  /**
+   * Shows the rim on `root` swelling on its part nearest (x, y), the point it will strike (an enemy
+   * winding up has no marks: its front); `root` null hides it.
+   */
+  updateAt(root: THREE.Object3D | null, x: number, y: number, moving: boolean, dt: number): void {
+    if (!root?.visible) {
       if (this.mesh) this.mesh.visible = false;
       if (this.ink) this.ink.visible = false;
       this.time = 0;
@@ -184,7 +211,7 @@ export class DangerRim {
     const bones = mesh.skeleton.bones;
     for (let i = 0; i < bones.length; i += 1) {
       bones[i]!.getWorldPosition(boneAt);
-      const d = Math.hypot(boneAt.x - mark.x, boneAt.y - mark.y);
+      const d = Math.hypot(boneAt.x - x, boneAt.y - y);
       if (d < best) {
         best = d;
         strike.copy(boneAt);

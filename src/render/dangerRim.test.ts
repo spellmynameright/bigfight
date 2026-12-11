@@ -164,3 +164,99 @@ test('with reduced motion the danger rim\'s swell holds still', () => {
   rim.dispose();
   rig.dispose();
 });
+
+const { ENEMIES } = await import('../data/enemies');
+const { buildEnemyRig } = await import('../rigs/enemyBuilders');
+const { MobBrain, WINDUP_TINT_COLOR } = await import('../ai/MobBrain');
+const { driveFxClock } = await import('./fx/fxClock');
+const { warningTint } = await import('./fx/flashGate');
+
+test('an enemy winding up turns a light tint of its warning colour, at full strength straight after hit flashes', () => {
+  const tint = warningTint(new THREE.Color(), WINDUP_TINT_COLOR);
+  const hsl = (c: THREE.Color) => c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+  const full = hsl(new THREE.Color().setHex(WINDUP_TINT_COLOR, THREE.SRGBColorSpace));
+  // The whole deep colour shaded a maroon or brown: the warning is a lighter tint of it, the same red.
+  assert.ok(hsl(tint).l > full.l + 0.02, 'lighter than the whole colour');
+  assert.ok(Math.abs(hsl(tint).h - full.h) < 0.01, 'the same red');
+  driveFxClock(10);
+  let checked = 0;
+  try {
+    for (const def of ENEMIES) {
+      const rig = buildEnemyRig(def);
+      const entries: { material: THREE.MeshStandardMaterial; base: THREE.Color }[] = [];
+      rig.root.traverse((node) => {
+        const material = (node as THREE.Mesh).material;
+        for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+          if (m instanceof THREE.MeshStandardMaterial && !entries.some((e) => e.material === m)) entries.push({ material: m, base: m.color.clone() });
+        }
+      });
+      assert.ok(entries.length > 0, `${def.id}: has painted parts`);
+      // Hit three times in the same instant: the flash cap is full, and the hit flashes have faded.
+      for (let i = 0; i < 3; i += 1) rig.flashColor(0xffffff, 0.06);
+      rig.update(0.07);
+      // Then it winds up, through the brain's own call.
+      const self = { acquireAttackToken: () => true, enterState() {}, mob: { rig, enemyDef: { brain: { telegraphTime: 0.5 } }, body: { vel: { x: 4 } } } };
+      (MobBrain.prototype as unknown as { tryEnterWindup(): void }).tryEnterWindup.call(self);
+      for (const { material } of entries) {
+        const got = material.color;
+        const off = Math.hypot(got.r - tint.r, got.g - tint.g, got.b - tint.b);
+        assert.ok(off < 1e-4, `${def.id}: a part is at ${got.getHexString(THREE.SRGBColorSpace)}, not the full warning ${tint.getHexString(THREE.SRGBColorSpace)}`);
+        checked += 1;
+      }
+      // The cap still holds every hit flash: a fourth in the same second leaves the warning as it is.
+      rig.flashColor(0xffffff, 0.06);
+      for (const { material } of entries) {
+        const c = material.color;
+        assert.ok(Math.hypot(c.r - tint.r, c.g - tint.g, c.b - tint.b) < 1e-4, `${def.id}: a fourth hit flash in a second got past the cap`);
+      }
+      // It fades back to the enemy's own colours.
+      rig.update(0.6);
+      for (const { material, base } of entries) assert.ok(material.color.equals(base), `${def.id}: back to its own colour`);
+      rig.dispose();
+    }
+  } finally {
+    driveFxClock(null);
+  }
+  assert.ok(checked > 20, `${checked} parts`);
+});
+
+test('every enemy wind-up hands its rig a warning, never an ordinary flash', () => {
+  const calls: unknown[][] = [];
+  const self = {
+    acquireAttackToken: () => true,
+    enterState() {},
+    mob: {
+      rig: { warnColor: (...args: unknown[]) => calls.push(['warn', ...args]), flashColor: (...args: unknown[]) => calls.push(['flash', ...args]) },
+      enemyDef: { brain: { telegraphTime: 0.5 } },
+      body: { vel: { x: 4 } },
+    },
+  };
+  (MobBrain.prototype as unknown as { tryEnterWindup(): void }).tryEnterWindup.call(self);
+  assert.deepEqual(calls, [['warn', WINDUP_TINT_COLOR, 0.5]]);
+});
+
+test('the danger rim on an enemy: its own ink hull, swelling at the part nearest the point it will strike', () => {
+  for (const id of ['skeleton', 'ghost', 'captain', 'slime']) {
+    const rig = buildEnemyRig(ENEMIES.find((e) => e.id === id)!);
+    if (!rig.root.children.some((c) => c.userData.outlineHull)) addOutline(rig.root);
+    rig.root.updateMatrixWorld(true);
+    const hull = rig.root.getObjectByName('outline-hull') as THREE.SkinnedMesh;
+    assert.ok(hull, `${id}: has an ink hull`);
+    const rim = new DangerRim();
+    rim.updateAt(rig.root, 3, 1, true, 1 / 60);
+    assert.equal(rim.shown, true, `${id}: the rim is up`);
+    const mesh = rig.root.getObjectByName('danger-rim') as THREE.SkinnedMesh;
+    assert.equal(mesh.geometry, hull.geometry, `${id}: the hull's own geometry`);
+    const strike = rim.strikeAt.clone();
+    const at = new THREE.Vector3();
+    for (const bone of mesh.skeleton.bones) {
+      bone.getWorldPosition(at);
+      assert.ok(Math.hypot(at.x - 3, at.y - 1) >= Math.hypot(strike.x - 3, strike.y - 1) - 1e-6, `${id}: the nearest part strikes`);
+    }
+    assert.equal((mesh.material as THREE.ShaderMaterial).uniforms.behind!.value, 0, `${id}: a rim made plain is drawn at the body, as a boss's is`);
+    rim.updateAt(null, 0, 0, true, 1 / 60);
+    assert.equal(rim.shown, false, `${id}: gone when it is told`);
+    rim.dispose();
+    rig.dispose();
+  }
+});

@@ -428,11 +428,3 @@
   border-top-color: var(--sc);
 }
 .sh-cardtag .sh-text { font-size: max(14px, calc(30 * var(--su))); }
-/* With no words, the drop-in tag is a ring in the fighter's colour over its arrow. */
-.sh-life.is-wait:has(.sh-text:empty) {
-  padding: 0;
-  width: max(18px, calc(34 * var(--su)));
-  height: max(18px, calc(34 * var(--su)));
-  border-radius: 50%;
-  box-shadow: 0 0 0 max(2px, calc(3 * var(--su))) #0b1224;
-}

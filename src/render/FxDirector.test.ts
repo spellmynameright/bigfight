@@ -13,11 +13,13 @@ const fakeContext = new Proxy({}, { get: () => () => {}, set: () => true });
 };
 const { EventBus } = await import('../core/events');
 const { CameraRig } = await import('./CameraRig');
-const { FxDirector, HAPTIC_GAP } = await import('./fx/FxDirector');
+const { FxDirector, HAPTIC_GAP, MARK_LIFE, MARK_WIDTH } = await import('./fx/FxDirector');
+const { thumbZones, touchLayout } = await import('../input/touchLayout');
 const { DEFAULT_FX_SETTINGS } = await import('./fx/viewSettings');
 const { COLOR_ON_PLAYER, COLOR_ON_MOB } = await import('../combat/DamageNumbers');
 
 const DT = 1 / 60;
+const { fxTime: fxTimeNow } = await import('./fx/fxClock');
 const rooftop = STAGES.find((stage) => stage.id === 'rooftop')!;
 
 function setup(settings: Partial<SaveSettings> = {}, vibrate: ((ms: number) => boolean) | null = null) {
@@ -243,8 +245,8 @@ test('a ring-out has body: smoke thrown back toward the stage, a scorch that sta
   const longest = Math.max(...hard.others.map((m) => m.life));
   assert.ok(hard.scorch.life >= longest + 0.5, `scorch ${hard.scorch.life}s, the rest at most ${longest}s`);
   assert.ok(new THREE.Color(hard.scorch.color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.2, 'the scorch is dark');
-  // The burst starts on the view's edge; the scorch lies inside it, toward the stage, where it shows.
-  assert.ok(hard.scorch.x < hard.ring.x - 0.5, `scorch at ${hard.scorch.x}, the edge at ${hard.ring.x}`);
+  // The scorch lies in the middle of the burst, where it shows.
+  assert.equal(hard.scorch.x, hard.ring.x, `scorch at ${hard.scorch.x}, the ring at ${hard.ring.x}`);
   // After the rest has gone the scorch is still there, then it goes too.
   for (let t = 0; t < longest + 0.05; t += DT) hard.fx.update(DT);
   assert.ok(hard.fx.edgeBack.liveCount(fxTime()) >= 1, 'the scorch stays after the rest');
@@ -311,4 +313,178 @@ test('a knock-out burst stays where it was drawn on screen while the camera trav
   for (let t = 0; t < 2.2; t += DT) fx.update(DT);
   assert.equal(shift.x, 0, 'once the burst has gone its layers are back in place');
   fx.dispose();
+});
+
+/** Screens a burst is drawn on: a desk at 1920 by 1080, and two phones held sideways with their controls. */
+const SCREENS = [
+  { name: '1920x1080', w: 1920, h: 1080, touch: false },
+  { name: '844x390', w: 844, h: 390, touch: true },
+  { name: '667x375', w: 667, h: 375, touch: true },
+] as const;
+/** Ways out of the stage: the sides, the top, the bottom, and up past each top corner. */
+const WAYS_OUT = [
+  { pos: { x: 40, y: 3 }, dir: { x: 1, y: 0.15 } },
+  { pos: { x: -40, y: 3 }, dir: { x: -1, y: 0.15 } },
+  { pos: { x: 2, y: 30 }, dir: { x: 0.1, y: 1 } },
+  { pos: { x: 1, y: -25 }, dir: { x: 0, y: -1 } },
+  { pos: { x: 30, y: 25 }, dir: { x: 0.7, y: 0.7 } },
+  { pos: { x: -30, y: 25 }, dir: { x: -0.7, y: 0.7 } },
+] as const;
+
+function screenSetup(screen: (typeof SCREENS)[number]) {
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(CAM_FOV, screen.w / screen.h, 0.1, 500);
+  const zones = thumbZones(touchLayout({ width: screen.w, height: screen.h, safe: { left: 0, top: 0, right: 0, bottom: 0 }, scale: 1, statusBottom: 0 }), screen.w, screen.h);
+  const camera = new CameraRig(cam, { settings: () => DEFAULT_FX_SETTINGS, seed: 1, touch: screen.touch, thumbs: screen.touch ? () => zones : undefined });
+  camera.setStage(rooftop);
+  const player = { alive: true, body: { pos: { x: 0, y: 0 }, height: 1.8, halfW: 0.42 } };
+  camera.follow([player], null, []);
+  for (let i = 0; i < 120; i += 1) camera.update(DT);
+  const bus = new EventBus();
+  const fx = new FxDirector(scene, { camera, settings: () => DEFAULT_FX_SETTINGS, localSlot: 0, bus, seed: 5, vibrate: null });
+  return { camera, bus, fx };
+}
+
+interface Drawn { shape: number; x: number; y: number; vx: number; vy: number; gravity: number; rot: number; w0: number; h0: number; w1: number; h1: number; life: number }
+
+/** Records every shape a layer is given. */
+function record(fields: { spawn: (spec: Drawn, now: number) => void }[]): Drawn[] {
+  const made: Drawn[] = [];
+  for (const field of fields) {
+    const spawn = field.spawn.bind(field);
+    field.spawn = (spec, now) => {
+      made.push({ ...spec });
+      spawn(spec, now);
+    };
+  }
+  return made;
+}
+
+/**
+ * Points over everything a burst draws, through each shape's life: round shapes at their middle and
+ * around their edge at that age's size, streaks along their length. Each shape counts the same.
+ */
+async function footprint(made: Drawn[]): Promise<{ x: number; y: number }[]> {
+  const { Shape } = await import('./fx/FxField');
+  const points: { x: number; y: number }[] = [];
+  for (const m of made) {
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+      const t = m.life * f;
+      const grow = 1 - (1 - f) ** 3;
+      const cx = m.x + m.vx * t;
+      const cy = m.y + m.vy * t - 0.5 * m.gravity * t * t;
+      const w = Math.abs(m.w0 + (m.w1 - m.w0) * grow);
+      const h = Math.abs(m.h0 + (m.h1 - m.h0) * grow);
+      if (m.shape === Shape.Streak) {
+        for (let i = -2; i <= 2; i += 1) points.push({ x: cx + Math.cos(m.rot) * (w / 4) * i, y: cy + Math.sin(m.rot) * (w / 4) * i });
+        continue;
+      }
+      points.push({ x: cx, y: cy });
+      for (let a = 0; a < 8; a += 1) points.push({ x: cx + Math.cos((a * Math.PI) / 4) * w / 2, y: cy + Math.sin((a * Math.PI) / 4) * h / 2 });
+    }
+  }
+  return points;
+}
+
+test('a ring-out burst is drawn inside the picture and clear of the cards, as one shape, on a desk and on phones', async () => {
+  const { Shape } = await import('./fx/FxField');
+  let worst = 1;
+  for (const screen of SCREENS) {
+    for (const way of WAYS_OUT) {
+      for (const [size, strength] of [[1, 0.7], [1, 1.3], [2, 1.3]] as const) {
+        const { camera, fx } = screenSetup(screen);
+        const made = record([fx.edgeBack, fx.edgeFront] as never);
+        fx.koBurst(way.pos, way.dir, 0x3ec5ff, size, strength);
+        const v = camera.viewRect();
+        const points = await footprint(made);
+        const at = { x: 0, y: 0 };
+        let inside = 0;
+        let clear = 0;
+        for (const p of points) {
+          if (p.x >= v.left && p.x <= v.right && p.y >= v.bottom && p.y <= v.top) inside += 1;
+          camera.safePoint(p.x, p.y, at);
+          if (Math.abs(at.x - p.x) < 1e-6 && Math.abs(at.y - p.y) < 1e-6) clear += 1;
+        }
+        const label = `${screen.name}, out along (${way.dir.x}, ${way.dir.y}), size ${size} at ${strength}`;
+        const share = inside / points.length;
+        worst = Math.min(worst, share);
+        assert.ok(share >= 0.95, `${label}: ${(share * 100).toFixed(1)}% of it in the picture`);
+        assert.ok(clear / points.length >= 0.9, `${label}: ${((clear / points.length) * 100).toFixed(1)}% of it clear of the cards and thumbs`);
+        // One shape: nothing it draws strays far from its ring, and the ring is a fair part of the picture.
+        const ring = made.find((m) => m.shape === Shape.Ring)!;
+        const r = ring.w1 / 2;
+        for (const p of points) assert.ok(Math.hypot(p.x - ring.x, p.y - ring.y) <= 2.6 * r, `${label}: a piece ${Math.hypot(p.x - ring.x, p.y - ring.y).toFixed(2)} from the middle, ring ${r.toFixed(2)}`);
+        const share2 = ring.w1 / (v.top - v.bottom);
+        assert.ok(share2 >= 0.14 && share2 <= 0.36, `${label}: the ring is ${(share2 * 100).toFixed(0)}% of the view's height`);
+        fx.dispose();
+      }
+    }
+  }
+  assert.ok(worst > 0.95, `worst ${worst}`);
+});
+
+test('an ordinary enemy out of the stage gets a small, quick mark inside the picture, and the burst is left to bigger moments', async () => {
+  for (const screen of SCREENS) {
+    for (const way of WAYS_OUT) {
+      const { bus, camera, fx } = screenSetup(screen);
+      const made = record([fx.back, fx.front] as never);
+      const edge = record([fx.edgeBack, fx.edgeFront] as never);
+      bus.emit('ko', ko({ ...way, slot: -1, isPlayer: false, stocksLeft: 0, color: 0xffc23e, kind: 'skeleton' }));
+      const label = `${screen.name}, out along (${way.dir.x}, ${way.dir.y})`;
+      assert.equal(edge.length, 0, `${label}: an enemy drew the big burst`);
+      assert.ok(made.length >= 2, `${label}: ${made.length} shapes`);
+      const v = camera.viewRect();
+      const points = await footprint(made);
+      const { Shape } = await import('./fx/FxField');
+      const ring = made.find((m) => m.shape === Shape.Ring)!;
+      const cx = ring.x;
+      const cy = ring.y;
+      const at = { x: 0, y: 0 };
+      for (const p of points) {
+        assert.ok(p.x >= v.left && p.x <= v.right && p.y >= v.bottom && p.y <= v.top, `${label}: a piece at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}) is off the picture`);
+        camera.safePoint(p.x, p.y, at);
+        assert.ok(Math.hypot(at.x - p.x, at.y - p.y) < 1e-6, `${label}: a piece is under the cards or thumbs`);
+      }
+      // No bigger than a fighter (1.8 tall): every piece within MARK_WIDTH / 2 of the middle.
+      assert.ok(MARK_WIDTH <= 1.8);
+      for (const p of points) assert.ok(Math.hypot(p.x - cx, p.y - cy) <= MARK_WIDTH / 2 + 1e-6, `${label}: a piece ${Math.hypot(p.x - cx, p.y - cy).toFixed(2)} from the middle`);
+      // Gone within 0.3 s.
+      assert.ok(MARK_LIFE <= 0.3);
+      for (const m of made) assert.ok(m.life <= 0.3, `${label}: a piece lasts ${m.life}s`);
+      for (let t = 0; t < 0.3; t += DT) fx.update(DT);
+      assert.equal(fx.back.liveCount(fxTimeNow()) + fx.front.liveCount(fxTimeNow()) + fx.edgeBack.liveCount(fxTimeNow()), 0, `${label}: still on screen at 0.3 s`);
+      fx.dispose();
+    }
+  }
+});
+
+test("the last enemy of a wave out of the stage gets the big burst, when the wave ends the next frame", async () => {
+  const { Shape } = await import('./fx/FxField');
+  const run = (cleared: number | null) => {
+    const { bus, fx } = screenSetup(SCREENS[0]);
+    const edge = record([fx.edgeBack, fx.edgeFront] as never);
+    bus.emit('ko', ko({ slot: -1, isPlayer: false, stocksLeft: 0, color: 0xffc23e, dir: { x: 1, y: 0.15 }, pos: { x: 40, y: 3 } }));
+    for (let frame = 1; frame <= 4; frame += 1) {
+      if (frame === cleared) bus.emit('waveCleared', { wave: 1, totalWaves: 3 });
+      fx.update(DT);
+    }
+    const ring = edge.find((m) => m.shape === Shape.Ring);
+    fx.dispose();
+    return ring;
+  };
+  const fighter = (() => {
+    const { bus, fx } = screenSetup(SCREENS[0]);
+    const edge = record([fx.edgeBack] as never);
+    bus.emit('ko', ko({ slot: 1, stocksLeft: 1, dir: { x: 1, y: 0.15 }, pos: { x: 40, y: 3 } }));
+    fx.dispose();
+    return edge.find((m) => m.shape === Shape.Ring)!;
+  })();
+  // The wave hears its last enemy is gone on the next frame: the burst comes then, as big as a fighter's.
+  const last = run(1);
+  assert.ok(last, 'the last enemy of the wave got no burst');
+  assert.ok(last.w1 >= fighter.w1 * 0.95, `its ring ${last.w1.toFixed(2)}, a fighter's ${fighter.w1.toFixed(2)}`);
+  assert.ok(run(2), 'a wave ending two frames on is still that enemy\'s');
+  // A wave that ends later was not ended by that ring-out, and an ordinary one gets none.
+  assert.equal(run(4), undefined, 'a wave ending four frames later gave an old ring-out the burst');
+  assert.equal(run(null), undefined, 'an ordinary enemy got the big burst');
 });

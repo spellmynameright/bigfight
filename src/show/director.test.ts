@@ -1477,9 +1477,9 @@ test('a lost life is one notice, in full words, by the lives display', () => {
     assert.equal(notices.length, 1, `one notice: ${JSON.stringify(notices)}`);
     assert.deepEqual(notices[0]!.lines, [text]);
     assert.ok(notices[0]!.cls.includes('sh-cardtag'), 'it sits by the lives display');
-    const arrow = words.find((w) => w.cls.includes('sh-life'));
-    assert.ok(arrow, 'the drop-in point is still marked');
-    assert.deepEqual(arrow.lines, [], 'with no words of its own');
+    // The card says it; the beam shows where they come back. Nothing else waits on screen.
+    const marks = t.sprites().filter((s) => s.classes.has('sh-life') && s.styles.get('visibility') === 'visible');
+    assert.equal(marks.length, 0, 'a bare mark waits for the drop-in beside the card\'s words');
     t.director.dispose();
   }
 });
@@ -2249,4 +2249,254 @@ test('the end line moves to stay over a hand still rising after it comes up, fro
   }
   assert.ok(checked > 60, `checked while the line was up (${checked} frames)`);
   t.director.dispose();
+});
+
+test('the end line keeps clear of a sword the winner holds up, not only of the hand holding it', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  const me = t.players[0]!;
+  const root = new THREE.Group();
+  const elbowL = new THREE.Object3D();
+  const elbowR = new THREE.Object3D();
+  const socket = new THREE.Object3D();
+  // A sword held straight up from the hand: its blade 0.3 long.
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.08), new THREE.MeshBasicMaterial());
+  blade.position.set(0, 0.15, 0);
+  socket.add(blade);
+  root.add(elbowL, elbowR);
+  elbowR.add(socket);
+  elbowL.position.set(-0.3, 1.2, 0);
+  elbowR.position.set(0.3, 1.2, 0);
+  root.updateMatrixWorld(true);
+  Object.assign(me.rig, {
+    root, joints: { foreArmL: elbowL, foreArmR: elbowR }, weaponSocket: socket,
+    setPose: (pose: { motion?: { kind: string; time?: number } }) => {
+      const up = pose.motion?.kind === 'victory' ? Math.min(0.9, (pose.motion.time ?? 0) * 1.6) : 0.05;
+      socket.position.set(0, up, 0);
+    },
+  });
+  while (t.feed.frame < 300) t.step();
+  t.feed.ended = true;
+  t.feed.won = true;
+  const seen: { i: number; foot: number; tip: number; hand: number; scale: number }[] = [];
+  for (let i = 0; i < 132; i += 1) {
+    runBeat(t, 1, i);
+    const plate = t.word('sh-plate');
+    if (plate.styles.get('visibility') !== 'visible') continue;
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(plate.styles.get('transform') ?? '')!;
+    const foot = Number(m[2]) + (plate.offsetHeight * Number(m[3])) / 2;
+    const tip = fromTop(t.camera, 0.3, 1.2 + socket.position.y + 0.3 + 0.15) * 1080;
+    const hand = fromTop(t.camera, 0.3, 1.2 + socket.position.y + 0.15) * 1080;
+    seen.push({ i, foot, tip, hand, scale: Number(m[3]) });
+  }
+  assert.ok(seen.length > 60, `checked while the line was up (${seen.length} frames)`);
+  // The camera frames the hands, so the winner stays large; the line shrinks and lifts to clear the sword
+  // too, and stands over its tip on every frame unless it is already as small as it may be.
+  const smallest = Math.min(...seen.map((s) => s.scale));
+  let pushed = 0;
+  for (const s of seen) {
+    assert.ok(s.foot <= s.hand + 1e-6, `beat frame ${s.i}: the line's foot (${s.foot.toFixed(1)} px) is over the hand (${s.hand.toFixed(1)} px)`);
+    if (s.foot > s.tip + 1e-6) {
+      assert.ok(s.scale <= smallest * 1.03, `beat frame ${s.i}: the line's foot (${s.foot.toFixed(1)} px) is under the sword's tip (${s.tip.toFixed(1)} px) while it could still shrink (scale ${s.scale.toFixed(3)}, smallest ${smallest.toFixed(3)})`);
+    }
+    if (s.foot <= s.tip + 1e-6 && s.foot > s.hand - 40) pushed += 1;
+  }
+  const cleared = seen.filter((s) => s.foot <= s.tip + 1e-6).length;
+  assert.ok(cleared > seen.length / 2, `the line stands over the sword on most frames (${cleared} of ${seen.length})`);
+  assert.ok(seen.some((s) => s.scale < seen[0]!.scale - 1e-3) || pushed > 0, 'the sword moved the line');
+  t.director.dispose();
+});
+
+test('enemies winding up wear the danger rim, two at most, each kept on its own enemy until it strikes', async () => {
+  const { ENEMIES } = await import('../data/enemies');
+  const { buildEnemyRig } = await import('../rigs/enemyBuilders');
+  const { addOutline } = await import('../render/outline');
+  const { RIM_BEHIND } = await import('../render/dangerRim');
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  const mobs = ['skeleton', 'ghost', 'captain'].map((id, i) => {
+    const rig = buildEnemyRig(ENEMIES.find((e) => e.id === id)!);
+    if (!rig.root.children.some((c) => c.userData.outlineHull)) addOutline(rig.root);
+    t.scene.add(rig.root);
+    rig.root.position.x = -3 + i * 3;
+    return { rig, alive: true, brainState: 'approach', facing: -1, group: rig.root, body: { pos: { x: -3 + i * 3, y: 0 }, height: 1.8, halfW: 0.4 } };
+  });
+  t.feed.mobs = mobs as never;
+  t.feed.frame = 400;
+  const rimOn = (m: (typeof mobs)[number]) => m.group.getObjectByName('danger-rim')?.visible === true;
+  t.step();
+  assert.deepEqual(mobs.map(rimOn), [false, false, false], 'a rim with nobody winding up');
+  mobs[1]!.brainState = 'windup';
+  t.step();
+  assert.deepEqual(mobs.map(rimOn), [false, true, false], 'the ghost winding up');
+  const behind = (mobs[1]!.group.getObjectByName('danger-rim') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms.behind!.value;
+  assert.equal(behind, RIM_BEHIND, 'an enemy\'s rim is drawn back, so only its outer edge shows');
+  mobs[0]!.brainState = 'windup';
+  mobs[2]!.brainState = 'windup';
+  for (let i = 0; i < 5; i += 1) t.step();
+  assert.equal(mobs.filter(rimOn).length, 2, 'two at most');
+  assert.equal(rimOn(mobs[1]!), true, 'the first keeps its rim');
+  // It strikes: its rim goes, and the third enemy still winding up takes it.
+  mobs[1]!.brainState = 'attack';
+  t.step();
+  assert.equal(rimOn(mobs[1]!), false, 'gone when it strikes');
+  assert.deepEqual(mobs.map(rimOn), [true, false, true], 'the others both wear one');
+  // Knocked out mid wind-up: gone.
+  mobs[0]!.alive = false;
+  t.step();
+  assert.equal(rimOn(mobs[0]!), false, 'gone when it is out');
+  t.director.dispose();
+  for (const m of mobs) m.rig.dispose();
+});
+
+const { CameraRig, FEET_LOW_DESK, FEET_LOW_TOUCH, floorLine, viewHeight } = await import('../render/CameraRig');
+const { CAM_FOV } = await import('../config');
+const { STAGES } = await import('../data/stages');
+const { LEVELS } = await import('../data/levels');
+const { Body } = await import('../physics/Body');
+const { PhysicsWorld } = await import('../physics/PhysicsWorld');
+const { buildColliders } = await import('../physics/collision');
+const { thumbZones, touchLayout } = await import('../input/touchLayout');
+const { SkeletonKing } = await import('../entities/bosses/SkeletonKing');
+const { LavaGolem } = await import('../entities/bosses/LavaGolem');
+const { GiantGhost } = await import('../entities/bosses/GiantGhost');
+const { GiantEagle } = await import('../entities/bosses/GiantEagle');
+
+/** The fight camera's own limit outside the shake: a share of the view per sixtieth of a second (`MAX_VIEW_STEP`). */
+const VIEW_STEP = 0.025;
+
+/**
+ * A boss entrance as the fight plays it: the level's own stage, the boss built as the fight builds it and
+ * dropped from where the fight drops it under the game's own physics, the player standing where given,
+ * the real fight camera following them all, then the show. Returns the worst frame-to-frame move of the
+ * drawn view and the lowest a standing player's feet sat, every frame from the boss's first.
+ */
+function bossEntrance(level: number, size: { width: number; height: number; touch: boolean }, playerX: number, walk = 0) {
+  const def = LEVELS.find((l) => l.id === level)!;
+  const stage = STAGES.find((s) => s.id === def.stageId)!;
+  const settings = { ...DEFAULT_FX_SETTINGS };
+  const camera = new THREE.PerspectiveCamera(CAM_FOV, size.width / size.height, 0.1, 500);
+  const zones = size.touch
+    ? thumbZones(touchLayout({ width: size.width, height: size.height, safe: { left: 0, top: 0, right: 0, bottom: 0 }, scale: 1, statusBottom: 0 }), size.width, size.height)
+    : null;
+  const rig = new CameraRig(camera, { settings: () => settings, touch: size.touch, seed: 7, thumbs: zones ? () => zones : undefined, localIndex: 0 });
+  rig.setStage(stage);
+  const director = new ShowDirector({
+    scene: new THREE.Scene(), camera, stage, settings: () => settings, touch: size.touch, localSlot: 0, mode: 'campaign',
+    level: def, fighters: [{ slot: 0, characterId: 'volt', nickname: '', teamId: 1 }], totalWaves: def.waves.length, endless: false,
+    endBeat: 2.2, respawnOffsetX: () => 0, parent: uiRoot as unknown as HTMLElement, viewport: () => size, cameraView: () => rig.viewRect(),
+  }, { fighterShot: () => 'f.png', bossShot: () => 'b.png', characterName: (id) => id });
+  const body = new Body(0.42, 1.8);
+  body.pos.x = playerX;
+  body.pos.y = 0.5;
+  const player = { alive: true, stocks: 3, isInvulnerable: false, body, rig: { setPose() {} }, def: { name: 'Volt', palette: { glow: 0x28c7fa } } };
+  const Boss = { skeletonKing: SkeletonKing, giantGhost: GiantGhost, giantEagle: GiantEagle, lavaGolem: LavaGolem }[def.bossId!];
+  const boss = new Boss(() => {}, () => null, () => {});
+  const world = new PhysicsWorld();
+  const colliders = buildColliders(stage);
+  const feed = emptyFeed();
+  feed.players = [player] as never;
+  feed.slots = [{ eliminated: false, eliminationFrame: -1, respawnTimer: 0 }];
+  feed.frame = 600;
+  const floor = floorLine(stage)!;
+  const feetLow = size.touch ? FEET_LOW_TOUCH : FEET_LOW_DESK;
+  let worst = 0;
+  let worstAt = -1;
+  let lowest = Number.POSITIVE_INFINITY;
+  let lowestAt = -1;
+  let lean = 0;
+  let prev: { x: number; y: number; z: number } | null = null;
+  for (let i = 0; i < 240; i += 1) {
+    const arrived = i >= 120;
+    if (i === 120) {
+      // As the fight spawns it: at the middle, the respawn point's height.
+      boss.koReset({ x: 0, y: stage.respawnPoint.y });
+      feed.boss = boss as never;
+    }
+    // Walking toward the middle as the boss comes, so the fight camera pans as fast as it may.
+    if (arrived) body.vel.x = Math.abs(body.pos.x) > 2 ? -Math.sign(body.pos.x) * walk : 0;
+    world.step(arrived ? [body, boss.body] : [body], colliders, 1 / 60);
+    rig.follow([player] as never, arrived ? boss : null, []);
+    rig.update(1 / 60);
+    const fight = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+    director.update(1 / 60, feed);
+    feed.frame += 1;
+    const drawn = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+    if (arrived) {
+      lean = Math.max(lean, Math.hypot(drawn.x - fight.x, drawn.y - fight.y, drawn.z - fight.z));
+      if (prev) {
+        const h = viewHeight(prev.z, camera.fov);
+        const move = Math.max(Math.abs(drawn.x - prev.x) / h, Math.abs(drawn.y - prev.y) / h, Math.abs(drawn.z - prev.z) / prev.z);
+        if (move > worst) {
+          worst = move;
+          worstAt = i - 120;
+        }
+      }
+      if (body.pos.y >= floor - 0.05) {
+        const h = viewHeight(drawn.z, camera.fov);
+        const share = (body.pos.y - (drawn.y - h / 2)) / h;
+        if (share < lowest) {
+          lowest = share;
+          lowestAt = i - 120;
+        }
+      }
+    }
+    prev = drawn;
+  }
+  director.dispose();
+  return { worst, worstAt, lowest, lowestAt, feetLow, lean };
+}
+
+test('a boss arriving: the show\'s look toward it moves the view no faster than the fight camera may, and never puts the player\'s feet among the cards', () => {
+  const sizes = [
+    { width: 1920, height: 1080, touch: false },
+    { width: 1180, height: 660, touch: true },
+    { width: 844, height: 390, touch: true },
+  ];
+  let looked = 0;
+  let entrances = 0;
+  for (const level of [4, 8, 12, 16]) {
+    for (const size of sizes) {
+      for (const [x, walk] of [[-11, 0], [-8, 0], [-6, 0], [-3, 0], [0, 0], [3, 0], [6, 0], [8, 0], [11, 0], [-11, 4], [-6, 4], [6, 4], [11, 4], [-11, 8], [-6, 8], [6, 8], [11, 8]] as const) {
+        clearDom();
+        const r = bossEntrance(level, size, x, walk);
+        const at = `level ${level}, ${size.width}x${size.height}, player at ${x}${walk ? ' walking in' : ''}`;
+        assert.ok(r.worst <= VIEW_STEP + 1e-6, `${at}: the view moved ${(r.worst * 100).toFixed(1)}% in one frame (+${r.worstAt})`);
+        assert.ok(r.lowest >= r.feetLow - 1e-6, `${at}: the player's feet sat ${(r.lowest * 100).toFixed(1)}% up the view (+${r.lowestAt}), under ${r.feetLow * 100}%`);
+        entrances += 1;
+        if (r.lean > 0.3) looked += 1;
+      }
+    }
+  }
+  // The look itself is kept where the floor leaves room for it.
+  assert.ok(looked >= 60, `the show looked toward the boss in ${looked} of ${entrances} entrances`);
+});
+
+test('the fight camera cutting down to the feet line while the show looks at a boss: the drawn view comes down with it', () => {
+  for (const touch of [false, true]) {
+    clearDom();
+    const t = setup({ mode: 'campaign', touch });
+    for (let i = 0; i < 300; i += 1) t.step();
+    const low = touch ? FEET_LOW_TOUCH : FEET_LOW_DESK;
+    const z = 16;
+    const h = viewHeight(z, t.camera.fov);
+    // Where the fight camera stands with the player's feet `share` up the view.
+    const at = (share: number) => 0 + h / 2 - share * h;
+    t.feed.boss = lavaGolem(5) as never;
+    let lowest = Number.POSITIVE_INFINITY;
+    let lean = 0;
+    for (let i = 0; i < 40; i += 1) {
+      // Roomy at first; then the fight camera cuts to the line, as it does when it snaps to a new framing.
+      t.camera.position.set(0, at(i < 24 ? 0.42 : low), z);
+      t.director.update(1 / 60, t.feed);
+      t.feed.frame += 1;
+      const c = t.camera.position;
+      if (i < 24) lean = Math.max(lean, Math.hypot(c.x, c.y - at(0.42), c.z - z));
+      const share = (0 - (c.y - viewHeight(c.z, t.camera.fov) / 2)) / viewHeight(c.z, t.camera.fov);
+      if (i >= 24) lowest = Math.min(lowest, share);
+    }
+    assert.ok(lean > 0.3, `the show leaned toward the boss before the cut (${lean.toFixed(2)})`);
+    assert.ok(lowest >= low - 1e-6, `${touch ? 'touch' : 'desk'}: the player's feet sat ${(lowest * 100).toFixed(1)}% up the view after the cut, under ${low * 100}%`);
+    t.director.dispose();
+  }
 });

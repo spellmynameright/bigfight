@@ -11,7 +11,7 @@ import { simPhase } from '../net/simPhase';
 import { buildColliders } from '../physics/collision';
 import { Fighter } from '../entities/Fighter';
 import { CHARACTERS } from '../data/characters';
-import { boxReach, FIGHTER_HALF_W, FIGHTER_TALL, footings, INK_PX, markLook, PATCH_FLAT, POP, predictLanding, safeBadge, safeGaps, SNAP_FROM, STREAK_SHARE, streakPhase, WarningList, type LandingStage } from './warningMarks';
+import { boxReach, DANGER, FIGHTER_HALF_W, FIGHTER_TALL, footings, INK_PX, markLook, PATCH_FLAT, POP, predictLanding, safeBadge, safeGaps, SAFE, SNAP_FROM, STREAK_SHARE, streakPhase, WarningList, type LandingStage } from './warningMarks';
 
 const ATTACK: AttackDef = {
   id: 'test', damage: 1, baseKb: 1, kbGrowth: 0, angleDeg: 45, windup: 0, active: 0.1, recover: 0,
@@ -236,4 +236,14 @@ test("a hit's speed lines run the way the hit goes, their bright head leading", 
 
 test('the ink is thick enough to read on the brightest sky', () => {
   assert.ok(INK_PX >= 5, `${INK_PX} px at 1080 rows`);
+});
+
+test('the ink of every mark holds 4.5 against a mid-tone backdrop, as on the Volcano sky behind a safe place', () => {
+  // WCAG relative luminance and contrast; 0.19 is the lightness of the Volcano sky behind the Golem's safe places.
+  const channel = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = (hex: number) => 0.2126 * channel(((hex >> 16) & 255) / 255) + 0.7152 * channel(((hex >> 8) & 255) / 255) + 0.0722 * channel((hex & 255) / 255);
+  for (const [name, ink] of [['danger', DANGER.ink], ['safe', SAFE.ink]] as const) {
+    const ratio = (0.19 + 0.05) / (lum(ink) + 0.05);
+    assert.ok(ratio >= 4.5, `the ${name} ink reads ${ratio.toFixed(2)} against a backdrop of lightness 0.19`);
+  }
 });
