@@ -19,6 +19,7 @@ const { PAINT_KITS } = await import('./paintKits');
 const { buildScenery, plateRect } = await import('./Scenery');
 const { Motes, REDUCED_SHARE } = await import('./motes');
 const { THEME_KITS } = await import('./themes');
+const { LIVING, LIVING_PER_PLATE, SLOWEST_BREATH } = await import('./living');
 
 type PlateImage = import('./plates').PlateImage;
 const fakeImage = (url: string): PlateImage => ({ url, width: 16, height: 9 }) as unknown as PlateImage;
@@ -257,6 +258,64 @@ test('late plates fade in over the painted sky, and a failed load keeps the sky'
     console.warn = warn;
   }
   await flush();
+});
+
+/** A plate's living-thing uniforms, as its shader would be given them. */
+function livingOf(mesh: THREE.Mesh): { time: number; source: string; key: string } {
+  const material = mesh.material as THREE.MeshBasicMaterial;
+  const shader = { uniforms: {} as Record<string, { value: unknown }>, fragmentShader: THREE.ShaderLib.basic.fragmentShader, vertexShader: '' };
+  material.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+  return { time: shader.uniforms.uLiveTime!.value as number, source: shader.fragmentShader, key: material.customProgramCacheKey() };
+}
+
+test('each stage\'s backdrop holds two slow living things, none faster than a slow breath', () => {
+  for (const def of STAGES) {
+    const plates = LIVING[def.theme];
+    const things = new Set<string>();
+    for (const [layer, effects] of Object.entries(plates)) {
+      assert.ok(PLATE_LAYERS[def.theme].includes(layer), `${def.theme}: no ${layer} plate`);
+      assert.ok(effects.length <= LIVING_PER_PLATE, `${def.theme} ${layer}: ${effects.length} living things on one plate`);
+      for (const e of effects) {
+        things.add('hue' in e ? `${e.kind} ${e.hue}` : `${e.kind} ${e.area}`);
+        if (e.kind === 'glow') {
+          assert.ok(e.period >= SLOWEST_BREATH && e.amount <= 0.2, `${def.theme}: a glow of ${e.amount} every ${e.period} s`);
+        } else if (e.kind === 'sway') {
+          assert.ok(e.period >= SLOWEST_BREATH && Math.hypot(...e.offset) <= 0.005, `${def.theme}: a sway of ${e.offset} every ${e.period} s`);
+        } else {
+          // The pattern passes any one point at most once a slow breath.
+          const passes = Math.abs(e.velocity[0] * e.scale[0]) + Math.abs(e.velocity[1] * e.scale[1]);
+          assert.ok(passes <= 1 / SLOWEST_BREATH, `${def.theme}: a ${e.kind} passing ${passes.toFixed(2)} times a second`);
+          assert.ok(e.amount <= 0.3, `${def.theme}: a ${e.kind} of ${e.amount}`);
+        }
+      }
+    }
+    assert.equal(things.size, 2, `${def.theme}: ${things.size} living things`);
+  }
+});
+
+test('living things move with render time, hold still under reduced motion, and share one shader', async () => {
+  resetPlatesForTest(async (url) => fakeImage(url));
+  await loadThemePlates('volcano');
+  const keys = new Set<string>();
+  const group = new THREE.Group();
+  const scenery = buildScenery('volcano', THEME_KITS.volcano, group);
+  const far = group.getObjectByName('scenery-far') as THREE.Mesh;
+  assert.equal(livingOf(far).time, 0);
+  scenery.update(2, true);
+  assert.equal(livingOf(far).time, 0, 'reduced motion moved the living things');
+  scenery.update(2);
+  assert.equal(livingOf(far).time, 2);
+  const { source } = livingOf(far);
+  assert.ok(source.includes('uLiveTime') && source.includes('texture2D(map, liveUv)') && !source.includes('#include <map_fragment>'),
+    'the plate shader lost its living things');
+  scenery.dispose();
+  for (const theme of Object.keys(PLATE_LAYERS) as (keyof typeof PLATE_LAYERS)[]) {
+    const g = new THREE.Group();
+    const s = buildScenery(theme === 'launch' ? 'rooftop' : theme, THEME_KITS[theme === 'launch' ? 'rooftop' : theme], g, undefined, theme);
+    for (const mesh of g.getObjectByName('generated-scenery')!.children) keys.add(livingOf(mesh as THREE.Mesh).key);
+    s.dispose();
+  }
+  assert.equal(keys.size, 1, 'plates compile different shaders');
 });
 
 test('backdrop plates cover the whole view for every camera the fight can use', () => {

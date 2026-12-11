@@ -37,20 +37,48 @@
         "file": "ground-right"
       }
     ],
-    "desktopUnit": 160
+    "desktopUnit": 160,
+    "rail": {
+      "file": "rail",
+      "rows": [
+        200,
+        536
+      ],
+      "columns": [
+        116,
+        1161
+      ],
+      "overlap": 16,
+      "from": 0.2,
+      "height": 0.9
+    }
   },
   "decks": [
     {
-      "file": "deck-a",
-      "lip": 280,
-      "bottom": 475,
-      "left": 56,
-      "right": 1224,
-      "band": 39,
+      "file": "deck-b",
+      "lip": 216,
+      "bottom": 574,
+      "left": 69,
+      "right": 1210,
+      "band": 40,
       "width": 6,
       "chains": [
-        0.09,
-        0.912
+        0.063,
+        0.927
+      ],
+      "clear": [
+        [
+          40,
+          318,
+          130,
+          422
+        ],
+        [
+          1148,
+          318,
+          1240,
+          422
+        ]
       ]
     }
   ],
@@ -61,7 +89,13 @@
       1024,
       1024
     ],
-    "overlap": 64
+    "overlap": 64,
+    "ramp": [
+      "#4e3d30",
+      "#6d5642",
+      "#8f765c"
+    ],
+    "mix": 0.9
   },
   "chain": {
     "columns": [
@@ -73,7 +107,7 @@
       728
     ],
     "overlap": 16,
-    "width": 0.3
+    "width": 0.45
   },
   "under": {
     "guide": "under-guide",
@@ -124,6 +158,50 @@
         "y": 120,
         "w": 300,
         "h": 200
+      }
+    ]
+  },
+  "body": {
+    "from": 0.0,
+    "fade": 0.05,
+    "mix": 0.9,
+    "ramp": [
+      "#100b09",
+      "#271b15",
+      "#3f2d22",
+      "#5e4532",
+      "#836346",
+      "#a8875f"
+    ],
+    "deepen": {
+      "from": 0.8,
+      "to": 9.0,
+      "amount": 0.5
+    },
+    "keep": [
+      {
+        "hue": [
+          25,
+          60
+        ],
+        "saturation": 0.5,
+        "value": 0.8
+      },
+      {
+        "hue": [
+          140,
+          190
+        ],
+        "saturation": 0.12,
+        "value": 0.55
+      },
+      {
+        "hue": [
+          70,
+          130
+        ],
+        "saturation": 0.3,
+        "value": 0.2
       }
     ]
   }

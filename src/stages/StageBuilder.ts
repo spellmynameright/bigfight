@@ -134,7 +134,7 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     update(dt: number, settings?: { reducedMotion?: boolean }): void {
       const reduced = Boolean(settings?.reducedMotion) || Boolean(systemReducedMotion?.matches);
       motes.update(dt, reduced);
-      scenery.update(dt);
+      scenery.update(dt, reduced);
     },
     dispose(): void {
       scenery.dispose();

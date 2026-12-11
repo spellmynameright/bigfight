@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { StageTheme } from '../data/types';
+import { LIVING, makeLiving, type LivingUniforms } from './living';
 import { decodedPlates, loadThemePlates, PLATE_LAYERS, type PlateImage, type PlateTheme } from './plates';
 import type { ThemeKit } from './themes';
 
@@ -73,7 +74,8 @@ function followCamera(mesh: THREE.Mesh, index: number, layers: number): void {
 export interface Scenery {
   /** Resolves once the plates are on screen, or the fallback is kept for good. */
   ready: Promise<void>;
-  update(dt: number): void;
+  /** Fades late plates in, and moves the plates' living things on by render time unless motion is reduced. */
+  update(dt: number, reducedMotion?: boolean): void;
   dispose(): void;
 }
 
@@ -94,6 +96,7 @@ export function buildScenery(
   const geometry = new THREE.PlaneGeometry(1, 1);
   const textures: THREE.Texture[] = [];
   const materials: THREE.MeshBasicMaterial[] = [];
+  const living: LivingUniforms[] = [];
   const layers = plateTheme === 'launch' ? ['far'] : PLATE_LAYERS[plateTheme];
 
   // Every material exists from the start with a map and blending on, and a
@@ -107,6 +110,7 @@ export function buildScenery(
       map: placeholder, transparent: true, depthWrite: false, fog: false, toneMapped: false, opacity: 0,
     });
     materials.push(material);
+    living.push(makeLiving(material, LIVING[plateTheme][name] ?? []));
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `scenery-${name}`;
     mesh.renderOrder = -100 + index;
@@ -167,7 +171,8 @@ export function buildScenery(
 
   return {
     ready,
-    update(dt: number): void {
+    update(dt: number, reducedMotion = false): void {
+      if (!reducedMotion) for (const uniforms of living) uniforms.uLiveTime.value += dt;
       if (fade >= 1 || !group.userData.ready) return;
       fade = Math.min(1, fade + dt / FADE_IN);
       applyFade();

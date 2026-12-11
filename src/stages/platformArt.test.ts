@@ -110,7 +110,7 @@ const luminance = (hex: number): number => {
 test('the rim is the lightest value, one-way tops are lighter than ground, faces sit below both', () => {
   for (const [theme, kit] of Object.entries(THEME_KITS)) {
     assert.ok(luminance(kit.lip) >= luminance(kit.topColor), `${theme}: rim darker than the top`);
-    assert.ok(luminance(kit.lip) - luminance(kit.face) >= 0.25, `${theme}: rim too close to the face`);
+    assert.ok(luminance(kit.lip) - luminance(kit.face) >= 0.2, `${theme}: rim too close to the face`);
     assert.ok(luminance(kit.topLight) >= luminance(kit.topColor), `${theme}: one-way top darker than ground`);
     assert.ok(luminance(kit.faceDark) < luminance(kit.face), `${theme}: face shading inverted`);
   }

@@ -83,9 +83,11 @@ export const THEME_KITS: Record<StageTheme, ThemeKit> = {
   },
   ghostship: {
     sky: [0x37747b, 0x88c5b7, 0x5a9f9e], silhouettes: [0x4f8a8c, 0x2d5e5f],
-    topColor: 0xb8946a, topLight: 0xd0b088, topPattern: 'planks',
-    lip: 0xf4ead0, lipHeight: 0.16, lipWave: 0,
-    face: 0x7b583d, faceDark: 0x45301f, facePattern: 'hull',
+    // One wood from deck to keel. The rim is worn tan, not pale: its value sits
+    // where the lightest and the darkest fighter's feet both read against it.
+    topColor: 0x6d5642, topLight: 0x8a6a4c, topPattern: 'planks',
+    lip: 0xa48258, lipHeight: 0.16, lipWave: 0,
+    face: 0x3a2618, faceDark: 0x24170e, facePattern: 'hull',
     under: 0x553b27, underside: 'hull',
     glow: 0xa8ffe0, glowDetail: 'portholes',
     motes: { color: 0xd4fff0, count: 30, velocity: [-0.25, 0.02], sway: 0.3, size: 0.09, twinkle: 0.5, opacity: 0.45 },

@@ -1,0 +1,2700 @@
+{
+  "rooftop": {
+    "theme": "rooftop",
+    "fingerprint": "d1c5830b575cb0b4",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 6.13,
+        "medianAt": [
+          -10.2,
+          3.5
+        ],
+        "share": 96.2,
+        "shareAt": [
+          1.02,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 6.15,
+        "medianAt": [
+          -10.2,
+          3.5
+        ],
+        "share": 92.7,
+        "shareAt": [
+          -5.8,
+          3.5
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 5.9,
+        "medianAt": [
+          -10.2,
+          3.5
+        ],
+        "share": 96.3,
+        "shareAt": [
+          -10.2,
+          3.5
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 6.51,
+        "medianAt": [
+          -10.2,
+          3.5
+        ],
+        "share": 96.6,
+        "shareAt": [
+          -10.2,
+          3.5
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 4.6,
+        "medianAt": [
+          -9.16,
+          0
+        ],
+        "share": 96.5,
+        "shareAt": [
+          -10.2,
+          3.5
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 4.6,
+        "medianAt": [
+          -9.16,
+          0
+        ],
+        "share": 96.5,
+        "shareAt": [
+          -10.2,
+          3.5
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 4.36,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 95.1,
+        "shareAt": [
+          -10.2,
+          3.5
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 4.36,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 95.1,
+        "shareAt": [
+          -10.2,
+          3.5
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 3.56,
+        "floorDifference": 40,
+        "band": 1.78,
+        "bandDifference": 26
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.79,
+        "floorDifference": 13,
+        "band": 1.13,
+        "bandDifference": 19
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 3.57,
+        "floorDifference": 42,
+        "band": 1.79,
+        "bandDifference": 28
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 3.45,
+        "floorDifference": 61,
+        "band": 1.71,
+        "bandDifference": 30
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 3.43,
+        "floorDifference": 62,
+        "band": 1.79,
+        "bandDifference": 31
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 3.54,
+        "floorDifference": 36,
+        "band": 1.81,
+        "bandDifference": 22
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2.95,
+        "floorDifference": 71,
+        "band": 1.53,
+        "bandDifference": 45
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 2.5,
+        "floorDifference": 34,
+        "band": 1.27,
+        "bandDifference": 18
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.39,
+        "floorDifference": 63,
+        "band": 1.55,
+        "bandDifference": 49
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 2.32,
+        "floorDifference": 73,
+        "band": 1.21,
+        "bandDifference": 53
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 3.49,
+        "floorDifference": 39,
+        "band": 1.78,
+        "bandDifference": 23
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 3.39,
+        "floorDifference": 38,
+        "band": 2.33,
+        "bandDifference": 27
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.54,
+        "floorDifference": 13,
+        "band": 1.25,
+        "bandDifference": 15
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 3.42,
+        "floorDifference": 39,
+        "band": 2.36,
+        "bandDifference": 30
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 3.31,
+        "floorDifference": 58,
+        "band": 2.14,
+        "bandDifference": 36
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 3.44,
+        "floorDifference": 58,
+        "band": 2.15,
+        "bandDifference": 35
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 3.35,
+        "floorDifference": 32,
+        "band": 2.3,
+        "bandDifference": 28
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2.75,
+        "floorDifference": 63,
+        "band": 1.87,
+        "bandDifference": 44
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 2.42,
+        "floorDifference": 31,
+        "band": 1.68,
+        "bandDifference": 30
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.22,
+        "floorDifference": 55,
+        "band": 1.63,
+        "bandDifference": 41
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.97,
+        "floorDifference": 62,
+        "band": 1.64,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 3.31,
+        "floorDifference": 35,
+        "band": 2.28,
+        "bandDifference": 29
+      }
+    ]
+  },
+  "cavern": {
+    "theme": "cavern",
+    "fingerprint": "e6b8c2b3cdfbff5c",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 5.67,
+        "medianAt": [
+          -19.18,
+          0
+        ],
+        "share": 95.5,
+        "shareAt": [
+          13.12,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 4.68,
+        "medianAt": [
+          -15.14,
+          0
+        ],
+        "share": 92.6,
+        "shareAt": [
+          -13.12,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 5.1,
+        "medianAt": [
+          -19.18,
+          0
+        ],
+        "share": 96.6,
+        "shareAt": [
+          -9.09,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 4.42,
+        "medianAt": [
+          -15.14,
+          0
+        ],
+        "share": 96.4,
+        "shareAt": [
+          -13.12,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 6.19,
+        "medianAt": [
+          -11.1,
+          0
+        ],
+        "share": 96.4,
+        "shareAt": [
+          15.14,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 5.88,
+        "medianAt": [
+          -15.14,
+          0
+        ],
+        "share": 95.6,
+        "shareAt": [
+          15.14,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 6.07,
+        "medianAt": [
+          -11.1,
+          0
+        ],
+        "share": 98.8,
+        "shareAt": [
+          -15.14,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 5.9,
+        "medianAt": [
+          -11.1,
+          0
+        ],
+        "share": 96,
+        "shareAt": [
+          -5.05,
+          0
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 2.39,
+        "floorDifference": 26,
+        "band": 1.46,
+        "bandDifference": 24
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.19,
+        "floorDifference": 41,
+        "band": 1.48,
+        "bandDifference": 42
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 2.4,
+        "floorDifference": 25,
+        "band": 1.47,
+        "bandDifference": 26
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 2.34,
+        "floorDifference": 29,
+        "band": 1.35,
+        "bandDifference": 15
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 2.33,
+        "floorDifference": 30,
+        "band": 1.37,
+        "bandDifference": 16
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 2.39,
+        "floorDifference": 27,
+        "band": 1.43,
+        "bandDifference": 25
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2,
+        "floorDifference": 29,
+        "band": 1.16,
+        "bandDifference": 40
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.66,
+        "floorDifference": 18,
+        "band": 1.11,
+        "bandDifference": 16
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.3,
+        "floorDifference": 34,
+        "band": 1.9,
+        "bandDifference": 56
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.55,
+        "floorDifference": 36,
+        "band": 1.27,
+        "bandDifference": 58
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 2.36,
+        "floorDifference": 25,
+        "band": 1.41,
+        "bandDifference": 19
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 2.22,
+        "floorDifference": 23,
+        "band": 1.64,
+        "bandDifference": 33
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.14,
+        "floorDifference": 38,
+        "band": 1.38,
+        "bandDifference": 49
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 2.22,
+        "floorDifference": 22,
+        "band": 1.66,
+        "bandDifference": 35
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 2.14,
+        "floorDifference": 25,
+        "band": 1.51,
+        "bandDifference": 24
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 2.18,
+        "floorDifference": 26,
+        "band": 1.57,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 2.18,
+        "floorDifference": 23,
+        "band": 1.6,
+        "bandDifference": 34
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.85,
+        "floorDifference": 29,
+        "band": 1.51,
+        "bandDifference": 54
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.55,
+        "floorDifference": 15,
+        "band": 1.23,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.48,
+        "floorDifference": 29,
+        "band": 2.08,
+        "bandDifference": 57
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.5,
+        "floorDifference": 32,
+        "band": null,
+        "bandDifference": null
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 2.15,
+        "floorDifference": 20,
+        "band": 1.58,
+        "bandDifference": 29
+      }
+    ]
+  },
+  "graveyard": {
+    "theme": "graveyard",
+    "fingerprint": "68f949fe4877c1a2",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 5.66,
+        "medianAt": [
+          -8.13,
+          0
+        ],
+        "share": 85.3,
+        "shareAt": [
+          -8.13,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 4.91,
+        "medianAt": [
+          -9.95,
+          3.2
+        ],
+        "share": 89.7,
+        "shareAt": [
+          -8.13,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 4.79,
+        "medianAt": [
+          8.13,
+          0
+        ],
+        "share": 85.4,
+        "shareAt": [
+          8.13,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 4.84,
+        "medianAt": [
+          8.13,
+          0
+        ],
+        "share": 84,
+        "shareAt": [
+          8.13,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 3.79,
+        "medianAt": [
+          -9.95,
+          3.2
+        ],
+        "share": 80.5,
+        "shareAt": [
+          -8.13,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 3.79,
+        "medianAt": [
+          -9.95,
+          3.2
+        ],
+        "share": 80.5,
+        "shareAt": [
+          -8.13,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 3.63,
+        "medianAt": [
+          -9.95,
+          3.2
+        ],
+        "share": 85,
+        "shareAt": [
+          8.13,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 3.63,
+        "medianAt": [
+          -9.95,
+          3.2
+        ],
+        "share": 85,
+        "shareAt": [
+          8.13,
+          0
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 3.48,
+        "floorDifference": 34,
+        "band": 1.4,
+        "bandDifference": 23
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.65,
+        "floorDifference": 13,
+        "band": 1.41,
+        "bandDifference": 11
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 3.49,
+        "floorDifference": 35,
+        "band": 1.4,
+        "bandDifference": 24
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 3.37,
+        "floorDifference": 50,
+        "band": 1.28,
+        "bandDifference": 32
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 3.35,
+        "floorDifference": 53,
+        "band": 1.28,
+        "bandDifference": 31
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 3.49,
+        "floorDifference": 30,
+        "band": 1.38,
+        "bandDifference": 18
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2.91,
+        "floorDifference": 59,
+        "band": 1.16,
+        "bandDifference": 43
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 2.43,
+        "floorDifference": 27,
+        "band": 1.05,
+        "bandDifference": 23
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.38,
+        "floorDifference": 49,
+        "band": 2.23,
+        "bandDifference": 46
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 2.24,
+        "floorDifference": 58,
+        "band": 1.16,
+        "bandDifference": 49
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 3.41,
+        "floorDifference": 33,
+        "band": 1.36,
+        "bandDifference": 24
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeletonKing",
+        "kind": "boss",
+        "floor": 3.43,
+        "floorDifference": 27,
+        "band": 1.45,
+        "bandDifference": 23
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 3.29,
+        "floorDifference": 34,
+        "band": 1.79,
+        "bandDifference": 42
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.53,
+        "floorDifference": 12,
+        "band": 1.28,
+        "bandDifference": 15
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 3.28,
+        "floorDifference": 36,
+        "band": 1.8,
+        "bandDifference": 44
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 3.23,
+        "floorDifference": 51,
+        "band": 1.62,
+        "bandDifference": 52
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 3.17,
+        "floorDifference": 52,
+        "band": 1.61,
+        "bandDifference": 51
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 3.24,
+        "floorDifference": 28,
+        "band": 1.77,
+        "bandDifference": 39
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2.8,
+        "floorDifference": 54,
+        "band": 1.42,
+        "bandDifference": 59
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 2.31,
+        "floorDifference": 28,
+        "band": 1.24,
+        "bandDifference": 40
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.2,
+        "floorDifference": 44,
+        "band": 2.03,
+        "bandDifference": 55
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 2.16,
+        "floorDifference": 51,
+        "band": 1.14,
+        "bandDifference": 56
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 3.17,
+        "floorDifference": 31,
+        "band": 1.76,
+        "bandDifference": 44
+      },
+      {
+        "size": "844x390",
+        "subject": "skeletonKing",
+        "kind": "boss",
+        "floor": 3.24,
+        "floorDifference": 27,
+        "band": 1.73,
+        "bandDifference": 41
+      }
+    ]
+  },
+  "ghostship": {
+    "theme": "ghostship",
+    "fingerprint": "5e3cd835c017cdd9",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 5.41,
+        "medianAt": [
+          -3.8,
+          3.5
+        ],
+        "share": 96,
+        "shareAt": [
+          10.09,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 8.57,
+        "medianAt": [
+          -8.07,
+          0
+        ],
+        "share": 96.9,
+        "shareAt": [
+          14.13,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 4.91,
+        "medianAt": [
+          -20.18,
+          0
+        ],
+        "share": 98.1,
+        "shareAt": [
+          -12.11,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 5.58,
+        "medianAt": [
+          3.05,
+          5.5
+        ],
+        "share": 83.9,
+        "shareAt": [
+          3.05,
+          5.5
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 4.86,
+        "medianAt": [
+          -3.8,
+          3.5
+        ],
+        "share": 91.5,
+        "shareAt": [
+          -4.04,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 6.45,
+        "medianAt": [
+          -3.8,
+          3.5
+        ],
+        "share": 94.9,
+        "shareAt": [
+          -4.04,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 5.26,
+        "medianAt": [
+          3.05,
+          5.5
+        ],
+        "share": 98.5,
+        "shareAt": [
+          -10.09,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 4.65,
+        "medianAt": [
+          3.05,
+          5.5
+        ],
+        "share": 83.3,
+        "shareAt": [
+          3.05,
+          5.5
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 3.36,
+        "floorDifference": 41,
+        "band": 1.6,
+        "bandDifference": 23
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.57,
+        "floorDifference": 45,
+        "band": 1.35,
+        "bandDifference": 41
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 3.37,
+        "floorDifference": 40,
+        "band": 1.56,
+        "bandDifference": 24
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 3.3,
+        "floorDifference": 44,
+        "band": 1.56,
+        "bandDifference": 17
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 3.28,
+        "floorDifference": 44,
+        "band": 1.62,
+        "bandDifference": 19
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 3.33,
+        "floorDifference": 40,
+        "band": 1.64,
+        "bandDifference": 27
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2.82,
+        "floorDifference": 34,
+        "band": 1.32,
+        "bandDifference": 36
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 2.34,
+        "floorDifference": 36,
+        "band": 1.1,
+        "bandDifference": 14
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.33,
+        "floorDifference": 18,
+        "band": 1.94,
+        "bandDifference": 50
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 2.16,
+        "floorDifference": 26,
+        "band": 1.19,
+        "bandDifference": 50
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 3.29,
+        "floorDifference": 41,
+        "band": 1.6,
+        "bandDifference": 20
+      },
+      {
+        "size": "1920x1080",
+        "subject": "giantGhost",
+        "kind": "boss",
+        "floor": 1.95,
+        "floorDifference": 35,
+        "band": 1.19,
+        "bandDifference": 24
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 3.06,
+        "floorDifference": 36,
+        "band": 1.34,
+        "bandDifference": 24
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.47,
+        "floorDifference": 41,
+        "band": 1.5,
+        "bandDifference": 48
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 3.06,
+        "floorDifference": 35,
+        "band": 1.33,
+        "bandDifference": 24
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 2.96,
+        "floorDifference": 40,
+        "band": 1.34,
+        "bandDifference": 15
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 2.98,
+        "floorDifference": 40,
+        "band": 1.38,
+        "bandDifference": 16
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 3.01,
+        "floorDifference": 35,
+        "band": 1.38,
+        "bandDifference": 28
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 2.55,
+        "floorDifference": 32,
+        "band": 1.14,
+        "bandDifference": 39
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 2.13,
+        "floorDifference": 31,
+        "band": 1.09,
+        "bandDifference": 18
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 1.15,
+        "floorDifference": 14,
+        "band": 2.34,
+        "bandDifference": 50
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 2.05,
+        "floorDifference": 24,
+        "band": 1.11,
+        "bandDifference": 52
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 2.95,
+        "floorDifference": 35,
+        "band": 1.34,
+        "bandDifference": 21
+      },
+      {
+        "size": "844x390",
+        "subject": "giantGhost",
+        "kind": "boss",
+        "floor": 1.8,
+        "floorDifference": 30,
+        "band": 1.25,
+        "bandDifference": 31
+      }
+    ]
+  },
+  "peak": {
+    "theme": "peak",
+    "fingerprint": "7b235474fd40a562",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 8.34,
+        "medianAt": [
+          9.2,
+          0
+        ],
+        "share": 98.3,
+        "shareAt": [
+          9.2,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 8.34,
+        "medianAt": [
+          9.2,
+          0
+        ],
+        "share": 98.3,
+        "shareAt": [
+          9.2,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 9.56,
+        "medianAt": [
+          9.2,
+          0
+        ],
+        "share": 97.2,
+        "shareAt": [
+          -7.16,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 9.56,
+        "medianAt": [
+          9.2,
+          0
+        ],
+        "share": 97.2,
+        "shareAt": [
+          -7.16,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 10.59,
+        "medianAt": [
+          -1.3,
+          3.5
+        ],
+        "share": 94.8,
+        "shareAt": [
+          -3.07,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 10.59,
+        "medianAt": [
+          -1.3,
+          3.5
+        ],
+        "share": 94.8,
+        "shareAt": [
+          -3.07,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 8.41,
+        "medianAt": [
+          -7.16,
+          0
+        ],
+        "share": 97.6,
+        "shareAt": [
+          -7.16,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 8.41,
+        "medianAt": [
+          -7.16,
+          0
+        ],
+        "share": 97.6,
+        "shareAt": [
+          -7.16,
+          0
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.05,
+        "floorDifference": 2,
+        "band": 1.16,
+        "bandDifference": 10
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.87,
+        "floorDifference": 31,
+        "band": 1.71,
+        "bandDifference": 31
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.05,
+        "floorDifference": 4,
+        "band": 1.16,
+        "bandDifference": 12
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 14,
+        "band": 1.08,
+        "bandDifference": 15
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 13,
+        "band": 1.09,
+        "bandDifference": 13
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.04,
+        "floorDifference": 4,
+        "band": 1.14,
+        "bandDifference": 5
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.15,
+        "floorDifference": 30,
+        "band": 1.08,
+        "bandDifference": 31
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.34,
+        "floorDifference": 10,
+        "band": 1.18,
+        "bandDifference": 8
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 2.55,
+        "floorDifference": 45,
+        "band": 2.51,
+        "bandDifference": 44
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.49,
+        "floorDifference": 42,
+        "band": 1.29,
+        "bandDifference": 43
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 5,
+        "band": 1.13,
+        "bandDifference": 9
+      },
+      {
+        "size": "1920x1080",
+        "subject": "giantGhost",
+        "kind": "boss",
+        "floor": 1.36,
+        "floorDifference": 15,
+        "band": 1.5,
+        "bandDifference": 12
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.04,
+        "floorDifference": 2,
+        "band": 1.15,
+        "bandDifference": 16
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.89,
+        "floorDifference": 32,
+        "band": 1.71,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.04,
+        "floorDifference": 5,
+        "band": 1.16,
+        "bandDifference": 19
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.01,
+        "floorDifference": 13,
+        "band": 1.08,
+        "bandDifference": 19
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.01,
+        "floorDifference": 13,
+        "band": 1.08,
+        "bandDifference": 19
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.04,
+        "floorDifference": 3,
+        "band": 1.13,
+        "bandDifference": 10
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.19,
+        "floorDifference": 26,
+        "band": 1.08,
+        "bandDifference": 34
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.33,
+        "floorDifference": 10,
+        "band": 1.19,
+        "bandDifference": 15
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 2.88,
+        "floorDifference": 42,
+        "band": 2.9,
+        "bandDifference": 47
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.39,
+        "floorDifference": 36,
+        "band": 1.21,
+        "bandDifference": 18
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 5,
+        "band": 1.12,
+        "bandDifference": 12
+      },
+      {
+        "size": "844x390",
+        "subject": "giantGhost",
+        "kind": "boss",
+        "floor": 1.4,
+        "floorDifference": 14,
+        "band": 1.45,
+        "bandDifference": 13
+      }
+    ]
+  },
+  "finale": {
+    "theme": "finale",
+    "fingerprint": "d29aa06b1b6957a1",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 9.65,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 98.5,
+        "shareAt": [
+          9.14,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 9.61,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 96.9,
+        "shareAt": [
+          -7,
+          4
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 9.39,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 96.4,
+        "shareAt": [
+          -9.14,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 9.72,
+        "medianAt": [
+          -9.14,
+          0
+        ],
+        "share": 95.9,
+        "shareAt": [
+          -9.14,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 7.18,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 98.8,
+        "shareAt": [
+          -9.14,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 7.18,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 98.8,
+        "shareAt": [
+          -9.14,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 6.86,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 100,
+        "shareAt": [
+          -13.2,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 6.86,
+        "medianAt": [
+          -9.45,
+          4
+        ],
+        "share": 100,
+        "shareAt": [
+          -13.2,
+          0
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.12,
+        "floorDifference": 4,
+        "band": 1.14,
+        "bandDifference": 10
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.73,
+        "floorDifference": 33,
+        "band": 1.73,
+        "bandDifference": 35
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.12,
+        "floorDifference": 4,
+        "band": 1.13,
+        "bandDifference": 9
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.06,
+        "floorDifference": 17,
+        "band": 1.05,
+        "bandDifference": 21
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.05,
+        "floorDifference": 16,
+        "band": 1.07,
+        "bandDifference": 21
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.11,
+        "floorDifference": 5,
+        "band": 1.14,
+        "bandDifference": 9
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.08,
+        "floorDifference": 29,
+        "band": 1.08,
+        "bandDifference": 25
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.28,
+        "floorDifference": 11,
+        "band": 1.26,
+        "bandDifference": 16
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 2.48,
+        "floorDifference": 41,
+        "band": 2.43,
+        "bandDifference": 38
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.43,
+        "floorDifference": 39,
+        "band": 1.41,
+        "bandDifference": 35
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.09,
+        "floorDifference": 8,
+        "band": 1.11,
+        "bandDifference": 14
+      },
+      {
+        "size": "1920x1080",
+        "subject": "giantEagle",
+        "kind": "boss",
+        "floor": 2.13,
+        "floorDifference": 20,
+        "band": 2.04,
+        "bandDifference": 23
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.12,
+        "floorDifference": 4,
+        "band": 1.11,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.91,
+        "floorDifference": 35,
+        "band": 1.93,
+        "bandDifference": 43
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.12,
+        "floorDifference": 3,
+        "band": 1.1,
+        "bandDifference": 23
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.06,
+        "floorDifference": 14,
+        "band": 1.07,
+        "bandDifference": 30
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.08,
+        "floorDifference": 14,
+        "band": 1.06,
+        "bandDifference": 29
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.11,
+        "floorDifference": 5,
+        "band": 1.12,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.13,
+        "floorDifference": 27,
+        "band": 1.14,
+        "bandDifference": 16
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.28,
+        "floorDifference": 11,
+        "band": 1.36,
+        "bandDifference": 31
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 3.01,
+        "floorDifference": 38,
+        "band": 2.99,
+        "bandDifference": 33
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.45,
+        "floorDifference": 36,
+        "band": 1.53,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.09,
+        "floorDifference": 7,
+        "band": 1.1,
+        "bandDifference": 27
+      },
+      {
+        "size": "844x390",
+        "subject": "giantEagle",
+        "kind": "boss",
+        "floor": 2.26,
+        "floorDifference": 20,
+        "band": 2.35,
+        "bandDifference": 36
+      }
+    ]
+  },
+  "volcano": {
+    "theme": "volcano",
+    "fingerprint": "effa5cbe56c0b6a8",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 4.93,
+        "medianAt": [
+          -10.7,
+          5.8
+        ],
+        "share": 91.8,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 4.96,
+        "medianAt": [
+          -9,
+          5.8
+        ],
+        "share": 89.9,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 5.02,
+        "medianAt": [
+          -10.7,
+          5.8
+        ],
+        "share": 87,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 5.01,
+        "medianAt": [
+          -9,
+          5.8
+        ],
+        "share": 87.7,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 3.87,
+        "medianAt": [
+          -10.7,
+          5.8
+        ],
+        "share": 89.5,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 3.87,
+        "medianAt": [
+          -10.7,
+          5.8
+        ],
+        "share": 89.5,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 3.91,
+        "medianAt": [
+          -10.7,
+          5.8
+        ],
+        "share": 83.3,
+        "shareAt": [
+          0,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 3.91,
+        "medianAt": [
+          -10.7,
+          5.8
+        ],
+        "share": 83.3,
+        "shareAt": [
+          0,
+          0
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.33,
+        "floorDifference": 14,
+        "band": 1.72,
+        "bandDifference": 35
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.52,
+        "floorDifference": 36,
+        "band": 1.26,
+        "bandDifference": 43
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.33,
+        "floorDifference": 12,
+        "band": 1.73,
+        "bandDifference": 34
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.25,
+        "floorDifference": 20,
+        "band": 1.41,
+        "bandDifference": 41
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.22,
+        "floorDifference": 19,
+        "band": 1.42,
+        "bandDifference": 40
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.32,
+        "floorDifference": 15,
+        "band": 1.57,
+        "bandDifference": 33
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.11,
+        "floorDifference": 17,
+        "band": 1.25,
+        "bandDifference": 23
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.08,
+        "floorDifference": 16,
+        "band": 1.18,
+        "bandDifference": 39
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 2.21,
+        "floorDifference": 30,
+        "band": 1.75,
+        "bandDifference": 16
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.23,
+        "floorDifference": 27,
+        "band": 1.12,
+        "bandDifference": 16
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.3,
+        "floorDifference": 16,
+        "band": 1.59,
+        "bandDifference": 38
+      },
+      {
+        "size": "1920x1080",
+        "subject": "lavaGolem",
+        "kind": "boss",
+        "floor": 3.35,
+        "floorDifference": 36,
+        "band": 2.37,
+        "bandDifference": 39
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.32,
+        "floorDifference": 13,
+        "band": 2.63,
+        "bandDifference": 47
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.55,
+        "floorDifference": 35,
+        "band": 1.29,
+        "bandDifference": 43
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.32,
+        "floorDifference": 12,
+        "band": 2.68,
+        "bandDifference": 47
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.25,
+        "floorDifference": 17,
+        "band": 2.38,
+        "bandDifference": 52
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.26,
+        "floorDifference": 17,
+        "band": 2.36,
+        "bandDifference": 52
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.31,
+        "floorDifference": 14,
+        "band": 2.56,
+        "bandDifference": 44
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.07,
+        "floorDifference": 14,
+        "band": 2.02,
+        "bandDifference": 38
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.08,
+        "floorDifference": 14,
+        "band": 1.89,
+        "bandDifference": 45
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 2.41,
+        "floorDifference": 29,
+        "band": 1.3,
+        "bandDifference": 16
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.17,
+        "floorDifference": 28,
+        "band": 1.12,
+        "bandDifference": 22
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.28,
+        "floorDifference": 14,
+        "band": 2.51,
+        "bandDifference": 48
+      },
+      {
+        "size": "844x390",
+        "subject": "lavaGolem",
+        "kind": "boss",
+        "floor": 3.17,
+        "floorDifference": 34,
+        "band": 2.61,
+        "bandDifference": 41
+      }
+    ]
+  },
+  "icekingdom": {
+    "theme": "ice",
+    "fingerprint": "aa7fb6e4cbac43c6",
+    "readings": [
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 8.1,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 91.9,
+        "shareAt": [
+          7.13,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 6.82,
+        "medianAt": [
+          -9.16,
+          0
+        ],
+        "share": 92.3,
+        "shareAt": [
+          -9.16,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 8.39,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 92.5,
+        "shareAt": [
+          -7.13,
+          0
+        ]
+      },
+      {
+        "size": "1920x1080",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 8.71,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 92.6,
+        "shareAt": [
+          7.13,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "frost",
+        "median": 7.45,
+        "medianAt": [
+          -9.16,
+          0
+        ],
+        "share": 82.7,
+        "shareAt": [
+          -9.16,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "frost",
+        "median": 7.45,
+        "medianAt": [
+          -9.16,
+          0
+        ],
+        "share": 82.7,
+        "shareAt": [
+          -9.16,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "steady",
+        "fighter": "shade",
+        "median": 7.36,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 98.3,
+        "shareAt": [
+          -7.13,
+          0
+        ]
+      },
+      {
+        "size": "844x390",
+        "camera": "far",
+        "fighter": "shade",
+        "median": 7.36,
+        "medianAt": [
+          -7.13,
+          0
+        ],
+        "share": 98.3,
+        "shareAt": [
+          -7.13,
+          0
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "size": "1920x1080",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.02,
+        "floorDifference": 1,
+        "band": 1.13,
+        "bandDifference": 9
+      },
+      {
+        "size": "1920x1080",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.91,
+        "floorDifference": 32,
+        "band": 1.74,
+        "bandDifference": 30
+      },
+      {
+        "size": "1920x1080",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 3,
+        "band": 1.13,
+        "bandDifference": 10
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.06,
+        "floorDifference": 13,
+        "band": 1.06,
+        "bandDifference": 14
+      },
+      {
+        "size": "1920x1080",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.04,
+        "floorDifference": 13,
+        "band": 1.07,
+        "bandDifference": 14
+      },
+      {
+        "size": "1920x1080",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.01,
+        "floorDifference": 5,
+        "band": 1.11,
+        "bandDifference": 7
+      },
+      {
+        "size": "1920x1080",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.23,
+        "floorDifference": 29,
+        "band": 1.09,
+        "bandDifference": 35
+      },
+      {
+        "size": "1920x1080",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.38,
+        "floorDifference": 11,
+        "band": 1.25,
+        "bandDifference": 8
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 2.82,
+        "floorDifference": 46,
+        "band": 2.56,
+        "bandDifference": 48
+      },
+      {
+        "size": "1920x1080",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.54,
+        "floorDifference": 42,
+        "band": 1.38,
+        "bandDifference": 47
+      },
+      {
+        "size": "1920x1080",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 5,
+        "band": 1.09,
+        "bandDifference": 8
+      },
+      {
+        "size": "844x390",
+        "subject": "frost",
+        "kind": "fighter",
+        "floor": 1.02,
+        "floorDifference": 1,
+        "band": 1.33,
+        "bandDifference": 25
+      },
+      {
+        "size": "844x390",
+        "subject": "shade",
+        "kind": "fighter",
+        "floor": 1.94,
+        "floorDifference": 33,
+        "band": 1.66,
+        "bandDifference": 23
+      },
+      {
+        "size": "844x390",
+        "subject": "skeleton",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 4,
+        "band": 1.34,
+        "bandDifference": 30
+      },
+      {
+        "size": "844x390",
+        "subject": "slime",
+        "kind": "enemy",
+        "floor": 1.05,
+        "floorDifference": 13,
+        "band": 1.18,
+        "bandDifference": 28
+      },
+      {
+        "size": "844x390",
+        "subject": "slimeSmall",
+        "kind": "enemy",
+        "floor": 1.04,
+        "floorDifference": 12,
+        "band": 1.17,
+        "bandDifference": 27
+      },
+      {
+        "size": "844x390",
+        "subject": "ghost",
+        "kind": "enemy",
+        "floor": 1.01,
+        "floorDifference": 4,
+        "band": 1.27,
+        "bandDifference": 23
+      },
+      {
+        "size": "844x390",
+        "subject": "miniEagle",
+        "kind": "enemy",
+        "floor": 1.24,
+        "floorDifference": 31,
+        "band": 1.05,
+        "bandDifference": 51
+      },
+      {
+        "size": "844x390",
+        "subject": "captain",
+        "kind": "enemy",
+        "floor": 1.38,
+        "floorDifference": 11,
+        "band": 1.11,
+        "bandDifference": 22
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlime",
+        "kind": "enemy",
+        "floor": 3.35,
+        "floorDifference": 43,
+        "band": 2.82,
+        "bandDifference": 54
+      },
+      {
+        "size": "844x390",
+        "subject": "magmaSlimeSmall",
+        "kind": "enemy",
+        "floor": 1.65,
+        "floorDifference": 39,
+        "band": 1.17,
+        "bandDifference": 58
+      },
+      {
+        "size": "844x390",
+        "subject": "frostGhost",
+        "kind": "enemy",
+        "floor": 1.02,
+        "floorDifference": 5,
+        "band": 1.26,
+        "bandDifference": 23
+      }
+    ]
+  }
+}
