@@ -1046,7 +1046,13 @@ async function offlineFlow(page, mode) {
   });
   await page.waitForTimeout(440);
   await page.screenshot({ path: resultsPicture });
-  await clickText(page, 'AGAIN');
+  // The retry button reads AGAIN after a win and TRY AGAIN after a loss: an Endless run always ends on a loss.
+  const retried = await page.evaluate(() => {
+    const again = document.querySelector('#ui .bf-results-again');
+    again?.click();
+    return Boolean(again);
+  });
+  assert(retried, 'No retry button on the results');
   await waitForFight(page);
   assert(JSON.stringify(await readMatch()) === JSON.stringify(first), 'Retry did not start the same match');
   await page.evaluate(() => {
