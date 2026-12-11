@@ -554,8 +554,8 @@ async function prepare({ phone, selected }) {
       step(media, frames);
       media.render(game, 1);
       game.renderer.render(1 / 60);
-      const box = document.querySelector('.bf-mode-readout')?.getBoundingClientRect();
-      const hud = [...document.querySelectorAll('.bf-match-cards, .bf-hud-corner, .bf-bossbar')]
+      const box = document.querySelector('.fh-info')?.getBoundingClientRect();
+      const hud = [...document.querySelectorAll('.fh-cards, .fh-boss, .fh-hints')]
         .map((element) => element.getBoundingClientRect());
       const overlap = box && hud.some((b) => b.width && b.height && box.left < b.right && box.right > b.left
         && box.top < b.bottom && box.bottom > b.top);

@@ -23,7 +23,7 @@ import { buildIntentSources } from '../match/sources';
 import { endlessPrewarm, endlessStockBonus, generateWave, waveEnemyPool } from '../match/waves';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { powerupById } from '../data/powerups';
-import { ModeReadout, formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
+import { formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
 import { hashNumbers } from '../net/hash';
 import { simPhase } from '../net/simPhase';
 import { SimRegistry, StateIO } from '../net/snapshots';
@@ -40,13 +40,13 @@ import { weaponById } from '../data/weapons';
 import type { Game } from '../Game';
 import { unlockedPowerupIds } from '../progression';
 import { Hud } from '../ui/hud';
+import { bindControlSettings } from '../input/controlSettings';
 import { Body } from '../physics/Body';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CameraRig } from '../render/CameraRig';
 import { FxDirector } from '../render/fx/FxDirector';
 import { Particles } from '../render/Particles';
 import { Trails } from '../render/Trails';
-import { ARENA_PRESENTATION } from '../render/presentation';
 import { Boss } from '../entities/Boss';
 import { GiantEagle } from '../entities/bosses/GiantEagle';
 import { GiantGhost } from '../entities/bosses/GiantGhost';
@@ -132,7 +132,6 @@ export class GameplayScreen implements Screen {
   private readonly matchState: MatchState;
   private readonly hitStats: HitStats;
   private readonly gravityBefore: number[] = [];
-  private readout: ModeReadout | null = null;
   /** null for versus matches (no waves/boss/level bounty). */
   private readonly level: LevelDef | null;
   /** True when the config was synthesized from legacy solo options. */
@@ -336,11 +335,13 @@ export class GameplayScreen implements Screen {
       }
     }
 
+    bindControlSettings(() => game.save.settings);
     this.hud = new Hud({
-      keyHints: !game.input.isTouch,
-      characterId: match.players[this.localSlot]?.characterId ?? this.opts.characterId,
       slot: this.localSlot,
-      fighters: isVersus(match.mode) ? match.players : undefined,
+      fighters: match.players,
+      teams: match.mode === 'teams',
+      touch: game.input.isTouch,
+      settings: () => game.save.settings,
     });
 
     const players = this.players;
@@ -410,11 +411,6 @@ export class GameplayScreen implements Screen {
       };
     }
 
-    if (this.modeReadout().length > 0) {
-      this.readout = new ModeReadout();
-      this.readout.update(this.modeReadout());
-    }
-
     this.simView = {
       frame: 0,
       dt: TIMESTEP,
@@ -463,8 +459,6 @@ export class GameplayScreen implements Screen {
   }
 
   exit(game: Game): void {
-    this.readout?.dispose();
-    this.readout = null;
     this.hud?.dispose();
     this.hud = null;
     this.fx?.dispose();
@@ -682,16 +676,13 @@ export class GameplayScreen implements Screen {
     this.particles?.update(dt);
     this.trails?.update(dt);
     this.updateCountdownView(game);
-    if (ARENA_PRESENTATION && isVersus(this.match.mode) && this.players.length > 1) {
-      for (let slot = 0; slot < this.players.length; slot += 1) {
-        const player = this.players[slot]!;
-        this.hud?.setPlayer(slot, player.damage, player.stocks, this.matchState.slots[slot]!.eliminated);
-      }
-    } else {
-      const local = this.localPlayer;
-      if (local) this.hud?.set(local.damage, local.stocks);
+    for (let slot = 0; slot < this.players.length; slot += 1) {
+      const player = this.players[slot]!;
+      this.hud?.setPlayer(slot, player.damage, player.stocks, this.matchState.slots[slot]!.eliminated);
     }
-    this.readout?.update(this.modeReadout());
+    this.hud?.setBoss(this.boss?.alive ? this.boss.bossDef.name : null, this.boss?.hpFrac ?? 0);
+    if (this.waveSpawner) this.hud?.setWaves(this.waveSpawner.currentWaveNumber, this.waveSpawner.totalWaves);
+    this.hud?.setReadout(this.modeReadout());
     if (DEBUG) this.updateDebug(dt);
     // Navigation/persist callbacks never fire mid-resim; the 2.2s end beat
     // vastly exceeds the rollback window, so the deferral can't diverge.
