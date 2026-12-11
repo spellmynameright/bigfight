@@ -7,7 +7,7 @@
  * that same frame.
  */
 import { degToRad } from '../core/math';
-import { CAM_FAR, CAM_NEAR, frameTarget, type CameraStage, type FrameBox, type FrameTarget } from '../render/CameraRig';
+import { CAM_FAR } from '../render/CameraRig';
 
 export interface ShotSubject {
   readonly alive: boolean;
@@ -79,40 +79,57 @@ export function lookToward(
   return 0;
 }
 
-const winnerBox: FrameBox = { minX: 0, maxX: 0, feetY: 0, topY: 0, floorY: null };
+/** In the close shot the fighters stand this tall, as a share of the view's height. */
+export const CLOSE_FILL = 0.5;
+/** Their feet sit this far up from the bottom of the view, clear of the HUD cards along the bottom; the words have the top. */
+export const CLOSE_FEET = 0.24;
+/**
+ * The part of the view the fighters stand in, as shares of its height from the top: their heads
+ * no higher than `top` (the words are above it), their feet at `bottom` (clear of the HUD below).
+ */
+export interface CloseBand {
+  top: number;
+  bottom: number;
+}
+/** With nothing measured: heads at the top of the fill, feet `CLOSE_FEET` up from the bottom. */
+export const CLOSE_BAND: Readonly<CloseBand> = { top: 1 - CLOSE_FEET - CLOSE_FILL, bottom: 1 - CLOSE_FEET };
+/** However little room the words and HUD leave, the fighters stand at least this tall in the close shot. */
+const CLOSE_FILL_MIN = 0.3;
+/** The close shot never comes nearer than this (world units from the fight plane). */
+export const CLOSE_NEAR = 4.5;
+/** Room left and right of the outermost fighters, world units. */
+const CLOSE_SIDE = 0.7;
 
 /**
- * A close framing of the winners (one fighter, or a team): the nearest dolly
- * that fits them, inside the stage's blast lines.
+ * The end beat's close shot: the fighters given (the winners, or the player
+ * after a lost fight) standing large in the world, up to half the view tall,
+ * centred, inside `band`: the words above it, the HUD below. False when none
+ * of them is in the fight.
  */
-export function winnerShot(
-  out: CamPos,
-  winners: readonly ShotSubject[],
-  stage: CameraStage,
-  fovDeg: number,
-  aspect: number,
-  touch: boolean,
-): boolean {
-  const box = winnerBox;
-  box.minX = Number.POSITIVE_INFINITY;
-  box.maxX = Number.NEGATIVE_INFINITY;
-  box.feetY = Number.POSITIVE_INFINITY;
-  box.topY = Number.NEGATIVE_INFINITY;
-  for (let i = 0; i < winners.length; i += 1) {
-    const s = winners[i]!;
+export function closeShot(out: CamPos, subjects: readonly ShotSubject[], fovDeg: number, aspect: number, band: Readonly<CloseBand> = CLOSE_BAND): boolean {
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let feet = Number.POSITIVE_INFINITY;
+  let top = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < subjects.length; i += 1) {
+    const s = subjects[i]!;
     if (!s.alive) continue;
     const b = s.body;
-    box.minX = Math.min(box.minX, b.pos.x - b.halfW - 1.2);
-    box.maxX = Math.max(box.maxX, b.pos.x + b.halfW + 1.2);
-    box.feetY = Math.min(box.feetY, b.pos.y);
-    box.topY = Math.max(box.topY, b.pos.y + b.height + 0.6);
+    minX = Math.min(minX, b.pos.x - b.halfW - CLOSE_SIDE);
+    maxX = Math.max(maxX, b.pos.x + b.halfW + CLOSE_SIDE);
+    feet = Math.min(feet, b.pos.y);
+    top = Math.max(top, b.pos.y + b.height);
   }
-  if (!Number.isFinite(box.minX)) return false;
-  box.floorY = null;
-  const t: FrameTarget = frameTarget(box, fovDeg, aspect, touch, stage.blast, CAM_NEAR, CAM_FAR);
-  out.x = t.x;
-  out.y = t.y;
-  out.z = t.dist;
+  if (!Number.isFinite(minX)) return false;
+  const k = 2 * Math.tan(degToRad(fovDeg) / 2);
+  // As tall as the band allows (CLOSE_FILL at most, a little head room kept), and wide enough for all of them with 10% each side.
+  const fill = Math.min(CLOSE_FILL, Math.max(CLOSE_FILL_MIN, (band.bottom - band.top) * 0.94));
+  const h = Math.max((top - feet) / fill, (maxX - minX) / (0.8 * aspect), CLOSE_NEAR * k);
+  const dist = Math.min(CAM_FAR, h / k);
+  const view = dist * k;
+  out.x = (minX + maxX) / 2;
+  out.y = feet - (1 - band.bottom) * view + view / 2;
+  out.z = dist;
   return true;
 }
 

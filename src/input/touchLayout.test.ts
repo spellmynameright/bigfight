@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUTTON_SIZES } from './controlSettings';
-import { MIN_TARGET, touchLayout } from './touchLayout';
+import { MIN_TARGET, touchFightState, touchLayout } from './touchLayout';
 
 // Landscape phones and tablets, with a notch on both sides and a home bar.
 const SCREENS = [
@@ -77,4 +77,11 @@ test('the three sizes really differ', () => {
   const attack = (scale: number) => touchLayout({ ...screen, scale }).buttons.find((b) => b.id === 'attack')!.size;
   assert.ok(attack(BUTTON_SIZES.small) < attack(BUTTON_SIZES.normal));
   assert.ok(attack(BUTTON_SIZES.normal) < attack(BUTTON_SIZES.big));
+});
+
+test('the touch controls go when the player is out (pause stays, to leave) and once the fight is over', () => {
+  assert.equal(touchFightState(false, false), 'fighting');
+  assert.equal(touchFightState(true, false), 'out');
+  assert.equal(touchFightState(false, true), 'over');
+  assert.equal(touchFightState(true, true), 'over');
 });

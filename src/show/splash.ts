@@ -52,6 +52,8 @@ export interface SplashFighter {
   characterId: string;
   teamId: number;
   cpuLevel?: number;
+  /** The look the fighter wears; its picture wears it too. */
+  skin?: string;
 }
 
 export interface SplashInput {
@@ -66,7 +68,7 @@ export interface SplashInput {
 }
 
 export interface SplashPictures {
-  fighter(characterId: string): string;
+  fighter(characterId: string, skin?: string): string;
   boss(bossId: string): string;
   name(characterId: string): string;
 }
@@ -98,7 +100,7 @@ export function splashSpec(input: SplashInput, pictures: SplashPictures): Splash
     spec.kind = 'versus';
     const teams = input.mode === 'teams';
     const panel = (f: SplashFighter, flip: boolean): SplashPanel => ({
-      picture: pictures.fighter(f.characterId),
+      picture: pictures.fighter(f.characterId, f.skin),
       name: pictures.name(f.characterId).toUpperCase(),
       color: teams ? teamColor(f.teamId) : slotColor(f.slot),
       tag: f.slot === input.localSlot ? 'YOU' : f.cpuLevel !== undefined ? 'CPU' : '',
@@ -122,7 +124,7 @@ export function splashSpec(input: SplashInput, pictures: SplashPictures): Splash
   const level = input.level;
   const fightMode = input.fightMode && input.fightMode !== 'campaign' ? input.fightMode : null;
   const local = input.fighters.find((f) => f.slot === input.localSlot) ?? input.fighters[0];
-  if (local) spec.left = pictures.fighter(local.characterId);
+  if (local) spec.left = pictures.fighter(local.characterId, local.skin);
   if (level?.bossId) spec.right = pictures.boss(level.bossId);
   const where = level?.name ? level.name.toUpperCase() : stage;
   if (fightMode) {

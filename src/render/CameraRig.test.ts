@@ -84,6 +84,31 @@ test('on a phone the camera moves the player out from under the buttons, keeping
   assert.equal(frame(true, true).x, frame(false, true).x, 'the steady camera never moves for the thumbs');
 });
 
+test('on a phone, when sliding alone would push someone out of view, the camera stands back a little to clear the player', () => {
+  const zones = thumbZones(touchLayout({ width: 844, height: 390, safe: { left: 47, top: 0, right: 47, bottom: 21 }, scale: 1, statusBottom: 0 }), 844, 390);
+  const frame = (withThumbs: boolean, gap: number) => {
+    const cam = camera(844 / 390);
+    const r = new CameraRig(cam, { settings: () => DEFAULT_FX_SETTINGS, touch: true, seed: 7, ...(withThumbs ? { thumbs: () => zones, localIndex: 0 } : {}) });
+    r.setStage(rooftop);
+    const players = [fighter(-gap / 2), fighter(gap / 2)];
+    run(r, players, 300);
+    return { left: screen(cam, -gap / 2 - 0.42, 0).x, other: screen(cam, gap / 2 + 0.42, 0).x, z: cam.position.z };
+  };
+  // The widest spread where the player starts under the stick and the plain camera still has room.
+  let found = false;
+  for (let gap = 8; gap <= 22 && !found; gap += 0.5) {
+    const plain = frame(false, gap);
+    if (plain.left >= zones.left.right) continue;
+    const moved = frame(true, gap);
+    if (moved.z <= plain.z + 1e-6) continue;
+    found = true;
+    assert.ok(moved.left >= zones.left.right, `the player is clear of the stick (gap ${gap}): ${JSON.stringify({ plain, moved })}`);
+    assert.ok(moved.other <= 1, 'the other fighter is still in view');
+    assert.ok(moved.z <= Math.min(CAM_FAR, plain.z * 1.3) + 1e-6, 'standing back by at most a third more');
+  }
+  assert.ok(found, 'some spread needs the camera to stand back');
+});
+
 test('spread-out fighters are all kept in frame, and the dolly never passes the far limit', () => {
   for (const aspect of [16 / 9, 844 / 390]) {
     const cam = camera(aspect);

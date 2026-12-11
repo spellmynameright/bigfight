@@ -1,7 +1,8 @@
 /**
  * Everything a fight shows and shakes in answer to its events: hit effects by
- * tier, slash arcs, ring-out bursts at the edge of the screen, landing dust,
- * double-jump rings, respawn beams, damage numbers, camera trauma and the
+ * tier, slash arcs, ring-out bursts at the edge of the screen, landing and
+ * skid dust, shot trails and end marks (fed by `MotionFx`), double-jump
+ * rings, respawn beams, damage numbers, camera trauma and the
  * ring-out punch-in, and a phone buzz on big hits. Each effect is complete
  * from its one event (events are not replayed during rollback) and animates
  * from its age alone. Built when a fight starts, every mesh already in the
@@ -37,6 +38,12 @@ const HAPTIC_MAX_MS = 80;
 
 const BACK_CAPACITY = 128;
 const FRONT_CAPACITY = 320;
+/**
+ * Shot trails have their own ring, so a hail of shots never pushes hit effects out early. They lie
+ * behind the bodies, so a shot leaving a hand streaks out from behind it and never paints over the thrower.
+ */
+const TRAIL_CAPACITY = 192;
+const TRAIL_Z = -0.6;
 /** Depth of the layers: big shapes just behind the fighters, sparks just in front. */
 const BACK_Z = -0.9;
 const FRONT_Z = 0.9;
@@ -44,7 +51,11 @@ const FRONT_Z = 0.9;
 const WHITE = 0xffffff;
 const DARK_ACCENT = 0x170a24;
 const DUST = 0xf1eadf;
-const DUST_SHADE = 0xb9ae9e;
+const DUST_SHADE = 0x9a8c7b;
+/** Shots whose side has no colour of its own (mobs, bosses). */
+const ENEMY_SHOT = 0xff4a5e;
+/** How far a hit's spikes lean the way it went, by tier. */
+const HIT_LEAN = [0.55, 0.7, 0.85, 1] as const;
 const SHIELD = 0x8ff6ff;
 
 export interface FxDirectorOptions {
@@ -57,13 +68,17 @@ export interface FxDirectorOptions {
   seed?: number;
   /** Phone vibration; defaults to `navigator.vibrate` when the browser has it. */
   vibrate?: ((ms: number) => boolean) | null;
+  /** The colour of a side's shots (its fighter's glow); a side with none draws them red. */
+  teamColor?: (teamId: number) => number | undefined;
 }
 
 export class FxDirector {
   readonly material: THREE.ShaderMaterial;
   readonly back: FxField;
   readonly front: FxField;
+  readonly trail: FxField;
   readonly numbers: DamageNumbers;
+  private readonly teamColor: (teamId: number) => number | undefined;
   private readonly camera: CameraRig;
   private readonly settings: () => FxSettings;
   private readonly localSlot: number;
@@ -83,6 +98,7 @@ export class FxDirector {
     this.localSlot = options.localSlot;
     this.rand = mulberry32(options.seed ?? 0xf00d);
     this.vibrate = options.vibrate === undefined ? defaultVibrate() : options.vibrate;
+    this.teamColor = options.teamColor ?? (() => undefined);
     setFxSettingsSource(this.settings);
     driveFxClock(0);
     fighterFx.clear();
@@ -91,7 +107,8 @@ export class FxDirector {
     // Drawn before see-through fighters (a respawn or a ghost) so they still cover it.
     this.back = new FxField(this.material, BACK_CAPACITY, BACK_Z, -1);
     this.front = new FxField(this.material, FRONT_CAPACITY, FRONT_Z, 30);
-    scene.add(this.back.mesh, this.front.mesh);
+    this.trail = new FxField(this.material, TRAIL_CAPACITY, TRAIL_Z, 29);
+    scene.add(this.back.mesh, this.front.mesh, this.trail.mesh);
     this.numbers = new DamageNumbers(scene);
 
     const bus = options.bus ?? globalEvents;
@@ -118,6 +135,7 @@ export class FxDirector {
     fighterFx.update(dt);
     this.back.flush();
     this.front.flush();
+    this.trail.flush();
     this.numbers.update(now);
   }
 
@@ -127,6 +145,7 @@ export class FxDirector {
     fighterFx.clear();
     this.back.dispose();
     this.front.dispose();
+    this.trail.dispose();
     this.material.dispose();
     this.numbers.dispose();
     driveFxClock(null);
@@ -209,6 +228,85 @@ export class FxDirector {
     }
   }
 
+  /** A skid: a puff kicked out the way the fighter was running (dir is -1 or 1), and a smaller one behind it. */
+  turnDust(x: number, y: number, dir: number): void {
+    const now = fxTime();
+    const s = this.spec;
+    for (let i = 0; i < 2; i += 1) {
+      const k = i === 0 ? 0.85 : 0.55;
+      reset(s, Shape.Dust, x + dir * (0.2 + i * 0.35), y + 0.1 * k);
+      s.vx = dir * (3.2 + 1.6 * (1 - i)) * k;
+      s.vy = 0.8 * k;
+      s.gravity = 2.5;
+      s.w0 = 0.4 * k * dir;
+      s.h0 = 0.3 * k;
+      s.w1 = 1.35 * k * dir;
+      s.h1 = 0.78 * k;
+      s.life = 0.3 + 0.08 * k;
+      s.color = DUST;
+      s.color2 = DUST_SHADE;
+      s.white = 0;
+      s.seed = this.rand();
+      this.front.spawn(s, now);
+    }
+  }
+
+  /** One piece of a shot's trail, from where it was to where it is, in its side's colour. */
+  shotTrail(x0: number, y0: number, x1: number, y1: number, teamId: number, width: number): void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-3) return;
+    const now = fxTime();
+    const s = this.spec;
+    // Longer than the step so the pieces overlap into one band, ending at the shot.
+    const long = len + width;
+    reset(s, Shape.Trail, x1 - (dx / len) * long * 0.5, y1 - (dy / len) * long * 0.5);
+    s.rot = Math.atan2(dy, dx);
+    s.w0 = s.w1 = long;
+    s.h0 = width;
+    s.h1 = 0;
+    s.life = 0.16;
+    s.color = this.shotColor(teamId);
+    s.color2 = WHITE;
+    s.white = 0;
+    s.seed = this.rand();
+    this.trail.spawn(s, now);
+  }
+
+  /** Where a shot ended: a small inked star and a ring, in its side's colour. */
+  shotEnd(x: number, y: number, teamId: number, size: number): void {
+    const now = fxTime();
+    const s = this.spec;
+    const color = this.shotColor(teamId);
+    const r = clamp(size * 3, 0.55, 1.4);
+    reset(s, Shape.Star, x, y);
+    s.rot = this.rand() * Math.PI;
+    s.w0 = s.h0 = r * 0.5;
+    s.w1 = s.h1 = r;
+    s.life = 0.18;
+    s.color = color;
+    s.color2 = darken(color, 0.45);
+    s.white = 0;
+    s.param = 5;
+    s.seed = this.rand();
+    this.front.spawn(s, now);
+    reset(s, Shape.Ring, x, y);
+    s.w0 = s.h0 = r * 0.6;
+    s.w1 = s.h1 = r * 1.9;
+    s.life = 0.22;
+    s.color = lighten(color, 0.3);
+    s.color2 = WHITE;
+    s.white = 0;
+    s.param = 0.16;
+    s.seed = this.rand();
+    this.trail.spawn(s, now);
+  }
+
+  private shotColor(teamId: number): number {
+    return vivid(this.teamColor(teamId) ?? ENEMY_SHOT);
+  }
+
   private onHit(h: HitEvent): void {
     const now = fxTime();
     const s = this.spec;
@@ -238,12 +336,16 @@ export class FxDirector {
     const accent = vivid(h.color);
     const rim = darken(accent, 0.45);
 
-    // The spark itself: always in front, sharper and bigger with the tier.
+    // The burst itself: always in front, bigger and spikier with the tier, its
+    // spikes thrown the way the hit went.
     reset(s, Shape.Star, x, y);
     s.rot = dirA;
+    s.extra = HIT_LEAN[tier];
     const star = [0.6, 0.95, 1.25, 1.45][tier]! * reach;
-    s.w0 = s.h0 = star * 0.55;
-    s.w1 = s.h1 = star;
+    s.w0 = star * 0.7;
+    s.h0 = star * 0.5;
+    s.w1 = star * 1.3;
+    s.h1 = star * 0.92;
     s.life = [0.13, 0.17, 0.2, 0.24][tier]!;
     s.color = accent;
     s.color2 = rim;
@@ -282,10 +384,10 @@ export class FxDirector {
       s.w0 = s.h0 = 0.9 * reach;
       s.w1 = s.h1 = (tier === 3 ? 4.2 : 3.3) * reach;
       s.life = tier === 3 ? 0.34 : 0.28;
-      s.color = lighten(accent, 0.35);
+      s.color = accent;
       s.color2 = WHITE;
       s.white = white;
-      s.param = 0.13;
+      s.param = 0.17;
       s.seed = this.rand();
       this.back.spawn(s, now);
 

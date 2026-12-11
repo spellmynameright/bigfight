@@ -1,13 +1,19 @@
 /**
  * Every fight effect shape (sparks, star-bursts, rings, kill bursts, streaks,
- * slash arcs, dust, beams, shield ripples, debris) is one quad in a pooled
+ * slash arcs, dust, beams, shield ripples, debris, shot trails) is one quad in a pooled
  * instanced mesh, drawn by one shader. An effect is written once when it is
  * born; after that the shader alone animates it from its age (motion, growth,
  * colour, dissolve), so nothing is integrated frame to frame and nothing is
  * allocated per hit. Each shape is white for the first quarter of its life
  * (dimmed to a tint when flashes are off), then its colour, then it dissolves.
+ *
+ * The look is inked, like the warnings: every shape carries a thick dark
+ * outline held at a fixed width in screen pixels (thinner for the thin
+ * shapes), and its light and shade come in hard bands rather than smooth
+ * ramps, so a burst reads as a drawn shape on a pale sky and a dark one alike.
  */
 import * as THREE from 'three';
+import { inkScale } from '../inkScale';
 
 export const Shape = {
   Spark: 0,
@@ -20,6 +26,7 @@ export const Shape = {
   Beam: 7,
   Shield: 8,
   Debris: 9,
+  Trail: 10,
 } as const;
 export type Shape = (typeof Shape)[keyof typeof Shape];
 
@@ -34,7 +41,7 @@ export interface FxSpec {
   vy: number;
   /** Downward pull (units/s^2, positive pulls down). */
   gravity: number;
-  /** Debris: spin (rad/s). Arc: inner radius share. Others: shape detail. */
+  /** Debris: spin (rad/s). Arc: inner radius share. Star: how far its spikes lean along +x (0..1). */
   extra: number;
   /** Size at birth and at death (world units, width then height; negative width mirrors). */
   w0: number;
@@ -117,6 +124,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 uniform float uFlash;
+uniform float uScale;
 varying vec2 vUv;
 varying float vAge;
 varying float vShape;
@@ -168,6 +176,7 @@ void main() {
   float darkRim = 0.0;  // 0..1 how close to the dark outer rim
   float from = 0.55;    // when the dissolve starts
   float ink = 1.0;      // strength of the dark outline that keeps a shape readable on bright skies
+  float inkPx = 3.0;    // its width in pixels at 1080 rows
   float fade = 1.0;     // extra opacity falloff (the beam's top)
 
   if (shape == 0) {
@@ -176,11 +185,14 @@ void main() {
     d = (abs(uv.y) - half_) * 2.0;
     core = 1.0 - abs(uv.y) / max(half_, 1e-3);
     from = 0.7;
+    inkPx = 1.3;
   } else if (shape == 1) {
-    // Star-burst: n sharp spikes around a solid heart.
+    // Star-burst: n sharp spikes around a solid heart, the spikes ahead (+x)
+    // longer than those behind by how much it leans, so a hit points where it went.
     float n = vParam;
     float spike = pow(abs(cos(a * n * 0.5 + vSeed * 6.2831)), 10.0);
-    float radius = mix(0.42, 0.98, spike);
+    float lean = vExtra * 0.4;
+    float radius = mix(0.42, 0.98, spike) * (1.0 - lean + lean * max(cos(a), -0.45));
     d = r - radius;
     core = 1.0 - r / radius;
     darkRim = smoothstep(0.72, 1.0, r / radius);
@@ -190,6 +202,7 @@ void main() {
     d = abs(r - 0.86) - th;
     core = 1.0 - abs(r - 0.86) / max(th, 1e-3);
     from = 0.45;
+    inkPx = 2.0;
   } else if (shape == 3) {
     // Kill burst: uneven jagged spikes, dark accent inside a bright edge.
     float n = vParam;
@@ -210,6 +223,7 @@ void main() {
     d = max(d, (vAge * 1.15 - along) * 2.0);
     core = 1.0 - abs(uv.y) / max(half_, 1e-3);
     from = 0.6;
+    inkPx = 1.8;
   } else if (shape == 5) {
     // Slash arc: an annular band swept from angle 0 to vParam; the head runs
     // ahead and the tail eats in behind it. Bright on the centre line, colour
@@ -228,16 +242,18 @@ void main() {
     core = 1.0 - abs(band - 0.5) / max(halfBand, 1e-3);
     darkRim = smoothstep(0.6, 1.0, 1.0 - core);
     from = 0.85;
+    inkPx = 2.4;
   } else if (shape == 6) {
-    // Dust: three soft lobes sitting on the ground, eroded as it spreads.
+    // Dust: three round puffs sitting on the ground, shaded underneath, eroded as it spreads.
     vec2 q = uv * vec2(1.0, 1.6);
     float l1 = length(q - vec2(-0.22, -0.18)) - 0.26;
     float l2 = length(q - vec2(0.22, -0.18)) - 0.26;
     float l3 = length(q - vec2(0.0, -0.05)) - 0.32;
     d = min(min(l1, l2), l3) * 2.0;
-    core = clamp(-d * 2.0, 0.0, 1.0);
-    from = 0.2;
-    ink = 0.35;
+    core = 0.0;
+    darkRim = step(q.y, -0.2);
+    from = 0.35;
+    inkPx = 2.2;
   } else if (shape == 7) {
     // Beam: a tall column, narrowing as it fades, brightest down its middle.
     float half_ = 0.5 * (1.0 - smoothstep(0.0, 1.0, vAge));
@@ -256,6 +272,14 @@ void main() {
     d = min(d1, d2);
     core = 1.0 - smoothstep(0.0, 0.06, abs(r - 0.88 - wob));
     from = 0.4;
+    inkPx = 1.5;
+  } else if (shape == 10) {
+    // Trail: one piece of a shot's band. Pieces overlap end to end, so only the
+    // long sides are edges (inked); the band thins away with age.
+    d = (abs(uv.y) - 0.5) * 2.0;
+    core = 1.0 - abs(uv.y) * 2.0;
+    from = 1.0;
+    inkPx = 1.6;
   } else {
     // Debris: a chunky shard with a dark rim.
     vec2 q = abs(uv) * 2.0;
@@ -263,6 +287,7 @@ void main() {
     core = 0.0;
     darkRim = smoothstep(-0.25, 0.0, d);
     from = 0.75;
+    inkPx = 2.0;
   }
 
   float rim;
@@ -272,14 +297,20 @@ void main() {
 
   // White only for the first quarter of life, then the colour.
   float flash = vWhite * uFlash * (1.0 - smoothstep(0.0, 0.25, vAge));
-  vec3 body = mix(vColor, vColor2, darkRim * 0.85);
-  vec3 lit = mix(body, vec3(1.0), clamp(core, 0.0, 1.0) * 0.55 * (1.0 - vAge));
+  // Light and shade in hard bands, as a drawn shape has them.
+  float shade = step(0.5, darkRim);
+  float c = clamp(core, 0.0, 1.0);
+  float light = (c > 0.8 ? 0.85 : c > 0.45 ? 0.42 : 0.0) * (1.0 - vAge);
+  if (shape == 2) light = c > 0.7 ? 0.45 * (1.0 - vAge) : 0.0;
+  vec3 body = mix(vColor, vColor2, shade * 0.85);
+  vec3 lit = mix(body, vec3(1.0), light);
   vec3 col = mix(lit, vec3(1.0), flash);
-  col = mix(col, vColor * 1.2 + 0.15, rim * 0.6);
-  // A two-pixel dark outline just inside the edge.
+  col = mix(col, vColor * 1.2 + 0.15, step(0.5, rim) * 0.6);
+  // The ink: a dark outline just inside the edge, held at its width in screen pixels.
   float px = max(fwidth(d), 1e-4);
-  float outline = smoothstep(-2.6 * px, -1.2 * px, d) * ink;
-  col = mix(col, (shape == 6 ? vColor2 : vColor) * 0.26, outline);
+  float w = inkPx * uScale;
+  float outline = smoothstep(-(w + 1.0) * px, -w * px, d) * ink;
+  col = mix(col, mix(vec3(0.05, 0.03, 0.09), shape == 6 ? vColor2 : vColor, 0.16), outline);
   gl_FragColor = vec4(col, alpha);
   #include <colorspace_fragment>
 }
@@ -335,6 +366,10 @@ export class FxField {
     this.mesh = new THREE.Mesh(g, material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = renderOrder;
+    // The ink keeps its width in screen pixels whatever size the picture is drawn at.
+    this.mesh.onBeforeRender = (renderer) => {
+      material.uniforms.uScale!.value = inkScale(renderer);
+    };
   }
 
   /** Start one effect at time `now`. Overwrites the oldest slot when full. */
@@ -425,7 +460,7 @@ export class FxField {
 /** The one material every effect layer shares (one shader program). */
 export function makeFxMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uFlash: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uFlash: { value: 1 }, uScale: { value: 1 } },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
     transparent: true,

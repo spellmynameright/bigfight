@@ -140,7 +140,7 @@ test('a KO burst grows from a mob to a match fighter to a last stock', () => {
 test('the fight adds its effect meshes to the scene at once and takes them all away when it ends', () => {
   const { scene, fx } = setup();
   const meshes = scene.children.length;
-  assert.equal(meshes, 3, 'back layer, front layer and numbers');
+  assert.equal(meshes, 4, 'back layer, front layer, shot trails and numbers');
   for (const child of scene.children) assert.equal(child.visible, true, 'a mesh hidden by visible=false is never compiled ahead');
   fx.dispose();
   assert.equal(scene.children.length, 0);

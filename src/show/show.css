@@ -373,6 +373,38 @@
 .sh-out .sh-text { font-size: max(22px, calc(58 * var(--su))); color: #ffc93e; }
 .sh-out .sh-sub { font-size: max(13px, calc(28 * var(--su))); color: #ffffff; margin-top: max(2px, calc(6 * var(--su))); max-width: max(260px, calc(900 * var(--su))); white-space: normal; text-wrap: balance; }
 
+/* ---- "YOU" over the player's own fighter, pointing down at it ---- */
+.sh-you {
+  --sc: #ffffff;
+  padding: max(1px, calc(3 * var(--su))) max(7px, calc(12 * var(--su)));
+  border-radius: max(5px, calc(9 * var(--su)));
+  background: var(--sc);
+  border: max(2px, calc(3 * var(--su))) solid #0b1224;
+}
+.sh-you .sh-text {
+  font-size: max(14px, calc(28 * var(--su)));
+  color: #0b1224;
+  letter-spacing: 0.08em;
+}
+.sh-you::before, .sh-you::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border: solid transparent;
+}
+/* The arrow: ink, then the colour inside it. */
+.sh-you::before {
+  top: 100%;
+  border-width: max(7px, calc(12 * var(--su)));
+  border-top-color: #0b1224;
+}
+.sh-you::after {
+  top: calc(100% - max(3px, calc(4 * var(--su))));
+  border-width: max(5px, calc(9 * var(--su)));
+  border-top-color: var(--sc);
+}
+
 /* ---- "2 LIVES LEFT" by the HUD card, and the drop-in arrow ---- */
 .sh-life, .sh-cardtag {
   --sc: #ffffff;

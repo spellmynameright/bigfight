@@ -10,7 +10,7 @@ export { emptyFeed, type ShowFeed } from './ShowDirector';
 export class Show extends ShowDirector {
   constructor(opts: ShowOptions) {
     super(opts, {
-      fighterShot: (id) => fighterShot(id, undefined, SHOW_SIZE),
+      fighterShot: (id, skin) => fighterShot(id, skin, SHOW_SIZE),
       bossShot: (id) => bossShot(id as BossId, SHOW_SIZE),
       characterName: (id) => characterById(id).name,
     });

@@ -4,7 +4,7 @@ import { LEVELS } from '../data/levels';
 import { splashSpec, type SplashFighter, type SplashInput } from './splash';
 
 const pictures = {
-  fighter: (id: string) => `fighter:${id}`,
+  fighter: (id: string, skin?: string) => (skin ? `fighter:${id}:${skin}` : `fighter:${id}`),
   boss: (id: string) => `boss:${id}`,
   name: (id: string) => ({ volt: 'Volt', comet: 'Comet', rex: 'Rex', frost: 'Frost' })[id] ?? id,
 };
@@ -78,4 +78,11 @@ test('a mode fight shows the mode\'s name, colour and icon; a wild fight shows i
   const versus = splashSpec(input({ fightMode: 'wild', title: 'Smash Hour', fighters: fighters(['volt', 'comet']) }), pictures);
   assert.equal(versus.kind, 'versus');
   assert.equal(versus.chip, 'SMASH HOUR', 'a versus wild fight names its rule beside the stage');
+});
+
+test('the splash pictures wear the looks the fighters fight in', () => {
+  const spec = splashSpec(input({ fighters: [{ slot: 0, characterId: 'volt', teamId: 1, skin: 'gold' }, { slot: 1, characterId: 'comet', teamId: 2, cpuLevel: 3 }] }), pictures);
+  assert.deepEqual(spec.sides.map((s) => s[0]!.picture), ['fighter:volt:gold', 'fighter:comet']);
+  const solo = splashSpec(input({ mode: 'campaign', level: LEVELS[0]!, fighters: [{ slot: 0, characterId: 'volt', teamId: 1, skin: 'gold' }] }), pictures);
+  assert.equal(solo.left, 'fighter:volt:gold');
 });

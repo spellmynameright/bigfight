@@ -1,15 +1,17 @@
 /**
- * Phone thumbs: a fighter standing behind the attack, jump or weapon button
- * is hidden by it. While any fighter's body, or the ledge the player's own
- * fighter stands on, is behind a button, that button is drawn see-through
- * (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back when they leave.
- * Drawing only: the buttons' hit areas never change.
+ * Phone thumbs: a fighter standing behind the attack, jump or weapon button,
+ * or behind the resting stick, is hidden by it. While any fighter's body, or
+ * the ledge the player's own fighter stands on, is behind one, it is drawn
+ * see-through (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back when they
+ * leave. The camera keeps the player clear of them where the stage allows;
+ * this covers where it cannot (a far start on a wide stage). Drawing only:
+ * the hit areas never change.
  */
 import { TOUCH_QUIET, TOUCH_SEE_THROUGH } from '../input/touch';
 import type { Rect, RectList } from './layout';
 
-/** Buttons the fighters can hide behind (pause is small and in the corner). */
-const IDS = ['attack', 'jump', 'weapon'] as const;
+/** Controls the fighters can hide behind (pause is small and in the corner). */
+const SELECTORS = ['#touch [data-touch-block="attack"]', '#touch [data-touch-block="jump"]', '#touch [data-touch-block="weapon"]', '#touch .tc-stick'] as const;
 /** Pixels a body may poke under a button's rim before it counts as behind it. */
 const RIM = 6;
 /** Frames between reads of where the buttons are drawn. */
@@ -78,8 +80,8 @@ export class SeeThrough {
     this.h = height;
     if (typeof document === 'undefined') return;
     if (this.buttons.length === 0) {
-      for (const id of IDS) {
-        const el = document.querySelector<HTMLElement>(`#touch [data-touch-block="${id}"]`);
+      for (const selector of SELECTORS) {
+        const el = document.querySelector<HTMLElement>(selector);
         if (el) this.buttons.push({ el, cx: 0, cy: 0, r: 0, on: false });
       }
     }

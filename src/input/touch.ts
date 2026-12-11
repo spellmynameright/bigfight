@@ -1,7 +1,7 @@
 import { controlSettings } from './controlSettings';
 import { lastDevice, onDeviceChange } from './device';
 import { STICK_CONFIG } from './stick';
-import { clampTouchScale, thumbZones, touchLayout } from './touchLayout';
+import { clampTouchScale, thumbZones, touchLayout, type TouchFightState } from './touchLayout';
 import { emptySnapshot, TouchPadModel, type TouchButtonId } from './touchPad';
 
 /**
@@ -44,6 +44,12 @@ export const TOUCH_QUIET = 'tc-quiet';
 
 let zonesFor = { w: 0, h: 0, scale: 0 };
 let zones: ReturnType<typeof thumbZones> | null = null;
+/**
+ * The zones of the controls as the overlay last drew them, with the screen's
+ * real notch and home-bar insets: on a phone with a notch the stick sits that
+ * much further in than it would on a plain screen.
+ */
+let drawnZones: { w: number; h: number; scale: number; zones: ReturnType<typeof thumbZones> } | null = null;
 
 /**
  * Where the thumbs and their controls sit on this screen now, as shares of
@@ -55,6 +61,7 @@ export function touchThumbZones(): ReturnType<typeof thumbZones> | null {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const scale = clampTouchScale(controlSettings().touchScale);
+  if (drawnZones && drawnZones.w === w && drawnZones.h === h && drawnZones.scale === scale) return drawnZones.zones;
   if (!zones || zonesFor.w !== w || zonesFor.h !== h || zonesFor.scale !== scale) {
     zonesFor = { w, h, scale };
     zones = thumbZones(touchLayout({ width: w, height: h, safe: { left: 0, top: 0, right: 0, bottom: 0 }, scale, statusBottom: 0 }), w, h);
@@ -89,6 +96,7 @@ export class TouchInput {
   private stickKnob: HTMLElement | null = null;
   private safeProbe: HTMLElement | null = null;
   private visible = false;
+  private fightState: TouchFightState = 'fighting';
   private interactionQueued = false;
   /** What the layout was built for; a change rebuilds it. */
   private laidOut = { w: 0, h: 0, scale: 0, stick: '' };
@@ -215,6 +223,18 @@ export class TouchInput {
     else this.onLeave();
   }
 
+  /**
+   * Out of the fight (only pause stays, to leave) or past its end (nothing
+   * stays): the controls go and anything held lets go.
+   */
+  setFightState(state: TouchFightState): void {
+    if (state === this.fightState) return;
+    this.fightState = state;
+    this.root?.classList.toggle('tc-out', state === 'out');
+    this.root?.classList.toggle('tc-over', state === 'over');
+    if (state !== 'fighting') this.onLeave();
+  }
+
   /** Weapon recharge sweep: 0 ready, 1 just used. Writes only when the sweep visibly moves. */
   setWeaponCooldown(frac: number): void {
     const step = Math.round(Math.min(1, Math.max(0, frac)) * 48);
@@ -273,6 +293,7 @@ export class TouchInput {
       scale,
       statusBottom: status ? status.getBoundingClientRect().bottom : 0,
     });
+    drawnZones = { w, h, scale, zones: thumbZones(layout, w, h) };
     for (const b of layout.buttons) {
       const btn = this.buttons.get(b.id)!;
       btn.style.width = `${b.size}px`;
@@ -390,6 +411,9 @@ const TOUCH_CSS = `
   font: italic 900 calc(13px * var(--tc-s)) 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; color: #fff;
   -webkit-text-stroke: 3px #0b1224; paint-order: stroke fill; }
 .tc-stick:not(.is-active) .tc-knob { opacity: 0.8; }
+/* A fighter behind the resting stick shows through it: a faint ring, its name kept. */
+.tc-stick.is-see-through:not(.is-active) { opacity: 0.45; background: none; box-shadow: 0 0 0 2px #0b122459; }
+.tc-stick.is-see-through:not(.is-active) .tc-knob { opacity: 0.3; }
 .tc-stick.is-active { transition: none; }
 /* See-through, so the fighter under the thumb still shows. */
 .tc-knob { position: absolute; left: 50%; top: 50%; border-radius: 50%;
@@ -397,6 +421,7 @@ const TOUCH_CSS = `
   box-shadow: 0 0 0 2px #0b122466, 0 4px 10px #0b122433; }
 #touch.tc-dim .tc-btn, #touch.tc-dim .tc-stick { opacity: 0.3; }
 #touch.tc-quiet .tc-btn, #touch.tc-quiet .tc-stick { opacity: 0; }
+#touch.tc-out .tc-btn:not(.tc-pause), #touch.tc-out .tc-stick, #touch.tc-over .tc-btn, #touch.tc-over .tc-stick { opacity: 0; visibility: hidden; }
 .tc-btn.is-see-through { background: radial-gradient(circle, #0b122400 0 58%, #0b122438 100%); box-shadow: 0 0 0 2px #0b122459; opacity: 0.9; }
 .tc-btn.is-see-through .tc-icon, .tc-btn.is-see-through .tc-label { opacity: 0.85; filter: drop-shadow(0 1px 1px #0b1224) drop-shadow(0 0 2px #0b1224); }
 .tc-btn.is-see-through .tc-sweep { opacity: 0.35; }

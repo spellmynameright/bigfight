@@ -129,6 +129,8 @@ const uiRoot = new FakeElement('div');
 const attack = new FakeElement('button');
 attack.box = { left: 1600, top: 760, right: 1800, bottom: 960, width: 200, height: 200 };
 let touchButtons: FakeElement[] = [];
+/** The phone's resting stick, when a test draws one. */
+let touchStick: FakeElement | null = null;
 /** HUD blocks and buttons the show must keep clear of. */
 let hudBlocks: FakeElement[] = [];
 /** The fighters' HUD cards, one per slot. */
@@ -137,7 +139,7 @@ let hudCards: FakeElement[] = [];
   createElement: (tag: string) => new FakeElement(tag),
   getElementById: (id: string) => (id === 'ui' ? uiRoot : null),
   querySelectorAll: (sel: string) => (sel.includes('data-hud-block]') ? hudBlocks : sel.includes('data-hud-block="card"]') ? hudCards : []),
-  querySelector: (sel: string) => (sel.includes('"attack"') ? touchButtons[0] ?? null : null),
+  querySelector: (sel: string) => (sel.includes('"attack"') ? touchButtons[0] ?? null : sel.includes('.tc-stick') ? touchStick : null),
 };
 
 const { ShowDirector, emptyFeed } = await import('./ShowDirector');
@@ -145,7 +147,7 @@ const { DEFAULT_FX_SETTINGS } = await import('../render/fx/viewSettings');
 const { events } = await import('../core/events');
 const { TOUCH_SEE_THROUGH } = await import('../input/touch');
 const { showReady } = await import('./poses');
-const { COUNT_END, PLATE_AT, WINNER_AT } = await import('./timeline');
+const { COUNT_END, PLATE_AT, SPLASH_GONE, WINNER_AT, YOU_BACK_SECONDS, YOU_START_SECONDS } = await import('./timeline');
 
 type Settings = typeof DEFAULT_FX_SETTINGS;
 
@@ -179,7 +181,7 @@ const STAGE = {
 /** Where the fight camera puts itself every frame in these tests. */
 const BASE = new THREE.Vector3(0, 3, 16);
 
-function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign'; characters?: string[] } = {}) {
+function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign'; characters?: string[]; skins?: string[]; shots?: string[] } = {}) {
   const settings: Settings = { ...DEFAULT_FX_SETTINGS, ...opts.settings };
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
@@ -187,10 +189,17 @@ function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ff
   const players = mode === 'ffa' ? [fighter(-4), fighter(4)] : [fighter(0)];
   const director = new ShowDirector({
     scene, camera, stage: STAGE, settings: () => settings, touch: opts.touch ?? false, localSlot: 0, mode,
-    level: null, fighters: players.map((_, slot) => ({ slot, characterId: opts.characters?.[slot] ?? 'volt', nickname: '', teamId: slot + 1 })),
+    level: null, fighters: players.map((_, slot) => ({ slot, characterId: opts.characters?.[slot] ?? 'volt', nickname: '', teamId: slot + 1, skin: opts.skins?.[slot] })),
     totalWaves: 3, endless: false, endBeat: 2.2, respawnOffsetX: () => 0, parent: uiRoot as unknown as HTMLElement,
     viewport: () => ({ width: 1920, height: 1080 }),
-  }, { fighterShot: () => 'f.png', bossShot: () => 'b.png', characterName: (id) => id.charAt(0).toUpperCase() + id.slice(1) });
+  }, {
+    fighterShot: (id, skin) => {
+      opts.shots?.push(`${id}:${skin ?? ''}`);
+      return 'f.png';
+    },
+    bossShot: () => 'b.png',
+    characterName: (id) => id.charAt(0).toUpperCase() + id.slice(1),
+  });
   const feed = emptyFeed();
   feed.players = players as never;
   feed.slots = players.map(() => ({ eliminated: false, eliminationFrame: -1, respawnTimer: 0 }));
@@ -1024,28 +1033,106 @@ test('a lost fight gets its beat: kind words, the player\'s own card, and one lo
   t.director.dispose();
 });
 
-test('the winner gets a card and confetti in their colour, both gone by the end of the beat', () => {
+test('the winner stands large in the world for their moment, confetti in their colour, gone by the end of the beat', () => {
   clearDom();
   const t = setup();
   while (t.feed.frame < 300) t.step();
   endFight(t);
   const confetti = t.director['confetti'].points;
+  const k = 2 * Math.tan(THREE.MathUtils.degToRad(t.camera.fov) / 2);
+  const winner = t.players[0]!;
   let live = 0;
   let first = -1;
+  let tall = 0;
+  let cardShown = false;
   for (let i = 0; i < 132; i += 1) {
     runBeat(t, 1, i);
     if (confetti.position.y > -1000) {
       live += 1;
       if (first < 0) first = i;
     }
+    if (i === 110) {
+      // The winner's height as a share of the view, and where the camera looks.
+      tall = winner.body.height / (t.camera.position.z * k);
+      assert.ok(Math.abs(t.camera.position.x - winner.body.pos.x) < 0.05, `the camera is on the winner (${t.camera.position.x})`);
+    }
+    if (i >= 90 && t.word('sh-winpanel').styles.get('visibility') === 'visible') cardShown = true;
   }
   assert.equal(first, Math.round(WINNER_AT * 60), 'the confetti starts with the winner\'s moment');
   assert.ok(live >= 60, `the confetti flies for a beat (${live} frames)`);
   assert.equal(confetti.position.y, -1e4, 'and is gone when the beat ends');
   assert.equal(confetti.material.uniforms.uColor!.value.getHex(), 0x28c7fa, 'in player 1\'s colour');
+  // The fight camera stood back with the winner a tenth of the view tall; the winner's moment takes them past a third.
+  assert.ok(tall > 0.35, `the winner fills the view (${tall.toFixed(2)} of its height)`);
+  assert.equal(cardShown, false, 'the fighter is the picture: no card over the close shot');
+  t.director.dispose();
+});
+
+test('in the close shot the end line stands over the winner, never on them, and the winner stays clear of the HUD', () => {
+  const box = (el: FakeElement) => {
+    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(el.styles.get('transform') ?? '')!;
+    const k = Number(m[3]);
+    const y = Number(m[2]);
+    return { t: y - (el.offsetHeight * k) / 2, b: y + (el.offsetHeight * k) / 2 };
+  };
+  // The HUD cards along the bottom (a desktop), along the top (a phone), or a tall block over the line as well.
+  for (const hud of ['bottom', 'top', 'both', 'hidden'] as const) {
+    clearDom();
+    const t = setup();
+    const low = new FakeElement('div');
+    low.box = { left: 640, top: 940, right: 1280, bottom: 1060, width: 640, height: 120 };
+    const high = new FakeElement('div');
+    high.box = { left: 200, top: 10, right: 1720, bottom: 260, width: 1520, height: 250 };
+    // Touch buttons gone for the end beat keep their boxes but are not seen: they leave the room free.
+    if (hud === 'hidden') (low as unknown as { checkVisibility: () => boolean }).checkVisibility = () => false;
+    hudBlocks = hud === 'bottom' ? [low] : hud === 'top' ? [high] : hud === 'both' ? [high, low] : [high, low];
+    // A big fighter (Titan's size), so the shot is as close as the room above and below allows.
+    t.players[0]!.body.height = 2.3;
+    while (t.feed.frame < 300) t.step();
+    endFight(t);
+    runBeat(t, 110);
+    const w = t.players[0]!;
+    const k = 2 * Math.tan(THREE.MathUtils.degToRad(t.camera.fov) / 2);
+    const screenY = (y: number) => ((1 - new THREE.Vector3(w.body.pos.x, y, 0).project(t.camera).y) / 2) * 1080;
+    const head = screenY(w.body.pos.y + w.body.height);
+    const feet = screenY(w.body.pos.y);
+    const plate = t.word('sh-plate');
+    const line = box(plate);
+    hudBlocks = [];
+    assert.equal(plate.styles.get('visibility'), 'visible', `${hud}: the line is up`);
+    assert.ok(line.b <= head, `${hud}: the line (bottom ${line.b.toFixed(0)}) is over the winner's head (${head.toFixed(0)})`);
+    if (hud === 'bottom' || hud === 'both') assert.ok(feet <= 940, `${hud}: the winner's feet (${feet.toFixed(0)}) are over the HUD`);
+    if (hud === 'hidden') assert.ok(feet > 940, `${hud}: hidden buttons leave the room below free (feet ${feet.toFixed(0)})`);
+    if (hud !== 'bottom') assert.ok(line.t >= 260, `${hud}: the line (top ${line.t.toFixed(0)}) is under the HUD`);
+    assert.ok(w.body.height / (t.camera.position.z * k) > 0.35, `${hud}: and the winner is still large`);
+    t.director.dispose();
+  }
+});
+
+test('with the camera kept still, the winner gets their picture card instead', () => {
+  clearDom();
+  const t = setup({ settings: { camera: 'steady' } });
+  while (t.feed.frame < 300) t.step();
+  endFight(t);
+  runBeat(t, 110);
+  assert.equal(t.camera.position.z, BASE.z, 'the camera has not moved');
   const panel = t.word('sh-winpanel');
   assert.equal(panel.styles.get('visibility'), 'visible');
   assert.deepEqual(panel.children.map((c) => c.hidden), [false, true], 'the winner\'s card only');
+  t.director.dispose();
+});
+
+test('a lost fight with the player still standing goes close on them taking their bow', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  while (t.feed.frame < 300) t.step();
+  t.feed.ended = true;
+  t.feed.won = false;
+  const k = 2 * Math.tan(THREE.MathUtils.degToRad(t.camera.fov) / 2);
+  runBeat(t, 100);
+  const me = t.players[0]!;
+  assert.ok(Math.abs(t.camera.position.x - me.body.pos.x) < 0.05, 'the camera is on the player');
+  assert.ok(me.body.height / (t.camera.position.z * k) > 0.35, 'and they fill the view');
   t.director.dispose();
 });
 
@@ -1111,6 +1198,27 @@ test('a flying boss arrives from the moment it appears; a boss already fighting 
   ghost.state = 'attack';
   for (let i = 0; i < 20; i += 1) t.step();
   assert.equal(ghost.poses.length, before, 'an attack always shows as the boss plays it');
+  t.director.dispose();
+});
+
+test('a fighter the camera cannot slide clear of the resting stick shows through it', () => {
+  clearDom();
+  const stick = new FakeElement('div');
+  touchStick = stick;
+  const t = setup({ touch: true });
+  for (let i = 0; i < 300; i += 1) t.step();
+  // Draw the stick's ring over wherever the player stands now.
+  const p = t.players[0]!;
+  const v = new THREE.Vector3(p.body.pos.x, p.body.pos.y + 0.8, 0).project(t.camera);
+  const sx = (v.x + 1) * 960;
+  const sy = (1 - v.y) * 540;
+  stick.box = { left: sx - 100, top: sy - 100, right: sx + 100, bottom: sy + 100, width: 200, height: 200 };
+  for (let i = 0; i < 31; i += 1) t.step();
+  assert.equal(stick.classes.has(TOUCH_SEE_THROUGH), true, 'see-through while the fighter is behind it');
+  stick.box = { left: -600, top: -600, right: -400, bottom: -400, width: 200, height: 200 };
+  for (let i = 0; i < 31; i += 1) t.step();
+  assert.equal(stick.classes.has(TOUCH_SEE_THROUGH), false, 'solid again once nobody is behind it');
+  touchStick = null;
   t.director.dispose();
 });
 
@@ -1274,4 +1382,73 @@ test('the kind words keep clear of the wave enemies still walking about, where t
   };
   assert.equal(run(false), true, 'without the crowd in view the words would sit on it (the test can fail)');
   assert.equal(run(true), false, 'with it, they find a clear spot');
+});
+
+test('the lost card keeps clear of the wave enemies still walking about, where there is room', () => {
+  clearDom();
+  // A knot of enemies down on the left, where the card would sit.
+  const crowd = () => [-7.2, -6.3, -5.4].map((x) => {
+    const mob = fighter(x);
+    mob.body.pos.y = 0.4;
+    return mob;
+  });
+  const run = (withMobs: boolean) => {
+    const t = setup({ mode: 'campaign' });
+    while (t.feed.frame < 300) t.step();
+    const mobs = crowd();
+    if (withMobs) t.feed.mobs = mobs as never;
+    t.players[0]!.alive = false;
+    t.players[0]!.stocks = 0;
+    t.feed.ended = true;
+    t.feed.won = false;
+    runBeat(t, 150);
+    const panel = t.word('sh-winpanel');
+    assert.equal(panel.styles.get('visibility'), 'visible', 'the card is up');
+    const card = drawnBox(panel);
+    const hit = mobs.some((mob) => overlaps(card, bodyBox(t.camera, mob as never)));
+    t.director.dispose();
+    return hit;
+  };
+  assert.equal(run(false), true, 'without the crowd in view the card would sit on it (the test can fail)');
+  assert.equal(run(true), false, 'with it, the card finds a clear spot');
+});
+
+test('every picture of a fighter (the opening and the winner card) wears the look it fights in', () => {
+  clearDom();
+  const shots: string[] = [];
+  const t = setup({ characters: ['volt', 'blaze'], skins: ['gold', undefined as never], shots });
+  assert.ok(shots.includes('volt:gold'), `the player's pictures wear their look (${shots.join(', ')})`);
+  assert.ok(shots.includes('blaze:'), 'a fighter with no look wears its own colours');
+  assert.ok(!shots.includes('volt:'), 'never the player without their look');
+  t.director.dispose();
+});
+
+test('YOU over the player at the start, after dropping back in, and while drawn small; not otherwise', () => {
+  clearDom();
+  const t = setup();
+  const you = () => t.word('sh-you').styles.get('visibility') === 'visible';
+  while (t.feed.frame < SPLASH_GONE - 2) t.step();
+  assert.equal(you(), false, 'not under the opening\'s pictures');
+  while (t.feed.frame < SPLASH_GONE + 60) t.step();
+  assert.equal(you(), true, 'over the player once the opening is gone');
+  assert.equal(t.word('sh-you').children[0]!.textContent, 'YOU');
+  while (t.feed.frame < SPLASH_GONE + Math.round(YOU_START_SECONDS * 60) + 5) t.step();
+  assert.equal(you(), false, 'gone once the fight is under way');
+  // Knocked out and back.
+  const me = t.players[0]!;
+  me.alive = false;
+  t.step();
+  assert.equal(you(), false, 'not while waiting to come back');
+  me.alive = true;
+  me.isInvulnerable = true;
+  for (let i = 0; i < 30; i += 1) t.step();
+  assert.equal(you(), true, 'back on the stage');
+  for (let i = 0; i < Math.round(YOU_BACK_SECONDS * 60); i += 1) t.step();
+  assert.equal(you(), false, 'gone again');
+  // Drawn small (here: half as tall on screen), it stays.
+  me.body.height = 0.5;
+  for (let i = 0; i < 10; i += 1) t.step();
+  assert.equal(you(), true, 'over a small fighter');
+  me.body.height = 1.6;
+  t.director.dispose();
 });

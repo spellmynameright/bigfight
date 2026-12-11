@@ -43,6 +43,9 @@ const FLOOR_FACE = 0.7;
 const LEDGE_REACH = 4;
 /** How far past a thumb's corner (share of the view) the camera sets the fighter it moves out from under it. */
 const THUMB_PAD = 0.02;
+/** How much further back (a share of its distance) the camera may stand to clear the player from under a thumb, and in how many steps. */
+const THUMB_BACK = 0.3;
+const THUMB_BACK_STEPS = 6;
 /** Mobs farther than this from every player are left to the edges of the screen. */
 const MOB_REACH = 10;
 const MAX_MOB_SUBJECTS = 3;
@@ -390,7 +393,9 @@ export class CameraRig {
   /**
    * On a phone, slide the framing sideways so the player's own fighter is not
    * under the stick or the buttons, when that keeps everyone in view and the
-   * stage's blast lines allow it. Nothing changes in the steady view.
+   * stage's blast lines allow it. When sliding alone cannot keep everyone in
+   * view, the camera also stands back a little (up to `THUMB_BACK` more), as
+   * little as clears the fighter. Nothing changes in the steady view.
    */
   private clearThumbs(local: CameraSubject | undefined): void {
     if (!this.thumbs || !local?.alive) return;
@@ -398,27 +403,44 @@ export class CameraRig {
     if (!zones) return;
     const t = this.target;
     const aspect = this.camera.aspect || 1;
-    const h = viewHeight(t.dist, this.camera.fov);
-    const w = h * aspect;
-    const b = local.body;
-    const left = 0.5 + (b.pos.x - b.halfW - t.x) / w;
-    const right = 0.5 + (b.pos.x + b.halfW - t.x) / w;
-    const feet = 0.5 + (b.pos.y - t.y) / h;
-    let shift = 0;
-    if (right > zones.right.left && feet < zones.right.top) shift = (right - zones.right.left + THUMB_PAD) * w;
-    else if (left < zones.left.right && feet < zones.left.top) shift = -(zones.left.right - left + THUMB_PAD) * w;
-    if (shift === 0) return;
-    let x = t.x + shift;
+    const fov = this.camera.fov;
     const blast = this.stage?.blast;
-    if (blast) {
-      const lo = blast.left + w / 2;
-      const hi = blast.right - w / 2;
-      x = lo <= hi ? clamp(x, lo, hi) : t.x;
+    const b = local.body;
+    let fallback: number | null = null;
+    for (let k = 0; k <= THUMB_BACK_STEPS; k += 1) {
+      const dist = Math.min(CAM_FAR, t.dist * (1 + (THUMB_BACK * k) / THUMB_BACK_STEPS));
+      const h = viewHeight(dist, fov);
+      const w = h * aspect;
+      const left = 0.5 + (b.pos.x - b.halfW - t.x) / w;
+      const right = 0.5 + (b.pos.x + b.halfW - t.x) / w;
+      const feet = 0.5 + (b.pos.y - t.y) / h;
+      let shift = 0;
+      if (right > zones.right.left && feet < zones.right.top) shift = (right - zones.right.left + THUMB_PAD) * w;
+      else if (left < zones.left.right && feet < zones.left.top) shift = -(zones.left.right - left + THUMB_PAD) * w;
+      if (shift === 0) {
+        // Already clear at this distance (standing back alone moved it out).
+        if (k > 0 && this.fits(t.x, t.y, dist, fov, aspect)) t.dist = dist;
+        return;
+      }
+      let x = t.x + shift;
+      if (blast) {
+        const lo = blast.left + w / 2;
+        const hi = blast.right - w / 2;
+        x = lo <= hi ? clamp(x, lo, hi) : t.x;
+      }
+      if (x === t.x + shift && this.fits(x, t.y, dist, fov, aspect)) {
+        t.x = x;
+        t.dist = dist;
+        return;
+      }
+      if (k === 0) fallback = x;
     }
-    // As far as the other fighters still fit, in quarter steps back toward where it was.
+    // Nothing clears it: slide as far as the other fighters still fit, in quarter steps back toward where it was.
+    if (fallback === null) return;
+    const x = fallback;
     for (let f = 1; f > 0.01; f -= 0.25) {
       const tryX = t.x + (x - t.x) * f;
-      if (this.fits(tryX, t.y, t.dist, this.camera.fov, aspect)) {
+      if (this.fits(tryX, t.y, t.dist, fov, aspect)) {
         t.x = tryX;
         return;
       }

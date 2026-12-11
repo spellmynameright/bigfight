@@ -46,7 +46,7 @@ import { arrivalWeight, bossArrival, BOSS_ARRIVALS, BOSS_FLIES, showBow, showRai
 import { Confetti, CONFETTI_SECONDS, type ConfettiState } from './confetti';
 import { Splash, splashSpec, type SplashBox } from './splash';
 import { BURST_Z, ShowBurst, type BurstState } from './ShowBurst';
-import { blendToward, lookToward, subjectsFit, winnerShot, type CamPos, type ShotSubject } from './shots';
+import { blendToward, closeShot, lookToward, type CamPos, type CloseBand, type ShotSubject } from './shots';
 import { Sprite } from './sprite';
 import { SeeThrough } from './thumbs';
 import { findWearyMark } from '../render/WaveWearyMark';
@@ -70,8 +70,11 @@ import {
   pickupLook,
   pickupTravel,
   PICKUP_SECONDS,
+  goodSportShotWeight,
   tiredLook,
   TIRED_SECONDS,
+  youTagOpacity,
+  YOU_TEXT,
   TIRED_SUB,
   TIRED_TEXT,
   PLATE_AT,
@@ -148,6 +151,8 @@ export interface ShowFighterSetup {
   nickname: string;
   teamId: number;
   cpuLevel?: number;
+  /** The look the fighter wears; every picture of it wears it too. */
+  skin?: string;
 }
 
 export interface ShowOptions {
@@ -178,8 +183,8 @@ export interface ShowOptions {
 }
 
 export interface ShowDeps {
-  /** A full-body picture of a fighter, photographed from the live model. */
-  fighterShot: (characterId: string) => string;
+  /** A full-body picture of a fighter in its look, photographed from the live model. */
+  fighterShot: (characterId: string, skin?: string) => string;
   /** A full-body picture of a boss, photographed from the live model. */
   bossShot: (bossId: string) => string;
   characterName: (characterId: string) => string;
@@ -205,8 +210,6 @@ const LOSS_CUE = 0.1;
 const DROP_KEYS = ['drop0', 'drop1', 'drop2', 'drop3'];
 /** The boss states an arrival may pose: not yet fighting. */
 const ARRIVAL_STATES: ReadonlySet<string> = new Set(['idle', 'fall', 'jump', 'landing']);
-/** How far right of the middle the winner shot puts the winners, as a share of half the view. */
-const CARD_ROOM = 0.34;
 /** Share of the view's width a long line may take before it is scaled down to fit. */
 const LINE_ROOM = 0.94;
 
@@ -275,6 +278,7 @@ export class ShowDirector {
   private readonly stillFighting: string[] = [];
   /** "TIRED! EASY TO LAUNCH" over the fight's first tired enemy: when it first showed, and over whom. */
   private readonly tired: Word;
+  private readonly you: Word;
   private tiredFrame = -1;
   private tiredRoot: THREE.Object3D | null = null;
   private readonly tiredAt = new THREE.Vector3();
@@ -298,9 +302,14 @@ export class ShowDirector {
   private readonly ledge: Rect = { l: 0, t: 0, r: 0, b: 0 };
   /** The opening splash is up this frame. */
   private splashUp = false;
+  /** The end beat's close shot is on screen this frame (the fighters stand in for their cards). */
+  private closeUp = false;
   private readonly v = new THREE.Vector3();
   private readonly pos: CamPos = { x: 0, y: 0, z: 0 };
   private readonly target: CamPos = { x: 0, y: 0, z: 0 };
+  /** Where the close shot stands the fighters (shares of the view's height), and the end line's centre above them (px). */
+  private readonly band: CloseBand = { top: 0, bottom: 1 };
+  private bandWordY = 0;
   private readonly subjects: (ShotSubject | null)[] = [];
   private readonly winners: ShotSubject[] = [];
   private readonly line: WinnerLine = { text: '', sub: '', color: '' };
@@ -358,6 +367,9 @@ export class ShowDirector {
     this.pickup = this.makeWord('sh-pick');
     this.outNotice = this.makeWord('sh-out');
     this.tired = this.makeWord('sh-tired');
+    this.you = this.makeWord('sh-you');
+    const me = opts.fighters[opts.localSlot];
+    this.you.sprite.color(me ? (opts.mode === 'teams' ? teamColor(me.teamId) : slotColor(me.slot)) : '#ffffff');
     for (let i = 0; i < opts.fighters.length; i += 1) {
       const setup = opts.fighters[i]!;
       const color = opts.mode === 'teams' ? teamColor(setup.teamId) : slotColor(setup.slot);
@@ -412,7 +424,7 @@ export class ShowDirector {
     this.trackTired(frame);
 
     // Camera first, so everything placed on the page matches this frame's view.
-    this.shoot(feed, frame, bossAge, winAge, cameraMoves);
+    this.shoot(feed, frame, bossAge, winAge, lossAge, cameraMoves);
     this.projectFighters(feed);
     this.poses(feed, frame, winAge, lossAge, bossAge);
 
@@ -431,6 +443,7 @@ export class ShowDirector {
     this.drawLives(feed, frame);
     this.drawOut(feed);
     this.drawTired(frame, reduced);
+    this.drawYou(feed, frame);
     this.drawBurst(feed, winAge, reduced, settings.flashes);
     this.drawConfetti(feed, winAge, reduced);
     // A button over the splash goes see-through too, so the splash reads whole on a phone.
@@ -583,8 +596,9 @@ export class ShowDirector {
   // Camera
   // ---------------------------------------------------------------------------
 
-  private shoot(feed: ShowFeed, frame: number, bossAge: number, winAge: number, moves: boolean): void {
+  private shoot(feed: ShowFeed, frame: number, bossAge: number, winAge: number, lossAge: number, moves: boolean): void {
     const camera = this.opts.camera;
+    this.closeUp = false;
     if (!moves) {
       camera.updateMatrixWorld();
       return;
@@ -626,11 +640,23 @@ export class ShowDirector {
         lookToward(this.target, pos, ko.x, ko.y, 0.45, 1.22, subjects, fov, aspect);
         blendToward(pos, this.target, w);
       }
+      // The winners themselves, large in the world, for the rest of the beat.
       const ww = winnerShotWeight(winAge);
-      if (ww > 0 && this.collectWinners(feed) > 0
-        && winnerShot(this.target, this.winners, this.opts.stage, fov, aspect, this.opts.touch)) {
-        this.roomForCard(this.target, fov, aspect);
+      if (ww > 0 && this.collectWinners(feed) > 0 && closeShot(this.target, this.winners, fov, aspect, this.closeBand())) {
         blendToward(pos, this.target, ww);
+        this.closeUp = true;
+      }
+    } else if (lossAge >= 0) {
+      // A lost fight with the player still standing: the camera goes to them taking their bow.
+      const me = feed.players[this.opts.localSlot];
+      const w = goodSportShotWeight(lossAge);
+      if (me?.alive && w > 0) {
+        this.winners.length = 0;
+        this.winners.push(me);
+        if (closeShot(this.target, this.winners, fov, aspect, this.closeBand())) {
+          blendToward(pos, this.target, w);
+          this.closeUp = true;
+        }
       }
     }
 
@@ -638,19 +664,6 @@ export class ShowDirector {
       camera.position.set(pos.x, pos.y, pos.z);
     }
     camera.updateMatrixWorld();
-  }
-
-  /** The winner shot slides the winners right of the middle, as far as they still fit, so their card has the left. */
-  private roomForCard(t: CamPos, fov: number, aspect: number): void {
-    const halfW = Math.tan((fov * Math.PI) / 360) * t.z * aspect;
-    const x0 = t.x;
-    for (let k = 1; k > 0.01; k -= 0.25) {
-      const x = x0 - halfW * CARD_ROOM * k;
-      if (subjectsFit(this.winners, x, t.y, t.z, fov, aspect)) {
-        t.x = x;
-        return;
-      }
-    }
   }
 
   private readonly koScratch = { x: 0, y: 0 };
@@ -858,24 +871,72 @@ export class ShowDirector {
     this.setWord(plate, this.line.text, this.line.sub, lossAge >= 0 ? 'is-wait' : '');
     // The kind words keep clear of the wave enemies still walking about, where there is room.
     const crowd = lossAge >= 0 && this.projectCrowd(feed);
-    this.drawCentred(plate, lk.opacity, lk.scale, this.height * 0.2, 0, reduced, false, true, crowd);
+    // In the close shot the line takes the top of the band the camera left it, over the fighters' heads.
+    this.drawCentred(plate, lk.opacity, lk.scale, this.closeUp ? this.bandWordY : this.height * 0.2, 0, reduced, false, true, crowd);
 
     const plk = winAge >= 0 ? winnerPanelLook(this.look, winAge, reduced) : lossPanelLook(this.look, lossAge, reduced);
-    if (plk.opacity <= 0 || !this.showCards(feed, winAge >= 0)) {
+    // In the close shot the fighters are the picture; the cards are for a camera told to stay still, or a player out of the fight.
+    if (plk.opacity <= 0 || this.closeUp || !this.showCards(feed, winAge >= 0)) {
       hide(panel);
       return;
     }
     if (panel.dirty) this.measure(panel);
-    // Beside the winners: the winner shot leaves the left of the view for the card.
-    this.avoidFor(true);
     const w = panel.w + GAP;
     const h = panel.h + GAP;
     const preferY = this.compact ? this.height * 0.62 : this.height * 0.6;
+    // Clear of the fighters, and after a loss clear of the enemies still walking about too where there is room.
+    this.avoidFor(true);
+    if (crowd) {
+      const crowded = this.avoid.count;
+      for (let i = 0; i < this.crowdRects.count; i += 1) {
+        const r = this.crowdRects.items[i]!;
+        this.avoid.push(r.l, r.t, r.r, r.b);
+      }
+      placeBox(this.place, this.width * 0.26, w, h, preferY, this.top, this.bottom, this.avoid, GAP, this.width - GAP);
+      if (!this.place.clear) this.avoid.count = crowded;
+    }
     holdBox(this.place, panel.held, this.width * 0.26, w, h, preferY, this.top, this.bottom, this.avoid, reduced, GAP, this.width - GAP);
     if (!this.place.clear) this.settleCrowded(panel, w, h, preferY, GAP, this.width - GAP);
     const slide = reduced ? 0 : plk.lift * this.width * 0.3;
     panel.sprite.place(plk.opacity, this.place.x + slide, this.place.y, plk.scale * this.place.scale);
     this.claim(this.place.x, this.place.y, w * this.place.scale, h * this.place.scale);
+  }
+
+  /**
+   * The close shot's band: the end line keeps its place a fifth of the way down unless a HUD block
+   * across its width pushes it lower, and the fighters stand between its bottom and the top of the
+   * HUD below (with the tags over its cards). Into `this.band`, and the line's centre into `this.bandWordY`.
+   */
+  private closeBand(): CloseBand {
+    const plate = this.plate;
+    const width = this.width;
+    const height = this.height;
+    // Measured once the line has been up; before that, about the size the winner's line is drawn.
+    const wordW = plate.w > 0 ? (plate.w + GAP) * plate.fit : width * 0.6;
+    const wordH = plate.h > 0 ? (plate.h + GAP) * plate.fit : height * 0.24;
+    const l = (width - wordW) / 2;
+    const r = (width + wordW) / 2;
+    let top = GAP;
+    let bottom = height - GAP;
+    for (let i = 0; i < this.hudRects.count; i += 1) {
+      const b = this.hudRects.items[i]!;
+      if (b.t + b.b < height) {
+        if (b.l < r && b.r > l) top = Math.max(top, b.b + GAP);
+      } else {
+        bottom = Math.min(bottom, b.t - GAP);
+      }
+    }
+    if (bottom < height - GAP) {
+      // The tags over the HUD cards (YOU, P2) stand above them.
+      let tag = 0;
+      for (const t of this.cardTags) tag = Math.max(tag, t.h * t.fit);
+      bottom -= tag > 0 ? tag : 3 * GAP;
+    }
+    // Where the line always stands (a fifth of the way down), lower only to clear a HUD over it.
+    this.bandWordY = Math.max(height * 0.2, top + wordH / 2);
+    this.band.top = Math.min(1, (this.bandWordY + wordH / 2 + GAP) / height);
+    this.band.bottom = Math.max(this.band.top, bottom / height);
+    return this.band;
   }
 
   /** Shows the cards of the winners (after a win) or of the player (after a loss); false when there are none. */
@@ -1072,6 +1133,38 @@ export class ShowDirector {
     const scale = this.place.scale * lk.scale;
     word.sprite.place(lk.opacity, this.place.x, this.place.y, scale);
     this.claim(this.place.x, this.place.y, (word.w + GAP) * scale, (word.h + GAP) * scale);
+  }
+
+  /**
+   * "YOU" in the player's colour just over their fighter's head, pointing down
+   * at it: at the start, after dropping back in, and while it is small on screen.
+   */
+  private drawYou(feed: ShowFeed, frame: number): void {
+    const word = this.you;
+    const slot = this.opts.localSlot;
+    const p = feed.players[slot];
+    if (!p?.alive || feed.ended || this.splashUp || frame < SPLASH_GONE) {
+      hide(word);
+      return;
+    }
+    const b = p.body;
+    this.project(b.pos.x, b.pos.y);
+    const feetY = this.v.y;
+    this.project(b.pos.x, b.pos.y + b.height);
+    const headX = this.v.x;
+    const headY = this.v.y;
+    const back = this.backFrame[slot]!;
+    const opacity = youTagOpacity((frame - SPLASH_GONE) * FRAME, back < 0 ? -1 : (frame - back) * FRAME, feetY - headY);
+    if (opacity <= 0) {
+      hide(word);
+      return;
+    }
+    this.setWord(word, YOU_TEXT, '', '');
+    if (word.dirty) this.measure(word);
+    // Just over the head; never over the top of the screen.
+    const y = Math.max(GAP + word.h * 0.5, headY - word.h * 0.5 - 10 * this.su - 4);
+    word.sprite.place(opacity, headX, y, 1);
+    this.claim(headX, y, word.w + GAP, word.h + GAP);
   }
 
   /**
@@ -1404,7 +1497,10 @@ export class ShowDirector {
     if (typeof document === 'undefined') return;
     const blocks = document.querySelectorAll('[data-hud-block], #touch .tc-btn, #touch .tc-stick');
     for (let i = 0; i < blocks.length; i += 1) {
-      const r = (blocks[i] as HTMLElement).getBoundingClientRect();
+      const el = blocks[i] as HTMLElement;
+      // Hidden buttons keep their boxes (the touch controls go with visibility, out of the fight): they cover nothing.
+      if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) rects.push(r.left, r.top, r.right, r.bottom);
     }
   }
@@ -1502,7 +1598,7 @@ export class ShowDirector {
       pic.className = 'sh-wincard-pic';
       const img = document.createElement('img');
       img.alt = '';
-      img.src = this.deps.fighterShot(f.characterId);
+      img.src = this.deps.fighterShot(f.characterId, f.skin);
       pic.appendChild(img);
       card.appendChild(pic);
       const name = document.createElement('div');

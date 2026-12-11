@@ -127,3 +127,15 @@ export function thumbZones(layout: TouchLayout, width: number, height: number): 
     right: { left: left / width, top: 1 - top / height },
   };
 }
+
+/**
+ * What the touch controls show for where the player is in the fight: all of
+ * them while fighting; only pause while out and the fight goes on (pause is
+ * how to leave); none in the beat after the fight ends.
+ */
+export type TouchFightState = 'fighting' | 'out' | 'over';
+
+export function touchFightState(out: boolean, ended: boolean): TouchFightState {
+  if (ended) return 'over';
+  return out ? 'out' : 'fighting';
+}

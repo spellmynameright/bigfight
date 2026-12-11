@@ -194,6 +194,36 @@ export function tiredLook(out: Look, age: number, reduced: boolean): Look {
 }
 
 // ---------------------------------------------------------------------------
+// The YOU tag over the player's own fighter
+// ---------------------------------------------------------------------------
+
+export const YOU_TEXT = 'YOU';
+/** How long the tag stays once the opening's pictures are gone. */
+export const YOU_START_SECONDS = 2.6;
+/** How long it stays after the player drops back in. */
+export const YOU_BACK_SECONDS = 2;
+/**
+ * A fighter drawn shorter than this (CSS pixels) is small, and the tag stays
+ * over it for as long as it is: a four-way fight zoomed out on a phone draws
+ * fighters about 40 to 60 pixels tall.
+ */
+export const YOU_SMALL_PX = 72;
+/** The tag fades in over this much more height as the fighter shrinks toward small. */
+const YOU_SMALL_BAND = 12;
+
+/**
+ * How much the YOU tag shows: at the start (from when the opening's pictures
+ * are gone), after dropping back in, and whenever the fighter is small on
+ * screen. Ages below zero have not happened.
+ */
+export function youTagOpacity(sinceStart: number, sinceBack: number, heightPx: number): number {
+  const start = window01(sinceStart, 0, 0.15, YOU_START_SECONDS - 0.4, YOU_START_SECONDS);
+  const back = window01(sinceBack, 0, 0.1, YOU_BACK_SECONDS - 0.3, YOU_BACK_SECONDS);
+  const small = Math.min(1, Math.max(0, (YOU_SMALL_PX + YOU_SMALL_BAND - heightPx) / YOU_SMALL_BAND));
+  return Math.max(start, back, small);
+}
+
+// ---------------------------------------------------------------------------
 // The last KO and the winner's moment (inside the 2.2 s end beat)
 // ---------------------------------------------------------------------------
 
@@ -244,6 +274,11 @@ export function koLookWeight(age: number): number {
 /** The camera going to the winner for the rest of the beat. */
 export function winnerShotWeight(age: number): number {
   return smooth((age - 0.92) / 0.5);
+}
+
+/** The camera going to the player taking their bow after a lost fight, as the kind words come in. */
+export function goodSportShotWeight(age: number): number {
+  return smooth((age - 0.3) / 0.6);
 }
 
 export const BURST_SECONDS = 0.95;

@@ -11,7 +11,7 @@ import { simPhase } from '../net/simPhase';
 import { buildColliders } from '../physics/collision';
 import { Fighter } from '../entities/Fighter';
 import { CHARACTERS } from '../data/characters';
-import { boxReach, FIGHTER_HALF_W, FIGHTER_TALL, footings, predictLanding, safeGaps, WarningList, type LandingStage } from './warningMarks';
+import { arrowPhase, boxReach, FIGHTER_HALF_W, FIGHTER_TALL, footings, INK_PX, markLook, PATCH_FLAT, POP, predictLanding, safeBadge, safeGaps, SNAP_FROM, WarningList, type LandingStage } from './warningMarks';
 
 const ATTACK: AttackDef = {
   id: 'test', damage: 1, baseKb: 1, kbGrowth: 0, angleDeg: 45, windup: 0, active: 0.1, recover: 0,
@@ -165,4 +165,75 @@ test('the safe ground is worked out for the widest and tallest fighter', () => {
   }
   assert.ok(Math.abs(wide - FIGHTER_HALF_W) < 1e-9, `widest hurt box reaches ${wide}, marks use ${FIGHTER_HALF_W}`);
   assert.ok(Math.abs(tall - FIGHTER_TALL) < 1e-9, `tallest hurt box is ${tall}, marks use ${FIGHTER_TALL}`);
+});
+
+test('a landing is a flat patch lying on its floor, never a dome standing over it', () => {
+  const list = new WarningList();
+  for (const w of [0.8, 2, 4.5]) {
+    list.reset();
+    const look = markLook(list.add('dome', 3, 1.5, w, w / 2), true);
+    assert.ok(look.shapeH <= w * PATCH_FLAT + 1e-9, `${w} wide: ${look.shapeH} deep`);
+    // The patch's top edge is no higher above the floor than its own depth.
+    assert.ok(look.y + look.shapeH / 2 - 1.5 <= look.shapeH, `its top ${look.y + look.shapeH / 2} over the floor at 1.5`);
+    assert.ok(look.y - look.shapeH / 2 <= 1.5, 'and its bottom edge is at or below the floor line');
+    assert.ok(look.w > w && look.h > look.shapeH, 'with room for the ring that closes on it');
+  }
+});
+
+test('a warning snaps solid in its last moment and pops only then, never with reduced motion', () => {
+  const list = new WarningList();
+  for (const kind of ['zone', 'spot', 'charge', 'dome'] as const) {
+    for (const progress of [0, 0.5, SNAP_FROM - 0.01]) {
+      list.reset();
+      const look = markLook(list.add(kind, 0, 0, 2, 1, 1, progress), true);
+      assert.equal(look.snap, 0, `${kind} at ${progress}: no snap yet`);
+      assert.equal(look.pop, 1, `${kind} at ${progress}: no pop yet`);
+    }
+    list.reset();
+    const mid = markLook(list.add(kind, 0, 0, 2, 1, 1, (SNAP_FROM + 1) / 2), true);
+    assert.ok(mid.snap > 0.3 && mid.snap < 0.7, `${kind}: half way through its snap (${mid.snap})`);
+    assert.ok(mid.pop > 1 && mid.pop <= 1 + POP, `${kind}: popping (${mid.pop})`);
+    list.reset();
+    assert.equal(markLook(list.add(kind, 0, 0, 2, 1, 1, (SNAP_FROM + 1) / 2), false).pop, 1, `${kind}: no pop with reduced motion`);
+    list.reset();
+    const live = markLook(list.add(kind, 0, 0, 2, 1, 1, 1), true);
+    assert.equal(live.snap, 1, `${kind}: solid as it goes live`);
+    assert.equal(live.pop, 1, `${kind}: the pop is over`);
+  }
+});
+
+test('a safe place stands on its floor with its tick badge above it, and never snaps red', () => {
+  const list = new WarningList();
+  for (const w of [1, 3, 6]) {
+    list.reset();
+    const look = markLook(list.add('safe', 2, 0.5, w, 1.6, 0, 1), true);
+    assert.equal(look.snap, 0);
+    assert.equal(look.pop, 1);
+    assert.ok(Math.abs(look.y - look.h / 2 - 0.5) < 1e-9, 'its quad starts at the floor');
+    assert.ok(look.h >= 1.6 + safeBadge(w), `room for the badge over the box (${look.h})`);
+    assert.ok(look.w >= safeBadge(w), 'and as wide as the badge');
+    // A tick a fighter's width or so: big enough to read on a phone, never wider than a small pad's box.
+    assert.ok(safeBadge(w) >= 0.8 && safeBadge(w) <= 1.3, `a badge you can read (${safeBadge(w)})`);
+  }
+});
+
+test("a hit's arrows point the way they run: the tip leads, the arms trail", () => {
+  const period = 3;
+  // Which way the pattern runs: the spot a whole run-step on matches the spot before it.
+  const step = 0.1;
+  const ahead = Math.abs(arrowPhase(0.4 + step * period, 0, period, 0.2 + step) - arrowPhase(0.4, 0, period, 0.2)) < 1e-9;
+  const behind = Math.abs(arrowPhase(0.4 - step * period, 0, period, 0.2 + step) - arrowPhase(0.4, 0, period, 0.2)) < 1e-9;
+  assert.ok(ahead && !behind, 'the arrows run toward the way the hit goes');
+  // The same arrow off the centre line: the nearest spot with the tip's phase is behind the tip.
+  const tip = arrowPhase(0, 0, period, 0);
+  let best = Infinity;
+  for (let a = -1.5; a <= 1.5; a += 0.001) {
+    const d = Math.abs(arrowPhase(a, 0.5, period, 0) - tip);
+    if (Math.min(d, 1 - d) < 1e-3 && Math.abs(a) < Math.abs(best)) best = a;
+  }
+  assert.ok(best < -0.05, `its arms trail the tip (${best.toFixed(3)})`);
+});
+
+test('the ink is thick enough to read on the brightest sky', () => {
+  assert.ok(INK_PX >= 5, `${INK_PX} px at 1080 rows`);
 });
