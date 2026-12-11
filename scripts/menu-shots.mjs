@@ -653,7 +653,9 @@ async function measure(page, size, state, screen) {
     for (let text = walker.nextNode(); text; text = walker.nextNode()) {
       if (!text.textContent.trim()) continue;
       const node = text.parentElement;
-      if (!node || seen.has(node) || !visible(node) || node.closest('[aria-hidden="true"]')) continue;
+      // Words drawn inside a picture (an svg with role img) are painted with its
+      // shapes, not with the page's text colours; the picture is judged by eye.
+      if (!node || seen.has(node) || !visible(node) || node.closest('[aria-hidden="true"], svg[role="img"]')) continue;
       seen.add(node);
       const style = getComputedStyle(node);
       const px = parseFloat(style.fontSize);
