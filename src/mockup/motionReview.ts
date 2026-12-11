@@ -120,6 +120,10 @@ export class MotionReview {
   private studio = this.cast;
   private readonly plinth = new THREE.Group();
   private key?: THREE.DirectionalLight;
+  private readonly gameKey = new THREE.Vector3();
+  private readonly gameTarget = new THREE.Vector3();
+  private gameIntensity = 1;
+  private readonly studioRim = new THREE.DirectionalLight(0x83ccff, 3);
 
   private options(id: string): readonly LabLook[] {
     return this.cast ? [castLook(id)] : labLooksFor(id);
@@ -153,7 +157,18 @@ export class MotionReview {
     const light = button('GAME LIGHT', () => {
       this.studio = !this.studio;
       light.textContent = this.studio ? 'GAME LIGHT' : 'STUDIO LIGHT';
+      this.studioRim.visible = this.studio;
+      this.scene.environmentIntensity = this.studio ? 0.23 : this.gameIntensity;
+      if (this.key && !this.studio) {
+        this.key.position.copy(this.gameKey);
+        this.key.target.position.copy(this.gameTarget);
+      }
+      // Switching finishes rebuilds the rigs. Replay only the current cycle
+      // so a paused jump or hit keeps its pose, including the blend into it.
+      const cycle = this.script.reduce((sum, s) => sum + frames(s), REST_FRAMES);
+      const at = this.frame % cycle;
       this.pick(this.subject.id);
+      this.step(at);
     });
     button('TURN', () => { this.yaw += Math.PI / 4; });
     button('RESET VIEW', () => { this.yaw = 0; this.setCloseUp(false); });
@@ -304,19 +319,21 @@ export class MotionReview {
     applyPresentation(floor, 'stage');
     if (this.cast) {
       addPresentationEnvironment(this.scene, this.renderer);
+      this.gameIntensity = this.scene.environmentIntensity;
       this.scene.environmentIntensity = 0.23;
       const key = this.scene.getObjectByName(KEY_LIGHT_NAME);
       if (key instanceof THREE.DirectionalLight) {
         this.key = key;
+        this.gameKey.copy(key.position);
+        this.gameTarget.copy(key.target.position);
         key.shadow.bias = -0.00025;
         key.shadow.radius = 3;
         key.shadow.intensity = 0.74;
         this.renderer.shadowMap.type = THREE.PCFShadowMap;
       }
       this.renderer.setClearAlpha(0);
-      const kicker = new THREE.DirectionalLight(0x83ccff, 3);
-      kicker.position.set(3, 3, -5);
-      this.scene.add(kicker);
+      this.studioRim.position.set(3, 3, -5);
+      this.scene.add(this.studioRim);
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.77, 0.8, 0.08, 80),
         new THREE.MeshStandardMaterial({color:0x23376b, roughness:0.53}));
       base.position.y = -0.041;
