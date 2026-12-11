@@ -41,6 +41,8 @@ export interface WorldCtx {
     power: number,
     ownerSlot?: number,
   ): void;
+  /** True while a shot the player in match slot `slot` fired is still flying (view only: how its fighter is drawn). */
+  shotInFlight?(slot: number): boolean;
 }
 
 export abstract class Entity {

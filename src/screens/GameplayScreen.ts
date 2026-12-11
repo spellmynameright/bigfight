@@ -466,6 +466,7 @@ export class GameplayScreen implements Screen {
       fireProjectile: (def, attackDef, x, y, facing, faction, teamId, power, ownerSlot) => {
         this.projectileManager?.fire(def, x, y, facing, faction, teamId, power, attackDef, ownerSlot);
       },
+      shotInFlight: (slot) => this.projectileManager?.inFlight(slot) ?? false,
     };
 
     if (this.matchState.practice) this.mountPractice(game, stageDef);

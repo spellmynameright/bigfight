@@ -885,6 +885,13 @@ export class ProjectileManager {
     this.active.push(projectile);
   }
 
+  /** True while a shot fired by the player in match slot `slot` is still flying. */
+  inFlight(slot: number): boolean {
+    if (slot < 0) return false;
+    for (let i = 0; i < this.active.length; i += 1) if (this.active[i]!.slotIndex === slot) return true;
+    return false;
+  }
+
   update(ctx: WorldCtx, dt: number, targets: readonly Fighter[]): void {
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const projectile = this.active[i]!;
