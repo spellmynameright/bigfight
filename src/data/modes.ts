@@ -1,0 +1,92 @@
+import type { MatchRules } from '../match/MatchConfig';
+import type { BossId } from './types';
+
+export const MODES = {
+  campaign: { name: 'Campaign', description: 'Fight your way to the final boss.', opensAfter: 0 },
+  quick: { name: 'Quick Battle', description: 'Pick a stage and fight the computer.', opensAfter: 0 },
+  road: { name: 'Rumble Road', description: 'Take your fighter through six battles.', opensAfter: 3 },
+  endless: { name: 'Endless Waves', description: 'See how many waves you can beat.', opensAfter: 2 },
+  bossRush: { name: 'Boss Rush', description: 'Fight the bosses you beat and race the clock.', opensAfter: 8 },
+  wild: { name: 'Wild Fights', description: 'Try a fight with a silly rule.', opensAfter: 0 },
+  online: { name: 'Online', description: 'Join a fight with friends.', opensAfter: 0 },
+} as const;
+
+export type FightMode = keyof typeof MODES;
+
+export const MODE_TUNING = {
+  maxStocks: 5,
+  versusLimit: 60 * 180,
+  road: {
+    skill: { easy: 20, normal: 40, hard: 60 },
+    skills: { min: 10, max: 90, cleanWin: 5, win: 2, loss: -5, finalCpuBonus: 15 },
+    bossHealthBase: 0.5,
+    bossHealthPerSkill: 0.1,
+    legs: [
+      { kind: 'duel', stocks: 2 },
+      { kind: 'duel', stocks: 2 },
+      { kind: 'ffa', stocks: 2 },
+      { kind: 'team', stocks: 2 },
+      { kind: 'rival', stocks: 3 },
+      { kind: 'boss', stocks: 3 },
+    ],
+    stamps: [0, 50, 70],
+  },
+  endless: { startingStocks: 3, stockEvery: 10, budgetBase: 4, budgetPerWave: 2,
+    groupEvery: 5, levelsPerTier: 4, delay: 1.25, activeLimit: 6 },
+  bossRush: { startingStocks: 3, stockPerBoss: 1, health: 0.75, finalHealth: 1.3 },
+} as const;
+
+export const RIVALS: Readonly<Record<string, string>> = {
+  volt: 'kaze', kaze: 'volt', blaze: 'frost', frost: 'blaze', grim: 'nova', nova: 'grim',
+  shade: 'ace', ace: 'shade', titan: 'rex', rex: 'titan', comet: 'volt',
+};
+
+export const RIVAL_FALLBACK = ['volt', 'kaze', 'grim', 'ace', 'comet', 'blaze', 'nova', 'rex', 'frost', 'shade', 'titan'];
+
+interface WildFight {
+  id: string;
+  name: string;
+  description: string;
+  opensAfter: number;
+  stageId: string;
+  rules: MatchRules;
+  stocks: number;
+  mode: 'ffa' | 'teams' | 'campaign' | 'coop';
+  cpu: readonly number[];
+  boss?: BossId;
+  generatedWaves?: number;
+  enemyLevel?: number;
+  starterWeapons?: boolean;
+  bossWarmup?: boolean;
+}
+
+export const WILD_FIGHTS = [
+  { id: 'moonJump', name: 'Moon Jump', description: 'Jump higher in a rooftop duel.', opensAfter: 0,
+    stageId: 'rooftop', rules: { gravityScale: 0.6 }, stocks: 2, mode: 'ffa', cpu: [5] },
+  { id: 'smashHour', name: 'Smash Hour', description: 'All four fighters start every life at 120%.', opensAfter: 0,
+    stageId: 'cavern', rules: { startDamage: 120 }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
+  { id: 'crateStorm', name: 'Crate Storm', description: 'A crate falls every two seconds.', opensAfter: 3,
+    stageId: 'rooftop', rules: { crateInterval: 2 }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
+  { id: 'threeOnOne', name: 'Three on One', description: 'Take on three fighters with an extra life.', opensAfter: 3,
+    stageId: 'cavern', rules: { startingStocks: [2, 1, 1, 1] }, stocks: 1, mode: 'teams', cpu: [2, 2, 2], starterWeapons: true },
+  { id: 'beatTheClock', name: 'Beat the Clock', description: 'Beat the Skeleton King in 45 seconds.', opensAfter: 6,
+    stageId: 'graveyard', rules: { bossHealthScale: 0.6, timeLimitFrames: 60 * 45 },
+    stocks: 3, mode: 'campaign', cpu: [], boss: 'skeletonKing' },
+  { id: 'rageRoom', name: 'Rage Room', description: 'Both fighters have Rage Mode all the time.', opensAfter: 6,
+    stageId: 'ghostship', rules: { powerup: 'rageMode' }, stocks: 2, mode: 'ffa', cpu: [5] },
+  { id: 'heavyBoots', name: 'Heavy Boots', description: 'Gravity pulls everyone down faster.', opensAfter: 9,
+    stageId: 'peak', rules: { gravityScale: 1.2 }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
+  { id: 'ghostHunt', name: 'Ghost Hunt', description: 'Team up against a stronger Giant Ghost.', opensAfter: 9,
+    stageId: 'peak', rules: { bossHealthScale: 1.25 }, stocks: 1, mode: 'coop', cpu: [1], boss: 'giantGhost', bossWarmup: true },
+  { id: 'hammerTime', name: 'Hammer Time', description: 'Everyone swings a giant hammer.', opensAfter: 12,
+    stageId: 'finale', rules: { powerup: 'giantHammer' }, stocks: 2, mode: 'teams', cpu: [3, 6, 6] },
+  { id: 'moonWaves', name: 'Moon Waves', description: 'Beat six waves with lighter gravity.', opensAfter: 12,
+    stageId: 'finale', rules: { gravityScale: 0.6 }, stocks: 1, mode: 'campaign', cpu: [], generatedWaves: 6, enemyLevel: 3 },
+  { id: 'freezeTag', name: 'Freeze Tag', description: 'All four fighters have a freeze ray.', opensAfter: 15,
+    stageId: 'icekingdom', rules: { powerup: 'freezeRay' }, stocks: 2, mode: 'ffa', cpu: [3, 3, 3] },
+  { id: 'eagleStorm', name: 'Eagle Storm', description: 'Team up against a stronger Giant Eagle as crates fall every three seconds.',
+    opensAfter: 15, stageId: 'finale', rules: { bossHealthScale: 1.4, crateInterval: 3 },
+    stocks: 2, mode: 'coop', cpu: [3], boss: 'giantEagle' },
+] as const satisfies readonly WildFight[];
+
+export type WildId = typeof WILD_FIGHTS[number]['id'];

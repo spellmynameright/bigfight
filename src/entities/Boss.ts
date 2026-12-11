@@ -89,8 +89,18 @@ export abstract class Boss extends Fighter {
     this.bossRig = rig;
   }
 
+  private healthScale = 1;
+
+  setHealthScale(scale: number): void {
+    this.healthScale = scale;
+  }
+
+  get defeatThreshold(): number {
+    return this.bossDef.defeatThreshold * this.healthScale;
+  }
+
   get hpFrac(): number {
-    return clamp(1 - this.damage / this.bossDef.defeatThreshold, 0, 1);
+    return clamp(1 - this.damage / this.defeatThreshold, 0, 1);
   }
 
   override update(ctx: WorldCtx, dt: number): void {
@@ -102,7 +112,7 @@ export abstract class Boss extends Fighter {
     this.preserveVelocityFrame = false;
     this.clearIntents();
 
-    if (this.pendingDefeat || this.damage >= this.bossDef.defeatThreshold) {
+    if (this.pendingDefeat || this.damage >= this.defeatThreshold) {
       this.defeat(ctx);
       return;
     }
@@ -131,7 +141,7 @@ export abstract class Boss extends Fighter {
    */
   ringOutPenalty(x: number, y: number): void {
     if (this.defeated || !this.alive) return;
-    this.damage += this.bossDef.defeatThreshold * 0.08;
+    this.damage += this.defeatThreshold * 0.08;
     this.notifyHpChanged();
     this.body.pos.x = x;
     this.body.pos.y = y;
@@ -141,7 +151,7 @@ export abstract class Boss extends Fighter {
     this.stateTime = 0;
     this.invulnTimer = 1.2; // brief mercy window during the fall-in
     if (!simPhase.resimulating) this.bossRig.flashColor(0xffffff, 0.3);
-    if (this.damage >= this.bossDef.defeatThreshold) this.pendingDefeat = true;
+    if (this.damage >= this.defeatThreshold) this.pendingDefeat = true;
   }
 
   override onHit(result: HitResult): void {
@@ -158,7 +168,7 @@ export abstract class Boss extends Fighter {
     this.state = 'hitstun';
     this.stateTime = -hitstun;
     this.notifyHpChanged();
-    if (this.damage >= this.bossDef.defeatThreshold) {
+    if (this.damage >= this.defeatThreshold) {
       const ctx = this.currentCtx;
       if (ctx) this.defeat(ctx);
       else this.pendingDefeat = true;
@@ -205,6 +215,7 @@ export abstract class Boss extends Fighter {
 
   override digestInto(out: number[]): void {
     super.digestInto(out);
+    out.push(this.healthScale);
     out.push(
       this.intangible ? 1 : 0,
       this.defeated ? 1 : 0,
@@ -220,6 +231,7 @@ export abstract class Boss extends Fighter {
 
   override syncState(io: StateIO, registry: SimRegistry): void {
     super.syncState(io, registry);
+    this.healthScale = io.f64(this.healthScale);
     this.intangible = io.bool(this.intangible);
     this.defeated = io.bool(this.defeated);
     this.pendingDefeat = io.bool(this.pendingDefeat);

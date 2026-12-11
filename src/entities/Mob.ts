@@ -11,6 +11,7 @@ type MutableRigCarrier = { rig: unknown; group: THREE.Group };
 export class Mob extends Fighter {
   readonly enemyDef: EnemyDef;
   readonly brain: MobBrain;
+  lastPlayerHit = -1;
 
   constructor(def: EnemyDef) {
     super(toCharacterDef(def), 'enemy');
@@ -45,6 +46,7 @@ export class Mob extends Fighter {
 
   override koReset(pos: Vec2): void {
     super.koReset(pos);
+    this.lastPlayerHit = -1;
     this.damage = 0;
     this.damageScale = 1;
     this.kbImmune = false;
@@ -69,11 +71,13 @@ export class Mob extends Fighter {
   override digestInto(out: number[]): void {
     super.digestInto(out);
     this.brain.digestInto(out);
+    out.push(this.lastPlayerHit);
   }
 
   override syncState(io: Parameters<Fighter['syncState']>[0], registry: Parameters<Fighter['syncState']>[1]): void {
     super.syncState(io, registry);
     this.brain.syncState(io, registry);
+    this.lastPlayerHit = io.i32(this.lastPlayerHit);
   }
 
   private applyMobBodyFlags(): void {

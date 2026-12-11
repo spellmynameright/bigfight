@@ -610,6 +610,10 @@ export class Fighter extends Entity {
     this.state = this.body.vel.y >= 0 ? 'jump' : 'fall';
   }
 
+  protected get canJumpDuringAttack(): boolean {
+    return false;
+  }
+
   private updateAttack(ctx: WorldCtx, dt: number): void {
     const attack = this.currentAttack;
     if (!attack) {
@@ -617,6 +621,11 @@ export class Fighter extends Entity {
       return;
     }
 
+    const stateTime = this.stateTime;
+    if (this.canJumpDuringAttack && this.tryStartJump()) {
+      this.state = 'attack';
+      this.stateTime = stateTime;
+    }
     this.stateTime += dt;
     this.attackPhaseTime += dt;
     if (this.body.grounded) {
@@ -1016,7 +1025,7 @@ function moveToward(current: number, target: number, maxDelta: number): number {
   return current;
 }
 
-function disposeWeaponModel(model: THREE.Object3D): void {
+export function disposeWeaponModel(model: THREE.Object3D): void {
   const materials = new Set<THREE.Material>();
   model.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;

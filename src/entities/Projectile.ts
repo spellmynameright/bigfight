@@ -458,6 +458,7 @@ class ProjectileSlot implements FighterLike {
       this.body.vel.x,
       this.body.vel.y,
       this.teamId,
+      this.slotIndex,
       this.facing,
       this.age,
       this.lifetime,

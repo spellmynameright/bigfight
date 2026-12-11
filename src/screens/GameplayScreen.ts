@@ -15,11 +15,18 @@ import { isThinkingSource, type SimView, type ThinkingIntentSource } from '../ai
 import type { IIntentSource } from '../contracts';
 import { createSimRngSet, type SimRng, type SimRngSet } from '../core/rng';
 import { ALL_POWERUP_IDS, assertMatchConfig, isVersus, type MatchConfig } from '../match/MatchConfig';
-import { createMatchState, digestMatchState, syncMatchState, type MatchState } from '../match/MatchState';
-import { computePlacements, evaluateFfaEnd, evaluateTeamsEnd, versusGoldFor } from '../match/rules';
+import { createMatchState, digestMatchState, fightStats, syncMatchState, type FightStats, type MatchState } from '../match/MatchState';
+import { computePlacements, evaluateFfaEnd, evaluateTeamsEnd, timedPlacements, versusGoldFor } from '../match/rules';
+import { HitStats } from '../match/HitStats';
+import { fightOutcome, type FightOutcome } from '../match/outcome';
+import { buildIntentSources } from '../match/sources';
+import { endlessPrewarm, endlessStockBonus, generateWave, waveEnemyPool } from '../match/waves';
+import { MODE_TUNING, type FightMode } from '../data/modes';
+import { powerupById } from '../data/powerups';
+import { ModeReadout, formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
 import { hashNumbers } from '../net/hash';
 import { simPhase } from '../net/simPhase';
-import { SimRegistry, type StateIO } from '../net/snapshots';
+import { SimRegistry, StateIO } from '../net/snapshots';
 import { WaveSpawner } from '../ai/WaveSpawner';
 import type { ActiveHitbox, FighterLike, Rect } from '../combat/types';
 import { HitResolver } from '../combat/HitResolver';
@@ -71,6 +78,7 @@ export type LevelEndResult = {
   goldEarned: number;
   materialsEarned: Partial<Record<MaterialId, number>>;
   levelId: number;
+  stats: FightStats;
 };
 
 export type VersusEndResult = {
@@ -80,7 +88,11 @@ export type VersusEndResult = {
   /** Payout per slot (participation + placement + KOs — Ryder's law). */
   goldBySlot: number[];
   winnerTeam?: number;
+  /** The legacy online room summary carries placements and gold only. */
+  stats?: FightStats;
 };
+
+export type SimVersusEndResult = VersusEndResult & { stats: FightStats };
 
 export type GameplayScreenOptions = {
   levelId?: number;
@@ -101,7 +113,11 @@ export type GameplayScreenOptions = {
   /** Which slot THIS device controls (camera/HUD/input focus). */
   localSlot?: number;
   onLevelEnd?: (result: LevelEndResult) => void;
-  onMatchEnd?: (result: VersusEndResult) => void;
+  onMatchEnd?: (result: SimVersusEndResult) => void;
+  fightMode?: FightMode;
+  readout?: readonly ModeReadoutItem[];
+  elapsedFrames?: number;
+  onOutcome?: (outcome: FightOutcome) => void;
   onPause?: () => void;
 };
 
@@ -114,6 +130,9 @@ export class GameplayScreen implements Screen {
   private readonly opts: GameplayScreenOptions;
   private readonly match: MatchConfig;
   private readonly matchState: MatchState;
+  private readonly hitStats: HitStats;
+  private readonly gravityBefore: number[] = [];
+  private readout: ModeReadout | null = null;
   /** null for versus matches (no waves/boss/level bounty). */
   private readonly level: LevelDef | null;
   /** True when the config was synthesized from legacy solo options. */
@@ -139,6 +158,7 @@ export class GameplayScreen implements Screen {
   private projectileManager: ProjectileManager | null = null;
   private powerupSpawner: PowerupSpawner | null = null;
   private boss: Boss | null = null;
+  private initialBossState: StateIO | null = null;
   /** Sim-state existence flag; the object may remain allocated after rollback. */
   private bossSpawned = false;
   private mobPool: MobPool | null = null;
@@ -199,13 +219,16 @@ export class GameplayScreen implements Screen {
       ...(opts.stageId !== undefined ? { stageId: opts.stageId } : {}),
     };
     assertMatchConfig(this.match);
-    this.level = isVersus(this.match.mode) ? null : levelById(this.match.levelId ?? opts.levelId ?? 1);
-    this.matchState = createMatchState(this.match.players.length, this.match.stocks);
+    this.level = isVersus(this.match.mode) ? null : this.match.level ?? levelById(this.match.levelId ?? opts.levelId ?? 1);
+    this.matchState = createMatchState(this.match.players.length, this.match.stocks, this.match.rules?.timeLimitFrames);
+    this.hitStats = new HitStats(this.matchState);
     this.localSlot = opts.localSlot ?? 0;
     if (this.localSlot < 0 || this.localSlot >= this.match.players.length) {
       throw new Error(`localSlot ${this.localSlot} is outside this ${this.match.players.length}-player match`);
     }
-    if (opts.match && this.match.players.length > 1 && opts.intentSources?.length !== this.match.players.length) {
+    if (this.match.players.length > 1 && (opts.intentSources
+      ? opts.intentSources.length !== this.match.players.length
+      : this.match.players.filter(({ cpuLevel }) => cpuLevel === undefined).length > 1)) {
       throw new Error('Multiplayer GameplayScreen requires exactly one intent source per player');
     }
   }
@@ -224,7 +247,9 @@ export class GameplayScreen implements Screen {
     resetMobAttackTokens();
     resetEntityIds(); // deterministic entity ids: nothing constructs mid-match (MobPool)
     const match = this.match;
-    const stageDef = stageById(match.stageId ?? this.level?.stageId ?? 'rooftop');
+    const stageDef = stageById(match.level?.stageId ?? match.stageId ?? this.level?.stageId ?? 'rooftop');
+    const rules = match.rules;
+    const enemyPool = rules?.endless ? match.level?.endlessEnemies ?? waveEnemyPool(1) : undefined;
 
     const rng = createSimRngSet(
       match.seed >= 0 ? match.seed : ((Math.random() * 0xffffffff) >>> 0), // det-ok: seeds SOLO only; net passes a shared seed
@@ -256,7 +281,7 @@ export class GameplayScreen implements Screen {
     };
     this.physics = new PhysicsWorld();
     this.mobPool = new MobPool(game.renderer.scene);
-    if (this.level) this.mobPool.prewarm(this.level);
+    if (this.level) this.mobPool.prewarm(enemyPool ? endlessPrewarm(this.level, enemyPool) : this.level);
     this.pickupManager = new PickupManager(game.renderer.scene, rng.drops, (gold, material) => {
       // Direct sim credit (rollback-safe) — the loot EVENT is audio/UI only.
       this.goldEarned += gold;
@@ -267,12 +292,15 @@ export class GameplayScreen implements Screen {
     // Crate table must be identical on every peer: synth-solo keeps the save-
     // derived unlocks (classic behavior); real configs carry it explicitly.
     const powerupIds = this.isSynthSolo ? unlockedPowerupIds(game.save) : match.powerupIds;
+    const crateIds = rules?.powerup
+      ? powerupIds.filter((id) => id === 'healOrb' || id === 'shieldBubble') : powerupIds;
     this.powerupSpawner = match.crates
-      ? new PowerupSpawner(game.renderer.scene, powerupIds, rng.drops)
+      ? new PowerupSpawner(game.renderer.scene, crateIds, rng.drops,
+        rules?.crateInterval === undefined ? undefined : Math.ceil(rules.crateInterval / TIMESTEP))
       : new PowerupSpawner(game.renderer.scene, [], rng.drops);
 
     // --- players (slot order) ---
-    const sources = this.opts.intentSources ?? [this.opts.intentSource ?? game.input];
+    const sources = this.opts.intentSources ?? buildIntentSources(match, this.opts.intentSource ?? game.input);
     this.players = [];
     this.sidekicks = [];
     this.thinkers.length = 0;
@@ -284,12 +312,16 @@ export class GameplayScreen implements Screen {
       const player = new Player(def, source);
       player.setTeam(setup.teamId);
       player.slotIndex = i;
-      player.stocks = match.stocks;
+      player.stocks = rules?.startingStocks?.[i] ?? match.stocks;
+      this.matchState.slots[i]!.stocks = player.stocks;
       const spawn = this.spawnPointFor(stageDef, i);
       player.koReset(spawn);
+      this.hitStats.watchVictim(player);
+      this.applyStartDamage(player);
       player.facing = spawn.x <= 0 ? 1 : -1; // face stage center
       const weapon = weaponById(setup.weaponId);
       player.equipWeapon(weapon, buildWeaponModel(weapon));
+      if (rules?.powerup) player.holdMatchPowerup(powerupById(rules.powerup));
       game.renderer.scene.add(player.group);
       this.players.push(player);
 
@@ -339,6 +371,7 @@ export class GameplayScreen implements Screen {
         return best;
       },
       requestHitbox: (h) => {
+        this.hitStats.watchAttacker(h.attacker);
         this.hitResolver?.submit(h);
         if (DEBUG && this.debugSubmittedHitboxes.length < DEBUG_HITBOX_SLOTS) {
           this.debugSubmittedHitboxes.push(h);
@@ -357,10 +390,29 @@ export class GameplayScreen implements Screen {
           this.spawnMob(game, enemyId, pos);
         },
         (pos) => this.telegraphSpawn(game, pos),
+        enemyPool ? {
+          wave: (number) => generateWave(match.seed, number, enemyPool),
+          activeLimit: MODE_TUNING.endless.activeLimit,
+        } : undefined,
       );
       this.waveSpawner.onAllWavesCleared = () => this.handleAllWavesCleared(game);
       // Direct sim callback (rollback-safe) — the waveCleared EVENT is audio/UI only.
-      this.waveSpawner.onWaveCleared = () => this.pickupManager?.vacuumAll();
+      this.waveSpawner.onWaveCleared = () => {
+        this.matchState.wavesCleared += 1;
+        if (rules?.endless && endlessStockBonus(this.matchState.wavesCleared)) {
+          for (const [slot, player] of this.players.entries()) {
+            if (player.stocks <= 0) continue;
+            player.stocks = Math.min(MODE_TUNING.maxStocks, player.stocks + 1);
+            this.matchState.slots[slot]!.stocks = player.stocks;
+          }
+        }
+        this.pickupManager?.vacuumAll();
+      };
+    }
+
+    if (this.modeReadout().length > 0) {
+      this.readout = new ModeReadout();
+      this.readout.update(this.modeReadout());
     }
 
     this.simView = {
@@ -382,7 +434,9 @@ export class GameplayScreen implements Screen {
       this.registry.register(this.players[i]!.id, this.players[i]!);
     }
     for (let i = 0; i < this.mobs.length; i += 1) {
-      this.registry.register(this.mobs[i]!.id, this.mobs[i]!);
+      const mob = this.mobs[i]!;
+      this.registry.register(mob.id, mob);
+      this.hitStats.watchVictim(mob);
     }
     projectileManager.registerNetIds(this.registry);
 
@@ -409,6 +463,8 @@ export class GameplayScreen implements Screen {
   }
 
   exit(game: Game): void {
+    this.readout?.dispose();
+    this.readout = null;
     this.hud?.dispose();
     this.hud = null;
     this.fx?.dispose();
@@ -417,6 +473,7 @@ export class GameplayScreen implements Screen {
     this.sidekicks = [];
     this.boss?.dispose();
     this.boss = null;
+    this.initialBossState = null;
     this.bossSpawned = false;
     for (let i = 0; i < this.players.length; i += 1) this.players[i]!.dispose();
     this.players = [];
@@ -489,6 +546,10 @@ export class GameplayScreen implements Screen {
       return;
     }
 
+    if (!this.levelEnding) {
+      this.matchState.fightFrames += 1;
+      if (this.matchState.timeLeft > 0) this.matchState.timeLeft -= 1;
+    }
     hitResolver.beginStep();
     this.debugSubmittedHitboxes.length = 0;
     this.updateRespawns(ctx, dt);
@@ -499,7 +560,17 @@ export class GameplayScreen implements Screen {
       this.updateBossSpawn(game, dt);
     }
 
+    const gravity = this.match.rules?.gravityScale;
+    if (gravity !== undefined) {
+      for (const [index, player] of this.players.entries()) {
+        this.gravityBefore[index] = player.body.gravityScale;
+        player.body.gravityScale *= gravity;
+      }
+    }
     this.runThinkers(dt);
+    if (gravity !== undefined) {
+      for (const [index, player] of this.players.entries()) player.body.gravityScale = this.gravityBefore[index]!;
+    }
     for (let i = 0; i < this.players.length; i += 1) {
       const player = this.players[i]!;
       if (player.alive) player.update(ctx, dt);
@@ -526,6 +597,12 @@ export class GameplayScreen implements Screen {
     projectileManager.update(ctx, dt, this.liveFighters);
     pickupManager.collectBodies(this.physicsBodies);
 
+    if (gravity !== undefined) {
+      for (const [index, fighter] of this.liveFighters.entries()) {
+        this.gravityBefore[index] = fighter.body.gravityScale;
+        fighter.body.gravityScale *= gravity;
+      }
+    }
     physics.step(this.physicsBodies, stage.colliders, dt);
     this.separateFighters(dt);
     for (let i = 0; i < this.liveFighters.length; i += 1) {
@@ -536,7 +613,12 @@ export class GameplayScreen implements Screen {
     this.combatTargets.length = 0;
     for (let i = 0; i < this.liveFighters.length; i += 1) this.combatTargets.push(this.liveFighters[i]!);
     projectileManager.collectDestructibleTargets(this.combatTargets);
+    this.hitStats.clearContact();
     hitResolver.resolve(this.combatTargets, stage.def.blast);
+    this.hitStats.clearContact();
+    if (gravity !== undefined) {
+      for (const [index, fighter] of this.liveFighters.entries()) fighter.body.gravityScale = this.gravityBefore[index]!;
+    }
 
     pickupManager.update(ctx, dt, this.players);
     if (!this.levelEnding) powerupSpawner.update(ctx, dt, this.players);
@@ -569,6 +651,10 @@ export class GameplayScreen implements Screen {
       if (!mob.alive && mob.hitstopTimer <= 0) this.mobPool?.release(mob);
     }
 
+    if (this.matchState.timeLeft === 0 && !this.levelEnding) {
+      if (isVersus(this.match.mode)) this.evaluateVersusEnd(game, true);
+      else this.beginLevelFailed(game);
+    }
     if (!simPhase.resimulating) this.updateViewTail(game, dt);
   }
 
@@ -605,6 +691,7 @@ export class GameplayScreen implements Screen {
       const local = this.localPlayer;
       if (local) this.hud?.set(local.damage, local.stocks);
     }
+    this.readout?.update(this.modeReadout());
     if (DEBUG) this.updateDebug(dt);
     // Navigation/persist callbacks never fire mid-resim; the 2.2s end beat
     // vastly exceeds the rollback window, so the deferral can't diverge.
@@ -668,7 +755,9 @@ export class GameplayScreen implements Screen {
     if (io.reading && this.bossSpawned && !this.boss && this.enterGame) {
       this.ensureBoss(this.enterGame);
     }
-    if (io.reading && !this.bossSpawned && this.boss) {
+    if (io.reading && !this.bossSpawned && this.boss && this.initialBossState) {
+      this.initialBossState.beginRead();
+      this.boss.syncState(this.initialBossState, registry);
       this.boss.alive = false; // rolled back before the boss existed
     }
     if (this.boss && this.bossSpawned) this.boss.syncState(io, registry);
@@ -808,7 +897,11 @@ export class GameplayScreen implements Screen {
     if (!bossId) return null;
     const boss = this.createBoss(game, bossId);
     this.boss = boss;
+    boss.setHealthScale(this.match.rules?.bossHealthScale ?? 1);
+    this.hitStats.watchVictim(boss);
     this.registry.register(boss.id, boss);
+    this.initialBossState = new StateIO(new ArrayBuffer(1024));
+    boss.syncState(this.initialBossState, this.registry);
     game.renderer.scene.add(boss.group);
     return boss;
   }
@@ -851,6 +944,7 @@ export class GameplayScreen implements Screen {
 
   private handleBossDefeated(game: Game, boss: Boss): void {
     if (this.boss !== boss) return;
+    this.matchState.bossDefeated ||= !this.levelEnding;
     this.beginLevelCleared(game);
   }
 
@@ -869,6 +963,7 @@ export class GameplayScreen implements Screen {
       slot.respawnTimer = Math.max(0, slot.respawnTimer - dt);
       if (slot.respawnTimer === 0 && player.stocks > 0) {
         player.respawn(ctx, this.respawnOffsetX(i));
+        this.applyStartDamage(player);
       }
     }
   }
@@ -901,13 +996,18 @@ export class GameplayScreen implements Screen {
     fighter.beginKo();
 
     const slot = this.matchState.slots[index]!;
+    slot.stocksLost += 1;
     // KO credit: whoever hit this player in the last 4s scores it (versus).
     if (slot.lastHitBySlot >= 0) {
       const scorer = this.matchState.slots[slot.lastHitBySlot];
-      if (scorer && slot.lastHitBySlot !== index) scorer.kos += 1;
+      if (scorer && slot.lastHitBySlot !== index) {
+        scorer.kos += 1;
+        if (blastSide(blast, x, y) === 'top') scorer.ringOutsTop += 1;
+      }
     }
 
     fighter.stocks -= 1;
+    slot.stocks = fighter.stocks;
     if (fighter.stocks > 0) {
       slot.respawnTimer = RESPAWN_DELAY;
       return;
@@ -936,12 +1036,11 @@ export class GameplayScreen implements Screen {
   }
 
   /** Versus modes: end the match when the rules say so (2.2s beat → results). */
-  private evaluateVersusEnd(game: Game): void {
+  private evaluateVersusEnd(game: Game, timeUp = false): void {
     if (!isVersus(this.match.mode) || this.matchState.ended || this.levelEnding) return;
     const end =
-      this.match.mode === 'ffa'
-        ? evaluateFfaEnd(this.matchState)
-        : evaluateTeamsEnd(this.matchState, this.match);
+      timeUp ? { placements: timedPlacements(this.players) }
+        : this.match.mode === 'ffa' ? evaluateFfaEnd(this.matchState) : evaluateTeamsEnd(this.matchState, this.match);
     if (!end) return;
     this.matchState.ended = true;
     this.matchState.placements = end.placements;
@@ -985,7 +1084,13 @@ export class GameplayScreen implements Screen {
     for (const p of stage.def.platforms) if (p.w > plat.w) plat = p;
     const dropX = Math.min(plat.x + plat.w * 0.5 - 1, Math.max(plat.x - plat.w * 0.5 + 1, x));
     pickupManager.spawnDrops(mob.enemyDef, dropX, plat.y + 5);
+    const scorer = this.matchState.slots[mob.lastPlayerHit];
+    if (scorer) {
+      scorer.mobKos += 1;
+      if (blastSide(blast, x, y) === 'top') scorer.ringOutsTop += 1;
+    }
     mob.beginKo();
+    if (this.match.rules?.endless) mob.hitstopTimer = 0;
 
     if (mob.enemyDef.splitsInto) {
       const count = mob.enemyDef.splitsInto;
@@ -1007,6 +1112,7 @@ export class GameplayScreen implements Screen {
   private beginLevelCleared(game: Game): void {
     if (this.levelEnding || !this.level) return;
     this.levelEnding = true;
+    this.matchState.ended = true;
     this.levelWon = true;
     this.levelEndTimer = CLEAR_BEAT_SECONDS;
     this.pickupManager?.vacuumAll();
@@ -1019,6 +1125,7 @@ export class GameplayScreen implements Screen {
   private beginLevelFailed(game: Game): void {
     if (this.levelEnding || !this.level) return;
     this.levelEnding = true;
+    this.matchState.ended = true;
     this.levelWon = false;
     this.levelEndTimer = 0;
     game.events.emit('levelFailed', { levelId: this.level.id });
@@ -1049,9 +1156,13 @@ export class GameplayScreen implements Screen {
       goldEarned: this.goldEarned + bounty,
       materialsEarned: { ...this.materialsEarned },
       levelId: this.level.id,
+      stats: fightStats(this.matchState),
     };
-    if (this.opts.onLevelEnd) {
-      this.opts.onLevelEnd(result);
+    if (this.opts.onOutcome) {
+      this.opts.onOutcome(fightOutcome(this.opts.fightMode ?? 'campaign', this.match.players[this.localSlot]!, result));
+    }
+    if (this.opts.onLevelEnd || this.opts.onOutcome) {
+      this.opts.onLevelEnd?.(result);
       return;
     }
     game.screens.replace(new GameplayScreen({
@@ -1071,11 +1182,35 @@ export class GameplayScreen implements Screen {
       const slotId = placements[p]!;
       goldBySlot[slotId] = versusGoldFor(p, kosBySlot[slotId] ?? 0);
     }
-    const result: VersusEndResult = { placements, kosBySlot, goldBySlot };
+    const result: SimVersusEndResult = { placements, kosBySlot, goldBySlot, stats: fightStats(this.matchState) };
     if (this.match.mode === 'teams' && placements.length > 0) {
       result.winnerTeam = this.match.players[placements[0]!]!.teamId;
     }
+    this.opts.onOutcome?.(fightOutcome(this.opts.fightMode ?? 'online', this.match.players[this.localSlot]!, result));
     this.opts.onMatchEnd?.(result);
+  }
+
+  private applyStartDamage(player: Player): void {
+    if (this.match.rules?.startDamage !== undefined) player.damage = this.match.rules.startDamage;
+  }
+
+  get localStocksLeft(): number {
+    return this.localPlayer?.stocks ?? 0;
+  }
+
+  modeReadout(): ModeReadoutItem[] {
+    const items = [...(this.opts.readout ?? [])];
+    const { timeLeft, fightFrames } = this.matchState;
+    if (timeLeft >= 0) items.push({ label: 'Time left', value: formatFightTime(timeLeft, true) });
+    else if (this.opts.fightMode === 'bossRush') {
+      items.push({ label: 'Time', value: formatFightTime((this.opts.elapsedFrames ?? 0) + fightFrames) });
+    }
+    const waves = this.waveSpawner;
+    if (waves && (this.match.rules?.endless || (this.opts.fightMode === 'wild' && waves.totalWaves > 0))) {
+      const number = waves.currentWaveNumber;
+      items.push({ label: 'Wave', value: waves.totalWaves ? `${number}/${waves.totalWaves}` : String(number) });
+    }
+    return items;
   }
 
   private updateCamera(): void {

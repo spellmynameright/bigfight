@@ -10,7 +10,7 @@ import { buildCharacterRig } from '../rigs/characterBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { makeToonMaterial } from '../render/toon';
 import type { WorldCtx } from './Entity';
-import { Fighter } from './Fighter';
+import { disposeWeaponModel, Fighter } from './Fighter';
 
 const NO_HITBOX = { x: 0, y: 0, w: 0, h: 0 };
 const SHIELD_GEOMETRY = new THREE.SphereGeometry(1, 24, 16);
@@ -133,13 +133,9 @@ export class Player extends Fighter {
     if (this.hammerTimer > 0 && this.hitstopTimer <= 0) {
       this.intents.attackPressed = false;
       this.intents.weaponPressed = false;
-      if (
-        this.state === 'idle' ||
-        this.state === 'run' ||
-        this.state === 'jump' ||
-        this.state === 'fall' ||
-        (this.state === 'attack' && this.currentAttack === null)
-      ) {
+      if (!(this.canJumpDuringAttack && this.intents.jumpPressed) &&
+        (this.state === 'idle' || this.state === 'run' || this.state === 'jump' || this.state === 'fall'
+          || (this.state === 'attack' && this.currentAttack === null))) {
         this.startCustomAttack(HAMMER_SWING);
       }
       // Danger flash: pulse red the whole time (view-only pacing).
@@ -216,6 +212,14 @@ export class Player extends Fighter {
     return super.attackForCode(code);
   }
 
+  protected override get canJumpDuringAttack(): boolean {
+    return this.hammerTimer === Number.POSITIVE_INFINITY;
+  }
+
+  holdMatchPowerup(def: PowerupDef): void {
+    this.applyPowerup({ ...def, duration: Number.POSITIVE_INFINITY });
+  }
+
   applyPowerup(def: PowerupDef): void {
     switch (def.id) {
       case 'healOrb':
@@ -246,6 +250,11 @@ export class Player extends Fighter {
   }
 
   override dispose(): void {
+    if (this.hammerModel) {
+      this.setWeaponModelOverride(null);
+      disposeWeaponModel(this.hammerModel);
+      this.hammerModel = null;
+    }
     this.disposeShieldMesh();
     super.dispose();
   }

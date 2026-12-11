@@ -243,7 +243,8 @@ class PowerupSlot {
 
 export class PowerupSpawner {
   private readonly slots: PowerupSlot[] = [];
-  private dropTimer = POWERUP_DROP_INTERVAL * 0.55;
+  private dropTimer: number;
+  private fixedNextSlot = 0;
 
   get visibleCrates(): readonly Readonly<{ x: number; y: number }>[] {
     return this.slots.filter((slot) => slot.active).map(({ x, y }) => ({ x, y }));
@@ -254,7 +255,9 @@ export class PowerupSpawner {
     private readonly unlockedIds: readonly PowerupId[],
     /** Sim rng (`drops` stream): drop rolls, contents, and X are sim state. */
     private readonly rng: SimRng,
+    private readonly fixedIntervalFrames?: number,
   ) {
+    this.dropTimer = fixedIntervalFrames ?? POWERUP_DROP_INTERVAL * 0.55;
     for (let i = 0; i < MAX_CRATES; i += 1) {
       const slot = new PowerupSlot();
       this.slots.push(slot);
@@ -271,6 +274,16 @@ export class PowerupSpawner {
     }
 
     if (this.unlockedIds.length === 0) return;
+    if (this.fixedIntervalFrames !== undefined) {
+      this.dropTimer -= 1;
+      if (this.dropTimer === 0) {
+        this.dropTimer = this.fixedIntervalFrames;
+        const slot = this.slots[this.fixedNextSlot]!;
+        this.fixedNextSlot = (this.fixedNextSlot + 1) % this.slots.length;
+        this.spawn(ctx, slot);
+      }
+      return;
+    }
     this.dropTimer = Math.max(0, this.dropTimer - dt);
     if (this.dropTimer > 0) return;
     this.dropTimer = POWERUP_DROP_INTERVAL;
@@ -284,13 +297,14 @@ export class PowerupSpawner {
   }
 
   digestInto(out: number[]): void {
-    out.push(this.dropTimer);
+    out.push(this.dropTimer, this.fixedNextSlot);
     for (let i = 0; i < this.slots.length; i += 1) this.slots[i]!.digestInto(out);
   }
 
   /** Rollback snapshots (fixed 4 slots — in place, no lists). */
   syncState(io: StateIO): void {
     this.dropTimer = io.f64(this.dropTimer);
+    this.fixedNextSlot = io.i32(this.fixedNextSlot);
     for (let i = 0; i < this.slots.length; i += 1) this.slots[i]!.syncState(io, this.unlockedIds);
   }
 
@@ -299,14 +313,7 @@ export class PowerupSpawner {
     for (let i = 0; i < this.slots.length; i += 1) this.slots[i]!.reconcileView();
   }
 
-  private spawn(ctx: WorldCtx): void {
-    let slot: PowerupSlot | null = null;
-    for (let i = 0; i < this.slots.length; i += 1) {
-      const candidate = this.slots[i]!;
-      if (candidate.active) continue;
-      slot = candidate;
-      break;
-    }
+  private spawn(ctx: WorldCtx, slot = this.slots.find((candidate) => !candidate.active)): void {
     if (!slot) return;
     const id = this.unlockedIds[this.rng.nextInt(this.unlockedIds.length)];
     if (!id) return;

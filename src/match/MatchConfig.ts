@@ -1,4 +1,7 @@
-import type { PowerupId } from '../data/types';
+import { ENEMIES, BOSSES } from '../data/enemies';
+import { STAGES } from '../data/stages';
+import type { WaveEnemy } from './waves';
+import type { LevelDef, PowerupId } from '../data/types';
 
 /**
  * Everything a match needs to construct itself identically on every peer.
@@ -19,6 +22,27 @@ export interface PlayerSetup {
   /** Combat gate: FFA unique per slot (1-4); teams share (1/2); PvE all 1. */
   teamId: number;
   nickname: string;
+  cpuLevel?: number;
+  skin?: string;
+}
+
+export interface MatchRules {
+  /** Damage at the start of each match fighter stock. */
+  startDamage?: number;
+  /** Optional stock handicap in slot order. */
+  startingStocks?: readonly number[];
+  /** Multiplies fighter gravity, including mobs and bosses. */
+  gravityScale?: number;
+  /** Seconds between crate drops when crates and eligible items are enabled. */
+  crateInterval?: number;
+  /** Permanent rage, hammer or freeze ray for each match fighter. */
+  powerup?: PowerupId;
+  /** Multiplies the boss defeat threshold. */
+  bossHealthScale?: number;
+  /** Replace scripted waves with an unbounded seeded sequence. */
+  endless?: boolean;
+  /** Frames of combat after the countdown. */
+  timeLimitFrames?: number;
 }
 
 export interface MatchConfig {
@@ -27,6 +51,8 @@ export interface MatchConfig {
   /** Versus: explicit stage. Campaign/co-op: derived from levelId. */
   stageId?: string;
   levelId?: number;
+  level?: LevelDef & { endlessEnemies?: readonly WaveEnemy[] };
+  rules?: MatchRules;
   /** Stocks per player (versus + co-op). */
   stocks: number;
   /** Versus item crates (Smash items vibe) — host-toggleable later. */
@@ -65,6 +91,8 @@ export function assertMatchConfig(config: MatchConfig): void {
   }
   for (let i = 0; i < config.players.length; i += 1) {
     const player = config.players[i]!;
+    assertRange('cpuLevel', player.cpuLevel, 1, 9, true);
+    if (player.skin !== undefined && typeof player.skin !== 'string') throw new Error('Invalid fighter skin');
     if (player.slot !== i) {
       throw new Error(`MatchConfig players must be in contiguous slot order (index ${i}, slot ${player.slot})`);
     }
@@ -72,10 +100,62 @@ export function assertMatchConfig(config: MatchConfig): void {
       throw new Error(`MatchConfig slot ${i} is missing a character, weapon, or integer team`);
     }
   }
+  const { level, rules } = config;
+  if (level !== undefined) {
+    if (!level || config.levelId !== 0 || level.id !== 0 || isVersus(config.mode)
+      || !STAGES.some((stage) => stage.id === level.stageId)
+      || typeof level.name !== 'string' || !Number.isSafeInteger(level.goldReward) || level.goldReward < 0
+      || (level.bossId !== undefined && !BOSSES.some((boss) => boss.id === level.bossId))
+      || !Array.isArray(level.waves) || level.waves.some((wave) => !wave || !Number.isFinite(wave.delay)
+        || wave.delay < 0 || !Array.isArray(wave.enemies) || wave.enemies.some((entry) =>
+          !entry || !Number.isSafeInteger(entry.count) || entry.count < 1
+          || !ENEMIES.some((enemy) => enemy.id === entry.enemyId)))) {
+      throw new Error('Invalid custom level');
+    }
+  }
+  if (rules !== undefined) {
+    if (!rules || typeof rules !== 'object' || Array.isArray(rules)) throw new Error('Invalid match rules');
+    assertRange('startDamage', rules.startDamage, 0, Number.MAX_SAFE_INTEGER);
+    if (rules.startingStocks !== undefined) {
+      if (!Array.isArray(rules.startingStocks) || rules.startingStocks.length !== config.players.length) {
+        throw new Error('Starting stocks must cover every slot');
+      }
+      for (const value of rules.startingStocks) {
+        if (value === undefined) throw new Error('Missing starting stocks for slot');
+        assertRange('startingStocks', value, 1, 5, true);
+      }
+    }
+    assertRange('gravityScale', rules.gravityScale, 0.6, 1.2);
+    assertRange('crateInterval', rules.crateInterval, Number.EPSILON, Number.MAX_SAFE_INTEGER);
+    assertRange('bossHealthScale', rules.bossHealthScale, 0.5, 1.5);
+    assertRange('timeLimitFrames', rules.timeLimitFrames, 1, 0x7fffffff, true);
+    if (rules.powerup !== undefined && !['rageMode', 'giantHammer', 'freezeRay'].includes(rules.powerup)) {
+      throw new Error('Invalid permanent powerup');
+    }
+    if (rules.endless !== undefined && (typeof rules.endless !== 'boolean'
+      || (rules.endless && (!level || level.bossId)))) throw new Error('Invalid endless rules');
+    const pool = level?.endlessEnemies;
+    if (pool !== undefined && (!Array.isArray(pool) || !pool.some((entry) => entry?.cost === 1)
+      || new Set(pool.map((entry) => entry?.enemyId)).size !== pool.length || pool.some((entry) => !entry
+        || !Number.isInteger(entry.cost) || entry.cost < 1 || entry.cost > 4
+        || !ENEMIES.some((enemy) => enemy.id === entry.enemyId)))) throw new Error('Invalid endless enemy pool');
+  }
   if (isVersus(config.mode) && !config.stageId) {
     throw new Error(`MatchConfig ${config.mode} mode requires a stageId`);
   }
   if (!isVersus(config.mode) && config.levelId === undefined) {
     throw new Error(`MatchConfig ${config.mode} mode requires a levelId`);
+  }
+}
+
+function assertRange(name: string, value: number | undefined, min: number, max: number, integer = false): void {
+  if (value !== undefined && (!Number.isFinite(value) || value < min || value > max
+    || (integer && !Number.isInteger(value)))) throw new Error(`Invalid match setting: ${name}`);
+}
+
+export function assertOnlineConfig(config: MatchConfig): void {
+  if (config.rules !== undefined || config.level !== undefined
+    || config.players.some(({ cpuLevel, skin }) => cpuLevel !== undefined || skin !== undefined)) {
+    throw new Error('Online matches cannot use local match settings');
   }
 }

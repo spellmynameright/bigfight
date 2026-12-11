@@ -67,3 +67,8 @@ export function versusGoldFor(placementIndex: number, kos: number): number {
     kos * VERSUS_GOLD_PER_KO
   );
 }
+
+export function timedPlacements(fighters: readonly { stocks: number; damage: number }[]): number[] {
+  return fighters.map((_, slot) => slot).sort((a, b) =>
+    fighters[b]!.stocks - fighters[a]!.stocks || fighters[a]!.damage - fighters[b]!.damage || a - b);
+}
