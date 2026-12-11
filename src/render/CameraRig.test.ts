@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { CAM_FOV } from '../config';
+import { STAGES } from '../data/stages';
+import type { SaveSettings } from '../data/types';
+import { CAM_FAR, CAM_NEAR, CameraRig, viewHeight, type CameraSubject } from './CameraRig';
+import { DEFAULT_FX_SETTINGS, type FxSettings } from './fx/viewSettings';
+
+const rooftop = STAGES.find((stage) => stage.id === 'rooftop')!;
+const DT = 1 / 60;
+
+function fighter(x: number, y = 0, height = 1.8): CameraSubject & { body: { pos: { x: number; y: number } } } {
+  return { alive: true, body: { pos: { x, y }, height, halfW: 0.42 } };
+}
+
+function camera(aspect = 16 / 9): THREE.PerspectiveCamera {
+  const cam = new THREE.PerspectiveCamera(CAM_FOV, aspect, 0.1, 500);
+  cam.position.set(0, 4, 20);
+  return cam;
+}
+
+function rig(cam: THREE.PerspectiveCamera, settings: Partial<SaveSettings> = {}, touch = false): CameraRig {
+  const live: FxSettings = { ...DEFAULT_FX_SETTINGS, ...settings };
+  const r = new CameraRig(cam, { settings: () => live, touch, seed: 7 });
+  r.setStage(rooftop);
+  return r;
+}
+
+/** Screen position (0..1 from the bottom left) of a world point, as the camera sees it now. */
+function screen(cam: THREE.PerspectiveCamera, x: number, y: number): { x: number; y: number } {
+  cam.updateMatrixWorld();
+  const v = new THREE.Vector3(x, y, 0).project(cam);
+  return { x: (v.x + 1) / 2, y: (v.y + 1) / 2 };
+}
+
+function run(r: CameraRig, players: CameraSubject[], frames: number, dt = DT): void {
+  for (let i = 0; i < frames; i += 1) {
+    r.follow(players, null, []);
+    r.update(dt);
+  }
+}
+
+test('two fighters close together fill about a fifth of the screen, feet clear of the HUD, floor in view', () => {
+  const cam = camera();
+  const r = rig(cam);
+  const players = [fighter(-0.7), fighter(0.7)];
+  run(r, players, 1);
+  assert.ok(cam.position.z >= CAM_NEAR - 1e-9 && cam.position.z <= CAM_FAR, `dolly ${cam.position.z}`);
+  const feet = screen(cam, 0, 0).y;
+  const share = screen(cam, 0, 1.8).y - feet;
+  assert.ok(share >= 0.18 && share <= 0.24, `fighter is ${(share * 100).toFixed(1)}% of the screen`);
+  assert.ok(feet >= 0.185, `feet sit ${(feet * 100).toFixed(1)}% up the screen`);
+  assert.ok(screen(cam, 0, -0.7).y >= 0, 'the front of the platform shows');
+});
+
+test('touch keeps feet above the bottom quarter, clear of the thumbs', () => {
+  const cam = camera(844 / 390);
+  const r = rig(cam, {}, true);
+  run(r, [fighter(-0.7), fighter(0.7)], 1);
+  assert.ok(screen(cam, 0, 0).y >= 0.235, `feet at ${screen(cam, 0, 0).y}`);
+});
+
+test('spread-out fighters are all kept in frame, and the dolly never passes the far limit', () => {
+  for (const aspect of [16 / 9, 844 / 390]) {
+    const cam = camera(aspect);
+    const r = rig(cam);
+    const players = [fighter(-11), fighter(11, 6)];
+    run(r, players, 120);
+    assert.ok(cam.position.z <= CAM_FAR + 1e-9, `dolly ${cam.position.z}`);
+    for (const p of players) {
+      const lo = screen(cam, p.body.pos.x - 0.42, p.body.pos.y);
+      const hi = screen(cam, p.body.pos.x + 0.42, p.body.pos.y + 1.8);
+      assert.ok(lo.x >= 0 && hi.x <= 1 && lo.y >= 0 && hi.y <= 1, `fighter at ${p.body.pos.x} is cut off (aspect ${aspect})`);
+      // Never smaller than a standard fighter at the far limit (9.8% of the screen).
+      assert.ok(hi.y - lo.y >= 1.8 / viewHeight(CAM_FAR, CAM_FOV) - 1e-6, `fighter is ${((hi.y - lo.y) * 100).toFixed(1)}% tall`);
+    }
+  }
+});
+
+test('a fighter that suddenly flies wide is never cut off while the camera catches up', () => {
+  const cam = camera();
+  const r = rig(cam);
+  const a = fighter(-0.7);
+  const b = fighter(0.7);
+  run(r, [a, b], 60);
+  for (let i = 0; i < 24; i += 1) {
+    b.body.pos.x += 0.9; // 54 units a second, a ring-out launch
+    b.body.pos.y += 0.2;
+    run(r, [a, b], 1);
+    const hi = screen(cam, b.body.pos.x + 0.42, b.body.pos.y + 1.8);
+    assert.ok(hi.x <= 1 && hi.y <= 1, `frame ${i}: fighter at ${b.body.pos.x.toFixed(1)} left the screen`);
+  }
+});
+
+test('framing is the same at any frame rate: zooming out is fast and zooming in is slow', () => {
+  const at = (dt: number, seconds: number, far: boolean): number => {
+    const cam = camera();
+    const r = rig(cam);
+    run(r, [fighter(-0.7), fighter(0.7)], 1);
+    const spread = far ? [fighter(-12), fighter(12)] : [fighter(-0.7), fighter(0.7)];
+    if (!far) run(r, [fighter(-12), fighter(12)], Math.round(2 / dt), dt);
+    run(r, spread, Math.round(seconds / dt), dt);
+    return cam.position.z;
+  };
+  for (const far of [true, false]) {
+    const a = at(1 / 60, 0.5, far);
+    const b = at(1 / 144, 0.5, far);
+    assert.ok(Math.abs(a - b) < 0.15, `${far ? 'out' : 'in'}: ${a} at 60 Hz, ${b} at 144 Hz`);
+  }
+  const outStart = at(1 / 60, 0, true);
+  const outHalf = at(1 / 60, 0.5, true);
+  const inStart = at(1 / 60, 0, false);
+  const inHalf = at(1 / 60, 0.5, false);
+  const outDone = (outHalf - outStart) / (CAM_FAR - outStart);
+  const inDone = (inStart - inHalf) / (inStart - CAM_NEAR);
+  assert.ok(outDone > 0.9, `zoom out covers ${(outDone * 100).toFixed(0)}% in half a second`);
+  assert.ok(inDone < 0.6, `zoom in covers ${(inDone * 100).toFixed(0)}% in half a second`);
+});
+
+test('reset snaps to the new framing on the next frame', () => {
+  const cam = camera();
+  const r = rig(cam);
+  run(r, [fighter(-12), fighter(12)], 120);
+  r.reset();
+  run(r, [fighter(-0.7), fighter(0.7)], 1);
+  assert.ok(cam.position.z < CAM_NEAR + 0.6, `still at ${cam.position.z} after a reset`);
+});
+
+test('the steady camera never moves, shakes or punches in', () => {
+  const cam = camera();
+  const r = rig(cam, { camera: 'steady' });
+  run(r, [fighter(-0.7), fighter(0.7)], 1);
+  const pos = cam.position.clone();
+  const rot = cam.rotation.clone();
+  r.addTrauma(1);
+  r.kick(1, 0, 1);
+  r.punchIn(0, 1, 0.3);
+  run(r, [fighter(-9), fighter(9, 5)], 30);
+  assert.ok(cam.position.distanceTo(pos) < 1e-9, 'the steady camera moved');
+  assert.deepEqual([cam.rotation.x, cam.rotation.y, cam.rotation.z], [rot.x, rot.y, rot.z]);
+  assert.equal(r.punch, 0);
+});
+
+test('shake is zero when the shake setting is 0 or shake is off, and the same seed shakes the same way', () => {
+  const trace = (settings: Partial<SaveSettings>, seed: number): number[] => {
+    const cam = camera();
+    const live: FxSettings = { ...DEFAULT_FX_SETTINGS, ...settings };
+    const r = new CameraRig(cam, { settings: () => live, seed });
+    r.setStage(rooftop);
+    const players = [fighter(-0.7), fighter(0.7)];
+    run(r, players, 30);
+    const still = cam.position.clone();
+    r.addTrauma(0.9);
+    r.kick(1, 0.2, 1);
+    const out: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      run(r, players, 1);
+      out.push(cam.rotation.z, cam.rotation.x, cam.rotation.y, cam.position.x - still.x, cam.position.y - still.y);
+    }
+    return out;
+  };
+  for (const off of [{ shakeAmount: 0 }, { shake: false }]) {
+    const t = trace(off, 3);
+    assert.ok(t.every((v) => Math.abs(v) < 1e-9), `camera moved with ${JSON.stringify(off)}`);
+  }
+  const a = trace({}, 3);
+  assert.deepEqual(a, trace({}, 3));
+  assert.notDeepEqual(a, trace({}, 4));
+  assert.ok(Math.max(...a.map(Math.abs)) > 0.005, 'full shake barely moved the camera');
+  const half = trace({ shakeAmount: 0.5 }, 3);
+  assert.ok(Math.max(...half.map(Math.abs)) < Math.max(...a.map(Math.abs)), 'half shake is not smaller than full');
+});
+
+test('shake drains: a full shake is over within about half a second', () => {
+  const cam = camera();
+  const r = rig(cam);
+  run(r, [fighter(-0.7), fighter(0.7)], 1);
+  r.addTrauma(1);
+  run(r, [fighter(-0.7), fighter(0.7)], 34);
+  assert.equal(r.trauma, 0);
+});
+
+test('the ring-out punch-in leans in, never pushes a fighter out, eases back, and is off under reduced motion', () => {
+  const punched = (settings: Partial<SaveSettings>, players: CameraSubject[]): { peak: number; minIn: number; end: number } => {
+    const cam = camera();
+    const r = rig(cam, settings);
+    run(r, players, 60);
+    const base = cam.position.z;
+    // The impact is at the victim, out by one side.
+    r.punchIn(players[1]!.body.pos.x, 1, 0.2);
+    let peak = 0;
+    let minIn = 1;
+    for (let i = 0; i < 45; i += 1) {
+      run(r, players, 1);
+      peak = Math.max(peak, base / cam.position.z);
+      for (const p of players) {
+        if (!p.alive) continue;
+        const lo = screen(cam, p.body.pos.x - 0.42, p.body.pos.y);
+        const hi = screen(cam, p.body.pos.x + 0.42, p.body.pos.y + 1.8);
+        minIn = Math.min(minIn, lo.x, lo.y, 1 - hi.x, 1 - hi.y);
+      }
+    }
+    return { peak, minIn, end: base / cam.position.z };
+  };
+  const close = [fighter(-0.7), fighter(0.7)];
+  const on = punched({}, close);
+  assert.ok(on.peak > 1.12, `punch-in peaked at ${on.peak.toFixed(3)}x`);
+  assert.ok(Math.abs(on.end - 1) < 0.01, `still punched in at ${on.end.toFixed(3)}x`);
+  assert.ok(on.minIn >= 0, 'the punch-in pushed a fighter out of frame');
+
+  // Spread to the far limit: there is no room to lean in at all.
+  const wide = [fighter(-14, 1), fighter(14, 2)];
+  assert.ok(punched({}, wide).minIn >= 0, 'the punch-in pushed a spread-out fighter out of frame');
+  assert.ok(Math.abs(punched({ reducedMotion: true }, close).peak - 1) < 1e-6, 'punch-in under reduced motion');
+
+  // Reduced motion switched on part way through drops the punch-in at once.
+  const cam = camera();
+  const live: FxSettings = { ...DEFAULT_FX_SETTINGS };
+  const r = new CameraRig(cam, { settings: () => live });
+  r.setStage(rooftop);
+  run(r, close, 30);
+  const base = cam.position.z;
+  r.punchIn(0.7, 1, 0.3);
+  run(r, close, 4);
+  assert.ok(cam.position.z < base - 0.5, 'the punch-in did not start');
+  live.reducedMotion = true;
+  run(r, close, 1);
+  assert.ok(Math.abs(cam.position.z - base) < 1e-6, 'the punch-in carried on under reduced motion');
+});
+
+test('shake asked for on the steady camera does not carry over when the player switches back', () => {
+  const cam = camera();
+  const live: FxSettings = { ...DEFAULT_FX_SETTINGS, camera: 'steady' };
+  const r = new CameraRig(cam, { settings: () => live });
+  r.setStage(rooftop);
+  const players = [fighter(-0.7), fighter(0.7)];
+  run(r, players, 1);
+  r.addTrauma(1);
+  r.kick(1, 0, 1);
+  run(r, players, 1);
+  live.camera = 'dynamic';
+  run(r, players, 1);
+  assert.deepEqual([cam.rotation.x, cam.rotation.y, cam.rotation.z], [0, 0, 0]);
+});

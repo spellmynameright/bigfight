@@ -9,6 +9,7 @@ import type { ConceptMotion, ConceptRig, ConceptStyle, ConceptSubject } from '..
 import type { Rig } from './FighterRig';
 import type { JointName, JointRotation, Pose } from './poses';
 import { approvedStyleFor } from './approvedStyles';
+import { FlashGate } from '../render/fx/flashGate';
 
 type Motion = NonNullable<Pose['motion']>;
 type Transform = { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 };
@@ -62,6 +63,9 @@ export class ApprovedRig implements Rig {
   private readonly flash = new THREE.Color();
   private flashTimer = 0;
   private flashDuration = 1;
+  /** 1 for a full flash, less for the soft tint shown when flashes are off. */
+  private flashStrength = 1;
+  private readonly flashGate = new FlashGate();
   private ghostAlpha = 1;
   private shadowAirborne = 0;
   private facingTarget: 1 | -1 = 1;
@@ -385,7 +389,10 @@ export class ApprovedRig implements Rig {
   }
 
   flashColor(color: number, seconds: number): void {
+    const strength = this.flashGate.admit();
+    if (strength <= 0) return;
     this.flash.setHex(color, THREE.SRGBColorSpace);
+    this.flashStrength = strength;
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
     this.refreshColors();
@@ -432,7 +439,7 @@ export class ApprovedRig implements Rig {
       this.scratchColor.copy(entry.color);
       if (this.angry) this.scratchColor.lerp(ANGRY, 0.26);
       entry.material.color.copy(this.scratchColor);
-      if (this.flashTimer > 0) entry.material.color.lerp(this.flash, this.flashTimer / this.flashDuration);
+      if (this.flashTimer > 0) entry.material.color.lerp(this.flash, (this.flashTimer / this.flashDuration) * this.flashStrength);
     }
   }
 

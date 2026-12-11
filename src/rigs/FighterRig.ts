@@ -3,6 +3,7 @@ import { clamp, damp } from '../core/math';
 import { makeToonMaterial } from '../render/toon';
 import type { Palette, Proportions } from '../data/types';
 import type { JointName, Pose } from './poses';
+import { FlashGate } from '../render/fx/flashGate';
 
 /**
  * Bright-cartoon (Fall Guys style) fighter rig: chunky rounded primitives,
@@ -66,6 +67,9 @@ export class FighterRig {
   private readonly shadowMat: THREE.MeshBasicMaterial;
   private flashTimer = 0;
   private flashDuration = 0;
+  /** 1 for a full flash, less for the soft tint shown when flashes are off. */
+  private flashStrength = 1;
+  private readonly flashGate = new FlashGate();
   private facingTarget: 1 | -1 = 1;
   private facingAngle = 0;
   private ghostAlpha = 1;
@@ -229,12 +233,13 @@ export class FighterRig {
   }
 
   flashColor(color: number, seconds: number): void {
+    const strength = this.flashGate.admit();
+    if (strength <= 0) return;
     this.flash.setHex(color, THREE.SRGBColorSpace);
+    this.flashStrength = strength;
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
-    for (const entry of this.tintMaterials) {
-      entry.material.color.copy(this.flash);
-    }
+    for (const entry of this.tintMaterials) entry.material.color.copy(entry.base).lerp(this.flash, strength);
   }
 
   setGhostOpacity(alpha: number): void {
@@ -257,7 +262,7 @@ export class FighterRig {
       this.flashTimer = Math.max(0, this.flashTimer - dt);
       const t = 1 - this.flashTimer / this.flashDuration;
       for (const entry of this.tintMaterials) {
-        entry.material.color.copy(this.flash).lerp(entry.base, t);
+        entry.material.color.copy(entry.base).lerp(this.flash, (1 - t) * this.flashStrength);
       }
     } else {
       for (const entry of this.tintMaterials) {

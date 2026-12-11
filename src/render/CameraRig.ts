@@ -1,142 +1,537 @@
 /**
- * Follow camera for the battle. Frames all follow points (player weighted
- * heaviest), pulls the distance in/out so everyone fits with a margin, and
- * smooths toward the target. Stays axis-aligned (looking down -Z) so the stage
- * never tilts. Screen shake rides on top as a decaying random offset.
+ * Follow camera for the battle. It dollies (the field of view never changes)
+ * so a standing fighter is about a fifth of the screen when the fight is close,
+ * and pulls back to fit spread-out fighters up to a far limit. It frames the
+ * living match fighters, the boss, and the few mobs nearest a player, keeps the
+ * platform under them in frame, and on touch devices keeps feet clear of the
+ * thumbs. It zooms out fast and in slowly. `steady` shows the whole stage and
+ * never moves. Shake (rotation plus a short kick) and the ring-out punch-in ride
+ * on top of the framed position and leave it untouched.
  */
 import * as THREE from 'three';
-import { CAM_MIN_DIST, CAM_MAX_DIST, CAM_SMOOTHING, SHAKE_DECAY } from '../config';
-import { clamp, damp, degToRad } from '../core/math';
-import { events } from '../core/events';
+import { clamp, damp, degToRad, smoothstep } from '../core/math';
+import type { PlatformDef, BlastZone, Vec2 } from '../data/types';
+import { TraumaShake, type ShakeOffsets } from './fx/shake';
+import { DEFAULT_FX_SETTINGS, motionReduced, shakeStrength, type FxSettings } from './fx/viewSettings';
 
-/** Extra world units of breathing room around the framed points. */
-const MARGIN = 4;
-const TWO_PI = Math.PI * 2;
+/** Closest dolly: a 1.8 unit fighter is about 22% of the screen height. */
+export const CAM_NEAR = 10.5;
+/** Farthest dolly in a dynamic fight: the same fighter stays about 10% tall. */
+export const CAM_FAR = 24;
+/** The steady camera may pull back this far to show a whole stage. */
+export const CAM_STEADY_FAR = 32;
+
+/** Left and right padding, as a share of the view width on each side. */
+const PAD_X = 0.12;
+/**
+ * Lowest feet may sit no lower than this share of the view height: clear of
+ * the fighter cards and key hints along the bottom, and on touch clear of the
+ * thumbs and their buttons.
+ */
+const FEET_MIN_DESK = 0.19;
+const FEET_MIN_TOUCH = 0.24;
+/** Highest head may sit no higher than this share of the view height. */
+const HEAD_MAX = 0.84;
+/** The front of the platform under the action stays above this share of the view height. */
+const FLOOR_MIN = 0.02;
+/** How far below a platform top its front face reads (world units). */
+const FLOOR_FACE = 0.7;
+/** A ledge this close to the action is pulled into frame so the drop reads. */
+const LEDGE_REACH = 4;
+/** Mobs farther than this from every player are left to the edges of the screen. */
+const MOB_REACH = 10;
+const MAX_MOB_SUBJECTS = 3;
+
+/** Smoothing rates (per second): out fast, in slowly, pan quickly when someone nears an edge. */
+const RATE_OUT = 6;
+const RATE_IN = 1.4;
+const RATE_PAN = 5;
+const RATE_PAN_EDGE = 14;
+/** A subject this close to an edge (share of the view) makes the camera hurry. */
+const EDGE_ZONE = 0.1;
+/** Margin a living fighter is always kept inside (share of the view). */
+const HARD_MARGIN = 0.02;
+
+/** Ring-out punch-in: zoom factor, how fast it lands and how long it eases back (seconds). */
+const PUNCH_ZOOM = 1.18;
+const PUNCH_IN_TIME = 0.05;
+const PUNCH_OUT_TIME = 0.35;
+/** Share of the way the view centre leans toward the impact at full punch. */
+const PUNCH_LEAN = 0.35;
+
+export interface CameraSubject {
+  readonly alive: boolean;
+  readonly body: { readonly pos: Vec2; readonly height: number; readonly halfW: number };
+}
+
+export interface CameraStage {
+  readonly platforms: readonly PlatformDef[];
+  readonly blast: BlastZone;
+}
+
+export interface CameraRigOptions {
+  /** Live settings (camera mode, shake strength, reduced motion). */
+  settings?: () => FxSettings;
+  /** Touch devices keep feet above the bottom quarter, clear of the controls. */
+  touch?: boolean;
+  /** Seeds the shake noise; the same seed always shakes the same way. */
+  seed?: number;
+}
+
+/** The world box the camera must show this frame. */
+export interface FrameBox {
+  minX: number;
+  maxX: number;
+  /** Lowest feet. */
+  feetY: number;
+  /** Highest head. */
+  topY: number;
+  /** Top of the platform under the action, or null over a pit. */
+  floorY: number | null;
+}
+
+export interface FrameTarget {
+  x: number;
+  y: number;
+  dist: number;
+}
+
+export interface ViewRect {
+  left: number;
+  right: number;
+  bottom: number;
+  top: number;
+}
+
+/** View height at `dist` for a vertical field of view of `fovDeg`. */
+export function viewHeight(dist: number, fovDeg: number): number {
+  return 2 * dist * Math.tan(degToRad(fovDeg) / 2);
+}
+
+/**
+ * Where the camera should sit to show `box`: the nearest dolly that fits it
+ * with padding, the floor kept in frame, then clamped to the stage's blast
+ * lines so nothing past them shows.
+ */
+export function frameTarget(
+  box: FrameBox,
+  fovDeg: number,
+  aspect: number,
+  touch: boolean,
+  blast: BlastZone | null,
+  near = CAM_NEAR,
+  far = CAM_FAR,
+): FrameTarget {
+  const k = 2 * Math.tan(degToRad(fovDeg) / 2);
+  const feetMin = touch ? FEET_MIN_TOUCH : FEET_MIN_DESK;
+  const floorFront = box.floorY === null ? null : box.floorY - FLOOR_FACE;
+
+  let h = near * k;
+  h = Math.max(h, (box.maxX - box.minX) / (1 - 2 * PAD_X) / aspect);
+  h = Math.max(h, (box.topY - box.feetY) / (HEAD_MAX - feetMin));
+  if (floorFront !== null) h = Math.max(h, (box.topY - floorFront) / (HEAD_MAX - FLOOR_MIN));
+  const dist = clamp(h / k, near, far);
+  h = dist * k;
+  const w = h * aspect;
+
+  // Highest bottom edge that still shows the feet (and the floor's front);
+  // lowest that still shows the top head.
+  const feetBottom = box.feetY - feetMin * h;
+  let bottom = floorFront === null ? feetBottom : Math.min(feetBottom, floorFront - FLOOR_MIN * h);
+  const headBottom = box.topY - HEAD_MAX * h;
+  if (bottom < headBottom) {
+    // Too tall to fit even at the far limit: give up the floor first, then split the difference.
+    bottom = feetBottom >= headBottom ? feetBottom : (feetBottom + headBottom) / 2;
+  }
+  if (blast) bottom = Math.max(bottom, blast.bottom);
+
+  let x = (box.minX + box.maxX) / 2;
+  if (blast) {
+    const lo = blast.left + w / 2;
+    const hi = blast.right - w / 2;
+    x = lo <= hi ? clamp(x, lo, hi) : (blast.left + blast.right) / 2;
+  }
+  return { x, y: bottom + h / 2, dist };
+}
+
+/** The steady view: every platform with room above for jumps, as close as that allows. */
+export function steadyTarget(stage: CameraStage, fovDeg: number, aspect: number, touch: boolean): FrameTarget {
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let lowTop = Number.POSITIVE_INFINITY;
+  let highTop = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < stage.platforms.length; i += 1) {
+    const p = stage.platforms[i]!;
+    minX = Math.min(minX, p.x - p.w / 2);
+    maxX = Math.max(maxX, p.x + p.w / 2);
+    lowTop = Math.min(lowTop, p.y);
+    highTop = Math.max(highTop, p.y);
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 4, dist: CAM_FAR };
+  const box: FrameBox = { minX: minX - 1, maxX: maxX + 1, feetY: lowTop, topY: highTop + 3.4, floorY: lowTop };
+  return frameTarget(box, fovDeg, aspect, touch, stage.blast, CAM_NEAR, CAM_STEADY_FAR);
+}
 
 export class CameraRig {
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly settings: () => FxSettings;
+  private readonly touch: boolean;
+  private readonly shake: TraumaShake;
+  private readonly offsets: ShakeOffsets = { roll: 0, pitch: 0, yaw: 0, x: 0, y: 0 };
 
-  // Smoothed base position (shake is layered on afterwards).
+  private stage: CameraStage | null = null;
+  private readonly box: FrameBox = { minX: 0, maxX: 0, feetY: 0, topY: 0, floorY: null };
+  private target: FrameTarget = { x: 0, y: 4, dist: CAM_FAR };
+  private hasTarget = false;
+  private snapNext = true;
+
+  // Smoothed framed position (shake and punch-in are layered on afterwards).
   private baseX: number;
   private baseY: number;
   private baseZ: number;
 
-  // Desired targets set by follow().
-  private targetX: number;
-  private targetY: number;
-  private targetZ: number;
+  // Living fighters and the boss, kept in frame no matter what.
+  private readonly keep: CameraSubject[] = [];
+  private readonly mobPick: (CameraSubject | null)[] = [null, null, null];
+  private readonly mobPickD: number[] = [0, 0, 0];
 
-  private minX = Number.NEGATIVE_INFINITY;
-  private maxX = Number.POSITIVE_INFINITY;
-  private minY = Number.NEGATIVE_INFINITY;
+  private punchX = 0;
+  private punchY = 0;
+  private punchAge = Number.POSITIVE_INFINITY;
+  private punchHold = 0;
+  private punchFactor = 0;
 
-  private shake = 0;
-  private readonly shakeUnsub: () => void;
+  private readonly view: ViewRect = { left: 0, right: 0, bottom: 0, top: 0 };
 
-  constructor(
-    camera: THREE.PerspectiveCamera,
-    private readonly shakeEnabled: () => boolean = () => true,
-  ) {
+  constructor(camera: THREE.PerspectiveCamera, options: CameraRigOptions = {}) {
     this.camera = camera;
-    // Take over orientation: look straight down -Z regardless of prior lookAt.
+    this.settings = options.settings ?? (() => DEFAULT_FX_SETTINGS);
+    this.touch = options.touch === true;
+    this.shake = new TraumaShake(options.seed ?? 0x5eed);
     camera.rotation.set(0, 0, 0);
     this.baseX = camera.position.x;
     this.baseY = camera.position.y;
     this.baseZ = camera.position.z;
-    this.targetX = this.baseX;
-    this.targetY = this.baseY;
-    this.targetZ = this.baseZ;
-
-    this.shakeUnsub = events.on('screenShake', ({ amount }) => {
-      if (!this.shakeEnabled()) return;
-      this.shake = Math.max(this.shake, amount);
-    });
   }
 
-  /** Unsubscribes from the event bus — call when the owning screen exits. */
   dispose(): void {
-    this.shakeUnsub();
+    this.keep.length = 0;
+    this.stage = null;
   }
 
-  /** Clamp the framed view so it never drifts off-stage / below the floor. */
-  setBounds(minX: number, maxX: number, minY: number): void {
-    this.minX = minX;
-    this.maxX = maxX;
-    this.minY = minY;
+  /** The stage whose platforms and blast lines bound the view. */
+  setStage(stage: CameraStage): void {
+    this.stage = stage;
+  }
+
+  /** Jump straight to the next framing (fight start, a new round). */
+  reset(): void {
+    this.snapNext = true;
+    this.shake.reset();
+    this.punchAge = Number.POSITIVE_INFINITY;
+    this.punchFactor = 0;
+  }
+
+  /** Add shake trauma (0 to 1 total). */
+  addTrauma(amount: number): void {
+    this.shake.add(amount);
+  }
+
+  /** A short shove of the view along a hit's direction. */
+  kick(dirX: number, dirY: number, strength: number): void {
+    this.shake.kick(dirX, dirY, strength);
+  }
+
+  /** Current trauma, 0 to 1. */
+  get trauma(): number {
+    return this.shake.trauma;
   }
 
   /**
-   * Recompute the camera target from the points to keep on screen. Point 0
-   * (the player) is weighted double. Call each frame with the live positions.
+   * Lean in toward a ring-out impact for `seconds`, then ease back. Skipped
+   * under reduced motion and on the steady camera; never pushes a living
+   * fighter out of frame.
    */
-  follow(points: { x: number; y: number }[]): void {
-    const count = points.length;
-    if (count === 0) return;
-
-    let wsum = 0;
-    let cx = 0;
-    let cy = 0;
-    let minPX = Number.POSITIVE_INFINITY;
-    let maxPX = Number.NEGATIVE_INFINITY;
-    let minPY = Number.POSITIVE_INFINITY;
-    let maxPY = Number.NEGATIVE_INFINITY;
-    for (let i = 0; i < count; i++) {
-      const p = points[i]!;
-      const w = i === 0 ? 2 : 1;
-      wsum += w;
-      cx += p.x * w;
-      cy += p.y * w;
-      if (p.x < minPX) minPX = p.x;
-      if (p.x > maxPX) maxPX = p.x;
-      if (p.y < minPY) minPY = p.y;
-      if (p.y > maxPY) maxPY = p.y;
-    }
-    cx /= wsum;
-    cy /= wsum;
-
-    const tanV = Math.tan(degToRad(this.camera.fov) / 2);
-    const aspect = this.camera.aspect || 1;
-    const spreadX = maxPX - minPX;
-    const spreadY = maxPY - minPY;
-    const needY = (spreadY / 2 + MARGIN) / tanV;
-    const needX = (spreadX / 2 + MARGIN) / (tanV * aspect);
-    const dist = clamp(Math.max(needX, needY), CAM_MIN_DIST, CAM_MAX_DIST);
-
-    // Half-extents of the view at this distance.
-    const halfH = dist * tanV;
-    const halfW = halfH * aspect;
-
-    // Horizontal: keep centred, but don't show past the stage side bounds.
-    let tx = cx;
-    const loX = this.minX + halfW;
-    const hiX = this.maxX - halfW;
-    tx = loX <= hiX ? clamp(tx, loX, hiX) : (this.minX + this.maxX) / 2;
-
-    // Vertical: bias toward the action, but keep the floor from showing.
-    let ty = cy * 0.6 + 2;
-    const floorTy = this.minY + halfH;
-    if (ty < floorTy) ty = floorTy;
-
-    this.targetX = tx;
-    this.targetY = ty;
-    this.targetZ = dist;
+  punchIn(x: number, y: number, seconds: number): void {
+    const settings = this.settings();
+    if (settings.camera === 'steady' || motionReduced(settings)) return;
+    this.punchX = x;
+    this.punchY = y;
+    this.punchHold = Math.max(PUNCH_IN_TIME, seconds);
+    this.punchAge = 0;
   }
 
-  /** Smooth toward the target and apply the current shake offset. */
+  /** Distance from the camera to the fight plane (z = 0) this frame. */
+  get distance(): number {
+    return this.camera.position.z;
+  }
+
+  /** The visible rectangle of the fight plane (z = 0) this frame, ignoring shake rotation. */
+  viewRect(): ViewRect {
+    return this.view;
+  }
+
+  /**
+   * Choose what to frame: every living match fighter, the boss, and up to
+   * three living mobs nearest a player (and near enough to matter).
+   */
+  follow(
+    players: readonly CameraSubject[],
+    boss: CameraSubject | null,
+    mobs: readonly CameraSubject[],
+  ): void {
+    const keep = this.keep;
+    keep.length = 0;
+    for (let i = 0; i < players.length; i += 1) if (players[i]!.alive) keep.push(players[i]!);
+    if (boss?.alive) keep.push(boss);
+
+    const pick = this.mobPick;
+    const pickD = this.mobPickD;
+    pick[0] = pick[1] = pick[2] = null;
+    if (keep.length > 0) {
+      for (let m = 0; m < mobs.length; m += 1) {
+        const mob = mobs[m]!;
+        if (!mob.alive) continue;
+        let d = Number.POSITIVE_INFINITY;
+        for (let p = 0; p < players.length; p += 1) {
+          const player = players[p]!;
+          if (!player.alive) continue;
+          const dx = mob.body.pos.x - player.body.pos.x;
+          const dy = mob.body.pos.y - player.body.pos.y;
+          d = Math.min(d, dx * dx + dy * dy);
+        }
+        if (d > MOB_REACH * MOB_REACH) continue;
+        for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) {
+          if (pick[s] === null || d < pickD[s]!) {
+            for (let t = MAX_MOB_SUBJECTS - 1; t > s; t -= 1) {
+              pick[t] = pick[t - 1]!;
+              pickD[t] = pickD[t - 1]!;
+            }
+            pick[s] = mob;
+            pickD[s] = d;
+            break;
+          }
+        }
+      }
+    }
+
+    const box = this.box;
+    box.minX = Number.POSITIVE_INFINITY;
+    box.maxX = Number.NEGATIVE_INFINITY;
+    box.feetY = Number.POSITIVE_INFINITY;
+    box.topY = Number.NEGATIVE_INFINITY;
+    let sumX = 0;
+    for (let i = 0; i < keep.length; i += 1) {
+      addSubject(box, keep[i]!);
+      sumX += keep[i]!.body.pos.x;
+    }
+    for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) if (pick[s]) addSubject(box, pick[s]!);
+    if (!Number.isFinite(box.minX)) return; // nobody to frame: hold the last view
+
+    box.floorY = null;
+    const stage = this.stage;
+    if (stage && keep.length > 0) {
+      const cx = sumX / keep.length;
+      const floor = floorUnder(stage.platforms, cx, box.feetY);
+      if (floor) {
+        box.floorY = floor.y;
+        const left = floor.x - floor.w / 2;
+        const right = floor.x + floor.w / 2;
+        if (box.minX - left < LEDGE_REACH) box.minX = Math.min(box.minX, left - 0.6);
+        if (right - box.maxX < LEDGE_REACH) box.maxX = Math.max(box.maxX, right + 0.6);
+      }
+    }
+    this.target = frameTarget(
+      box,
+      this.camera.fov,
+      this.camera.aspect || 1,
+      this.touch,
+      stage?.blast ?? null,
+    );
+    this.hasTarget = true;
+  }
+
+  /** Advance smoothing, shake and punch-in by dt seconds and place the camera. */
   update(dt: number): void {
-    this.baseX = damp(this.baseX, this.targetX, CAM_SMOOTHING, dt);
-    this.baseY = damp(this.baseY, this.targetY, CAM_SMOOTHING, dt);
-    this.baseZ = damp(this.baseZ, this.targetZ, CAM_SMOOTHING, dt);
+    const settings = this.settings();
+    const steady = settings.camera === 'steady' && this.stage !== null;
+    const fov = this.camera.fov;
+    const aspect = this.camera.aspect || 1;
 
-    this.shake = damp(this.shake, 0, SHAKE_DECAY, dt);
-    let ox = 0;
-    let oy = 0;
-    if (this.shake > 0.001) {
-      const a = Math.random() * TWO_PI;
-      ox = Math.cos(a) * this.shake;
-      oy = Math.sin(a) * this.shake;
+    if (steady) {
+      const t = steadyTarget(this.stage!, fov, aspect, this.touch);
+      this.baseX = t.x;
+      this.baseY = t.y;
+      this.baseZ = t.dist;
+      this.shake.reset();
+      this.punchAge = Number.POSITIVE_INFINITY;
+      this.punchFactor = 0;
+      this.place(t.x, t.y, t.dist, 0, 0, 0, 0, 0);
+      return;
     }
 
-    this.camera.position.set(this.baseX + ox, this.baseY + oy, this.baseZ);
+    if (this.hasTarget) {
+      const target = this.target;
+      if (this.snapNext) {
+        this.baseX = target.x;
+        this.baseY = target.y;
+        this.baseZ = target.dist;
+        this.snapNext = false;
+      } else {
+        const zRate = target.dist > this.baseZ ? RATE_OUT : RATE_IN;
+        this.baseZ = damp(this.baseZ, target.dist, zRate, dt);
+        const panRate = this.nearEdge(fov, aspect) ? RATE_PAN_EDGE : RATE_PAN;
+        this.baseX = damp(this.baseX, target.x, panRate, dt);
+        this.baseY = damp(this.baseY, target.y, panRate, dt);
+        this.keepInFrame(fov, aspect);
+      }
+    }
+
+    // Ring-out punch-in, backed off until every living fighter still fits.
+    let punch = 0;
+    if (this.punchAge < this.punchHold + PUNCH_OUT_TIME) {
+      this.punchAge += dt;
+      const age = this.punchAge;
+      if (age < PUNCH_IN_TIME) punch = 1 - (1 - age / PUNCH_IN_TIME) ** 2;
+      else if (age < this.punchHold) punch = 1;
+      else punch = 1 - smoothstep((age - this.punchHold) / PUNCH_OUT_TIME);
+    }
+    if (motionReduced(settings)) punch = 0;
+    this.punchFactor = punch;
+    let px = this.baseX;
+    let py = this.baseY;
+    let pz = this.baseZ;
+    for (let f = punch; f > 0.001; f -= 0.25) {
+      const z = this.baseZ / (1 + (PUNCH_ZOOM - 1) * f);
+      const x = this.baseX + (this.punchX - this.baseX) * PUNCH_LEAN * f;
+      const y = this.baseY + (this.punchY - this.baseY) * PUNCH_LEAN * f;
+      if (this.fits(x, y, z, fov, aspect)) {
+        px = x;
+        py = y;
+        pz = z;
+        break;
+      }
+    }
+
+    const o = this.shake.update(dt, shakeStrength(settings), this.offsets);
+    this.place(px, py, pz, o.x, o.y, o.roll, o.pitch, o.yaw);
   }
+
+  /** Last applied punch-in amount, 0 to 1. */
+  get punch(): number {
+    return this.punchFactor;
+  }
+
+  private place(x: number, y: number, z: number, kx: number, ky: number, roll: number, pitch: number, yaw: number): void {
+    this.camera.position.set(x + kx, y + ky, z);
+    this.camera.rotation.set(pitch, yaw, roll);
+    const h = viewHeight(z, this.camera.fov) / 2;
+    const w = h * (this.camera.aspect || 1);
+    this.view.left = x - w;
+    this.view.right = x + w;
+    this.view.bottom = y - h;
+    this.view.top = y + h;
+  }
+
+  /** True when any framed fighter is inside the edge zone of the current view. */
+  private nearEdge(fov: number, aspect: number): boolean {
+    const h = viewHeight(this.baseZ, fov) / 2;
+    const w = h * aspect;
+    const mx = 2 * w * EDGE_ZONE;
+    const my = 2 * h * EDGE_ZONE;
+    for (let i = 0; i < this.keep.length; i += 1) {
+      const b = this.keep[i]!.body;
+      if (
+        b.pos.x - b.halfW < this.baseX - w + mx ||
+        b.pos.x + b.halfW > this.baseX + w - mx ||
+        b.pos.y < this.baseY - h + my ||
+        b.pos.y + b.height > this.baseY + h - my
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Shift (and if needed pull back) so no living fighter is cut off. */
+  private keepInFrame(fov: number, aspect: number): void {
+    const keep = this.keep;
+    if (keep.length === 0) return;
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < keep.length; i += 1) {
+      const b = keep[i]!.body;
+      minX = Math.min(minX, b.pos.x - b.halfW);
+      maxX = Math.max(maxX, b.pos.x + b.halfW);
+      minY = Math.min(minY, b.pos.y);
+      maxY = Math.max(maxY, b.pos.y + b.height);
+    }
+    const k = 2 * Math.tan(degToRad(fov) / 2);
+    const scale = 1 - 2 * HARD_MARGIN;
+    const needH = Math.max((maxY - minY) / scale, (maxX - minX) / scale / aspect);
+    if (needH > this.baseZ * k) this.baseZ = Math.min(CAM_FAR, needH / k);
+    const h = (this.baseZ * k) / 2;
+    const w = h * aspect;
+    const mx = 2 * w * HARD_MARGIN;
+    const my = 2 * h * HARD_MARGIN;
+    if (maxX - minX <= 2 * (w - mx)) {
+      if (minX < this.baseX - w + mx) this.baseX = minX + w - mx;
+      if (maxX > this.baseX + w - mx) this.baseX = maxX - w + mx;
+    }
+    if (maxY - minY <= 2 * (h - my)) {
+      if (minY < this.baseY - h + my) this.baseY = minY + h - my;
+      if (maxY > this.baseY + h - my) this.baseY = maxY - h + my;
+    }
+  }
+
+  private fits(x: number, y: number, z: number, fov: number, aspect: number): boolean {
+    const h = viewHeight(z, fov) / 2;
+    const w = h * aspect;
+    const mx = 2 * w * 0.03;
+    const my = 2 * h * 0.03;
+    for (let i = 0; i < this.keep.length; i += 1) {
+      const b = this.keep[i]!.body;
+      if (
+        b.pos.x - b.halfW < x - w + mx ||
+        b.pos.x + b.halfW > x + w - mx ||
+        b.pos.y < y - h + my ||
+        b.pos.y + b.height > y + h - my
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+function addSubject(box: FrameBox, s: CameraSubject): void {
+  const b = s.body;
+  box.minX = Math.min(box.minX, b.pos.x - b.halfW);
+  box.maxX = Math.max(box.maxX, b.pos.x + b.halfW);
+  box.feetY = Math.min(box.feetY, b.pos.y);
+  box.topY = Math.max(box.topY, b.pos.y + b.height);
+}
+
+/** Highest platform under x at or below the feet; else the nearest one within reach, for recoveries. */
+export function floorUnder(platforms: readonly PlatformDef[], x: number, feetY: number): PlatformDef | null {
+  let best: PlatformDef | null = null;
+  for (let i = 0; i < platforms.length; i += 1) {
+    const p = platforms[i]!;
+    if (Math.abs(x - p.x) > p.w / 2 + 0.5 || p.y > feetY + 0.3) continue;
+    if (!best || p.y > best.y) best = p;
+  }
+  if (best) return best;
+  let gapBest = 6;
+  for (let i = 0; i < platforms.length; i += 1) {
+    const p = platforms[i]!;
+    if (p.y > feetY + 0.3) continue;
+    const gap = Math.abs(x - p.x) - p.w / 2;
+    if (gap < gapBest) {
+      gapBest = gap;
+      best = p;
+    }
+  }
+  return best;
 }

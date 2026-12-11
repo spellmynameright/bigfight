@@ -1,108 +1,236 @@
 import * as THREE from 'three';
 import { POOL_DAMAGE_NUMBERS } from '../config';
-import { events } from '../core/events';
 
 /**
- * Floating cartoon damage numbers: pooled canvas-text sprites that pop out of
- * hits, drift up, and shrink away. Chunky white digits with a dark outline so
- * they read on bright skies. Self-subscribes to 'hit' events.
+ * Floating damage numbers in the game's own lettering (Barlow Condensed,
+ * heavy italic, dark outline). The ten digits are painted once into a small
+ * atlas; each number is a few instanced quads that pop, rise away from the
+ * fighter along the hit and fade, all from their age in the shader. One draw
+ * call, no texture upload per hit. Size follows the camera distance so a
+ * number is the same size on screen near or far, and grows with the hit's tier.
  */
 
-const CANVAS_W = 128;
-const CANVAS_H = 64;
+const DIGITS_PER_NUMBER = 3;
+const SLOTS = POOL_DAMAGE_NUMBERS * DIGITS_PER_NUMBER;
+const CELL_W = 64;
+const CELL_H = 96;
+/** Glyph width as a share of its height (the atlas cell's shape). */
+const GLYPH_ASPECT = CELL_W / CELL_H;
+/** Advance between digits as a share of the glyph width (the italic digits overlap a little). */
+const ADVANCE = 0.78;
+const LIFE = 0.8;
+/** Number height as a share of the view height, by hit tier. */
+export const NUMBER_SCREEN_SHARE = [0.05, 0.06, 0.075, 0.09] as const;
+/** How much bigger a number starts than it settles. */
+export const NUMBER_POP = 1.45;
+const FONT = 'italic 900 80px "Barlow Condensed", "Arial Narrow", sans-serif';
 
-interface Slot {
-  sprite: THREE.Sprite;
-  material: THREE.SpriteMaterial;
-  texture: THREE.CanvasTexture;
-  canvas: HTMLCanvasElement;
-  life: number;
-  vx: number;
-  vy: number;
+const COLOR_PLAIN = 0xffffff;
+const COLOR_ON_YOU = 0xff6b5e;
+const COLOR_RINGOUT = 0xffd23e;
+const OUTLINE = 0x1b2440;
+
+const VERTEX = /* glsl */ `
+uniform float uTime;
+attribute vec4 iPos;   // x, y, birth, height
+attribute vec4 iGlyph; // digit, offset (glyph widths), dirX, tier
+attribute vec3 iColor;
+varying vec2 vUv;
+varying float vAlpha;
+varying vec3 vColor;
+
+void main() {
+  float t = uTime - iPos.z;
+  float age = t / ${LIFE.toFixed(2)};
+  if (age < 0.0 || age > 1.0 || iPos.w <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  // Pop in large, settle, then shrink a little as it fades.
+  float pop = age < 0.12 ? mix(${NUMBER_POP.toFixed(2)}, 1.0, age / 0.12) : mix(1.0, 0.85, (age - 0.12) / 0.88);
+  float h = iPos.w * pop;
+  float w = h * ${GLYPH_ASPECT.toFixed(4)};
+  float rise = (1.0 - (1.0 - age) * (1.0 - age)) * iPos.w * 1.6;
+  vec2 p = vec2(iPos.x + iGlyph.z * iPos.w * 0.9 * age, iPos.y + rise);
+  p.x += iGlyph.y * w * ${ADVANCE.toFixed(2)};
+  vec2 world = p + position.xy * vec2(w, h);
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.6, 1.0);
+  float cell = iGlyph.x;
+  vUv = vec2((cell + position.x + 0.5) / 10.0, position.y + 0.5);
+  vAlpha = 1.0 - smoothstep(0.7, 1.0, age);
+  vColor = iColor;
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D uAtlas;
+uniform vec3 uOutline;
+varying vec2 vUv;
+varying float vAlpha;
+varying vec3 vColor;
+
+void main() {
+  vec4 s = texture2D(uAtlas, vUv);
+  float fill = s.r;
+  float line = s.g;
+  float a = max(fill, line) * vAlpha;
+  if (a < 0.02) discard;
+  vec3 col = mix(uOutline, vColor, fill / max(fill + line, 1e-3));
+  gl_FragColor = vec4(col, a);
+  #include <colorspace_fragment>
+}
+`;
+
+/** Red channel holds the digit fill, green its outline. */
+function paintAtlas(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  for (let d = 0; d < 10; d += 1) {
+    const x = d * CELL_W + CELL_W / 2;
+    const y = CELL_H / 2 + 4;
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = '#00ff00';
+    ctx.strokeText(String(d), x, y);
+    ctx.fillStyle = '#ff0000';
+    ctx.fillText(String(d), x, y);
+  }
+}
+
+function quad(): THREE.InstancedBufferGeometry {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    -0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0,
+  ]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
+
+export interface NumberSpawn {
+  x: number;
+  y: number;
+  amount: number;
+  tier: 0 | 1 | 2 | 3;
+  /** Horizontal direction of the hit; the number drifts along it. */
+  dirX: number;
+  onLocalPlayer: boolean;
+  /** View height at the fight plane right now (world units). */
+  viewHeight: number;
 }
 
 export class DamageNumbers {
-  private slots: Slot[] = [];
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  private readonly texture: THREE.CanvasTexture;
+  private readonly pos: Float32Array;
+  private readonly glyph: Float32Array;
+  private readonly color: Float32Array;
+  private readonly attrs: THREE.InstancedBufferAttribute[];
+  private readonly tmp = new THREE.Color();
   private next = 0;
-  private unsub: () => void;
+  private dirty = false;
 
-  constructor(private scene: THREE.Scene) {
-    for (let i = 0; i < POOL_DAMAGE_NUMBERS; i += 1) {
-      const canvas = document.createElement('canvas');
-      canvas.width = CANVAS_W;
-      canvas.height = CANVAS_H;
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      const material = new THREE.SpriteMaterial({
-        map: texture,
-        transparent: true,
-        depthWrite: false,
-        depthTest: false,
-      });
-      const sprite = new THREE.Sprite(material);
-      sprite.scale.set(1.7, 0.85, 1);
-      sprite.visible = false;
-      sprite.renderOrder = 50;
-      scene.add(sprite);
-      this.slots.push({ sprite, material, texture, canvas, life: 0, vx: 0, vy: 0 });
-    }
+  constructor(private readonly scene: THREE.Scene) {
+    const canvas = document.createElement('canvas');
+    canvas.width = CELL_W * 10;
+    canvas.height = CELL_H;
+    paintAtlas(canvas);
+    this.texture = new THREE.CanvasTexture(canvas);
+    this.texture.colorSpace = THREE.NoColorSpace;
+    this.texture.generateMipmaps = false;
+    this.texture.minFilter = THREE.LinearFilter;
+    // The lettering may still be loading at fight start: repaint once it is in.
+    const fonts = (document as { fonts?: FontFaceSet }).fonts;
+    fonts?.load?.(FONT, '0123456789').then(() => {
+      paintAtlas(canvas);
+      this.texture.needsUpdate = true;
+    }, () => {});
 
-    this.unsub = events.on('hit', ({ pos, damage, victimIsPlayer }) => {
-      this.spawn(pos.x, pos.y, Math.round(damage), victimIsPlayer);
+    const g = quad();
+    this.pos = new Float32Array(SLOTS * 4);
+    this.glyph = new Float32Array(SLOTS * 4);
+    this.color = new Float32Array(SLOTS * 3);
+    for (let i = 0; i < SLOTS; i += 1) this.pos[i * 4 + 2] = -1e6;
+    const pa = new THREE.InstancedBufferAttribute(this.pos, 4);
+    const ga = new THREE.InstancedBufferAttribute(this.glyph, 4);
+    const ca = new THREE.InstancedBufferAttribute(this.color, 3);
+    this.attrs = [pa, ga, ca];
+    for (const a of this.attrs) a.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iPos', pa);
+    g.setAttribute('iGlyph', ga);
+    g.setAttribute('iColor', ca);
+    g.instanceCount = SLOTS;
+    const outline = new THREE.Color().setHex(OUTLINE, THREE.SRGBColorSpace);
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uAtlas: { value: this.texture }, uOutline: { value: outline } },
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
     });
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 50;
+    scene.add(this.mesh);
   }
 
-  spawn(x: number, y: number, amount: number, onPlayer: boolean): void {
-    const slot = this.slots[this.next]!;
-    this.next = (this.next + 1) % this.slots.length;
-
-    const ctx = slot.canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.font = '800 44px "Avenir Next", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#1e2a4a';
-    const text = `${amount}`;
-    ctx.strokeText(text, CANVAS_W / 2, CANVAS_H / 2);
-    ctx.fillStyle = onPlayer ? '#ff5a5a' : '#ffffff';
-    ctx.fillText(text, CANVAS_W / 2, CANVAS_H / 2);
-    slot.texture.needsUpdate = true;
-
-    slot.sprite.position.set(x, y + 0.6, 1.5);
-    slot.sprite.visible = true;
-    slot.material.opacity = 1;
-    slot.life = 0.75;
-    slot.vx = (Math.random() - 0.5) * 1.6; // det-ok: view-only (floating UI sprite)
-    slot.vy = 3.4 + Math.random() * 0.8; // det-ok: view-only (floating UI sprite)
-  }
-
-  update(dt: number): void {
-    for (const slot of this.slots) {
-      if (slot.life <= 0) continue;
-      slot.life -= dt;
-      if (slot.life <= 0) {
-        slot.sprite.visible = false;
-        continue;
-      }
-      slot.vy -= 4.5 * dt;
-      slot.sprite.position.x += slot.vx * dt;
-      slot.sprite.position.y += slot.vy * dt;
-      const t = slot.life / 0.75;
-      slot.material.opacity = t < 0.4 ? t / 0.4 : 1;
-      const s = 0.9 + 0.35 * t;
-      slot.sprite.scale.set(1.7 * s, 0.85 * s, 1);
+  /** Show `amount` over a hit at time `now`. Zero or less shows nothing. */
+  spawn(n: NumberSpawn, now: number): void {
+    const amount = Math.min(999, Math.round(n.amount));
+    if (amount <= 0) return;
+    const digits = amount >= 100 ? 3 : amount >= 10 ? 2 : 1;
+    const height = n.viewHeight * NUMBER_SCREEN_SHARE[n.tier];
+    const hex = n.onLocalPlayer ? COLOR_ON_YOU : n.tier === 3 ? COLOR_RINGOUT : COLOR_PLAIN;
+    this.tmp.setHex(hex, THREE.SRGBColorSpace);
+    const drift = n.dirX > 0.2 ? 1 : n.dirX < -0.2 ? -1 : 0;
+    let value = amount;
+    for (let k = 0; k < digits; k += 1) {
+      const i = this.next;
+      this.next = (this.next + 1) % SLOTS;
+      const digit = value % 10;
+      value = Math.floor(value / 10);
+      const o = i * 4;
+      this.pos[o] = n.x;
+      this.pos[o + 1] = n.y;
+      this.pos[o + 2] = now;
+      this.pos[o + 3] = height;
+      this.glyph[o] = digit;
+      this.glyph[o + 1] = (digits - 1) / 2 - k;
+      this.glyph[o + 2] = drift;
+      this.glyph[o + 3] = n.tier;
+      this.color[i * 3] = this.tmp.r;
+      this.color[i * 3 + 1] = this.tmp.g;
+      this.color[i * 3 + 2] = this.tmp.b;
     }
+    this.dirty = true;
+  }
+
+  update(now: number): void {
+    this.mesh.material.uniforms.uTime!.value = now;
+    if (!this.dirty) return;
+    for (const a of this.attrs) a.needsUpdate = true;
+    this.dirty = false;
+  }
+
+  /** How many digits are on screen at `now`. */
+  liveDigits(now: number): number {
+    let n = 0;
+    for (let i = 0; i < SLOTS; i += 1) {
+      const age = now - this.pos[i * 4 + 2]!;
+      if (age >= 0 && age <= LIFE) n += 1;
+    }
+    return n;
   }
 
   dispose(): void {
-    this.unsub();
-    for (const slot of this.slots) {
-      this.scene.remove(slot.sprite);
-      slot.material.dispose();
-      slot.texture.dispose();
-    }
-    this.slots.length = 0;
+    this.scene.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.texture.dispose();
   }
 }
