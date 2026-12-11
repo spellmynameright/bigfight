@@ -67,10 +67,6 @@ export const SHIELD_HITS = 3;
 
 // ---- camera ----
 export const CAM_FOV = 42;
-export const CAM_MIN_DIST = 16;
-export const CAM_MAX_DIST = 30;
-export const CAM_SMOOTHING = 4.5;
-export const SHAKE_DECAY = 6;
 
 // ---- rendering ----
 export const DPR_CAP_MOBILE = 1.5;
