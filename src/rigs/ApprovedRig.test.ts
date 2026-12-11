@@ -27,13 +27,23 @@ function geometryBounds(root: THREE.Object3D): THREE.Box3 {
   return bounds;
 }
 
-function poseSignature(root: THREE.Object3D): number[] {
+function isEye(node: THREE.Object3D): boolean {
+  for (let at: THREE.Object3D | null = node; at; at = at.parent) {
+    if (at.userData.eye || /^eye-(left|right|\d+)$/.test(at.name)) return true;
+  }
+  return false;
+}
+
+function poseSignature(root: THREE.Object3D, withoutEyes = false): number[] {
   root.updateMatrixWorld(true);
   const values: number[] = [];
-  root.traverse(node => values.push(...node.matrixWorld.elements.map(value => {
-    assert.ok(Number.isFinite(value), `Non-finite transform at ${node.name}`);
-    return Math.round(value * 1e6);
-  })));
+  root.traverse(node => {
+    if (withoutEyes && isEye(node)) return;
+    values.push(...node.matrixWorld.elements.map(value => {
+      assert.ok(Number.isFinite(value), `Non-finite transform at ${node.name}`);
+      return Math.round(value * 1e6);
+    }));
+  });
   return values;
 }
 
@@ -149,6 +159,8 @@ test('all 27 production rigs normalize the selected geometry and release their o
     const disposedMaterials = new Set<THREE.Material>();
     rig.root.traverse(node => {
       if (!(node instanceof THREE.Mesh)) return;
+      // The ink hull's merged geometry is made once a session and shared (render/outline.ts).
+      if (node.userData.outlineHull || node.userData.outlineEdge) return;
       geometry.add(node.geometry);
       for (const material of Array.isArray(node.material) ? node.material : [node.material]) materials.add(material);
       if (node instanceof THREE.SkinnedMesh) skeletons.add(node.skeleton);
@@ -162,17 +174,24 @@ test('all 27 production rigs normalize the selected geometry and release their o
       assert.equal(rig.root.userData.approvedStyle, approvedStyleFor(subject.id));
       assert.equal(rig.root.userData.subject, subject.id);
       const ready = poseSignature(rig.root);
+      // The ready study carries each fighter's stance and breath, so it is its
+      // own reference: no study may leave anything behind in it.
+      rig.setPose({ motion: { kind: 'ready', time: 0 } }, 1);
+      const readyMotion = poseSignature(rig.root);
       for (const motion of studies) {
         rig.setPose({ motion }, 1);
         poseSignature(rig.root);
       }
       rig.setPose({ motion: { kind: 'ready', time: 0 } }, 1);
-      assert.deepEqual(poseSignature(rig.root), ready, `${subject.id} does not return to ready`);
+      assert.deepEqual(poseSignature(rig.root), readyMotion, `${subject.id} does not return to ready`);
       for (const kind of ['fall', 'hit', 'landing'] as const) {
+        // The first frame of a state is its start (a hit landing): held means settled after it.
+        // Eyes blink on their own clock and are left out.
         rig.setPose({ motion: { kind, time: 1 } }, 1);
-        const held = poseSignature(rig.root);
+        rig.setPose({ motion: { kind, time: 4 } }, 1);
+        const held = poseSignature(rig.root, true);
         rig.setPose({ motion: { kind, time: 8 } }, 1);
-        assert.deepEqual(poseSignature(rig.root), held, `${subject.id} loops its ${kind}`);
+        assert.deepEqual(poseSignature(rig.root, true), held, `${subject.id} loops its ${kind}`);
       }
       rig.setPose({ armR: { z: 0.9 }, foreArmR: { z: 0.5 }, root: { z: 0.1 } }, 1);
       poseSignature(rig.root);
@@ -183,6 +202,20 @@ test('all 27 production rigs normalize the selected geometry and release their o
     assert.deepEqual(disposedMaterials, materials, `${subject.id} leaked materials`);
     for (const skeleton of skeletons) assert.equal(skeleton.boneTexture, null, `${subject.id} leaked skeleton texture`);
     rig.dispose();
+  }
+});
+
+test('the old rig (the Character Lab\'s before) still holds its fall, hit and landing', () => {
+  for (const subject of SUBJECTS) {
+    const rig = buildApprovedRig(subject, subject.family === 'boss' ? 4.2 : 2.1, { legacy: true });
+    try {
+      for (const kind of ['fall', 'hit', 'landing'] as const) {
+        rig.setPose({ motion: { kind, time: 1 } }, 1);
+        const held = poseSignature(rig.root);
+        rig.setPose({ motion: { kind, time: 8 } }, 1);
+        assert.deepEqual(poseSignature(rig.root), held, `${subject.id} old rig loops its ${kind}`);
+      }
+    } finally { rig.dispose(); }
   }
 });
 

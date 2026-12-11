@@ -9,6 +9,7 @@ import { WEAPONS } from './data/weapons';
 import { toonRamp } from './render/toon';
 import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
 import { PedestalRoom } from './mockup/PedestalRoom';
+import { MotionReview } from './mockup/motionReview';
 import { ALL_CHARS, buildMockRig, type CharId, type MockRig } from './mockup/rigs';
 import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from './render/presentation';
 import './mockup/presentation.css';
@@ -130,6 +131,21 @@ const playURL = new URL(import.meta.env.BASE_URL, window.location.origin);
 playURL.searchParams.set('look', 'arena');
 playLink.href = playURL.href;
 presentationBar.appendChild(playLink);
+// Old animation beside new on the game's own rigs, for sign-off.
+let motionReview: MotionReview | null = null;
+function openMotionReview(move?: string): MotionReview {
+  motionReview ??= new MotionReview();
+  motionReview.show(chr, move);
+  return motionReview;
+}
+const motionLink = document.createElement('a');
+motionLink.textContent = 'MOTION REVIEW';
+motionLink.href = '?motion';
+motionLink.addEventListener('click', (event) => {
+  event.preventDefault();
+  openMotionReview();
+});
+presentationBar.appendChild(motionLink);
 const galleryLink = document.createElement('a');
 galleryLink.textContent = 'ASSET GALLERY';
 galleryLink.href = `${import.meta.env.BASE_URL}assets.html?look=${ARENA_PRESENTATION ? 'arena' : 'classic'}`;
@@ -439,12 +455,15 @@ document.getElementById('spinBtn')!.addEventListener('click', function (this: HT
 // ---------------------------------------------------------------------------
 let last = performance.now();
 // Manual stepping for design review from an occluded window (rAF pauses).
-(window as unknown as { lab: { step: (n?: number) => void; pick: (c: CharId) => void; attack: () => void; signature: () => void } }).lab = {
+(window as unknown as { lab: { step: (n?: number) => void; pick: (c: CharId) => void; attack: () => void; signature: () => void; motion: (move?: string) => MotionReview } }).lab = {
   step: (n = 1) => { for (let i = 0; i < n; i += 1) tick(1 / 60); renderer.render(scene, camera); },
   pick: (c) => { chr = c; syncChrSelect(); show(); },
   attack: () => document.getElementById('jab')!.click(),
   signature: () => document.getElementById('signature')!.click(),
+  motion: (move) => openMotionReview(move),
 };
+const motionParam = new URLSearchParams(window.location.search).get('motion');
+if (motionParam !== null) openMotionReview(motionParam || undefined);
 
 function tick(dt: number): void {
   t += dt;

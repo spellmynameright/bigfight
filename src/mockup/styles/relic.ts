@@ -79,6 +79,8 @@ class Sculpture {
   mesh(parent: THREE.Object3D, geometry: THREE.BufferGeometry, p: V3, finish: Finish = 'stone', rotation?: V3): THREE.Mesh {
     this.geometries.add(geometry);
     const mesh = new THREE.Mesh(geometry, this.materials[finish]);
+    // The game's motion layer blinks and squints the eye slits.
+    if (finish === 'eye') mesh.userData.eye = true;
     mesh.position.set(...p);
     if (rotation) mesh.rotation.set(...rotation);
     mesh.castShadow = true;

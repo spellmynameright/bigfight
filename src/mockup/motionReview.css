@@ -1,0 +1,102 @@
+.motion-review {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: #edf6ff;
+  background: #10223b;
+  font: 800 12px 'Avenir Next', system-ui, sans-serif;
+}
+
+.motion-review[hidden] { display: none; }
+
+.motion-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: calc(9px + env(safe-area-inset-top, 0px)) 16px 9px;
+  background: #11213a;
+  border-bottom: 1px solid #60758d;
+}
+
+.motion-review-bar strong {
+  margin-right: auto;
+  font-size: 15px;
+  letter-spacing: 2px;
+}
+
+.motion-review canvas {
+  grid-row: 2;
+  grid-column: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.motion-review-tags {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: start;
+  display: flex;
+  justify-content: space-around;
+  padding-top: 12px;
+  pointer-events: none;
+}
+
+.motion-review-tags span {
+  padding: 4px 14px;
+  font-size: 18px;
+  letter-spacing: 3px;
+  color: #14253c;
+  background: #eaf4ff;
+  border-radius: 4px;
+}
+
+.motion-review-tags span:last-child { background: #f4bd43; }
+
+.motion-review-moves {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: #11213a;
+  border-top: 1px solid #60758d;
+}
+
+.motion-review button,
+.motion-review select {
+  min-height: 38px;
+  padding: 8px 12px;
+  color: #cedbed;
+  background: transparent;
+  border: 1px solid #435974;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.motion-review select option { color: #14253c; }
+
+.motion-review button[aria-pressed='true'] {
+  color: #14253c;
+  background: #eaf4ff;
+  border-color: #eaf4ff;
+}
+
+.motion-review button:hover,
+.motion-review select:hover { border-color: #fff; }
+
+.motion-review button:focus-visible,
+.motion-review select:focus-visible { outline: 3px solid #f4bd43; outline-offset: 2px; }
+
+/* Phones: everything stays, only smaller. */
+@media (max-width: 700px), (max-height: 500px) {
+  .motion-review-bar { gap: 5px; padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 4px; }
+  .motion-review-bar strong { font-size: 12px; }
+  .motion-review-moves { gap: 4px; padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px)); }
+  .motion-review button,
+  .motion-review select { min-height: 32px; padding: 5px 8px; font-size: 10px; }
+  .motion-review-tags span { font-size: 13px; }
+}

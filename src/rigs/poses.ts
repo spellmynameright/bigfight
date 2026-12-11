@@ -18,11 +18,16 @@ export type JointName =
 
 export type JointRotation = { x?: number; y?: number; z?: number };
 export interface PoseMotion {
-  kind: 'ready' | 'run' | 'attack' | 'jump' | 'fall' | 'landing' | 'hit' | 'tumble' | 'ko' | 'victory';
+  kind: 'ready' | 'run' | 'attack' | 'jump' | 'fall' | 'landing' | 'hit' | 'tumble' | 'ko' | 'victory' | 'goodSport';
   time?: number;
   phase?: number;
   speed?: number;
   poseId?: string;
+  /** Body velocity in units per second: forward along the facing, and up. */
+  vx?: number;
+  vy?: number;
+  /** The jump was made in the air. */
+  airJump?: boolean;
 }
 export type Pose = Partial<Record<JointName, JointRotation>> & { motion?: PoseMotion };
 
@@ -134,9 +139,9 @@ export function poseRun(t: number, speedNorm: number): Pose {
   return scratch;
 }
 
-export function poseJump(): Pose {
+export function poseJump(t?: number): Pose {
   reset();
-  scratch.motion = { kind: 'jump' };
+  scratch.motion = { kind: 'jump', time: t };
   scratch.torso.z = 0.18;
   scratch.armL.z = 1.25;
   scratch.armR.z = 1.35;
@@ -151,9 +156,9 @@ export function poseJump(): Pose {
   return scratch;
 }
 
-export function poseFall(): Pose {
+export function poseFall(t?: number): Pose {
   reset();
-  scratch.motion = { kind: 'fall' };
+  scratch.motion = { kind: 'fall', time: t };
   scratch.torso.z = -0.18;
   scratch.armL.z = 1.05;
   scratch.armR.z = 0.95;
@@ -168,9 +173,9 @@ export function poseFall(): Pose {
   return scratch;
 }
 
-export function poseLanding(): Pose {
+export function poseLanding(t?: number): Pose {
   reset();
-  scratch.motion = { kind: 'landing' };
+  scratch.motion = { kind: 'landing', time: t };
   scratch.hips.z = -0.32;
   scratch.torso.z = -0.48;
   scratch.head.z = 0.26;
@@ -185,9 +190,10 @@ export function poseLanding(): Pose {
   return scratch;
 }
 
-export function poseHit(): Pose {
+/** `t` is the fighter's time in hitstun, counting up from below zero to 0. */
+export function poseHit(t?: number): Pose {
   reset();
-  scratch.motion = { kind: 'hit' };
+  scratch.motion = { kind: 'hit', time: t };
   scratch.root.z = -0.22;
   scratch.torso.z = -0.42;
   scratch.head.z = -0.25;
@@ -218,9 +224,9 @@ export function poseTumble(t: number): Pose {
   return scratch;
 }
 
-export function poseKO(): Pose {
+export function poseKO(t?: number): Pose {
   reset();
-  scratch.motion = { kind: 'ko' };
+  scratch.motion = { kind: 'ko', time: t };
   scratch.root.z = 1.25;
   scratch.torso.z = -0.65;
   scratch.head.x = -0.35;
@@ -235,6 +241,31 @@ export function poseKO(): Pose {
   scratch.shinL.z = -0.45;
   scratch.shinR.z = 0.45;
   return scratch;
+}
+
+/**
+ * A good sport after a lost fight: a bow, a wave, a clap or a nod, chosen by
+ * the approved rig for each fighter. The joint values are the plain bow for
+ * rigs that draw from joints alone. `t` eases it in over a third of a second.
+ */
+export function poseGoodSport(t: number): Pose {
+  reset();
+  const k = smoothstep(clamp(t / 0.35, 0, 1));
+  scratch.head.z = -0.45 * k;
+  scratch.torso.z = -0.25 * k;
+  scratch.motion = { kind: 'goodSport', time: t };
+  return scratch;
+}
+
+/** Hands the rig the body's velocity (facing-relative) with the pose. */
+export function withBody(pose: Pose, vx: number, vy: number, airJump = false): Pose {
+  const motion = pose.motion;
+  if (motion) {
+    motion.vx = vx;
+    motion.vy = vy;
+    motion.airJump = airJump;
+  }
+  return pose;
 }
 
 export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'>): Pose {
