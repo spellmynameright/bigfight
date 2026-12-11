@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exportSave, importSave, packSaveCode } from './backup';
+import { exportSave, fnv1a32, importSave, packSaveCode } from './backup';
 import { freshSave, loadSave, normalizeSave, writeSave } from './save';
 
 test('export then import is the same save, and a one-character change is null', () => {
@@ -47,4 +47,14 @@ test('a valid code around dirty fields is cleaned, not rejected', () => {
   assert.deepEqual(imported.mastery, { volt: 0 });
   assert.equal(imported.title, null);
   assert.equal(imported.version, 2);
+});
+
+test('a code that checks out but does not hold a save of this game is refused', () => {
+  for (const json of ['null', '[]', '42', '{}', '{"version":73,"gold":17}', '{"version":1,"gold":17}', '"text"']) {
+    assert.equal(importSave(packSaveCode(json)), null, json);
+  }
+  // Bytes that are not text: 0xff inside a string.
+  const payload = btoa('{"version":2,"craftedWeapons":["\xff"]}').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  assert.equal(importSave(`BF2.${payload}.${fnv1a32(payload)}`), null);
+  assert.equal(importSave(packSaveCode('{"version":2,"gold":17}'))?.gold, 17);
 });

@@ -4,6 +4,7 @@ import { LEVELS } from '../data/levels';
 import { isValidSkinForCharacter, isValidTitleId } from '../data/skins';
 import { SIDEKICKS } from '../data/sidekicks';
 import type { LevelMedal, MaterialId, SaveData, SaveRecords, SaveSettings, SaveStats } from '../data/types';
+import { isSkinUnlocked, isTitleUnlocked } from '../progress/mastery';
 import { WILD_FIGHTS } from '../progress/modes';
 import { isRewardId } from '../progress/trophies';
 
@@ -28,7 +29,7 @@ export function freshSave(): SaveData {
     mastery: {},
     skins: {},
     title: null,
-    records: { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0 },
+    records: { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0, bossRushCourse: 0 },
     wild: [],
     stats: {
       fights: 0,
@@ -68,24 +69,33 @@ function freshSettings(): SaveSettings {
 
 let storageOk = true;
 let memoryFallback: string | null = null;
+/** The stored text as this tab last read or wrote it. Anything else in storage came from another tab. */
+let lastSeen: string | null = null;
+/** The last write never reached storage, so storage is behind this tab and not ahead of it. */
+let writePending = false;
 
 function readRaw(): string | null {
-  if (!storageOk) return memoryFallback;
   try {
-    return localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(SAVE_KEY);
+    storageOk = true;
+    return raw ?? memoryFallback;
   } catch {
     storageOk = false;
     return memoryFallback;
   }
 }
 
+/** Storage can refuse one write (full, locked) and take the next, so every write is tried. */
 function writeRaw(json: string): void {
   memoryFallback = json;
-  if (!storageOk) return;
+  lastSeen = json;
   try {
     localStorage.setItem(SAVE_KEY, json);
+    storageOk = true;
+    writePending = false;
   } catch {
     storageOk = false; // Safari private mode and other locked storage. Keep playing in memory.
+    writePending = true;
   }
 }
 
@@ -105,6 +115,7 @@ export function saveIsMemoryOnly(): boolean {
 
 export function loadSave(): SaveData {
   const raw = readRaw();
+  lastSeen = raw;
   if (!raw) return freshSave();
   if (!isReadable(raw)) keepUnreadable(raw);
   return saveFromJson(raw);
@@ -153,7 +164,7 @@ export function normalizeSave(input: unknown): SaveData {
   if (settingsIn.shake === false && settingsIn.shakeAmount === undefined) settingsIn.shakeAmount = 0;
 
   const ownedSidekicks = stringList(input.ownedSidekicks);
-  return {
+  const save: SaveData = {
     version: 2,
     gold: clampNumber(input.gold, 0, 0, 9_999_999),
     materials: cleanMaterials(input.materials),
@@ -173,16 +184,121 @@ export function normalizeSave(input: unknown): SaveData {
     claimed: uniqueKnown(stringList(input.claimed), isRewardId),
     lessonDone: input.lessonDone === true,
   };
+  // Nothing is worn that this save has not unlocked.
+  if (save.title !== null && !isTitleUnlocked(save, save.title)) save.title = null;
+  for (const [fighterId, skinId] of Object.entries(save.skins)) {
+    if (!isSkinUnlocked(save, fighterId, skinId)) delete save.skins[fighterId];
+  }
+  return save;
 }
 
+/**
+ * Store the save. When another tab stored something since this tab last looked,
+ * its progress is folded into `data` first, so a tab left open in the
+ * background can never write an old copy over a newer one.
+ */
 export function writeSave(data: SaveData): void {
+  const behind = writePending;
+  const stored = readRaw();
+  if (!behind && storageOk && stored !== null && stored !== lastSeen && isReadable(stored)) {
+    replaceSave(data, keepMost(normalizeSave(data), saveFromJson(stored)));
+  }
   writeRaw(JSON.stringify(normalizeSave(data)));
 }
 
 export function resetSave(): SaveData {
   const fresh = freshSave();
-  writeSave(fresh);
+  writeRaw(JSON.stringify(fresh));
   return fresh;
+}
+
+/**
+ * Another tab stored `raw`. Bring this tab's save up to date in place.
+ * A save written by this version is taken as it is. One written by an older
+ * copy of the game still open somewhere knows less, so the two are combined
+ * and 'merged' tells the caller to store the result.
+ */
+export function adoptStoredSave(target: SaveData, raw: string | null): 'ignored' | 'adopted' | 'merged' {
+  if (raw === null || raw === lastSeen || !isReadable(raw)) return 'ignored';
+  const theirs = saveFromJson(raw);
+  if ((JSON.parse(raw) as { version?: unknown }).version === 2) {
+    lastSeen = raw;
+    replaceSave(target, theirs);
+    return 'adopted';
+  }
+  replaceSave(target, keepMost(normalizeSave(target), theirs));
+  return 'merged';
+}
+
+function replaceSave(target: SaveData, next: SaveData): void {
+  const bag = target as unknown as Record<string, unknown>;
+  for (const key of Object.keys(bag)) delete bag[key];
+  Object.assign(bag, next);
+}
+
+/**
+ * Combine two cleaned saves so nothing either one earned is lost: the larger
+ * of every amount, the better of every record, everything either one owns.
+ * Choices (settings, what is worn or equipped) stay `mine`.
+ */
+export function keepMost(mine: SaveData, theirs: SaveData): SaveData {
+  const union = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])];
+  const larger = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+    const out: Record<string, number> = { ...a };
+    for (const [key, value] of Object.entries(b)) out[key] = Math.max(out[key] ?? 0, value);
+    return out;
+  };
+  const quicker = (a: number, b: number): number => (a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b));
+
+  const medals: Record<string, LevelMedal> = {};
+  for (const key of union(Object.keys(mine.medals), Object.keys(theirs.medals))) {
+    const a = mine.medals[key];
+    const b = theirs.medals[key];
+    medals[key] = {
+      clear: a?.clear === true || b?.clear === true,
+      noKo: a?.noKo === true || b?.noKo === true,
+      fast: a?.fast === true || b?.fast === true,
+      bestFrames: quicker(a?.bestFrames ?? 0, b?.bestFrames ?? 0),
+    };
+  }
+
+  // The rush time belongs to the longer course. On the same course the quicker one stands.
+  const a = mine.records;
+  const b = theirs.records;
+  const course = Math.max(a.bossRushCourse, b.bossRushCourse);
+  const rushFrames =
+    a.bossRushCourse === b.bossRushCourse
+      ? quicker(a.bossRushFrames, b.bossRushFrames)
+      : a.bossRushCourse > b.bossRushCourse
+        ? a.bossRushFrames
+        : b.bossRushFrames;
+
+  return normalizeSave({
+    ...mine,
+    gold: Math.max(mine.gold, theirs.gold),
+    materials: larger(mine.materials, theirs.materials),
+    purchasedCharacters: union(mine.purchasedCharacters, theirs.purchasedCharacters),
+    craftedWeapons: union(mine.craftedWeapons, theirs.craftedWeapons),
+    ownedSidekicks: union(mine.ownedSidekicks, theirs.ownedSidekicks),
+    levelsBeaten: Math.max(mine.levelsBeaten, theirs.levelsBeaten),
+    medals,
+    mastery: larger(mine.mastery, theirs.mastery),
+    records: {
+      road: larger(a.road, b.road),
+      endless: larger(a.endless, b.endless),
+      launch: larger(a.launch, b.launch),
+      bossRushBest: Math.max(a.bossRushBest, b.bossRushBest),
+      bossRushFrames: rushFrames,
+      bossRushCourse: course,
+    },
+    wild: union(mine.wild, theirs.wild),
+    stats: larger(
+      mine.stats as unknown as Record<string, number>,
+      theirs.stats as unknown as Record<string, number>,
+    ),
+    claimed: union(mine.claimed, theirs.claimed),
+    lessonDone: mine.lessonDone || theirs.lessonDone,
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -301,7 +417,7 @@ function cleanSkins(value: unknown): Record<string, string> {
 }
 
 function cleanRecords(value: unknown): SaveRecords {
-  const empty: SaveRecords = { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0 };
+  const empty: SaveRecords = { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0, bossRushCourse: 0 };
   if (!isRecord(value)) return empty;
   return {
     road: cleanScoreMap(value.road, 999, true),
@@ -309,6 +425,7 @@ function cleanRecords(value: unknown): SaveRecords {
     launch: cleanScoreMap(value.launch, 9_999_999, true),
     bossRushBest: intIn(value.bossRushBest, 0, 99) ?? 0,
     bossRushFrames: intIn(value.bossRushFrames, 0, 9_999_999) ?? 0,
+    bossRushCourse: intIn(value.bossRushCourse, 0, 99) ?? 0,
   };
 }
 

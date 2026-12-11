@@ -21,7 +21,11 @@ export function importSave(code: string): SaveData | null {
   const json = decodePayload(payload);
   if (json === null) return null;
   try {
-    return normalizeSave(JSON.parse(json) as unknown);
+    const parsed = JSON.parse(json) as unknown;
+    // A code is only ever made by exportSave, which writes a version 2 save object.
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    if ((parsed as { version?: unknown }).version !== 2) return null;
+    return normalizeSave(parsed);
   } catch {
     return null;
   }
@@ -55,7 +59,7 @@ function decodePayload(payload: string): string | null {
     const binary = atob(payload.replace(/-/g, '+').replace(/_/g, '/') + pad);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     return null;
   }

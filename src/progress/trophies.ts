@@ -15,10 +15,9 @@ export const BOARD_CLAIM_ID = 'trophy:board';
 export function isRewardId(id: string): boolean {
   if (id === BOARD_CLAIM_ID) return true;
   if (id.startsWith('row:')) return isTrophyRowId(id.slice(4));
-  const match = /^mastery:([A-Za-z0-9]+):(\d+)$/.exec(id);
+  // Levels are written one way only ("2" to "10"), because payouts look the id up by its exact text.
+  const match = /^mastery:([A-Za-z0-9]+):([2-9]|10)$/.exec(id);
   if (!match) return false;
-  const level = Number(match[2]);
-  if (!Number.isInteger(level) || level < 2 || level > 10) return false;
   return CHARACTERS.some((character) => character.id === match[1]);
 }
 

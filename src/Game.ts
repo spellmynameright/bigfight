@@ -1,9 +1,9 @@
-import { MAX_FRAME_DELTA } from './config';
+import { MAX_FRAME_DELTA, SAVE_KEY } from './config';
 import { AudioEngine } from './audio/AudioEngine';
 import type { IAudio, IInput, IRenderer } from './contracts';
 import { events } from './core/events';
 import { startLoop } from './core/loop';
-import { loadSave, writeSave } from './core/save';
+import { adoptStoredSave, loadSave, writeSave } from './core/save';
 import type { SaveData } from './data/types';
 import { InputManager } from './input/InputManager';
 import { Renderer } from './render/Renderer';
@@ -44,6 +44,15 @@ export class Game {
       this.screens.onResize();
     });
     window.visualViewport?.addEventListener('resize', () => this.renderer.onResize());
+    // The game open in a second tab: take what that tab saved, so this one
+    // never stores an older copy over it.
+    window.addEventListener('storage', (event) => {
+      if (event.key !== SAVE_KEY) return;
+      const outcome = adoptStoredSave(this.save, event.newValue);
+      if (outcome === 'ignored') return;
+      this.audio.setMuted(this.save.settings.muted);
+      if (outcome === 'merged') this.persist();
+    });
 
     if (location.search.includes('replaylab')) goReplayLab(this);
     else goTitle(this);

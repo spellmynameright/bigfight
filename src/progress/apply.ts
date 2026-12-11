@@ -6,19 +6,38 @@ import { masteryClaimId, masteryGrant, masteryLevel, masteryXpGain } from './mas
 import { readyRowIds } from './trophies';
 import { TROPHIES } from '../data/trophies';
 import { WILD_FIGHTS } from './modes';
-import type { FightReport, Payout, StarKind } from './types';
+import type { FightReport, GameModeId, Payout, StarKind } from './types';
 
 const GOLD_CAP = 9_999_999;
 const MATERIAL_CAP = 9999;
 const STAT_CAP = 9_999_999;
+const FRAME_CAP = 9_999_999;
+/** The most one fight can add to a lifetime count. A report above these is not a real fight. */
+const FIGHT_KO_CAP = 999;
+const FIGHT_MOB_KO_CAP = 9999;
+const FIGHT_DAMAGE_CAP = 99_999;
+const MODE_IDS: ReadonlySet<string> = new Set<GameModeId>([
+  'campaign',
+  'quick',
+  'road',
+  'endless',
+  'bossRush',
+  'launch',
+  'wild',
+  'online',
+]);
+/** Reports already banked. Handing the same report over twice pays once. */
+const banked = new WeakSet<object>();
 const MATERIAL_IDS: readonly MaterialId[] = ['boneShard', 'slimeGoo', 'ghostEssence', 'feather', 'energyCore'];
 
 function knownFighter(id: string): boolean {
   return CHARACTERS.some((character) => character.id === id);
 }
 
-function knownWild(id: string): boolean {
-  return WILD_FIGHTS.some((fight) => fight.id === id);
+/** A wild fight counts only once the campaign has opened it. */
+function openWild(save: SaveData, id: string): boolean {
+  const fight = WILD_FIGHTS.find((entry) => entry.id === id);
+  return fight !== undefined && save.levelsBeaten >= fight.opensAfterLevel;
 }
 
 function addGold(save: SaveData, amount: number | undefined): number {
@@ -48,8 +67,8 @@ function addMaterials(
   return paid;
 }
 
-function bumpStat(current: number, amount: number | undefined): number {
-  return Math.min(STAT_CAP, current + nonNeg(amount));
+function bumpStat(current: number, amount: number | undefined, fightCap = STAT_CAP): number {
+  return Math.min(STAT_CAP, current + Math.min(fightCap, nonNeg(amount)));
 }
 
 function nonNeg(value: number | undefined): number {
@@ -66,8 +85,16 @@ function blankMedal() {
  * materials, first clear, new stars, wild clear, records, experience, mastery
  * rewards, trophies that just became true, rows that just became ready.
  * A loss adds less. It never subtracts.
+ *
+ * A report that is not a fight this game can produce (no object, an unknown
+ * mode) changes nothing, and so does a report that was already banked.
  */
-export function applyFight(save: SaveData, report: FightReport): Payout[] {
+export function applyFight(save: SaveData, input: FightReport): Payout[] {
+  if (typeof input !== 'object' || input === null || !MODE_IDS.has(input.mode)) return [];
+  if (banked.has(input)) return [];
+  banked.add(input);
+  // Only a real `true` is a win, whatever a caller passed.
+  const report: FightReport = { ...input, won: input.won === true };
   const payouts: Payout[] = [];
   const doneBefore = new Set(TROPHIES.filter((tile) => tile.done(save)).map((tile) => tile.id));
   const readyBefore = new Set(readyRowIds(save));
@@ -86,7 +113,7 @@ export function applyFight(save: SaveData, report: FightReport): Payout[] {
   payouts.push(...campaign.front);
   const newStarCount = campaign.newStars;
 
-  if (report.mode === 'wild' && report.won && report.wildId && knownWild(report.wildId)) {
+  if (report.mode === 'wild' && report.won && report.wildId && openWild(save, report.wildId)) {
     if (!save.wild.includes(report.wildId)) {
       save.wild.push(report.wildId);
       payouts.push({ kind: 'wild', wildId: report.wildId });
@@ -102,11 +129,11 @@ export function applyFight(save: SaveData, report: FightReport): Payout[] {
 
   save.stats.fights = bumpStat(save.stats.fights, 1);
   if (report.won) save.stats.wins = bumpStat(save.stats.wins, 1);
-  save.stats.kos = bumpStat(save.stats.kos, report.stats?.kos);
-  save.stats.mobKos = bumpStat(save.stats.mobKos, report.stats?.mobKos);
-  save.stats.bossKos = bumpStat(save.stats.bossKos, report.stats?.bossKos);
-  save.stats.damageDealt = bumpStat(save.stats.damageDealt, report.stats?.damageDealt);
-  save.stats.ringOutsTop = bumpStat(save.stats.ringOutsTop, report.stats?.ringOutsTop);
+  save.stats.kos = bumpStat(save.stats.kos, report.stats?.kos, FIGHT_KO_CAP);
+  save.stats.mobKos = bumpStat(save.stats.mobKos, report.stats?.mobKos, FIGHT_MOB_KO_CAP);
+  save.stats.bossKos = bumpStat(save.stats.bossKos, report.stats?.bossKos, FIGHT_KO_CAP);
+  save.stats.damageDealt = bumpStat(save.stats.damageDealt, report.stats?.damageDealt, FIGHT_DAMAGE_CAP);
+  save.stats.ringOutsTop = bumpStat(save.stats.ringOutsTop, report.stats?.ringOutsTop, FIGHT_KO_CAP);
 
   for (const tile of TROPHIES) {
     if (!doneBefore.has(tile.id) && tile.done(save)) payouts.push({ kind: 'trophy', id: tile.id });
@@ -126,7 +153,8 @@ function applyCampaign(
     return { front, newStars: 0, time: null };
   }
   const level = LEVELS.find((entry) => entry.id === report.levelId);
-  if (!level) return { front, newStars: 0, time: null };
+  // A level can only be fought once the one before it is beaten.
+  if (!level || level.id > save.levelsBeaten + 1) return { front, newStars: 0, time: null };
 
   if (report.won && report.levelId > save.levelsBeaten) {
     save.levelsBeaten = report.levelId;
@@ -142,7 +170,7 @@ function applyCampaign(
   prev.noKo = prev.noKo || earned.noKo;
   prev.fast = prev.fast || earned.fast;
 
-  const frames = nonNeg(report.stats?.frames);
+  const frames = Math.min(FRAME_CAP, nonNeg(report.stats?.frames));
   let time: { levelId: number; frames: number } | null = null;
   if (frames > 0 && (prev.bestFrames === 0 || frames < prev.bestFrames)) {
     prev.bestFrames = frames;
@@ -164,10 +192,9 @@ function applyRecords(save: SaveData, report: FightReport, fighterKnown: boolean
     }
   }
   if (fighterKnown && report.mode === 'endless') {
-    const wave = nonNeg(report.wave);
+    const next = Math.min(nonNeg(report.wave), 99999);
     const prev = save.records.endless[report.characterId] ?? 0;
-    if (wave > prev) {
-      const next = Math.min(wave, 99999);
+    if (next > prev) {
       save.records.endless[report.characterId] = next;
       payouts.push({ kind: 'record', name: 'endless', value: next });
     }
@@ -181,16 +208,23 @@ function applyRecords(save: SaveData, report: FightReport, fighterKnown: boolean
     }
   }
   if (report.mode === 'bossRush') {
-    const bosses = nonNeg(report.bosses);
+    const bosses = Math.min(nonNeg(report.bosses), 99);
     if (bosses > save.records.bossRushBest) {
-      save.records.bossRushBest = Math.min(bosses, 99);
-      payouts.push({ kind: 'record', name: 'bossRush', value: save.records.bossRushBest });
+      save.records.bossRushBest = bosses;
+      payouts.push({ kind: 'record', name: 'bossRush', value: bosses });
     }
+    // The rush grows as the campaign is beaten, so a time is kept with the
+    // length of the run it belongs to. A longer run always replaces a shorter
+    // one. Runs of the same length race each other.
     const need = bossesForFullRush(save.levelsBeaten);
-    const frames = nonNeg(report.stats?.frames);
+    const frames = Math.min(FRAME_CAP, nonNeg(report.stats?.frames));
     if (report.won && need > 0 && bosses >= need && frames > 0) {
-      if (save.records.bossRushFrames === 0 || frames < save.records.bossRushFrames) {
-        save.records.bossRushFrames = frames;
+      const records = save.records;
+      const longer = need > records.bossRushCourse;
+      const quicker = need === records.bossRushCourse && (records.bossRushFrames === 0 || frames < records.bossRushFrames);
+      if (longer || quicker) {
+        records.bossRushFrames = frames;
+        records.bossRushCourse = need;
         payouts.push({ kind: 'record', name: 'bossRushTime', value: frames });
       }
     }
@@ -207,9 +241,10 @@ function applyMastery(save: SaveData, report: FightReport, newStars: number): Pa
   const gained = after - before;
   if (gained > 0) payouts.push({ kind: 'xp', characterId: report.characterId, amount: gained, total: after });
 
-  const beforeLevel = masteryLevel(before);
+  // Every level reached and not yet paid is paid now, not only the ones crossed
+  // in this fight, so experience that arrived another way still earns its rewards.
   const afterLevel = masteryLevel(after);
-  for (let level = beforeLevel + 1; level <= afterLevel; level += 1) {
+  for (let level = 2; level <= afterLevel; level += 1) {
     const claimId = masteryClaimId(report.characterId, level);
     if (save.claimed.includes(claimId)) continue;
     save.claimed.push(claimId);

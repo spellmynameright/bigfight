@@ -66,11 +66,12 @@ test('a reward and a new star pay once, and the next fight still banks its gold'
 
 test('one fight that jumps level 1 to level 4 pays 2, 3 and 4', () => {
   const save = freshSave();
+  save.mastery.volt = 22;
   const payouts = applyFight(save, {
     mode: 'quick',
     characterId: 'volt',
     won: true,
-    stats: { mobKos: 30, kos: 110 },
+    stats: { mobKos: 30, kos: 99 },
   });
   assert.equal(save.mastery.volt, 280);
   assert.deepEqual(
@@ -126,8 +127,10 @@ test('campaign and online fight gold matches the old bank', () => {
     gold: 7,
     stats: { stocksLost: 1, frames: 999_999 },
   });
-  assert.equal(skipped.levelsBeaten, 5);
-  assert.equal(skipPayouts.some((payout) => payout.kind === 'clear' && payout.levelId === 5), true);
+  // Level 5 cannot be fought with only two levels beaten: the gold is banked, nothing is cleared.
+  assert.equal(skipped.levelsBeaten, 2);
+  assert.equal(skipped.gold, 7);
+  assert.equal(skipPayouts.some((payout) => payout.kind === 'clear' || payout.kind === 'stars'), false);
 
   const onlineWin = freshSave();
   const winGold = versusGoldFor(0, 0);
@@ -299,6 +302,7 @@ test('an unknown level, an unknown fighter and a repeat wild id change nothing t
 
 test('a finished row is announced once and is not claimed by the fight', () => {
   const save = freshSave();
+  save.levelsBeaten = 15;
   const first = applyFight(save, {
     mode: 'campaign',
     characterId: 'volt',
@@ -403,7 +407,7 @@ function richSave(): SaveData {
   save.lessonDone = true;
   save.medals['1'] = { clear: true, noKo: true, fast: true, bestFrames: 1000 };
   save.mastery.volt = 1900;
-  save.claimed = ['mastery:volt:10'];
+  save.claimed = [2, 3, 4, 5, 6, 7, 8, 9, 10].map((level) => `mastery:volt:${level}`);
   save.records.road.volt = 80;
   save.records.endless.volt = 20;
   save.records.launch.volt = 5000;

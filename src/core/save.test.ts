@@ -53,7 +53,14 @@ test('a version 1 save keeps its progress and fills version 2 defaults', () => {
   assert.deepEqual(loaded.mastery, {});
   assert.deepEqual(loaded.skins, {});
   assert.equal(loaded.title, null);
-  assert.deepEqual(loaded.records, { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0 });
+  assert.deepEqual(loaded.records, {
+    road: {},
+    endless: {},
+    launch: {},
+    bossRushBest: 0,
+    bossRushFrames: 0,
+    bossRushCourse: 0,
+  });
   assert.deepEqual(loaded.wild, []);
   assert.deepEqual(loaded.stats, freshSave().stats);
   assert.deepEqual(loaded.claimed, []);

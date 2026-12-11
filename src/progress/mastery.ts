@@ -59,7 +59,7 @@ function count(value: number | undefined, max: number): number {
 
 /** Experience this fight grants. New stars are the ones that flipped on this fight. */
 export function masteryXpGain(won: boolean, stats: FightStats | undefined, newStars: number): number {
-  return 20 + (won ? 10 : 0) + count(stats?.mobKos, 30) + count(stats?.kos, 9_999_999) * 2 + count(newStars, 3) * 10;
+  return 20 + (won ? 10 : 0) + count(stats?.mobKos, 30) + count(stats?.kos, 99) * 2 + count(newStars, 3) * 10;
 }
 
 export interface MasteryGrant {

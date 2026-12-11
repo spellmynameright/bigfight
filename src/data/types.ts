@@ -456,6 +456,8 @@ export interface SaveRecords {
   bossRushBest: number;
   /** Best time for a full Boss Rush, in sim frames. 0 means never finished. */
   bossRushFrames: number;
+  /** How many bosses the run behind that time had. The rush grows with the campaign. */
+  bossRushCourse: number;
 }
 
 export interface SaveStats {
