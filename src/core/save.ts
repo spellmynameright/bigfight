@@ -1,11 +1,21 @@
 import { SAVE_KEY } from '../config';
+import { CHARACTERS } from '../data/characters';
 import { LEVELS } from '../data/levels';
+import { isValidSkinForCharacter, isValidTitleId } from '../data/skins';
 import { SIDEKICKS } from '../data/sidekicks';
-import type { SaveData } from '../data/types';
+import type { LevelMedal, MaterialId, SaveData, SaveRecords, SaveSettings, SaveStats } from '../data/types';
+import { WILD_FIGHTS } from '../progress/modes';
+import { isRewardId } from '../progress/trophies';
 
-function defaults(): SaveData {
+const MATERIAL_IDS: readonly MaterialId[] = ['boneShard', 'slimeGoo', 'ghostEssence', 'feather', 'energyCore'];
+const STARTER_WEAPONS = ['rustyPistol', 'practiceSword'];
+const FIGHTER_IDS = new Set(CHARACTERS.map((character) => character.id));
+const LEVEL_KEYS = new Set(LEVELS.map((level) => String(level.id)));
+const WILD_IDS = new Set(WILD_FIGHTS.map((fight) => fight.id));
+
+export function freshSave(): SaveData {
   return {
-    version: 1,
+    version: 2,
     gold: 0,
     materials: { boneShard: 0, slimeGoo: 0, ghostEssence: 0, feather: 0, energyCore: 0 },
     purchasedCharacters: [],
@@ -13,24 +23,46 @@ function defaults(): SaveData {
     ownedSidekicks: [],
     equippedSidekick: null,
     levelsBeaten: 0,
-    settings: {
-      muted: false,
-      quality: 'auto',
-      shake: true,
-      controlsSeen: false,
-      shakeAmount: 1,
-      flashes: true,
-      reducedMotion: false,
-      volMusic: 0.75,
-      volSfx: 0.85,
-      volVoice: 0.9,
-      monoAudio: false,
-      camera: 'dynamic',
-      haptics: true,
-      stick: 'floating',
-      touchScale: 1,
-      damageNumbers: true,
+    settings: freshSettings(),
+    medals: {},
+    mastery: {},
+    skins: {},
+    title: null,
+    records: { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0 },
+    wild: [],
+    stats: {
+      fights: 0,
+      wins: 0,
+      kos: 0,
+      mobKos: 0,
+      bossKos: 0,
+      goldEarned: 0,
+      damageDealt: 0,
+      ringOutsTop: 0,
     },
+    claimed: [],
+    lessonDone: false,
+  };
+}
+
+function freshSettings(): SaveSettings {
+  return {
+    muted: false,
+    quality: 'auto',
+    shake: true,
+    controlsSeen: false,
+    shakeAmount: 1,
+    flashes: true,
+    reducedMotion: false,
+    volMusic: 0.75,
+    volSfx: 0.85,
+    volVoice: 0.9,
+    monoAudio: false,
+    camera: 'dynamic',
+    haptics: true,
+    stick: 'floating',
+    touchScale: 1,
+    damageNumbers: true,
   };
 }
 
@@ -53,7 +85,7 @@ function writeRaw(json: string): void {
   try {
     localStorage.setItem(SAVE_KEY, json);
   } catch {
-    storageOk = false; // Safari private mode etc. — keep playing in memory
+    storageOk = false; // Safari private mode and other locked storage. Keep playing in memory.
   }
 }
 
@@ -73,88 +105,223 @@ export function saveIsMemoryOnly(): boolean {
 
 export function loadSave(): SaveData {
   const raw = readRaw();
-  if (!raw) return defaults();
+  if (!raw) return freshSave();
+  return saveFromJson(raw);
+}
+
+export function saveFromJson(raw: string): SaveData {
   try {
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
-    // Merge over defaults so new fields added later never come back undefined.
-    const base = defaults();
-    // A save from before the shake slider carries only the on/off switch.
-    if (parsed.settings && parsed.settings.shake === false && parsed.settings.shakeAmount === undefined) {
-      parsed.settings.shakeAmount = 0;
-    }
-    return sanitize({
-      ...base,
-      ...parsed,
-      version: 1,
-      materials: { ...base.materials, ...(parsed.materials ?? {}) },
-      settings: { ...base.settings, ...(parsed.settings ?? {}) },
-    });
+    return normalizeSave(JSON.parse(raw) as unknown);
   } catch {
-    return defaults();
+    return freshSave();
   }
 }
 
 /**
- * A stale save (renamed content ids, wrong shapes) must never crash the game —
- * filter every id against current data and clamp every number.
+ * Build a version 2 save from anything. A version 1 save keeps every old field.
+ * One bad field is cleaned. The rest of the save is kept. Arrays and other
+ * non-objects become a fresh save, because there is no object to recover.
  */
-function sanitize(save: SaveData): SaveData {
-  const stringArray = (v: unknown): string[] =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-  const num = (v: unknown, fallback: number, min: number, max: number): number =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+export function normalizeSave(input: unknown): SaveData {
+  if (!isRecord(input)) return freshSave();
+  const base = freshSave();
+  const settingsIn = isRecord(input.settings) ? { ...input.settings } : {};
+  // A save from before the shake slider carries only the on/off switch.
+  if (settingsIn.shake === false && settingsIn.shakeAmount === undefined) settingsIn.shakeAmount = 0;
 
-  save.gold = num(save.gold, 0, 0, 9_999_999);
-  save.levelsBeaten = Math.floor(num(save.levelsBeaten, 0, 0, LEVELS.length));
-  for (const key of Object.keys(save.materials) as (keyof SaveData['materials'])[]) {
-    save.materials[key] = Math.floor(num(save.materials[key], 0, 0, 9999));
-  }
-  save.purchasedCharacters = stringArray(save.purchasedCharacters);
-  save.ownedSidekicks = stringArray(save.ownedSidekicks);
-  save.craftedWeapons = stringArray(save.craftedWeapons);
-  // Guarantee the two starter weapons are always present.
-  for (const starter of ['rustyPistol', 'practiceSword']) {
-    if (!save.craftedWeapons.includes(starter)) save.craftedWeapons.push(starter);
-  }
-  const settings = save.settings;
-  const fresh = defaults().settings;
-  const flag = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
-  settings.muted = flag(settings.muted, fresh.muted);
-  settings.controlsSeen = flag(settings.controlsSeen, fresh.controlsSeen);
-  settings.flashes = flag(settings.flashes, fresh.flashes);
-  settings.reducedMotion = flag(settings.reducedMotion, fresh.reducedMotion);
-  settings.monoAudio = flag(settings.monoAudio, fresh.monoAudio);
-  settings.haptics = flag(settings.haptics, fresh.haptics);
-  settings.damageNumbers = flag(settings.damageNumbers, fresh.damageNumbers);
-  if (settings.quality !== 'auto' && settings.quality !== 'mobile' && settings.quality !== 'high') {
-    settings.quality = fresh.quality;
-  }
-  if (settings.camera !== 'dynamic' && settings.camera !== 'steady') settings.camera = fresh.camera;
-  if (settings.stick !== 'floating' && settings.stick !== 'fixed') settings.stick = fresh.stick;
-  settings.shakeAmount = num(settings.shakeAmount, fresh.shakeAmount, 0, 1);
-  settings.shake = settings.shakeAmount > 0;
-  settings.volMusic = num(settings.volMusic, fresh.volMusic, 0, 1);
-  settings.volSfx = num(settings.volSfx, fresh.volSfx, 0, 1);
-  settings.volVoice = num(settings.volVoice, fresh.volVoice, 0, 1);
-  settings.touchScale = num(settings.touchScale, fresh.touchScale, 0.8, 1.4);
-
-  if (
-    save.equippedSidekick !== null &&
-    (typeof save.equippedSidekick !== 'string' ||
-      !save.ownedSidekicks.includes(save.equippedSidekick) ||
-      !SIDEKICKS.some((sk) => sk.id === save.equippedSidekick))
-  ) {
-    save.equippedSidekick = null;
-  }
-  return save;
+  const ownedSidekicks = stringList(input.ownedSidekicks);
+  return {
+    version: 2,
+    gold: clampNumber(input.gold, 0, 0, 9_999_999),
+    materials: cleanMaterials(input.materials),
+    purchasedCharacters: stringList(input.purchasedCharacters),
+    craftedWeapons: withStarters(stringList(input.craftedWeapons)),
+    ownedSidekicks,
+    equippedSidekick: cleanSidekick(input.equippedSidekick, ownedSidekicks),
+    levelsBeaten: Math.floor(clampNumber(input.levelsBeaten, 0, 0, LEVELS.length)),
+    settings: cleanSettings(settingsIn, base.settings),
+    medals: cleanMedals(input.medals),
+    mastery: cleanMastery(input.mastery),
+    skins: cleanSkins(input.skins),
+    title: typeof input.title === 'string' && isValidTitleId(input.title) ? input.title : null,
+    records: cleanRecords(input.records),
+    wild: uniqueKnown(stringList(input.wild), WILD_IDS),
+    stats: cleanStats(input.stats),
+    claimed: uniqueKnown(stringList(input.claimed), isRewardId),
+    lessonDone: input.lessonDone === true,
+  };
 }
 
 export function writeSave(data: SaveData): void {
-  writeRaw(JSON.stringify(data));
+  writeRaw(JSON.stringify(normalizeSave(data)));
 }
 
 export function resetSave(): SaveData {
-  const fresh = defaults();
+  const fresh = freshSave();
   writeSave(fresh);
   return fresh;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+/** Old saves may hold a fractional gold total. Keep it. Only the range is forced. */
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function intIn(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.floor(Math.min(max, Math.max(min, value)));
+}
+
+function roundIn(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.round(Math.min(max, Math.max(min, value)));
+}
+
+function withStarters(ids: string[]): string[] {
+  const weapons = [...ids];
+  for (const starter of STARTER_WEAPONS) {
+    if (!weapons.includes(starter)) weapons.push(starter);
+  }
+  return weapons;
+}
+
+function cleanSidekick(value: unknown, owned: string[]): string | null {
+  if (typeof value !== 'string') return null;
+  if (!owned.includes(value)) return null;
+  if (!SIDEKICKS.some((sidekick) => sidekick.id === value)) return null;
+  return value;
+}
+
+function cleanMaterials(value: unknown): Record<MaterialId, number> {
+  const source = isRecord(value) ? value : {};
+  const materials = { boneShard: 0, slimeGoo: 0, ghostEssence: 0, feather: 0, energyCore: 0 };
+  for (const id of MATERIAL_IDS) materials[id] = intIn(source[id], 0, 9999) ?? 0;
+  return materials;
+}
+
+function cleanSettings(input: Record<string, unknown>, fresh: SaveSettings): SaveSettings {
+  const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
+  const settings: SaveSettings = {
+    muted: flag(input.muted, fresh.muted),
+    quality: fresh.quality,
+    shake: true,
+    controlsSeen: flag(input.controlsSeen, fresh.controlsSeen),
+    shakeAmount: clampNumber(input.shakeAmount, fresh.shakeAmount, 0, 1),
+    flashes: flag(input.flashes, fresh.flashes),
+    reducedMotion: flag(input.reducedMotion, fresh.reducedMotion),
+    volMusic: clampNumber(input.volMusic, fresh.volMusic, 0, 1),
+    volSfx: clampNumber(input.volSfx, fresh.volSfx, 0, 1),
+    volVoice: clampNumber(input.volVoice, fresh.volVoice, 0, 1),
+    monoAudio: flag(input.monoAudio, fresh.monoAudio),
+    camera: fresh.camera,
+    haptics: flag(input.haptics, fresh.haptics),
+    stick: fresh.stick,
+    touchScale: clampNumber(input.touchScale, fresh.touchScale, 0.8, 1.4),
+    damageNumbers: flag(input.damageNumbers, fresh.damageNumbers),
+  };
+  if (input.quality === 'auto' || input.quality === 'mobile' || input.quality === 'high') {
+    settings.quality = input.quality;
+  }
+  if (input.camera === 'dynamic' || input.camera === 'steady') settings.camera = input.camera;
+  if (input.stick === 'floating' || input.stick === 'fixed') settings.stick = input.stick;
+  settings.shake = settings.shakeAmount > 0;
+  return settings;
+}
+
+function cleanMedals(value: unknown): Record<string, LevelMedal> {
+  if (!isRecord(value)) return {};
+  const medals: Record<string, LevelMedal> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!LEVEL_KEYS.has(key)) continue;
+    const entry = isRecord(raw) ? raw : {};
+    medals[key] = {
+      clear: entry.clear === true,
+      noKo: entry.noKo === true,
+      fast: entry.fast === true,
+      bestFrames: intIn(entry.bestFrames, 0, 9_999_999) ?? 0,
+    };
+  }
+  return medals;
+}
+
+function cleanMastery(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {};
+  const mastery: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!FIGHTER_IDS.has(key)) continue;
+    const xp = intIn(raw, 0, 9_999_999);
+    if (xp === undefined) continue;
+    mastery[key] = xp;
+  }
+  return mastery;
+}
+
+function cleanSkins(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const skins: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!FIGHTER_IDS.has(key) || typeof raw !== 'string' || raw === '') continue;
+    if (!isValidSkinForCharacter(key, raw)) continue;
+    skins[key] = raw;
+  }
+  return skins;
+}
+
+function cleanRecords(value: unknown): SaveRecords {
+  const empty: SaveRecords = { road: {}, endless: {}, launch: {}, bossRushBest: 0, bossRushFrames: 0 };
+  if (!isRecord(value)) return empty;
+  return {
+    road: cleanScoreMap(value.road, 999, true),
+    endless: cleanScoreMap(value.endless, 99999, false),
+    launch: cleanScoreMap(value.launch, 9_999_999, true),
+    bossRushBest: intIn(value.bossRushBest, 0, 99) ?? 0,
+    bossRushFrames: intIn(value.bossRushFrames, 0, 9_999_999) ?? 0,
+  };
+}
+
+function cleanScoreMap(value: unknown, max: number, round: boolean): Record<string, number> {
+  if (!isRecord(value)) return {};
+  const scores: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!FIGHTER_IDS.has(key)) continue;
+    const score = round ? roundIn(raw, 0, max) : intIn(raw, 0, max);
+    if (score === undefined) continue;
+    scores[key] = score;
+  }
+  return scores;
+}
+
+function cleanStats(value: unknown): SaveStats {
+  const source = isRecord(value) ? value : {};
+  const stat = (key: keyof SaveStats): number => intIn(source[key], 0, 9_999_999) ?? 0;
+  return {
+    fights: stat('fights'),
+    wins: stat('wins'),
+    kos: stat('kos'),
+    mobKos: stat('mobKos'),
+    bossKos: stat('bossKos'),
+    goldEarned: stat('goldEarned'),
+    damageDealt: stat('damageDealt'),
+    ringOutsTop: stat('ringOutsTop'),
+  };
+}
+
+function uniqueKnown(ids: string[], known: Set<string> | ((id: string) => boolean)): string[] {
+  const allow = typeof known === 'function' ? known : (id: string) => known.has(id);
+  const kept: string[] = [];
+  for (const id of ids) {
+    if (!allow(id) || kept.includes(id)) continue;
+    kept.push(id);
+  }
+  return kept;
 }

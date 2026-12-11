@@ -432,8 +432,43 @@ export interface SaveSettings {
   damageNumbers: boolean;
 }
 
+/** Three stars on one campaign level, plus the best clear time. */
+export interface LevelMedal {
+  clear: boolean;
+  /** Cleared without losing a stock. */
+  noKo: boolean;
+  /** Cleared before the level's par time. */
+  fast: boolean;
+  /** Best clear time in sim frames. 0 means the level has no timed clear yet. */
+  bestFrames: number;
+}
+
+export interface SaveRecords {
+  /** Fighter id to best finishing skill, stored times 10 (5.5 is 55). */
+  road: Record<string, number>;
+  /** Fighter id to best wave reached. */
+  endless: Record<string, number>;
+  /** Fighter id to best launch distance, stored times 10. */
+  launch: Record<string, number>;
+  /** Most bosses beaten in one Boss Rush. */
+  bossRushBest: number;
+  /** Best time for a full Boss Rush, in sim frames. 0 means never finished. */
+  bossRushFrames: number;
+}
+
+export interface SaveStats {
+  fights: number;
+  wins: number;
+  kos: number;
+  mobKos: number;
+  bossKos: number;
+  goldEarned: number;
+  damageDealt: number;
+  ringOutsTop: number;
+}
+
 export interface SaveData {
-  version: 1;
+  version: 2;
   gold: number;
   materials: Record<MaterialId, number>;
   /** Characters bought with gold (level/starter unlocks are derived from levelsBeaten). */
@@ -441,7 +476,22 @@ export interface SaveData {
   craftedWeapons: string[];
   ownedSidekicks: string[];
   equippedSidekick: string | null;
-  /** Highest beaten level, 0–LEVELS.length. Level N is playable iff N <= levelsBeaten + 1. */
+  /** Highest beaten level, 0 to LEVELS.length. Level N is playable iff N <= levelsBeaten + 1. */
   levelsBeaten: number;
   settings: SaveSettings;
+  /** Keyed by level id as a string ("1" through "16"). */
+  medals: Record<string, LevelMedal>;
+  /** Fighter id to mastery experience. */
+  mastery: Record<string, number>;
+  /** Fighter id to the colour id being worn. A missing key is the original colour. */
+  skins: Record<string, string>;
+  /** Worn title id, or null when no title is worn. */
+  title: string | null;
+  records: SaveRecords;
+  /** Wild fight ids cleared, in the order they were first won. */
+  wild: string[];
+  stats: SaveStats;
+  /** Reward ids already paid: mastery levels, trophy rows, and the full board. */
+  claimed: string[];
+  lessonDone: boolean;
 }
