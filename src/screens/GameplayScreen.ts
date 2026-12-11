@@ -126,6 +126,8 @@ export type GameplayScreenOptions = {
   onLevelEnd?: (result: LevelEndResult) => void;
   onMatchEnd?: (result: SimVersusEndResult) => void;
   fightMode?: FightMode;
+  /** The fight's own name for its opening, such as a wild fight's ("MOON JUMP"). */
+  title?: string;
   readout?: readonly ModeReadoutItem[];
   elapsedFrames?: number;
   onOutcome?: (outcome: FightOutcome) => void;
@@ -204,6 +206,8 @@ export class GameplayScreen implements Screen {
   private levelWon = false;
   private levelEndTimer = 0;
   private levelEndSent = false;
+  /** A lost fight's result, taken on the first view frame after it was lost and handed over after its beat. */
+  private lostResult: LevelEndResult | null = null;
   private bossSpawnQueued = false;
   private bossSpawnTimer = 0;
   /** The showmanship around the fight (opening, countdown, moments, winner); view only. */
@@ -492,6 +496,7 @@ export class GameplayScreen implements Screen {
       localSlot: this.localSlot,
       mode: match.mode,
       fightMode: this.opts.fightMode,
+      title: this.opts.title,
       level: this.level,
       fighters: match.players,
       totalWaves: rules?.endless ? 0 : this.waveSpawner?.totalWaves ?? 0,
@@ -702,13 +707,16 @@ export class GameplayScreen implements Screen {
     for (let i = 0; i < this.liveFighters.length; i += 1) this.combatTargets.push(this.liveFighters[i]!);
     projectileManager.collectDestructibleTargets(this.combatTargets);
     this.hitStats.clearContact();
-    hitResolver.resolve(this.combatTargets, practice ? null : stage.def.blast);
+    // A lost fight's beat is for the kind words: nothing can be hurt or knocked out in it, and
+    // nothing picked up (its loot was banked when it was lost).
+    const lostBeat = this.levelEnding && !this.levelWon;
+    if (!lostBeat) hitResolver.resolve(this.combatTargets, practice ? null : stage.def.blast);
     this.hitStats.clearContact();
     if (gravity !== undefined) {
       for (const [index, fighter] of this.liveFighters.entries()) fighter.body.gravityScale = this.gravityBefore[index]!;
     }
 
-    pickupManager.update(ctx, dt, this.players);
+    if (!lostBeat) pickupManager.update(ctx, dt, this.players);
     if (!this.levelEnding) powerupSpawner.update(ctx, dt, this.players);
     game.input.setWeaponCooldown(this.localPlayer?.weaponCooldownFrac ?? 0);
 
@@ -1263,7 +1271,8 @@ export class GameplayScreen implements Screen {
     this.levelEnding = true;
     this.matchState.ended = true;
     this.levelWon = false;
-    this.levelEndTimer = 0;
+    this.levelEndTimer = CLEAR_BEAT_SECONDS;
+    this.lostResult = null;
     game.events.emit('levelFailed', { levelId: this.level.id });
     game.events.emit('music', { mood: 'defeat' });
   }
@@ -1277,6 +1286,8 @@ export class GameplayScreen implements Screen {
       this.practiceResultSent = true;
     } else {
       if (this.levelEndSent) return;
+      // A lost fight keeps the result it had when it was lost: nothing in its beat can change it.
+      if (!this.levelWon && !this.lostResult && this.level && !isVersus(this.match.mode)) this.lostResult = this.levelResult();
       if (this.levelEndTimer > 0) {
         this.levelEndTimer = Math.max(0, this.levelEndTimer - dt);
         if (this.levelEndTimer > 0) return;
@@ -1290,18 +1301,7 @@ export class GameplayScreen implements Screen {
     }
     if (!this.level) return;
 
-    // Any loot still flying toward the player is banked instantly — the coin
-    // was earned the moment it dropped; the flight is just theater.
-    this.pickupManager?.bankAll();
-    // Winning pays the level's gold bounty on top of whatever loot dropped.
-    const bounty = this.levelWon ? this.level.goldReward : 0;
-    const result: LevelEndResult = {
-      won: this.levelWon,
-      goldEarned: this.goldEarned + bounty,
-      materialsEarned: { ...this.materialsEarned },
-      levelId: this.level.id,
-      stats: fightStats(this.matchState),
-    };
+    const result = this.lostResult ?? this.levelResult();
     if (this.opts.onOutcome) {
       const practice = this.matchState.practice;
       const mode = practice?.kind === 'launch' ? 'launch' : this.opts.fightMode ?? 'campaign';
@@ -1322,6 +1322,21 @@ export class GameplayScreen implements Screen {
       levelId: result.levelId,
       weaponId: this.opts.weaponId,
     }));
+  }
+
+  /** What the fight banks: any loot still flying is banked now, and a win pays the level's bounty. */
+  private levelResult(): LevelEndResult {
+    const level = this.level!;
+    // Loot still flying toward the player was earned the moment it dropped: the flight is only for show.
+    this.pickupManager?.bankAll();
+    const bounty = this.levelWon ? level.goldReward : 0;
+    return {
+      won: this.levelWon,
+      goldEarned: this.goldEarned + bounty,
+      materialsEarned: { ...this.materialsEarned },
+      levelId: level.id,
+      stats: fightStats(this.matchState),
+    };
   }
 
   private finishVersusMatch(): void {

@@ -51,7 +51,17 @@ export interface GameEvents {
   };
   announce: { id: AnnouncerId; follow?: AnnouncerId };
   screenShake: { amount: number };
+  /** A moment of the fight's show landed on screen this frame: a place for its sound. Never sent during a resim. */
+  showCue: { id: ShowCueId };
 }
+
+/**
+ * The fight show's moments that have a place for a sound: the opening splash,
+ * a big word slamming in (GO! and the last KO's word), a wave or pickup word,
+ * the winner's moment, a lost fight's kind words, a fighter dropping back in
+ * and a boss arriving.
+ */
+export type ShowCueId = 'splash' | 'slam' | 'word' | 'winner' | 'loss' | 'dropIn' | 'bossArrive';
 
 /**
  * How hard a hit landed, for sound and effects:
