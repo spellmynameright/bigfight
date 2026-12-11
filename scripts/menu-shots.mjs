@@ -11,6 +11,7 @@
 //                                                 (the online screens run on a stand-in session: nothing is sent anywhere)
 //   --before                                      drive the screens as they were before the rebuild
 //   --check                                       measure layout and keyboard on every screen; exit 1 on a fault
+//   --touch                                       every size is a touch screen at twice its pixels, as a tablet is
 //   --film desk|phone                             record a walk through every screen to <out>/film-<desk|phone>.mp4
 //   --walk journey                                with --film: walk the map with the arrows, shop and craft in the
 //                                                 Market, then lose a real fight (<out>/film-<desk|phone>-journey.mp4)
@@ -67,10 +68,10 @@ if (filmWalk !== undefined && !['journey', 'pages', 'front', 'win', 'loss', ...M
 }
 const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
   const [width, height] = text.split('x').map(Number);
-  return { name: text, width, height, phone: width < 1000 };
+  return { name: text, width, height, phone: width < 1000, touch: width < 1000 || flags.has('--touch') };
 });
 const states = (args.get('--states') ?? 'fresh,mid,all').split(',');
-const PAGE_SCREENS = ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild', 'lesson', 'trophies',
+const PAGE_SCREENS = ['quick', 'road', 'endless', 'bossRush', 'launch', 'launch-short', 'wild', 'lesson', 'trophies',
   'fighterpage', 'controls', 'controls-pad', 'controls-touch', 'pause', 'road-break', 'road-rematch', 'boss-break'];
 const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'resultslong', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults', ...PAGE_SCREENS];
 const screens = (args.get('--screens') ?? ALL_SCREENS.join(',')).split(',');
@@ -113,11 +114,11 @@ if (check) {
 async function openPage(size, state) {
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
-    deviceScaleFactor: size.phone ? 2 : 1,
-    hasTouch: size.phone,
+    deviceScaleFactor: size.touch ? 2 : 1,
+    hasTouch: size.touch,
     isMobile: size.phone,
   });
-  if (size.phone) await context.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+  if (size.touch) await context.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
   const page = await context.newPage();
   page.on('pageerror', (error) => {
     faults.push(`${size.name} ${state}: page error ${error.stack ?? error.message}`);
@@ -207,6 +208,17 @@ async function show(page, screen, opts = {}) {
       case 'hub2':
         flow.goModeSelect(g);
         break;
+      case 'launch-short': {
+        // A first throw can be short: the only best on this save is 12.3 m.
+        const { ModeSetupScreen } = await import('/bigfight/src/screens/ModeSetupScreen.ts');
+        g.save.records.launch = { volt: 123 };
+        // Seen already, so the page is shot at rest rather than in its new-best moment.
+        const memory = await import('/bigfight/src/ui/prizeMemory.ts');
+        memory.noteBests(g.save, ['launch']);
+        g.screens.replace(new ModeSetupScreen('launch', { stageId: 'rooftop', cpu: 4, stocks: 3, wildId: 'moonJump' },
+          () => flow.goCharacterSelect(g, 1), () => flow.goModeSelect(g)));
+        break;
+      }
       case 'quick': case 'road': case 'endless': case 'bossRush': case 'launch': case 'wild': {
         const { ModeSetupScreen } = await import('/bigfight/src/screens/ModeSetupScreen.ts');
         if (document.querySelector('[data-mode]')) {
@@ -253,6 +265,13 @@ async function show(page, screen, opts = {}) {
         // screen hears the pause key, so a player never sees pause over it.
         g.save.settings.controlsSeen = true;
         flow.startLevel(g, 1, 'volt', 'rustyPistol');
+        // A fight whose stage is still decoding starts a moment later, and a
+        // screen pushed before then cancels it: pause only over the fight.
+        // By name: after a hot reload the app's module and a fresh import are two classes.
+        for (let waited = 0; g.screens.top?.constructor?.name !== 'GameplayScreen'; waited += 50) {
+          if (waited > 6000) throw new Error('the fight under the pause never started');
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
         g.screens.push(new PauseOverlay({ onQuit: () => flow.goModeSelect(g) }));
         break;
       }
@@ -509,6 +528,11 @@ async function show(page, screen, opts = {}) {
   // The long payout plays every beat to its natural end, no key pressed.
   const settle = screen === 'resultslong' ? 19000 : ['results', 'lose', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose', 'onlineresults'].includes(screen) ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
   await page.waitForTimeout(settle);
+  // A break's call slams in, then moves up out of the way: its picture is the page at rest.
+  if (['road-break', 'road-rematch', 'boss-break'].includes(screen) && !before) {
+    await page.waitForFunction(() => !!document.querySelector('.bf-break-words-rest'), null, { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(500);
+  }
 }
 
 async function shootState(size, state) {
@@ -803,6 +827,8 @@ async function measure(page, size, state, screen) {
   for (const fault of await drawnSizes(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of await showChecks(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of await stageChecks(page, size, screen)) faults.push(`${tag}: ${fault}`);
+  if (['road-break', 'road-rematch', 'boss-break'].includes(screen)) for (const fault of await breakRest(page)) faults.push(`${tag}: ${fault}`);
+  if (PAGE_SCREENS.includes(screen)) for (const fault of await pickedClear(page)) faults.push(`${tag}: ${fault}`);
   for (const fault of await lockedLooks(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of await cardWords(page)) faults.push(`${tag}: ${fault}`);
   if (screen === 'hub') for (const fault of await heroWeaponCheck(page)) faults.push(`${tag}: ${fault}`);
@@ -1878,6 +1904,8 @@ async function runFlows(size) {
     ['still-poses', stillPosesFlow],
     ['arrive-whole', arriveWholeFlow],
     ['press-sounds', pressSoundsFlow],
+    ...['chest', 'board', 'level', 'look', 'break'].map((walk) => [`motion-${walk}`, (page, found) => motionFlow(page, walk, found)]),
+    ['motion-react', reactFlow],
     ['handover', handoverFlow],
   ];
   for (const [name, flow] of checks) {
