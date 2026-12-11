@@ -9,9 +9,11 @@ import type { Screen } from './Screen';
 
 /**
  * Title screen: the logo large over a painted stage, the three starter
- * fighters standing big on their plinths, and one button, PLAY. A tap
- * anywhere (or any key) also plays; that first tap is the one that unlocks
- * sound.
+ * fighters standing big on their plinths, and one button, PLAY. It opens
+ * as a short show (the logo slams in word by word, the fighters pop up one
+ * after another, PLAY bounces in last) and then holds. A tap anywhere (or
+ * any key) plays at once, even mid-show; that first tap is the one that
+ * unlocks sound.
  */
 export class TitleScreen implements Screen {
   private root: HTMLElement | null = null;
@@ -37,9 +39,10 @@ export class TitleScreen implements Screen {
     const stageBox = el('div', 'bf-title-stage', root);
     stageBox.dataset.content = '';
     this.stage = new MenuStage(stageBox, { calm: calmMotion(game), span: 4.2 });
-    this.stage.fighter('kaze', { x: -1.45, turn: 0.42, phase: 0.6 });
-    this.stage.fighter('volt', { x: 0, scale: 1.14, turn: 0.12, phase: 1.9 });
-    this.stage.fighter('grim', { x: 1.5, turn: -0.42, phase: 3.1 });
+    // After the logo lands, the three step up one by one, the middle one last and biggest.
+    this.stage.fighter('kaze', { x: -1.45, turn: 0.42, phase: 0.6, delay: 0.55 });
+    this.stage.fighter('grim', { x: 1.5, turn: -0.42, phase: 3.1, delay: 0.7 });
+    this.stage.fighter('volt', { x: 0, scale: 1.14, turn: 0.12, phase: 1.9, delay: 0.85, fidget: true });
 
     const start = (): void => {
       if (this.started) return;

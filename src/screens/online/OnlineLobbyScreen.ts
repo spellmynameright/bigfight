@@ -14,9 +14,10 @@ import { isCharacterUnlocked, ownedWeapons, unlockedCharacters } from '../../pro
 import { characterCssColor, WEAPON_CATEGORY_COLORS } from '../../ui/cardColors';
 import { CAM_FOV } from '../../config';
 import { button, el, uiRoot } from '../../ui/dom';
+import { heroFor, rememberHero } from '../../ui/heroMemory';
 import { calmMotion } from '../../ui/menuKit';
 import { MenuStage } from '../../ui/menuStage';
-import { characterPortrait, weaponPortrait } from '../../ui/portraits';
+import { characterPortrait, fighterShot, photoInto, weaponPortrait } from '../../ui/portraits';
 import { buildRosterGrid } from '../../ui/rosterGrid';
 import { ROSTER_CAPACITY } from '../CharacterSelectScreen';
 import type { Screen } from '../Screen';
@@ -142,7 +143,7 @@ export class OnlineLobbyScreen implements Screen {
         const holder = this.claimedByOthers().get(this.selectedCharacter);
         if (holder) {
           this.view = 'fighter';
-          this.notice = `${holder.nickname.toUpperCase()} ${holder.ready ? 'LOCKED' : 'TOOK'} ${characterName(this.selectedCharacter)} — PICK ANOTHER FIGHTER!`;
+          this.notice = `${holder.nickname.toUpperCase()} ${holder.ready ? 'LOCKED' : 'TOOK'} ${characterName(this.selectedCharacter)}. PICK ANOTHER FIGHTER!`;
         }
       }
       this.syncDances(state.room);
@@ -251,6 +252,16 @@ export class OnlineLobbyScreen implements Screen {
     };
     button('HOST GAME', () => host('public'), 'bf-online-action bf-online-primary', hostRow);
     button('HOST PRIVATE', () => host('private'), 'bf-online-action bf-online-secondary', hostRow);
+
+    // Your last fighter waits under the form, ready to go.
+    const save = this.game!.save;
+    const hero = heroFor(save);
+    const waiting = el('div', 'bf-online-join-hero', join);
+    waiting.setAttribute('aria-hidden', 'true');
+    const picture = el('img', 'bf-online-join-hero-shot', waiting);
+    picture.alt = '';
+    picture.draggable = false;
+    photoInto(picture, () => fighterShot(hero.characterId, save.skins[hero.characterId], 384));
   }
 
   private renderFighter(root: HTMLElement, _room: RoomState, state: OnlineState): void {
@@ -291,7 +302,7 @@ export class OnlineLobbyScreen implements Screen {
       slots: CHARACTERS.map((character) => ({
         id: character.id,
         name: character.name,
-        portrait: characterPortrait(character.id, save.skins[character.id]),
+        portrait: () => characterPortrait(character.id, save.skins[character.id]),
         color: characterCssColor(character),
         locked: !isCharacterUnlocked(character, save),
         lockHint: character.unlock.type === 'level'
@@ -301,6 +312,8 @@ export class OnlineLobbyScreen implements Screen {
         taken: claimedBy.has(character.id),
       })),
       capacity: ROSTER_CAPACITY,
+      columns: 7,
+      soon: 'MORE FIGHTERS COMING!',
       selectedId: this.selectedCharacter,
       onSelect: (id) => this.pickCharacter(id),
       onSelectTaken: (id) => this.showTakenToast(id),
@@ -311,7 +324,7 @@ export class OnlineLobbyScreen implements Screen {
     el('h2', 'bf-roster-name', who).textContent = def.name.toUpperCase();
     const holder = claimedBy.get(this.selectedCharacter);
     el('p', 'bf-roster-tagline', who).textContent = holder
-      ? `${holder.nickname.toUpperCase()} ${holder.ready ? 'locked' : 'took'} this fighter — pick another!`
+      ? `${holder.nickname.toUpperCase()} ${holder.ready ? 'locked' : 'took'} this fighter. Pick another!`
       : def.tagline;
     const stats = el('div', 'bf-roster-stats', bar);
     this.statBar(stats, 'SPEED', def.speed / 10);
@@ -342,12 +355,14 @@ export class OnlineLobbyScreen implements Screen {
       slots: WEAPONS.map((option) => ({
         id: option.id,
         name: option.name,
-        portrait: weaponPortrait(option.id),
+        portrait: () => weaponPortrait(option.id),
         color: WEAPON_CATEGORY_COLORS[option.category] ?? 'var(--neon-cyan)',
         locked: !owned.has(option.id),
         lockHint: 'Craft it in the Market',
       })),
       capacity: ROSTER_CAPACITY,
+      columns: 7,
+      soon: 'MORE WEAPONS COMING!',
       selectedId: this.selectedWeapon,
       onSelect: (id) => this.pickWeapon(id),
     });
@@ -363,6 +378,7 @@ export class OnlineLobbyScreen implements Screen {
     }, 'bf-button', bar);
     button('LOCK IN ▶', () => {
       if (this.bounceIfFighterTaken()) return;
+      rememberHero(this.selectedCharacter, this.selectedWeapon);
       this.session.setPlayer({
         characterId: this.selectedCharacter,
         weaponId: this.selectedWeapon,
@@ -557,7 +573,7 @@ export class OnlineLobbyScreen implements Screen {
   private bounceIfFighterTaken(): boolean {
     const holder = this.claimedByOthers().get(this.selectedCharacter);
     if (!holder) return false;
-    this.notice = `${holder.nickname.toUpperCase()} ${holder.ready ? 'LOCKED' : 'TOOK'} ${characterName(this.selectedCharacter)} — PICK ANOTHER FIGHTER!`;
+    this.notice = `${holder.nickname.toUpperCase()} ${holder.ready ? 'LOCKED' : 'TOOK'} ${characterName(this.selectedCharacter)}. PICK ANOTHER FIGHTER!`;
     this.view = 'fighter';
     this.forceRender();
     return true;

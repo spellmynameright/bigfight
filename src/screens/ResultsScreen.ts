@@ -13,9 +13,10 @@ import { characterCssColor } from '../ui/cardColors';
 import { el } from '../ui/dom';
 import { HUB_MODES } from '../ui/hubModes';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../ui/icons';
-import { calmMotion, formatClock, formatCount, menuButton, menuRoot } from '../ui/menuKit';
+import { calmMotion, counter, formatClock, formatCount, menuButton, menuRoot } from '../ui/menuKit';
 import { MenuStage } from '../ui/menuStage';
 import { modeRoute } from '../ui/modeRoutes';
+import { countUp, MOTION } from '../ui/motion';
 import { characterPortrait, photoInto } from '../ui/portraits';
 import { beatSeconds, beatSound, payoutBeats, STAR_GAP, type Beat, type BeatSound } from '../ui/resultBeats';
 import { resultHeadline, type Headline, type ResultSummary } from '../ui/resultHeadline';
@@ -72,6 +73,27 @@ interface Playing {
   starsLeft: number;
   /** True once the card has settled and the feed has checked it fits. */
   fitted: boolean;
+  /** True once its gold has flown up into the purse. */
+  flown: boolean;
+}
+
+/** A loss is kind and quick: its beats play at this share of a win's length. */
+const LOSS_PACE = 0.65;
+
+/** Coins that fly from a card's gold to the purse, and how long each flies. */
+const COINS = 6;
+const COIN_FLIGHT_MS = 560;
+
+/** The gold a beat paid, which flies up into the purse when the card has counted it. */
+function goldOf(beat: Beat): number {
+  if (beat.type === 'loot' || beat.type === 'mastery' || beat.type === 'trophy') return beat.gold;
+  return 0;
+}
+
+/** A new thing (a level, a star, a record, a trophy, something opened) gets its own short moment. */
+function isNewThing(beat: Beat): boolean {
+  if (beat.type === 'stars') return beat.kinds.length > 0;
+  return beat.type === 'mastery' || beat.type === 'record' || beat.type === 'trophy' || beat.type === 'unlock';
 }
 
 /**
@@ -79,6 +101,9 @@ interface Playing {
  * fight paid, one beat at a time in a fixed order: loot counting up, the
  * fighter's experience bar filling, a level up with its prize, new stars
  * landing on the level's pips, new records and trophies, then what opened.
+ * Every gold a card counts up then flies, as coins, into the purse at the
+ * top, which counts up as they land; something new (a level, a star, a
+ * record, an unlock) bursts as it lands.
  * One press skips to the end. However long the list, every beat fits on
  * screen at once: the feed is a grid sized for all of them before the first
  * lands, filling down from YOU GOT at the top left. Losing shows that you keep
@@ -107,6 +132,11 @@ export class ResultsScreen implements Screen {
   /** The perfect call carries the record call after it, so the two never talk over each other. */
   private recordCalled = false;
   private top: Headline | null = null;
+  /** The purse's number and the gold it shows now (it starts at what the save held before this fight). */
+  private purse: HTMLElement | null = null;
+  private purseShown = 0;
+  private purseFinal = 0;
+  private readonly flights: Animation[] = [];
 
   constructor(private readonly options: ResultsOptions) {}
 
@@ -150,11 +180,20 @@ export class ResultsScreen implements Screen {
       if (top.note) el('span', 'bf-results-note', more).textContent = top.note;
     }
     const stageHost = el('div', 'bf-results-stage', hero);
-    this.stage = new MenuStage(stageHost, { calm: this.calm, span: 2.2 });
+    // Framed close so the win pose stands large.
+    this.stage = new MenuStage(stageHost, { calm: this.calm, span: 1.6 });
     this.stage.fighter(fighter.id, { pose: top.celebrate ? 'win' : 'goodSport', skin: game.save.skins[fighter.id], ring: true, turn: -0.2 });
 
     const side = el('section', 'bf-results-side', body);
     side.dataset.content = '';
+    this.beats = payoutBeats(this.options.payouts, (mode) => Boolean(modeRoute(mode)));
+    // The fight's pay is already in the save: the purse starts where it stood before.
+    this.purseFinal = game.save.gold;
+    this.purseShown = Math.max(0, this.purseFinal - this.beats.reduce((sum, beat) => sum + goldOf(beat), 0));
+    const purseRow = el('div', 'bf-results-purse', side);
+    const purse = counter(purseRow, 'gold', formatCount(this.calm ? this.purseFinal : this.purseShown), 'Gold');
+    this.purse = purse.querySelector<HTMLElement>('.bf-counter-value');
+    if (this.calm) this.purseShown = this.purseFinal;
     if (!top.celebrate) this.drawKeep(side);
     this.feed = el('ol', 'bf-results-feed', side);
     this.feed.setAttribute('aria-live', 'polite');
@@ -163,7 +202,6 @@ export class ResultsScreen implements Screen {
     this.skipHint.textContent = 'Tap or press a key to skip';
     this.actions = el('div', 'bf-results-actions', root);
 
-    this.beats = payoutBeats(this.options.payouts, (mode) => Boolean(modeRoute(mode)));
     root.classList.toggle('bf-results-many', this.beats.length > 4);
     if (this.beats.length === 0) this.drawNothing();
     this.layoutFeed();
@@ -198,7 +236,9 @@ export class ResultsScreen implements Screen {
         playing.fitted = true;
         this.tightenFeed();
       }
-      playing.draw(this.calm ? 1 : Math.min(1, playing.age / Math.max(0.2, beatSeconds(playing.beat) - 0.35)));
+      const t = this.calm ? 1 : Math.min(1, playing.age / Math.max(0.2, this.seconds(playing.beat) - 0.35));
+      playing.draw(t);
+      if (t >= 1) this.fly(playing);
       this.playStars(playing);
     }
     if (this.clock < this.landAt) return;
@@ -208,12 +248,70 @@ export class ResultsScreen implements Screen {
     }
     const beat = this.beats[this.nextBeat]!;
     this.nextBeat += 1;
-    if (playing) playing.draw(1);
+    if (playing) {
+      playing.draw(1);
+      this.fly(playing);
+    }
     this.current = this.land(beat);
     const sound = beatSound(beat);
     if (sound) events.emit('ui', { kind: sound });
     this.announce(beat);
-    this.landAt = this.clock + beatSeconds(beat);
+    this.landAt = this.clock + this.seconds(beat);
+  }
+
+  /** How long a beat holds: a loss moves on sooner. */
+  private seconds(beat: Beat): number {
+    return beatSeconds(beat) * (this.top?.celebrate === false ? LOSS_PACE : 1);
+  }
+
+  /**
+   * A card's gold flies up into the purse as a handful of coins; the purse
+   * counts up as they arrive, with the till's sound. Calm motion, a skip
+   * and a card with no gold just set the number.
+   */
+  private fly(playing: Playing): void {
+    if (playing.flown) return;
+    playing.flown = true;
+    const gold = goldOf(playing.beat);
+    const root = this.root;
+    const purse = this.purse;
+    // Calm motion shows the whole purse from the start, and a skip has already set it.
+    if (gold <= 0 || !purse || !root || this.calm || this.finished) return;
+    const target = this.purseShown + gold;
+    const from = playing.node.querySelector('.bf-beat-count .bf-beat-count-icon') ?? playing.node;
+    const to = purse.closest('.bf-counter')?.querySelector('.bf-counter-icon') ?? purse;
+    const start = from.getBoundingClientRect();
+    const end = to.getBoundingClientRect();
+    const box = root.getBoundingClientRect();
+    const size = Math.max(18, end.height);
+    const x0 = start.left + start.width / 2 - box.left - size / 2;
+    const y0 = start.top + start.height / 2 - box.top - size / 2;
+    const x1 = end.left + end.width / 2 - box.left - size / 2;
+    const y1 = end.top + end.height / 2 - box.top - size / 2;
+    const shown = this.purseShown;
+    this.purseShown = target;
+    for (let i = 0; i < COINS; i += 1) {
+      const coin = icon('gold', 'bf-fly-coin', root);
+      coin.style.width = coin.style.height = `${size}px`;
+      // Each coin bursts out a little to its own side first, then arcs up into the purse.
+      const spread = (i - (COINS - 1) / 2) * size * 0.55;
+      const flight = coin.animate([
+        { transform: `translate(${x0}px, ${y0}px) scale(0.4)`, opacity: 0 },
+        { transform: `translate(${x0 + spread}px, ${y0 - size * 1.2}px) scale(1.15)`, opacity: 1, offset: 0.3 },
+        { transform: `translate(${x1}px, ${y1}px) scale(0.75)`, opacity: 1 },
+      ], { duration: COIN_FLIGHT_MS, delay: i * 45, easing: 'cubic-bezier(0.45, 0, 0.7, 1)', fill: 'backwards' });
+      this.flights.push(flight);
+      const last = i === COINS - 1;
+      flight.onfinish = () => {
+        coin.remove();
+        if (i === 0) {
+          events.emit('ui', { kind: 'buy' });
+          countUp(purse, target, { from: shown, ms: MOTION.count * 0.6 + (COINS - 1) * 45, format: formatCount });
+        }
+        if (last) purse.closest('.bf-counter')?.classList.add('bf-purse-full');
+      };
+      flight.oncancel = () => coin.remove();
+    }
   }
 
   render(): void {
@@ -255,6 +353,13 @@ export class ResultsScreen implements Screen {
     if (this.current) {
       this.current.draw(1);
       if (this.current.starsLeft > 0) consider(this.current.beat);
+    }
+    // Coins in the air land at once: the purse shows the whole pay.
+    for (const flight of this.flights.splice(0)) flight.cancel();
+    this.purseShown = this.purseFinal;
+    if (this.purse) {
+      countUp(this.purse, this.purseFinal, { ms: 0, format: formatCount });
+      this.purse.textContent = formatCount(this.purseFinal);
     }
     while (this.nextBeat < this.beats.length) {
       const beat = this.beats[this.nextBeat]!;
@@ -420,7 +525,9 @@ export class ResultsScreen implements Screen {
       draw: this.drawer(node, beat),
       starsLeft: beat.type === 'stars' ? beat.kinds.length : 0,
       fitted: false,
+      flown: false,
     };
+    if (isNewThing(beat)) node.classList.add('bf-beat-big');
     playing.draw(this.calm ? 1 : 0);
     return playing;
   }
@@ -578,10 +685,12 @@ export class ResultsScreen implements Screen {
     window.removeEventListener('pointerdown', this.onSkipPress, { capture: true });
     window.removeEventListener('keydown', this.onSkipKey, { capture: true });
     window.removeEventListener('click', this.onSkipClick, { capture: true });
+    for (const flight of this.flights.splice(0)) flight.cancel();
     this.stage?.dispose();
     this.stage = null;
     this.root?.remove();
     this.root = null;
+    this.purse = null;
     this.feed = null;
     this.actions = null;
     this.game = null;

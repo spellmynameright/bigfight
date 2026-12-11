@@ -302,8 +302,7 @@ html, body {
 .bf-tile-taken { cursor: default; }
 .bf-tile-taken .bf-tile-face { filter: saturate(0.35) brightness(0.55); }
 .bf-tile-taken .bf-tile-name { color: rgba(255, 255, 255, 0.75); }
-.bf-tile-taken:hover { transform: none; }
-.bf-tile-taken:active { transform: none; }
+.bf-tile-taken:is(:hover, :active) { translate: none !important; scale: none !important; }
 /* Denied tap: the tile shakes its head. */
 .bf-tile-shake { animation: bf-tile-shake 0.3s ease; }
 @keyframes bf-tile-shake {
@@ -467,7 +466,7 @@ html, body {
   cursor: pointer;
   transition: transform 0.1s ease, border-color 0.1s ease;
 }
-.bf-online-room-row:hover { transform: translateY(-2px); border-color: var(--neon-cyan); }
+.bf-online-room-row:hover { border-color: var(--neon-cyan); }
 .bf-online-room-name { font-size: 15px; letter-spacing: 1px; }
 .bf-online-room-count { font-weight: 900; color: var(--neon-pink); }
 .bf-online-room-meta { font-size: 10px; font-weight: 800; color: var(--text-dim); letter-spacing: 0.7px; }
@@ -682,7 +681,7 @@ html, body {
   .bf-online-chip { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bf-online-browser { grid-template-columns: 1.2fr 0.9fr; gap: 8px; }
   .bf-online-panel { padding: 9px; }
-  .bf-online-join > p { display: none; } /* pure hint text — safe to shed */
+  .bf-online-join > p { font-size: 11px; line-height: 1.15; }
   .bf-online-room-meta { font-size: 9px; }
   .bf-online-host-row { grid-template-columns: 1fr; }
   .bf-online-room-tag { max-width: 60vw; padding: 5px 9px; font-size: 8px; }
@@ -859,8 +858,83 @@ body.bf-aiming {
 }
 /* A new screen slides its content in over a backdrop that is there from the
    first frame, so changing screens never dips to the dark page behind. */
-:where(.bf-menu) > :where(:not(.bf-scene)) { animation: bf-menu-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
-@keyframes bf-menu-in { from { opacity: 0; translate: 3% 0; } }
+/* One way of moving (ui/motion.ts writes every --m-* value): the pieces of
+   a new screen arrive in order, top bar first, solid well inside a quarter
+   second, while the old screen slides away on top, deaf to every press. */
+:where(.bf-menu, .bf-online-screen) > :where(:not(.bf-scene)) {
+  animation: bf-piece-in var(--m-enter) var(--m-out) backwards;
+  animation-delay: calc(var(--m-hand) + var(--piece, 0) * var(--m-step));
+}
+@keyframes bf-piece-in {
+  from { opacity: 0; translate: 0 var(--m-rise-by); scale: 0.96; }
+  45% { opacity: 1; }
+}
+:where(.bf-menu, .bf-online-screen) > .bf-topbar { animation-name: bf-bar-in; }
+@keyframes bf-bar-in { from { opacity: 0; translate: 0 calc(var(--m-rise-by) * -1); } 45% { opacity: 1; } }
+#ui > .bf-leaving { pointer-events: none; z-index: 50; animation: bf-leave var(--m-leave) var(--m-in) forwards; }
+#ui > .bf-leaving > :not(.bf-scene) { animation: bf-leave-piece var(--m-leave) var(--m-in) forwards !important; }
+/* Moving the old screen into its leaving copy starts every animation inside it again (a list would fade in from nothing): inside a piece, everything holds still. */
+#ui > .bf-leaving > :not(.bf-scene) * { animation: none !important; }
+@keyframes bf-leave { from { opacity: 1; } 40% { opacity: 1; } to { opacity: 0; } }
+@keyframes bf-leave-piece { to { opacity: 0; translate: 0 calc(var(--m-rise-by) * 1.2); scale: 0.94; } }
+/* A list's items arrive one after another (motion.stagger sets --li). */
+.bf-list-in { animation: bf-card-in var(--m-enter) var(--m-pop) backwards; animation-delay: calc(var(--m-hand) + var(--m-step) + min(var(--i, 0) * var(--m-list-step), var(--m-list-max))); }
+/* Every pressable lifts on hover or focus and squashes on a press, springing back. */
+:is(.bf-menu, .bf-online-screen, .bf-pages) :is(button, [role='button']):not(:disabled) {
+  transition: translate var(--m-lift) var(--m-pop), scale var(--m-press) var(--m-spring), filter var(--m-lift) ease, box-shadow var(--m-press) ease;
+}
+@media (hover: hover) {
+  :is(.bf-menu, .bf-online-screen, .bf-pages) :is(button, [role='button']):not(:disabled):hover { translate: 0 calc(var(--m-lift-by) * -1); }
+}
+:is(.bf-menu, .bf-online-screen, .bf-pages) :is(button, [role='button']):not(:disabled):focus-visible,
+:is(.bf-menu, .bf-online-screen, .bf-pages) :is(button, [role='button']).bf-kb-focus { translate: 0 calc(var(--m-lift-by) * -1); }
+:is(.bf-menu, .bf-online-screen, .bf-pages) :is(button, [role='button']):not(:disabled):active {
+  scale: var(--m-squash);
+  translate: 0 0;
+  transition: translate var(--m-press) ease, scale 60ms ease-out, filter var(--m-lift) ease, box-shadow 60ms ease;
+}
+.bf-calm :is(.bf-menu, .bf-online-screen, .bf-pages) :is(button, [role='button']) { translate: none !important; scale: none !important; }
+/* A locked thing pressed wobbles and says why. */
+.bf-wobble { animation: bf-wobble var(--m-wobble) var(--m-out) !important; }
+@keyframes bf-wobble {
+  20% { rotate: -4deg; scale: 0.97; }
+  45% { rotate: 3.5deg; }
+  70% { rotate: -2deg; }
+  100% { rotate: 0deg; }
+}
+.bf-lock-say {
+  position: absolute;
+  z-index: 40;
+  translate: -50% -100%;
+  max-width: min(80vw, calc(var(--u) * 42));
+  padding: 0.45em 0.9em;
+  border: var(--bw) solid var(--ink);
+  border-radius: calc(var(--r) * 0.9);
+  background: var(--sun);
+  color: var(--ink);
+  font: italic 900 var(--fs-h3) / 1.1 var(--display);
+  text-align: center;
+  box-shadow: 0 calc(var(--bw) * 1.5) 0 var(--ink);
+  pointer-events: none;
+  animation: bf-say var(--m-enter) var(--m-pop) backwards;
+}
+.bf-lock-say::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bw) * -1 - 0.5em);
+  width: 0.9em;
+  height: 0.9em;
+  translate: -50% 0;
+  rotate: 45deg;
+  background: var(--sun);
+  border-right: var(--bw) solid var(--ink);
+  border-bottom: var(--bw) solid var(--ink);
+}
+@keyframes bf-say { from { opacity: 0; scale: 0.6; } }
+/* A number that just finished counting gives a little bump. */
+.bf-counted { animation: bf-counted 260ms var(--m-pop); }
+@keyframes bf-counted { 40% { scale: 1.18; } }
 .bf-menu button { font-family: var(--text-font); }
 
 /* The painted stage behind a menu: the same plates the fights stand on. */
@@ -893,7 +967,7 @@ body.bf-aiming {
 
 /* Reduced motion: menus cut, nothing drifts or pops. */
 .bf-calm .bf-menu, .bf-calm .bf-menu *, .bf-calm .bf-menu *::before, .bf-calm .bf-menu *::after,
-.bf-calm .bf-confirm, .bf-calm .bf-confirm *, .bf-calm .bf-online-screen > * {
+.bf-calm .bf-confirm, .bf-calm .bf-confirm *, .bf-calm .bf-online-screen, .bf-calm .bf-online-screen *, .bf-calm .bf-lock-say {
   animation: none !important;
   transition: none !important;
 }
@@ -924,7 +998,7 @@ body.bf-aiming {
   cursor: pointer;
   transition: transform 90ms ease;
 }
-.bf-back:active, .bf-icon-button:active { transform: translateY(var(--bw)) scale(0.95); box-shadow: none; }
+.bf-back:active, .bf-icon-button:active { box-shadow: 0 0 0 var(--ink); }
 .bf-btn.bf-icon-button { width: var(--btn-h); min-width: var(--btn-h); padding: 0; display: inline-grid; place-items: center; }
 .bf-icon-button .bf-btn-icon { width: 62%; height: 62%; }
 .bf-icon-button .bf-btn-label:empty { display: none; }
@@ -1003,8 +1077,8 @@ body.bf-aiming {
 .bf-btn-lg { min-height: var(--btn-h); }
 .bf-btn-md { min-height: max(44px, calc(var(--btn-h) * 0.82)); font-size: calc(var(--fs-h3) * 0.92); }
 .bf-btn-icon { width: 1.25em; height: 1.25em; }
-.bf-btn:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-2px); }
-.bf-btn:active:not(:disabled) { transform: translateY(var(--bw)) scale(0.97); box-shadow: inset 0 calc(var(--bw) * 1.1) 0 #ffffff80, 0 0 0 var(--ink); }
+.bf-btn:hover:not(:disabled) { filter: brightness(1.06); }
+.bf-btn:active:not(:disabled) { box-shadow: inset 0 calc(var(--bw) * 1.1) 0 #ffffff80, 0 calc(var(--bw) * 0.4) 0 var(--ink); }
 .bf-btn:disabled { cursor: default; filter: saturate(0.25) brightness(0.92); }
 .bf-btn-xl.bf-btn-hot:not(:disabled), .bf-btn-xl.bf-btn-go:not(:disabled) { animation: bf-breathe 2.4s ease-in-out infinite; }
 @keyframes bf-breathe { 50% { transform: scale(1.035); } }
@@ -1019,9 +1093,16 @@ body.bf-aiming {
   flex-direction: column;
   align-items: center;
   margin-top: calc(var(--u) * 1);
-  animation: bf-logo-in 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
 }
-@keyframes bf-logo-in { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } }
+/* The title's show: the mark spins in, BIG slams down, FIGHT slams in from the side, the line slides up. */
+.bf-title-logo .bf-logo { animation: bf-mark-in 520ms var(--m-pop) backwards; }
+@keyframes bf-mark-in { from { opacity: 0; transform: translateY(-40%) rotate(-200deg) scale(0.3); } }
+.bf-logo-big, .bf-logo-fight { display: inline-block; }
+.bf-logo-big { animation: bf-slam-down 420ms var(--m-pop) 120ms backwards; }
+.bf-logo-fight { animation: bf-slam-side 420ms var(--m-pop) 260ms backwards; }
+@keyframes bf-slam-down { from { opacity: 0; transform: translateY(-120%) scale(1.5, 0.6); } 60% { opacity: 1; transform: translateY(6%) scale(1.12, 0.86); } }
+@keyframes bf-slam-side { from { opacity: 0; transform: translateX(80%) skewX(-18deg) scale(1.3); } 60% { opacity: 1; transform: translateX(-5%) skewX(6deg) scale(0.95); } }
+.bf-title-kicker { animation: bf-piece-in var(--m-enter) var(--m-out) 460ms backwards; }
 .bf-title-logo .bf-logo { width: calc(var(--fs-hero) * 0.9); filter: drop-shadow(0 calc(var(--bw) * 1.5) 0 var(--ink)); margin-bottom: calc(var(--fs-hero) * -0.18); }
 .bf-title-logo .bf-logo svg { width: 100%; height: auto; display: block; }
 .bf-logo-word {
@@ -1046,7 +1127,9 @@ body.bf-aiming {
   box-shadow: 0 var(--bw) 0 var(--ink);
 }
 .bf-title-stage { position: absolute; left: 0; right: 0; top: 26%; bottom: 0; }
-.bf-stage-canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; pointer-events: none; }
+.bf-stage-canvas, .bf-stage-still { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; pointer-events: none; }
+.bf-title-play { animation: bf-play-in 480ms var(--m-pop) 1000ms backwards, bf-breathe 2.4s ease-in-out 1.5s infinite !important; }
+@keyframes bf-play-in { from { opacity: 0; transform: scale(0.3) rotate(-6deg); } }
 .bf-title-play { position: relative; z-index: 2; margin-top: auto; margin-bottom: calc(var(--u) * 1.5); min-width: calc(var(--u) * 26); font-size: var(--fs-title); min-height: calc(var(--btn-h) * 1.45); }
 .bf-update-pill { position: absolute; z-index: 3; top: calc(var(--safe-t) + var(--pad) * 0.6); right: calc(var(--safe-r) + var(--pad)); }
 
@@ -1059,6 +1142,90 @@ body.bf-aiming {
   grid-template-rows: repeat(2, minmax(0, 1fr));
   grid-auto-flow: column dense;
 }
+/* Your own fighter stands at the front door, the cards beside them. */
+.bf-hub-body { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
+.bf-hub-body > .bf-hub { flex: 1; min-width: 0; }
+.bf-hub-hero {
+  --hero: var(--sky);
+  position: relative;
+  flex: 0 0 29%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+/* A spotlight in the fighter's colour behind them, on a quiet pattern of stripes. */
+.bf-hub-hero::before {
+  content: '';
+  position: absolute;
+  inset: 4% -4% 6%;
+  z-index: -1;
+  border-radius: 46% 46% 12% 12% / 30% 30% 8% 8%;
+  background:
+    radial-gradient(ellipse 60% 48% at 50% 58%, color-mix(in srgb, var(--hero) 55%, #ffffff) 0%, color-mix(in srgb, var(--hero) 40%, transparent) 45%, transparent 72%),
+    repeating-linear-gradient(115deg, #ffffff14 0 14px, transparent 14px 34px);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 55%, #000 55%, transparent 80%);
+  animation: bf-hero-glow 4.2s ease-in-out infinite alternate;
+}
+@keyframes bf-hero-glow { to { opacity: 0.75; scale: 1.04; } }
+.bf-hub-hero-stage { position: absolute; inset: -6% -12% 0; pointer-events: none; }
+.bf-hub-hero-poke {
+  position: absolute;
+  inset: 0 6% calc(var(--btn-h) * 1.7);
+  border: 0;
+  border-radius: 40%;
+  background: transparent;
+  cursor: pointer;
+}
+.bf-hub-hero-poke:focus-visible { outline: 4px dashed #ffffff; outline-offset: -6px; }
+.bf-hub-hero-plate {
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  align-self: center;
+  width: min(100%, calc(var(--u) * 26));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.35em 0.7em 0.35em 0.35em;
+  border: calc(var(--bw) * 1.2) solid var(--ink);
+  border-radius: calc(var(--r) * 1.2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hero) 70%, #ffffff) 0%, var(--hero) 55%, color-mix(in srgb, var(--hero) 70%, var(--ink)) 100%);
+  box-shadow: inset 0 calc(var(--bw) * 1.1) 0 #ffffff80, 0 calc(var(--bw) * 1.8) 0 var(--ink), 0 calc(var(--bw) * 4) calc(var(--bw) * 6) #1d123666;
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  rotate: -1.5deg;
+}
+.bf-hub-hero-level {
+  display: grid;
+  place-items: center;
+  width: calc(var(--btn-h) * 1.2);
+  aspect-ratio: 1;
+  border: var(--bw) solid var(--ink);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff6c8, var(--sun) 55%, var(--sun-d));
+  color: var(--ink);
+  line-height: 0.9;
+  box-shadow: 0 var(--bw) 0 var(--ink);
+}
+.bf-hub-hero-level-word { font: 900 max(11px, var(--fs-small)) / 1 var(--text-font); letter-spacing: 0.02em; }
+.bf-hub-hero-level-value { font: italic 900 var(--fs-h2) / 0.9 var(--display); }
+.bf-hub-hero-words { display: grid; gap: 0.3em; min-width: 0; }
+.bf-hub-hero-name {
+  font: italic 900 var(--fs-h2) / 0.95 var(--display);
+  letter-spacing: 0.02em;
+  -webkit-text-stroke: calc(var(--bw) * 1.3) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 calc(var(--bw) * 1.2) 0 var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bf-hub-hero-bar { height: calc(var(--bw) * 3.2); border: var(--bw) solid var(--ink); border-radius: 999px; background: #1d123688; overflow: hidden; }
+.bf-hub-hero-fill { display: block; height: 100%; width: calc(var(--fill, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, var(--sun), #fff27a); }
+.bf-hub-hero-more { font: italic 900 var(--fs-h3) / 1 var(--display); -webkit-text-stroke: var(--bw) var(--ink); paint-order: stroke fill; }
 /* Campaign is the biggest card, and stands the full height. Online stands
    tall beside it when the rest pair up evenly. */
 .bf-hub .bf-mode-campaign { grid-row: span 2; }
@@ -1068,7 +1235,9 @@ body.bf-aiming {
 .bf-hub[data-count='3'] { grid-template-columns: 1.3fr 1fr; }
 .bf-hub:is([data-count='4'], [data-count='5']) { grid-template-columns: 1.3fr 1fr 1fr; }
 .bf-hub:is([data-count='6'], [data-count='7']) { grid-template-columns: 1.4fr 1fr 1fr 1fr; }
-.bf-hub[data-count='8'] { grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr; }
+.bf-hub[data-count='8'] { grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr; grid-auto-flow: row dense; }
+/* With all eight, Online lies wide across two columns, its four friends side by side. */
+.bf-hub[data-count='8'] .bf-mode-online { grid-row: auto; grid-column: span 2; }
 .bf-mode-card {
   --card: var(--sky);
   appearance: none;
@@ -1088,32 +1257,45 @@ body.bf-aiming {
   cursor: pointer;
   transform: rotate(-0.6deg);
   transition: transform 140ms cubic-bezier(0.3, 1.5, 0.5, 1), filter 140ms ease;
-  animation: bf-card-in 0.42s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 60ms);
+  animation: bf-card-in var(--m-enter) var(--m-pop) backwards;
+  animation-delay: calc(var(--m-hand) + var(--m-step) + min(var(--i, 0) * var(--m-list-step), var(--m-list-max)));
 }
 .bf-mode-card:nth-child(even) { transform: rotate(0.6deg); }
-@keyframes bf-card-in { from { opacity: 0; transform: translateY(30px) scale(0.9); } }
-.bf-mode-card:hover:not(.bf-mode-locked) { transform: rotate(0deg) translateY(-4px) scale(1.015); filter: brightness(1.05); }
-.bf-mode-card:active:not(.bf-mode-locked) { transform: scale(0.97); }
+@keyframes bf-card-in { from { opacity: 0; transform: translateY(var(--m-rise-by)) scale(0.9); } 40% { opacity: 1; } }
+.bf-mode-card:hover:not(.bf-mode-locked) { transform: rotate(0deg); filter: brightness(1.06); }
 .bf-mode-art { position: relative; display: block; overflow: hidden; border-bottom: calc(var(--bw) * 1.2) solid var(--ink); }
 .bf-mode-plate { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.08); animation: bf-drift-far 30s ease-in-out infinite alternate; }
-.bf-mode-heroes { position: absolute; inset: 2% 0 0; display: flex; justify-content: center; align-items: flex-end; }
+/* The card's colour washes the painted plate, with a quiet stripe, so every card is loud. */
+.bf-mode-art::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    repeating-linear-gradient(115deg, #ffffff10 0 12px, transparent 12px 30px),
+    linear-gradient(180deg, color-mix(in srgb, var(--card) 22%, transparent) 0%, color-mix(in srgb, var(--card) 62%, transparent) 100%);
+}
+.bf-mode-heroes { position: absolute; z-index: 2; inset: 2% 0 0; display: flex; justify-content: center; align-items: flex-end; }
 .bf-mode-hero { height: 118%; max-width: 84%; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 calc(var(--bw) * 1.5) 0 #1d1236aa); opacity: 0; transition: opacity 0.3s ease; }
 .bf-mode-hero.bf-photo-ready { opacity: 1; }
-.bf-mode-campaign .bf-mode-hero { max-width: 96%; }
+.bf-mode-campaign .bf-mode-hero { height: 112%; max-width: 128%; }
 .bf-mode-heroes-2 .bf-mode-hero { max-width: 64%; margin: 0 -9%; }
 .bf-mode-heroes-2 .bf-mode-hero:first-child { transform: translateY(4%) scale(0.92); }
 /* A whole moment of the fight stands on the card's floor, as wide as the card lets it. */
 .bf-mode-hero.bf-mode-scene { width: 100%; height: 100%; max-width: 100%; padding: 4% 4% 0; box-sizing: border-box; object-fit: contain; object-position: center bottom; }
+/* The campaign's scene is tall (the boss looms over the fighter): it may use the card's whole width. */
+.bf-mode-campaign .bf-mode-hero.bf-mode-scene { padding: 2% 0 0; }
 .bf-mode-words {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.1em;
   padding: calc(var(--pad) * 0.4) calc(var(--pad) * 0.6) calc(var(--pad) * 0.45);
-  /* A light paper panel under the picture: the mode's colour is only its edge. */
-  border-top: calc(var(--bw) * 2.4) solid var(--card);
-  background: var(--paper);
+  /* The card's own colour under the picture, a quiet stripe across it, white words outlined in ink. */
+  border-top: calc(var(--bw) * 1.2) solid var(--ink);
+  background:
+    repeating-linear-gradient(115deg, #ffffff12 0 10px, transparent 10px 24px),
+    linear-gradient(180deg, var(--card) 0%, color-mix(in srgb, var(--card) 72%, var(--ink)) 100%);
 }
 .bf-mode-chip {
   align-self: flex-start;
@@ -1136,11 +1318,11 @@ body.bf-aiming {
 }
 .bf-hub .bf-mode-campaign .bf-mode-name { font-size: min(calc(var(--fs-title) * 1.15), 22cqi); }
 .bf-hub .bf-mode-online .bf-mode-name, .bf-hub[data-count='2'] .bf-mode-name { font-size: min(var(--fs-title), 22cqi); }
-.bf-mode-line { font-weight: 800; font-size: var(--fs-small); line-height: 1.2; color: var(--ink-soft); }
+.bf-mode-line { font-weight: 800; font-size: var(--fs-small); line-height: 1.2; color: #ffffff; text-shadow: 0 1px 0 var(--ink), 0 0 3px #1d1236; }
 .bf-mode-campaign .bf-mode-line { font-size: var(--fs-body); }
 .bf-mode-locked { cursor: default; }
 .bf-mode-locked .bf-mode-art { filter: grayscale(0.85) brightness(0.45); }
-.bf-mode-locked .bf-mode-words { border-top-color: #5d5476; background: #e4e0ec; }
+.bf-mode-locked .bf-mode-words { background: linear-gradient(180deg, #6b6385, #463e60); }
 .bf-mode-card > .bf-mode-art { grid-row: 1; grid-column: 1; }
 .bf-mode-lock {
   position: relative;
@@ -1229,8 +1411,8 @@ body.bf-aiming {
   background: none;
   color: var(--ink);
   cursor: pointer;
-  animation: bf-card-in 0.36s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 30ms);
+  animation: bf-card-in var(--m-enter) var(--m-pop) backwards;
+  animation-delay: calc(var(--m-hand) + var(--m-step) + min(var(--i, 0) * var(--m-list-step), var(--m-list-max)));
   transition: scale 140ms cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 .bf-world .bf-node-boss { width: max(62px, 13cqh); }
@@ -1302,8 +1484,6 @@ body.bf-aiming {
 .bf-world .bf-node-boss .bf-node-lock { inset: auto 26% 8%; height: 42%; }
 .bf-world .bf-node-stars { position: absolute; top: 86%; left: 50%; translate: -50% 0; display: flex; gap: 0.05em; filter: drop-shadow(0 calc(var(--bw) * 0.6) 0 var(--ink)); }
 .bf-world .bf-node-star { width: max(13px, 2.2cqh); height: max(13px, 2.2cqh); }
-.bf-world .bf-node:hover:not(:disabled) { scale: 1.08; }
-.bf-world .bf-node:active:not(:disabled) { scale: 0.94; }
 .bf-world .bf-node-selected .bf-node-disc { border-color: var(--sun); box-shadow: 0 calc(var(--bw) * 1.5) 0 var(--ink), 0 0 0 calc(var(--bw) * 1.2) var(--ink), 0 0 calc(var(--bw) * 6) var(--sun); }
 .bf-map-board .bf-node {
   appearance: none;
@@ -1319,8 +1499,8 @@ body.bf-aiming {
   background: none;
   color: #ffffff;
   cursor: pointer;
-  animation: bf-card-in 0.36s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 35ms);
+  animation: bf-card-in var(--m-enter) var(--m-pop) backwards;
+  animation-delay: calc(var(--m-hand) + var(--m-step) + min(var(--i, 0) * var(--m-list-step), var(--m-list-max)));
 }
 .bf-map-board .bf-node-island {
   position: relative;
@@ -1355,8 +1535,8 @@ body.bf-aiming {
 .bf-map-board .bf-node-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: italic 900 var(--fs-small) / 1.15 var(--display); letter-spacing: 0.03em; color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 0.9) var(--ink); paint-order: stroke fill; }
 .bf-map-board .bf-node-stars { display: flex; gap: 0.1em; }
 .bf-map-board .bf-node-star { width: calc(var(--fs-small) * 1.25); height: calc(var(--fs-small) * 1.25); }
-.bf-map-board .bf-node:hover:not(:disabled) .bf-node-island { transform: translateY(-4px) scale(1.04); }
-.bf-map-board .bf-node:active:not(:disabled) .bf-node-island { transform: scale(0.96); }
+.bf-map-board .bf-node:hover:not(.bf-node-locked) .bf-node-island { transform: translateY(-4px) scale(1.04); }
+.bf-map-board .bf-node:active:not(.bf-node-locked) .bf-node-island { transform: scale(0.96); }
 .bf-map-board .bf-node-boss .bf-node-island { border-color: var(--hot-d); box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff60, 0 calc(var(--bw) * 1.6) 0 var(--ink), 0 0 0 var(--bw) var(--ink); }
 .bf-map-board .bf-node-beaten .bf-node-island { background: var(--plum-2); }
 .bf-map-board .bf-node-next .bf-node-island { box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff60, 0 calc(var(--bw) * 1.6) 0 var(--ink), 0 0 0 calc(var(--bw) * 1.5) var(--sun), 0 0 calc(var(--bw) * 8) var(--sun); animation: bf-island-bob 1.8s ease-in-out infinite; }
@@ -1378,8 +1558,12 @@ body.bf-aiming {
   overflow: hidden;
   border: calc(var(--bw) * 1.2) solid var(--ink);
   border-radius: calc(var(--r) * 1.3);
-  background: linear-gradient(180deg, var(--paper), var(--paper-2));
-  box-shadow: inset 0 calc(var(--bw) * 1.3) 0 #ffffff, 0 calc(var(--bw) * 1.8) 0 var(--ink), 0 calc(var(--bw) * 4) calc(var(--bw) * 6) #1d123666;
+  background:
+    repeating-linear-gradient(115deg, #ffffff0b 0 14px, transparent 14px 34px),
+    radial-gradient(120% 70% at 20% 0%, #7a4fe0, transparent 70%),
+    linear-gradient(175deg, #4a2ea6, #2a1b6e);
+  color: #ffffff;
+  box-shadow: inset 0 calc(var(--bw) * 1.3) 0 #ffffff40, 0 calc(var(--bw) * 1.8) 0 var(--ink), 0 calc(var(--bw) * 4) calc(var(--bw) * 6) #1d123666;
   transform: rotate(0.8deg);
 }
 .bf-card-swap { animation: bf-card-swap 0.26s cubic-bezier(0.3, 1.4, 0.5, 1); }
@@ -1393,9 +1577,9 @@ body.bf-aiming {
 .bf-level-card-plate { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bf-level-card-boss { position: absolute; left: 50%; bottom: -4%; height: 100%; translate: -50% 0; object-fit: contain; opacity: 0; transition: opacity 0.3s ease; }
 .bf-level-card-boss.bf-photo-ready { opacity: 1; }
-.bf-level-card-kicker { display: block; font: italic 900 var(--fs-small) / 1.2 var(--display); letter-spacing: 0.12em; color: var(--hot-d); }
-.bf-level-card-name { margin: 0.1em 0; font: italic 900 var(--fs-h2) / 0.95 var(--display); color: var(--ink); }
-.bf-level-card-stage { margin: 0; font-weight: 700; font-size: var(--fs-small); color: var(--ink-soft); }
+.bf-level-card-kicker { display: block; font: italic 900 var(--fs-small) / 1.2 var(--display); letter-spacing: 0.12em; color: var(--sun); }
+.bf-level-card-name { margin: 0.1em 0; font: italic 900 var(--fs-h2) / 0.95 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.2) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.2) 0 var(--ink); }
+.bf-level-card-stage { margin: 0; font-weight: 700; font-size: var(--fs-small); color: #ddd4f7; }
 .bf-goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--gap) * 0.5); }
 .bf-goal {
   display: grid;
@@ -1406,24 +1590,25 @@ body.bf-aiming {
   border: var(--bw) solid var(--ink);
   border-radius: var(--r);
   background: #ffffff;
+  color: var(--ink);
   font-weight: 800;
   font-size: var(--fs-body);
 }
 .bf-goal-icon, .bf-goal-star { width: 1.5em; height: 1.5em; }
 .bf-goal-done { background: #fff3c4; }
 .bf-level-card-facts { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.4); }
-.bf-level-fact { display: flex; align-items: center; gap: 0.5em; font-weight: 800; font-size: var(--fs-small); color: var(--ink); }
+.bf-level-fact { display: flex; align-items: center; gap: 0.5em; font-weight: 800; font-size: var(--fs-small); color: #ffffff; }
 .bf-level-fact-icon { width: 1.5em; height: 1.5em; }
 .bf-level-prize {
   display: flex;
   align-items: center;
   gap: 0.6em;
   padding: 0.3em 0.6em 0.3em 0.3em;
-  border: var(--bw) dashed var(--ink);
+  border: var(--bw) dashed #ffffffaa;
   border-radius: var(--r);
-  background: #ffffffaa;
+  background: #ffffff1a;
   font: italic 900 var(--fs-h3) / 1.1 var(--display);
-  color: var(--ink);
+  color: #ffffff;
 }
 .bf-level-prize-face { width: calc(var(--fs-h3) * 2.4); height: calc(var(--fs-h3) * 2.4); border: var(--bw) solid var(--ink); border-radius: var(--r); background: var(--sky); object-fit: cover; }
 .bf-level-prize-icon { width: calc(var(--fs-h3) * 2); height: calc(var(--fs-h3) * 2); }
@@ -1517,8 +1702,7 @@ body.bf-aiming {
   font-family: inherit;
   transition: transform 110ms cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 110ms ease;
 }
-.bf-tile:hover:not(:disabled):not(.bf-tile-future) { transform: translateY(-3px) scale(1.04); z-index: 2; }
-.bf-tile:active:not(:disabled) { transform: scale(0.95); }
+.bf-tile:hover:not(:disabled) { z-index: 2; }
 .bf-tile-portrait {
   position: relative;
   display: block;
@@ -1553,25 +1737,36 @@ body.bf-aiming {
 .bf-tile-locked .bf-tile-portrait { background: linear-gradient(160deg, #4a3f6b, #2a2245); }
 .bf-tile-locked .bf-tile-face { filter: brightness(0) opacity(0.75); }
 .bf-tile-locked .bf-tile-name { color: #d2c9ec; }
-.bf-tile-glyph {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font: italic 900 clamp(22px, calc(var(--u) * 4), 90px) / 1 var(--display);
-  -webkit-text-stroke: calc(var(--bw) * 1.1) var(--ink);
-  paint-order: stroke fill;
-}
 .bf-tile-locked .bf-tile-lock { position: absolute; left: 50%; top: 50%; width: 38%; height: auto; aspect-ratio: 1; translate: -50% -50%; color: #ffffff; filter: drop-shadow(0 var(--bw) 0 var(--ink)); }
 .bf-tile-locked .bf-tile-name { background: #2a2245; color: #ffe48a; }
-/* Seats for fighters still to come: quiet, smaller and further back than any
-   real or locked fighter, so the eye goes to who you can play. */
-.bf-tile-future { cursor: default; border: calc(var(--bw) * 0.8) dashed #ffffff30; background: transparent; box-shadow: none; transform: scale(0.84); }
-.bf-tile-future .bf-tile-portrait { background: #ffffff08; }
-.bf-tile-future .bf-tile-glyph { color: #ffffff2e; -webkit-text-stroke: 0; font-size: clamp(16px, calc(var(--u) * 2.4), 54px); }
-.bf-tile-future .bf-tile-name { background: transparent; min-height: 1.4em; }
+/* Seats for fighters still to come: one quiet strip of small ? seats, in the
+   room the last row leaves, so the eye goes to who you can play. */
+.bf-select-board .bf-roster-soon-own { grid-template-rows: repeat(var(--real-rows), minmax(0, 1fr)) auto; }
+.bf-roster-soon {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--gap) * 0.5);
+  padding: calc(var(--gap) * 0.4);
+  border: calc(var(--bw) * 0.8) dashed #ffffff2e;
+  border-radius: calc(var(--r) * 0.8);
+  background: #ffffff08;
+}
+.bf-roster-soon-words { max-width: 100%; font: italic 900 var(--fs-small) / 1.05 var(--display); letter-spacing: 0.06em; color: #c9bfe8; text-align: center; overflow-wrap: anywhere; }
+.bf-roster-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--gap) * 0.4); max-width: 100%; }
+.bf-roster-seat {
+  display: grid;
+  place-items: center;
+  width: clamp(16px, calc(var(--u) * 2.6), 52px);
+  aspect-ratio: 1;
+  border: calc(var(--bw) * 0.7) dashed #ffffff33;
+  border-radius: calc(var(--r) * 0.5);
+  color: #ffffff38;
+  font: italic 900 clamp(10px, calc(var(--u) * 1.5), 30px) / 1 var(--display);
+}
 .bf-tile-badge {
   position: absolute;
   right: 5%;
@@ -1610,7 +1805,7 @@ body.bf-aiming {
   transform: rotate(-1deg);
 }
 .bf-shop-info::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--bw) * 3); border-radius: var(--r) 0 0 var(--r); background: var(--card); }
-.bf-goals-title { margin: 0; font: 800 var(--fs-small) / 1.2 var(--text-font); color: #4a3d6b; }
+.bf-goals-title { margin: 0; font: 800 var(--fs-small) / 1.2 var(--text-font); color: #ddd4f7; }
 .bf-shop-kicker { align-self: flex-start; max-width: 100%; padding: 0.1em 0.6em 0.1em 0.45em; border: var(--bw) solid var(--ink); border-left: 0.55em solid var(--card); border-radius: 999px; background: var(--ink); color: #ffffff; font: italic 900 var(--fs-small) / 1.3 var(--display); letter-spacing: 0.1em; }
 .bf-shop-title { margin: 0; font: italic 900 calc(var(--fs-title) * 0.85) / 0.9 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.6) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.4) 0 var(--ink); }
 .bf-shop-line { margin: 0; font-weight: 800; font-size: var(--fs-body); line-height: 1.2; color: var(--ink-soft); }
@@ -1663,12 +1858,10 @@ body.bf-aiming {
   box-shadow: 0 calc(var(--bw) * 1.4) 0 #0d0820;
   color: var(--ink);
   cursor: pointer;
-  animation: bf-card-in 0.36s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 35ms);
+  animation: bf-card-in var(--m-enter) var(--m-pop) backwards;
+  animation-delay: calc(var(--m-hand) + var(--m-step) + min(var(--i, 0) * var(--m-list-step), var(--m-list-max)));
   transition: translate 140ms cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.bf-shop-tile:hover { translate: 0 -3px; }
-.bf-shop-tile:active { translate: 0 2px; }
 .bf-shop-tile-art {
   position: relative;
   flex: 1;
@@ -1739,7 +1932,7 @@ body.bf-aiming {
 .bf-coop-counts .bf-beat-count-icon { width: 1.25em; height: 1.25em; }
 .bf-coop-count-name { font: 800 var(--fs-small) / 1 var(--text-font); color: #4a3d6b; }
 .bf-coop-note-text { margin: 0; font: 800 var(--fs-h3) / 1.25 var(--text-font); }
-.bf-results-won .bf-coop-note { background: linear-gradient(180deg, #eafbe9, #c8efce); }
+.bf-results-won .bf-coop-note { --card: var(--leaf); background: repeating-linear-gradient(115deg, #ffffff10 0 12px, transparent 12px 28px), linear-gradient(180deg, #23a456, #0d6b31); }
 /* What the run reached, read first after the title; then the best and a kind word. */
 .bf-results-score { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.15em 0.4em; margin: calc(var(--gap) * 0.5) 0 0; font: italic 900 var(--fs-title) / 1 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.6) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.4) 0 var(--ink); }
 .bf-results-new { padding: 0.15em 0.55em; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--sun); color: var(--ink); font-size: 0.5em; -webkit-text-stroke: 0; text-shadow: none; box-shadow: 0 var(--bw) 0 var(--ink); transform: rotate(-4deg); }
@@ -1803,16 +1996,16 @@ body.bf-aiming {
   box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff80, 0 calc(var(--bw) * 1.6) 0 var(--ink);
   animation: bf-card-in 0.36s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
 }
-.bf-results-keep { background: linear-gradient(180deg, #e9fbe9, #c8f0cd); transform: rotate(-0.6deg); }
+.bf-results-keep { background: repeating-linear-gradient(115deg, #ffffff10 0 12px, transparent 12px 28px), linear-gradient(180deg, #23a456, #0d6b31); transform: rotate(-0.6deg); }
 .bf-results-keep-icon { flex: none; width: calc(var(--fs-h2) * 1.7); height: calc(var(--fs-h2) * 1.7); }
 .bf-results-keep-words { min-width: 0; }
 .bf-results-keep-title { margin: 0; font: italic 900 var(--fs-h2) / 1 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.3) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.1) 0 var(--ink); }
-.bf-results-keep-text { margin: 0.15em 0 0; font-weight: 800; font-size: var(--fs-body); color: #0d5c29; }
-.bf-results-tip { background: linear-gradient(180deg, var(--paper), var(--paper-2)); transform: rotate(0.5deg); animation-delay: 0.5s; }
+.bf-results-keep-text { margin: 0.15em 0 0; font-weight: 800; font-size: var(--fs-body); color: #ffffff; }
+.bf-results-tip { background: repeating-linear-gradient(115deg, #ffffff0d 0 12px, transparent 12px 28px), linear-gradient(180deg, #3b2d7a, #241a52); transform: rotate(0.5deg); animation-delay: 0.5s; }
 .bf-results-tip-icon { flex: none; width: calc(var(--fs-h2) * 1.5); height: calc(var(--fs-h2) * 1.5); }
 .bf-results-tip-words { min-width: 0; display: grid; gap: 0.15em; }
-.bf-results-tip-kicker { justify-self: start; padding: 0.05em 0.6em; border-radius: 999px; background: var(--grape-d); color: #ffffff; font: italic 900 var(--fs-small) / 1.3 var(--display); letter-spacing: 0.12em; }
-.bf-results-tip-text { margin: 0; font-weight: 800; font-size: var(--fs-body); line-height: 1.25; color: var(--ink); }
+.bf-results-tip-kicker { justify-self: start; padding: 0.05em 0.6em; border-radius: 999px; background: var(--sun); color: var(--ink); font: italic 900 var(--fs-small) / 1.3 var(--display); letter-spacing: 0.12em; }
+.bf-results-tip-text { margin: 0; font-weight: 800; font-size: var(--fs-body); line-height: 1.25; color: #ffffff; }
 .bf-results-skip { margin: 0; align-self: center; padding: 0.2em 0.8em; border-radius: 999px; background: #1d1236cc; color: #ffffff; font-weight: 800; font-size: var(--fs-small); animation: bf-breathe 1.6s ease-in-out infinite; }
 .bf-results-actions { flex: none; display: flex; justify-content: center; align-items: center; gap: var(--gap); min-height: calc(var(--btn-h) * 1.28); }
 .bf-results-actions .bf-btn { animation: bf-card-in 0.3s cubic-bezier(0.3, 1.4, 0.5, 1) backwards; }
@@ -1826,25 +2019,59 @@ body.bf-aiming {
   padding: calc(var(--pad) * 0.45) calc(var(--pad) * 0.6);
   border: calc(var(--bw) * 1.1) solid var(--ink);
   border-radius: calc(var(--r) * 1.2);
-  background: linear-gradient(180deg, var(--paper), var(--paper-2));
-  box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff, 0 calc(var(--bw) * 1.6) 0 var(--ink);
-  animation: bf-beat-in 0.38s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  /* A night-blue card lit from inside in its own colour, gold numbers on it. */
+  background:
+    radial-gradient(ellipse 70% 120% at 0% 50%, color-mix(in srgb, var(--card) 55%, transparent), transparent 70%),
+    repeating-linear-gradient(115deg, #ffffff0b 0 12px, transparent 12px 28px),
+    linear-gradient(180deg, #33276e, #1f1650);
+  color: #ffffff;
+  box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff33, inset 0 0 0 calc(var(--bw) * 0.8) color-mix(in srgb, var(--card) 70%, transparent), 0 calc(var(--bw) * 1.6) 0 var(--ink);
+  animation: bf-beat-in 0.38s var(--m-pop) backwards;
 }
+.bf-beat-loot { --card: var(--sun); }
+.bf-beat-xp { --card: var(--sky); }
+.bf-beat-mastery { --card: var(--grape); }
+.bf-beat-stars { --card: var(--sun); }
+.bf-beat-record { --card: var(--hot); }
+.bf-beat-trophy { --card: var(--sun); }
+.bf-beat-unlock { --card: var(--leaf); }
+/* Something new lands bigger, with rays turning behind it for a moment. */
+.bf-beat-big { position: relative; isolation: isolate; animation: bf-beat-big 0.62s var(--m-pop) backwards; }
+.bf-beat-big::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-conic-gradient(from var(--ray) at 22% 50%, color-mix(in srgb, var(--card) 75%, #ffffff) 0 10deg, transparent 10deg 24deg);
+  mask-image: radial-gradient(ellipse 60% 90% at 22% 50%, #000 15%, transparent 75%);
+  opacity: 0;
+  pointer-events: none;
+  animation: bf-beat-rays 1.1s var(--m-out) 0.08s;
+}
+@keyframes bf-beat-big { from { opacity: 0; transform: scale(0.4) rotate(-6deg); } 55% { opacity: 1; transform: scale(1.1) rotate(1.5deg); } }
+@keyframes bf-beat-rays { 0% { opacity: 0; --ray: 0deg; } 25% { opacity: 0.85; } 100% { opacity: 0; --ray: 50deg; } }
+@property --ray { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+/* The purse the fight's gold flies into. */
+.bf-results-purse { flex: none; display: flex; justify-content: flex-end; }
+.bf-results-purse .bf-counter { font-size: var(--fs-h2); }
+.bf-purse-full { animation: bf-counted 320ms var(--m-pop); }
+.bf-fly-coin { position: absolute; left: 0; top: 0; z-index: 30; pointer-events: none; filter: drop-shadow(0 2px 0 var(--ink)); }
 .bf-beat:nth-child(even) { transform: rotate(0.5deg); }
 .bf-beat:nth-child(odd) { transform: rotate(-0.5deg); }
 @keyframes bf-beat-in { from { opacity: 0; transform: translateX(40px) scale(0.85); } }
 .bf-beat-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2em; }
 .bf-beat-title { margin: 0; font: italic 900 var(--fs-h2) / 0.95 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.3) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.1) 0 var(--ink); }
-.bf-beat-text { margin: 0; font-weight: 800; font-size: var(--fs-body); color: var(--ink); }
-.bf-beat-prize { margin: 0; font: italic 900 var(--fs-h3) / 1.1 var(--display); color: var(--grape-d); }
-.bf-beat-value { margin: 0; font: italic 900 var(--fs-h2) / 1 var(--display); color: var(--hot-d); }
+.bf-beat-text { margin: 0; font-weight: 800; font-size: var(--fs-body); color: #ffffff; }
+.bf-beat-prize { margin: 0; font: italic 900 var(--fs-h3) / 1.1 var(--display); color: #fff27a; }
+.bf-beat-value { margin: 0; font: italic 900 var(--fs-h2) / 1 var(--display); color: var(--sun); }
 .bf-beat-icon { width: calc(var(--fs-h2) * 1.6); height: calc(var(--fs-h2) * 1.6); }
 .bf-beat-face { flex: none; width: calc(var(--fs-h2) * 2); height: calc(var(--fs-h2) * 2); border: var(--bw) solid var(--ink); border-radius: var(--r); background: var(--card); object-fit: cover; }
 .bf-beat-plate { flex: none; width: calc(var(--fs-h2) * 3); aspect-ratio: 16 / 9; border: var(--bw) solid var(--ink); border-radius: var(--r); object-fit: cover; }
 .bf-beat-badge { width: calc(var(--fs-h2) * 1.9); height: calc(var(--fs-h2) * 1.9); }
 .bf-beat-badge .bf-mastery-level { font-size: var(--fs-h2); }
 .bf-beat-counts { display: flex; flex-wrap: wrap; gap: 0.4em; }
-.bf-beat-count { display: inline-flex; align-items: center; gap: 0.2em; padding: 0.1em 0.55em 0.1em 0.15em; border: var(--bw) solid var(--ink); border-radius: 999px; background: #ffffff; font: italic 900 var(--fs-h3) / 1 var(--display); font-variant-numeric: tabular-nums; }
+.bf-beat-count { display: inline-flex; align-items: center; gap: 0.2em; padding: 0.1em 0.55em 0.1em 0.15em; border: var(--bw) solid var(--ink); border-radius: 999px; background: #ffffff; color: var(--ink); font: italic 900 var(--fs-h3) / 1 var(--display); font-variant-numeric: tabular-nums; }
 .bf-beat-count-icon { width: 1.6em; height: 1.6em; }
 .bf-beat-pips { flex: none; display: flex; gap: 0.5em; }
 /* In a narrow card the stars go under the words instead of squeezing them. */
@@ -1861,6 +2088,102 @@ body.bf-aiming {
 .bf-pip-caption { display: inline-flex; align-items: center; justify-content: center; gap: 0.2em; font-weight: 800; font-size: var(--fs-small); line-height: 1.1; text-align: center; }
 .bf-pip-goal { width: 1.3em; height: 1.3em; }
 .bf-beat-note .bf-beat-title { color: var(--sun); }
+
+/* ---- online versus results: the fight's ending on its own stage ---- */
+.bf-online-results { align-items: stretch; }
+.bf-vs-banner { flex: none; display: grid; justify-items: center; gap: calc(var(--gap) * 0.4); }
+.bf-vs-title {
+  margin: 0;
+  font: italic 900 var(--fs-hero) / 0.9 var(--display);
+  color: #ffffff;
+  -webkit-text-stroke: calc(var(--bw) * 2.2) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 calc(var(--bw) * 2.2) 0 var(--ink);
+  transform: rotate(-2.5deg);
+  white-space: nowrap;
+}
+.bf-vs-title-win { color: var(--sun); }
+.bf-vs-sub { margin: 0; padding: 0.2em 0.9em; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--paper); font: italic 900 var(--fs-h3) / 1.15 var(--display); box-shadow: 0 var(--bw) 0 var(--ink); }
+.bf-vs-show { position: relative; flex: 1; min-height: 0; }
+.bf-vs-stage { position: absolute; inset: 0 0 calc(var(--fs-h2) * 2.4) 0; }
+.bf-vs-plates { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; pointer-events: none; }
+.bf-vs-plate {
+  --plate: #33276e;
+  position: absolute;
+  left: var(--x, 50%);
+  bottom: 0;
+  translate: -50% 0;
+  width: min(var(--w, 30%), calc(var(--u) * 30));
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  gap: 0.25em;
+  padding: 0.35em 0.4em 0.45em;
+  border: calc(var(--bw) * 1.1) solid var(--ink);
+  border-radius: calc(var(--r) * 1.1);
+  background: repeating-linear-gradient(115deg, #ffffff0b 0 12px, transparent 12px 28px), linear-gradient(180deg, color-mix(in srgb, var(--plate) 85%, #ffffff), var(--plate));
+  color: #ffffff;
+  box-shadow: inset 0 calc(var(--bw) * 1.1) 0 #ffffff40, 0 calc(var(--bw) * 1.6) 0 var(--ink);
+  font-size: calc(var(--fs-h3) * var(--size, 1));
+}
+.bf-vs-place-1 { --plate: #b9770e; }
+.bf-vs-you { box-shadow: inset 0 calc(var(--bw) * 1.1) 0 #ffffff40, 0 0 0 calc(var(--bw) * 1.2) var(--sun), 0 calc(var(--bw) * 1.6) 0 calc(var(--bw) * 1.2) var(--ink); }
+.bf-vs-place {
+  margin-top: -1.3em;
+  padding: 0.12em 0.6em;
+  border: var(--bw) solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff, #d9d2e8);
+  color: var(--ink);
+  font: italic 900 1.15em / 1 var(--display);
+  box-shadow: 0 var(--bw) 0 var(--ink);
+}
+.bf-vs-place-1 .bf-vs-place { background: radial-gradient(circle at 35% 30%, #fff6c8, var(--sun) 60%, var(--sun-d)); font-size: 1.4em; }
+.bf-vs-place-2 .bf-vs-place { background: linear-gradient(180deg, #ffffff, #b9c3d6); }
+.bf-vs-place-3 .bf-vs-place { background: linear-gradient(180deg, #ffd9b0, #d98b4a); }
+.bf-vs-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: italic 900 1.1em / 1 var(--display);
+  -webkit-text-stroke: calc(var(--bw) * 1.1) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 calc(var(--bw) * 0.9) 0 var(--ink);
+}
+.bf-vs-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3em; }
+.bf-vs-chip { display: inline-flex; align-items: center; gap: 0.2em; padding: 0.08em 0.5em 0.08em 0.15em; border: var(--bw) solid var(--ink); border-radius: 999px; background: #ffffff; color: var(--ink); font: italic 900 0.95em / 1 var(--display); font-variant-numeric: tabular-nums; }
+.bf-vs-chip-icon { width: 1.35em; height: 1.35em; }
+.bf-vs-chip-words { font: 800 max(var(--fs-small), 0.62em) / 1 var(--text-font); letter-spacing: 0.04em; color: #4a3d6b; }
+.bf-vs-earned {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  margin: 0;
+  padding: 0.15em 0.9em 0.15em 0.6em;
+  border: calc(var(--bw) * 1.1) solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #33276e, #1f1650);
+  color: #ffffff;
+  box-shadow: inset 0 calc(var(--bw) * 1.1) 0 #ffffff33, 0 calc(var(--bw) * 1.5) 0 var(--ink);
+  font: italic 900 var(--fs-h2) / 1.1 var(--display);
+}
+.bf-vs-earned-words { font-size: 0.7em; letter-spacing: 0.06em; }
+.bf-vs-earned-icon { width: 1.3em; height: 1.3em; }
+.bf-vs-earned-value { color: var(--sun); -webkit-text-stroke: calc(var(--bw) * 1.1) var(--ink); paint-order: stroke fill; }
+.bf-vs-actions { flex: none; display: flex; justify-content: center; align-items: center; gap: var(--gap); }
+.bf-vs-actions .bf-btn-xl { min-width: calc(var(--u) * 26); }
+@media (max-height: 500px) {
+  .bf-vs-title { font-size: 34px; }
+  .bf-vs-sub { font-size: 14px; }
+  .bf-vs-stage { bottom: 62px; }
+  .bf-vs-plate { font-size: calc(14px * var(--size, 1)); padding: 3px 4px 4px; }
+  .bf-vs-chip-words { font-size: 11px; }
+  .bf-vs-earned { font-size: 20px; }
+  .bf-vs-actions .bf-btn-xl { min-width: 0; min-height: 48px; font-size: 20px; }
+}
 
 /* ---- settings ---- */
 .bf-settings {
@@ -2015,8 +2338,10 @@ body.bf-aiming {
   .bf-mode-lock { flex-direction: row; align-items: flex-end; justify-content: center; padding: 4px; gap: 3px; }
   .bf-mode-lock-icon { flex: none; width: 22px; height: 22px; }
   .bf-mode-lock-hint { font-size: 11px; padding: 1px 6px; }
-  .bf-mode-chip { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 11px; padding: 1px 6px; }
-  .bf-mode-line { font-size: 12px; line-height: 1.15; }
+  .bf-mode-chip { position: absolute; top: 5px; right: 5px; z-index: 3; font-size: 11px; padding: 1px 6px; }
+  .bf-mode-line { font-size: 11px; line-height: 1.12; }
+  .bf-hub-body { gap: 6px; }
+  .bf-hub-hero { flex-basis: 27%; }
   .bf-map { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; }
   .bf-map-view { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
   .bf-map-view::-webkit-scrollbar { display: none; }
@@ -2066,6 +2391,9 @@ body.bf-aiming {
   .bf-results-score { font-size: 30px; }
   .bf-coop-name { font-size: 13px; padding: 1px 8px; }
   .bf-coop-loot .bf-beat-title { font-size: 22px; }
+  /* The purse stands at the foot of the hero's column, so the feed keeps all its height. */
+  .bf-results-purse { position: absolute; z-index: 3; right: calc(100% + 8px); bottom: 2px; }
+  .bf-results-purse .bf-counter { font-size: 20px; }
   .bf-coop-counts .bf-beat-count { font-size: 20px; }
   .bf-coop-count-name { font-size: 11px; }
   .bf-coop-note-text { font-size: 13px; }
@@ -2188,17 +2516,35 @@ body.bf-aiming {
   border: var(--bw) solid var(--ink);
   border-top: calc(var(--bw) * 3) solid var(--sky-d);
   border-radius: var(--r);
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 calc(var(--bw) * 2) 0 var(--ink), 0 calc(var(--u) * 2) calc(var(--u) * 4) #1d123666;
+  background:
+    repeating-linear-gradient(115deg, #ffffff0a 0 14px, transparent 14px 34px),
+    radial-gradient(110% 60% at 15% 0%, #3d7be0, transparent 70%),
+    linear-gradient(175deg, #2450b8, #1a2a78);
+  color: #ffffff;
+  box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff40, 0 calc(var(--bw) * 2) 0 var(--ink), 0 calc(var(--u) * 2) calc(var(--u) * 4) #1d123666;
 }
-#ui .bf-online-join { border-top-color: var(--hot-d); gap: calc(var(--gap) * 0.8); }
+#ui .bf-online-join {
+  position: relative;
+  border-top-color: var(--hot-d);
+  gap: calc(var(--gap) * 0.8);
+  background:
+    repeating-linear-gradient(115deg, #ffffff0a 0 14px, transparent 14px 34px),
+    radial-gradient(110% 60% at 85% 0%, #e0457a, transparent 70%),
+    linear-gradient(175deg, #b32a63, #6a1a5e);
+}
 #ui .bf-online-panel h2 {
   margin: 0;
   font: italic 900 var(--fs-h2) / 1 var(--display);
   letter-spacing: 0.03em;
-  color: var(--ink);
+  color: #ffffff;
+  -webkit-text-stroke: calc(var(--bw) * 1.2) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 calc(var(--bw) * 1.2) 0 var(--ink);
 }
+/* Your last fighter stands in the room the form leaves. */
+#ui .bf-online-join-hero { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-end; pointer-events: none; }
+#ui .bf-online-join-hero-shot { height: 100%; max-height: calc(var(--u) * 30); width: auto; max-width: 100%; object-fit: contain; opacity: 0; filter: drop-shadow(0 calc(var(--bw) * 2) 0 #00000055); transition: opacity 0.3s ease; }
+#ui .bf-online-join-hero-shot.bf-photo-ready { opacity: 1; }
 #ui .bf-online-panel-title { margin-bottom: calc(var(--gap) * 0.8); gap: var(--gap); }
 #ui .bf-online-small-button {
   min-height: max(44px, calc(var(--btn-h) * 0.7));
@@ -2223,7 +2569,7 @@ body.bf-aiming {
   color: var(--ink);
   box-shadow: 0 var(--bw) 0 var(--ink);
 }
-#ui .bf-online-room-row:hover { transform: translateY(-2px); border-color: var(--ink); border-left-color: var(--hot-d); }
+#ui .bf-online-room-row:hover { border-color: var(--ink); border-left-color: var(--hot-d); }
 #ui .bf-online-room-name { font: italic 900 var(--fs-h3) / 1.05 var(--display); letter-spacing: 0.03em; }
 #ui .bf-online-room-count { font: italic 900 var(--fs-h3) / 1.05 var(--display); color: var(--hot-d); justify-self: end; }
 #ui .bf-online-room-meta { font: 700 var(--fs-small) / 1.2 var(--text-font); color: var(--ink-soft); letter-spacing: 0.03em; }
@@ -2238,10 +2584,10 @@ body.bf-aiming {
   font: italic 900 var(--fs-small) / 1.15 var(--display);
   letter-spacing: 0.06em;
 }
-#ui .bf-online-empty { color: var(--ink-soft); gap: calc(var(--gap) * 0.6); }
-#ui .bf-online-empty strong { font: italic 900 var(--fs-h3) / 1.1 var(--display); color: var(--ink); }
+#ui .bf-online-empty { color: #dde6ff; gap: calc(var(--gap) * 0.6); }
+#ui .bf-online-empty strong { font: italic 900 var(--fs-h3) / 1.1 var(--display); color: #ffffff; }
 #ui .bf-online-empty span { font: 700 var(--fs-small) / 1.3 var(--text-font); }
-#ui .bf-online-join > p { margin: 0; color: var(--ink-soft); font: 700 var(--fs-small) / 1.3 var(--text-font); }
+#ui .bf-online-join > p { margin: 0; color: #ffe9f2; font: 700 var(--fs-small) / 1.3 var(--text-font); }
 #ui .bf-online-input {
   min-height: max(44px, calc(var(--btn-h) * 0.8));
   padding: 0 0.6em;
@@ -2278,7 +2624,8 @@ body.bf-aiming {
   inset: calc(var(--safe-t) + var(--pad) * 0.5 + var(--online-head) + var(--gap) * 0.6) calc(var(--safe-r) + var(--pad)) calc(var(--safe-b) + var(--pad) * 0.6) calc(var(--safe-l) + var(--pad));
 }
 #ui .bf-online-select { gap: var(--gap); }
-#ui .bf-online-select .bf-roster-grid { max-width: none; gap: calc(var(--gap) * 0.7); padding: calc(var(--gap) * 0.4) 2px; }
+#ui .bf-online-select .bf-roster-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: none; gap: calc(var(--gap) * 0.7); padding: calc(var(--gap) * 0.4) 2px; }
+#ui .bf-online-select .bf-roster-soon { border-color: #ffffff40; background: #1d1236a6; }
 #ui .bf-online-select .bf-tile-name { font-size: var(--fs-small); padding: 0.2em 0.15em 0.25em; white-space: normal; line-height: 1.05; }
 #ui .bf-online-select .bf-roster-bar {
   flex: none;
@@ -2403,6 +2750,8 @@ body.bf-aiming {
   #ui .bf-online-screen { --online-head: 46px; }
   #ui .bf-online-title { font-size: 30px; }
   #ui .bf-online-browser { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  #ui .bf-online-host-row { grid-template-columns: 1fr 1fr; }
+  #ui .bf-online-join > p { font-size: 11px; line-height: 1.15; }
   #ui .bf-online-panel { padding: 8px 10px; }
   #ui .bf-online-panel h2 { font-size: 22px; }
   #ui .bf-online-room-list { height: calc(100% - 50px); }
@@ -2421,79 +2770,3 @@ body.bf-aiming {
   #ui .bf-online-plate-pick { white-space: normal; line-height: 1.1; }
 }
 
-/* Online results: the stage you fought on, your fighter on its podium, the
-   standings card beside it, filling the frame. */
-#ui .bf-online-results {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  align-items: stretch;
-  gap: var(--gap);
-  padding: calc(var(--safe-t) + var(--pad) * 0.6) calc(var(--safe-r) + var(--pad)) calc(var(--safe-b) + var(--pad) * 0.6) calc(var(--safe-l) + var(--pad));
-  background: #1d1236;
-}
-#ui .bf-online-results > .bf-scene { z-index: 0; }
-#ui .bf-online-results-stage { position: relative; z-index: 1; min-height: 0; margin: calc(var(--pad) * -0.6) 0 calc(var(--pad) * -0.6) calc(var(--pad) * -1); }
-#ui .bf-online-results .bf-panel {
-  position: relative;
-  z-index: 1;
-  grid-column: 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  width: auto;
-  min-height: 0;
-  max-height: none;
-  max-width: none;
-  padding: var(--pad) calc(var(--pad) * 1.4);
-  border: var(--bw) solid var(--ink);
-  border-top: calc(var(--bw) * 3) solid var(--sun-d);
-  border-radius: var(--r);
-  background: var(--paper);
-  box-shadow: 0 calc(var(--bw) * 2.4) 0 var(--ink), 0 calc(var(--u) * 3) calc(var(--u) * 6) #0008;
-}
-#ui .bf-online-results .bf-title {
-  margin: 0 0 calc(var(--gap) * 0.8);
-  font: italic 900 var(--fs-hero) / 1 var(--display);
-  color: #ffffff;
-  -webkit-text-stroke: calc(var(--bw) * 1.6) var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 calc(var(--bw) * 1.6) 0 var(--ink);
-}
-#ui .bf-online-results .bf-title-win { color: var(--sun); }
-#ui .bf-online-results .bf-loot { gap: calc(var(--gap) * 0.6); }
-#ui .bf-online-results .bf-loot-row {
-  min-height: max(44px, calc(var(--btn-h) * 1.15));
-  gap: var(--gap);
-  padding: 0.2em 0.7em;
-  border: var(--bw) solid var(--ink);
-  border-radius: calc(var(--r) * 0.7);
-  background: #ffffff;
-  font-size: var(--fs-body);
-}
-#ui .bf-online-results .bf-loot-icon { font: italic 900 var(--fs-h2) / 1 var(--display); color: var(--ink); min-width: 1.2em; }
-#ui .bf-online-results .bf-loot-label { font: italic 900 var(--fs-h2) / 1.05 var(--display); color: var(--ink); }
-#ui .bf-online-results .bf-loot-value { font: italic 900 var(--fs-h3) / 1.1 var(--display); color: #117a36; white-space: nowrap; }
-#ui .bf-online-results .bf-hint { margin: var(--gap) 0; color: var(--ink); font: italic 900 var(--fs-h2) / 1.1 var(--display); }
-#ui .bf-online-results .bf-button-col { gap: calc(var(--gap) * 0.7); margin-top: 0; width: 100%; max-width: none; align-self: stretch; }
-#ui .bf-online-results .bf-button {
-  min-height: max(44px, calc(var(--btn-h) * 1.15));
-  padding: 0 1em;
-  border: var(--bw) solid var(--ink);
-  border-radius: calc(var(--r) * 0.8);
-  background: var(--grape-d);
-  color: #ffffff;
-  font: italic 900 var(--fs-h2) / 1 var(--display);
-  letter-spacing: 0.04em;
-  box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff33, 0 calc(var(--bw) * 1.4) 0 var(--ink);
-}
-#ui .bf-online-results .bf-button-green {
-  background: linear-gradient(180deg, var(--leaf), var(--leaf-d));
-  -webkit-text-stroke: calc(var(--bw) * 1.1) var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 calc(var(--bw) * 0.8) 0 var(--ink);
-}
-@media (max-height: 500px) {
-  #ui .bf-online-results { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); }
-  #ui .bf-online-results .bf-panel { padding: 10px 16px; }
-  #ui .bf-online-results .bf-title { font-size: 40px; }
-}

@@ -12,7 +12,8 @@ import { danceFor } from '../rigs/dances';
 import type { Rig } from '../rigs/FighterRig';
 import { poseFightStance, poseIdle } from '../rigs/poses';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
-import { RAISE_TIME, showBow, showVictory } from '../show/poses';
+import { RAISE_TIME, showBow, showRaise, showVictory } from '../show/poses';
+import { MOTION } from './motion';
 
 /**
  * Live fighters inside a menu's layout. One see-through WebGL canvas is
@@ -43,7 +44,18 @@ export interface StageFighterOptions {
   ring?: boolean;
   /** Time offset so several fighters do not move in step. */
   phase?: number;
+  /** Now and then a short flourish (a fist or weapon raised) between idles. */
+  fidget?: boolean;
+  /** Seconds before this fighter pops in, so a line of fighters arrives one by one. */
+  delay?: number;
 }
+
+/** A one-off move a fighter plays, then goes back to how they stand. */
+export type StageAct = 'dance' | 'cheer';
+
+/** Seconds between idle flourishes, and how long one lasts. */
+const FIDGET_EVERY = [5.5, 8.5] as const;
+const CHEER_SECONDS = 1.5;
 
 const FOV = 26;
 /** Fighters are framed as if they were this tall, so every fighter looks the same size. */
@@ -74,6 +86,12 @@ class StageFighter {
   private readonly facing: number;
   /** 0 to 1 while the fighter pops in. */
   private appear = 0;
+  /** Seconds left before popping in. */
+  private wait = 0;
+  /** A one-off move playing, with the seconds since it began and how long it lasts. */
+  private act: { kind: StageAct; age: number; seconds: number } | null = null;
+  private readonly fidget: boolean;
+  private fidgetIn: number;
   pose: StagePose;
   readonly skin: string | undefined;
 
@@ -101,6 +119,15 @@ class StageFighter {
     if (this.plinth) this.holder.add(this.plinth);
     this.setWeapon(opts.weaponId ?? null);
     this.appear = calm ? 1 : 0;
+    this.wait = calm ? 0 : Math.max(0, opts.delay ?? 0);
+    if (this.wait > 0) this.holder.scale.setScalar(0.0001);
+    this.fidget = opts.fidget ?? false;
+    this.fidgetIn = FIDGET_EVERY[0] + (this.t % 1) * (FIDGET_EVERY[1] - FIDGET_EVERY[0]);
+  }
+
+  /** Plays a one-off move: a dance for `seconds`, or a short cheer. Calm holds a still victory pose instead. */
+  play(kind: StageAct, seconds = kind === 'cheer' ? CHEER_SECONDS : 3): void {
+    this.act = { kind, age: 0, seconds };
   }
 
   private buildPlinth(color: number): THREE.Group {
@@ -133,12 +160,38 @@ class StageFighter {
   }
 
   update(dt: number, calm: boolean): void {
+    if (this.wait > 0) {
+      this.wait -= dt;
+      return;
+    }
     this.t += dt;
     this.appear = Math.min(1, this.appear + dt / 0.38);
     const blend = 1 - Math.exp(-14 * dt);
     let bob = 0;
     let spin = 0;
-    if (this.pose === 'win' && calm) {
+    if (this.fidget && !calm && !this.act && this.appear >= 1) {
+      this.fidgetIn -= dt;
+      if (this.fidgetIn <= 0) {
+        this.fidgetIn = FIDGET_EVERY[0] + Math.random() * (FIDGET_EVERY[1] - FIDGET_EVERY[0]);
+        this.play('cheer');
+      }
+    }
+    const act = this.act;
+    if (act) {
+      act.age += dt;
+      if (act.age >= act.seconds) this.act = null;
+    }
+    if (act && act.kind === 'cheer' && !calm) {
+      // Up over the raise, a beat held, then the idle blends back in.
+      this.rig.setPose(showRaise(act.age), act.age > act.seconds - 0.3 ? blend * 0.5 : blend);
+    } else if (act && act.kind === 'dance' && !calm) {
+      const dance = danceFor(this.characterId);
+      this.rig.setPose(dance.pose(act.age), blend);
+      bob = dance.bob?.(act.age) ?? 0;
+      spin = dance.spin?.(act.age) ?? 0;
+    } else if (act && calm) {
+      this.rig.setPose(showVictory(RAISE_TIME), 1);
+    } else if (this.pose === 'win' && calm) {
       this.rig.setPose(showVictory(RAISE_TIME), 1);
     } else if (this.pose === 'goodSport') {
       this.rig.setPose(showBow(calm ? 1 : this.t), blend);
@@ -275,6 +328,21 @@ export class MenuStage {
     for (const fighter of this.fighters) fighter.pose = pose;
   }
 
+  /**
+   * Where a point of the stage shows inside the stage's box, in CSS px, or
+   * null before the first frame. Lets a screen stand words under a fighter.
+   */
+  project(x: number, y = 0): { x: number; y: number } | null {
+    if (this.width <= 1) return null;
+    const point = new THREE.Vector3(x, y, 0).project(this.camera);
+    return { x: ((point.x + 1) / 2) * this.width, y: ((1 - point.y) / 2) * this.height };
+  }
+
+  /** The fighter standing at `x` plays a one-off move. */
+  play(kind: StageAct, x = 0, seconds?: number): void {
+    this.fighters.find((f) => Math.abs(f.holder.position.x - x) < 0.01)?.play(kind, seconds);
+  }
+
   update(dt: number): void {
     for (const fighter of this.fighters) fighter.update(dt, this.calm);
     this.buddy?.update(dt, this.calm);
@@ -296,6 +364,28 @@ export class MenuStage {
       this.frame();
     }
     renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * The stage's last frame, left in its place as a still picture for as long
+   * as a screen takes to leave: the shared canvas goes on to the next screen,
+   * so without it the fighters would vanish on the leaving screen's first
+   * frame instead of fading out with the rest of it. Calm motion has no
+   * leaving screen, so it keeps no still.
+   */
+  private leaveStill(renderer: THREE.WebGLRenderer): void {
+    if (this.calm || this.width <= 1 || this.height <= 1 || renderer.getContext().isContextLost()) return;
+    // Drawn and copied in one go: the drawing buffer is only readable until the frame is shown.
+    renderer.render(this.scene, this.camera);
+    const source = renderer.domElement;
+    const still = document.createElement('canvas');
+    still.width = source.width;
+    still.height = source.height;
+    still.className = 'bf-stage-still';
+    still.setAttribute('aria-hidden', 'true');
+    still.getContext('2d')?.drawImage(source, 0, 0);
+    this.host.appendChild(still);
+    window.setTimeout(() => still.remove(), MOTION.leave + 60);
   }
 
   /** Aims the camera so the plinth sits near the bottom and the span fits across. */
@@ -320,12 +410,14 @@ export class MenuStage {
   }
 
   dispose(): void {
+    const renderer = shared;
+    const ours = renderer !== null && renderer.domElement.parentElement === this.host;
+    if (ours) this.leaveStill(renderer);
     for (const fighter of this.fighters) fighter.dispose();
     this.fighters.length = 0;
     this.buddy?.dispose();
     this.buddy = null;
-    const renderer = shared;
-    if (renderer && renderer.domElement.parentElement === this.host) {
+    if (ours) {
       renderer.domElement.remove();
       // Free the drawing buffer while no menu shows fighters.
       renderer.setSize(1, 1, false);

@@ -53,7 +53,11 @@ export function characterPortrait(characterId: string, skinId?: string): string 
 /** Data URL of a three-quarter beauty shot for one weapon. */
 export function weaponPortrait(weaponId: string): string {
   return cached(`weapon:${weaponId}`, () => {
-    const model = buildWeaponModel(weaponById(weaponId));
+    const weapon = weaponById(weaponId);
+    // A launcher stood up straight is a pipe with a wheel: its tile is the
+    // market's picture, tipped muzzle up and out, filling the frame.
+    if (PRIZE_TURNS[weapon.model] !== undefined) return prizeShot(weaponId);
+    const model = buildWeaponModel(weapon);
     model.rotation.y = -Math.PI / 4; // three-quarter view reads the shape best
     return photograph(model, 'full', TILE_SIZE);
   });
@@ -65,31 +69,34 @@ export function weaponPortrait(weaponId: string): string {
  * outline so its shape reads even on a small phone tile.
  */
 export function prizeShot(weaponId: string): string {
-  return cached(`prize:${weaponId}`, () => {
-    const weapon = weaponById(weaponId);
-    const model = buildWeaponModel(weapon);
-    model.position.set(0, 0, 0);
-    // Weapons are built along -y from the grip. Turn about that length to
-    // show a side, then tip it so the business end points up and right.
-    model.rotation.y = PRIZE_TURNS[weapon.model] ?? PRIZE_TURN;
-    const tipped = new THREE.Group();
-    tipped.add(model);
-    tipped.rotation.z = PRIZE_TIP;
-    const holder = new THREE.Group();
-    holder.add(tipped);
-    holder.rotation.x = PRIZE_LEAN;
-    const url = photographOutlined(holder, TILE_SIZE);
-    holder.remove(tipped);
-    return url;
-  });
+  return cached(`prize:${weaponId}`, () => photographOutlined(tippedPrize(weaponById(weaponId)), TILE_SIZE));
 }
 
 /** The prize's turn about its own length, its tip across the frame and its lean toward the camera. */
 const PRIZE_TURN = -0.75;
-/** Launchers carry a barrel across the grip: a small turn keeps the barrel side-on instead of end-on. */
-const PRIZE_TURNS: Partial<Record<string, number>> = { rocketLauncher: -0.32, magmaCannon: -0.32 };
+/**
+ * Launchers carry their barrel across the grip and the muzzle beside it:
+ * turned further, the muzzle opens at the barrel's far end and reads as one.
+ */
+const PRIZE_TURNS: Partial<Record<string, number>> = { rocketLauncher: -0.8, magmaCannon: -0.8 };
 const PRIZE_TIP = (Math.PI * 3) / 4;
 const PRIZE_LEAN = 0.28;
+
+/** A weapon tipped corner to corner with its business end up and right. */
+function tippedPrize(weapon: ReturnType<typeof weaponById>): THREE.Object3D {
+  const model = buildWeaponModel(weapon);
+  model.position.set(0, 0, 0);
+  // Weapons are built along -y from the grip. Turn about that length to
+  // show a side, then tip it so the business end points up and right.
+  model.rotation.y = PRIZE_TURNS[weapon.model] ?? PRIZE_TURN;
+  const tipped = new THREE.Group();
+  tipped.add(model);
+  tipped.rotation.z = PRIZE_TIP;
+  const holder = new THREE.Group();
+  holder.add(tipped);
+  holder.rotation.x = PRIZE_LEAN;
+  return holder;
+}
 
 /** The whole fighter in a ready stance, turned a little toward the camera, wearing the look given, `size` pixels square. */
 export function fighterShot(characterId: string, skinId?: string, size = CARD_SIZE): string {
@@ -99,6 +106,44 @@ export function fighterShot(characterId: string, skinId?: string, size = CARD_SI
     rig.setPose(poseFightStance(0.4), 1);
     rig.root.rotation.y = -Math.PI / 2 + 0.38;
     const url = photograph(rig.root, 'full', size);
+    rig.dispose();
+    return url;
+  });
+}
+
+/** Look cards are tall, like a fighter, so the fighter fills its card. */
+const LOOK_WIDTH = 240;
+const LOOK_HEIGHT = 360;
+
+/**
+ * A full-body picture of a fighter wearing one look, built the way a fight
+ * builds a fighter in a look, so the picture on a look card is the fighter
+ * the player will see. Drawn on the one picture renderer the menus share.
+ */
+export function lookShot(characterId: string, skinId: string): string {
+  return cached(`look:${characterId}:${skinId}`, () => {
+    const rig = buildCharacterRig(dressed(characterId, skinId));
+    rig.setShadow(null, 0);
+    rig.setPose(poseFightStance(0.4), 1);
+    rig.root.rotation.y = -Math.PI / 2 + 0.38;
+    const scene = new THREE.Scene();
+    addPresentationLights(scene);
+    scene.add(rig.root);
+    rig.root.updateMatrixWorld(true);
+    rig.root.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.computeBoundingBox(); });
+    const box = new THREE.Box3().setFromObject(rig.root);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const camera = new THREE.PerspectiveCamera(30, LOOK_WIDTH / LOOK_HEIGHT, 0.1, 200);
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    const distance = Math.max(size.y * 0.53, (size.x * 0.53) / camera.aspect) / tanHalf;
+    camera.position.set(center.x, center.y, box.max.z + distance);
+    camera.lookAt(center);
+    const target = getRenderer(LOOK_WIDTH, LOOK_HEIGHT);
+    addPresentationEnvironment(scene, target);
+    target.render(scene, camera);
+    const url = target.domElement.toDataURL('image/png');
+    scene.remove(rig.root);
     rig.dispose();
     return url;
   });
@@ -177,12 +222,18 @@ export function hubScene(id: HubSceneId): string {
     const set = new SceneSet();
     const stance = poseFightStance(0.4);
     switch (id) {
+      case 'campaign':
+        // The last boss towers at the back; a small fighter walks up to it.
+        set.boss('lavaGolem', 0.35, -1.6, -Math.PI / 2 + 0.6, 2.0);
+        set.fighter('volt', -0.45, 3.4, -1.0, stance);
+        break;
       case 'online':
-        // Two pairs squared up, the back pair between the front pair's shoulders.
-        set.fighter('ace', -0.45, -2.2, FACE_RIGHT, poseFightStance(0.9));
-        set.fighter('blaze', 0.45, -2.2, FACE_LEFT, poseFightStance(0.9));
-        set.fighter('volt', -1.25, 0.6, FACE_RIGHT, stance);
-        set.fighter('grim', 1.25, 0.6, FACE_LEFT, stance);
+        // Two pairs squared up, the back pair between the front pair's shoulders,
+        // close enough that four fighters fill the hub's wide Online card.
+        set.fighter('ace', -0.4, -1.6, FACE_RIGHT, poseFightStance(0.9));
+        set.fighter('blaze', 0.4, -1.6, FACE_LEFT, poseFightStance(0.9));
+        set.fighter('volt', -1.05, 0.6, FACE_RIGHT, stance);
+        set.fighter('grim', 1.05, 0.6, FACE_LEFT, stance);
         break;
       case 'endless':
         set.fighter('volt', 2.3, 0.6, FACE_LEFT, stance);
@@ -215,7 +266,7 @@ export function hubScene(id: HubSceneId): string {
         break;
       }
     }
-    const [width, height] = id === 'online' ? [560, 560] : [640, 480];
+    const [width, height] = id === 'online' ? [640, 520] : id === 'campaign' ? [420, 640] : [640, 480];
     const url = photographScene(set.group, width, height);
     set.dispose();
     return url;
@@ -239,10 +290,10 @@ class SceneSet {
     this.place(buildEnemyRig(def), x, y, z, facing, poseIdle(0));
   }
 
-  boss(id: BossId, x: number, z: number, facing: number): void {
+  boss(id: BossId, x: number, z: number, facing: number, y = 0): void {
     const def = BOSSES.find((boss) => boss.id === id);
     if (!def) throw new Error(`Unknown boss ${id}`);
-    this.place(buildBossRig(id, def), x, 0, z, facing, poseIdle(0));
+    this.place(buildBossRig(id, def), x, y, z, facing, poseIdle(0));
   }
 
   bag(x: number, y: number, z: number): THREE.Group {

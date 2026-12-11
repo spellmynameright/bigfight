@@ -13,6 +13,7 @@ import { mapNodes, nodePositions, openingLevel, pathStep, roadPathData, roadPiec
 import { el } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { calmMotion, counter, formatClock, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { lockedPress } from '../ui/motion';
 import { bossPortrait, characterPortrait, photoInto } from '../ui/portraits';
 import type { Screen } from './Screen';
 
@@ -157,12 +158,12 @@ export class LevelMapScreen implements Screen {
     const button = el(
       'button',
       `bf-node bf-node-${node.state}`
-        + (node.state === 'next' ? ' bf-level-next' : '')
         + (node.boss ? ' bf-node-boss' : ''),
       parent,
     ) as HTMLButtonElement;
     button.type = 'button';
-    button.disabled = locked;
+    // A locked level stays pressable so a press can say how to open it.
+    if (locked) button.setAttribute('aria-disabled', 'true');
     button.dataset.level = String(level.id);
     button.style.setProperty('--i', String(level.id - 1));
     button.setAttribute('aria-label', locked ? `Level ${level.id}, locked` : `Level ${level.id}, ${level.name}`);
@@ -182,7 +183,10 @@ export class LevelMapScreen implements Screen {
       for (const earned of node.stars) icon(earned ? 'star' : 'starEmpty', 'bf-node-star', pips);
     }
     button.addEventListener('click', () => {
-      if (locked) return;
+      if (locked) {
+        lockedPress(button, opensAfter(level.id));
+        return;
+      }
       if (this.selected === level.id) {
         this.fight(level.id);
         return;
@@ -234,13 +238,13 @@ export class LevelMapScreen implements Screen {
         'button',
         'bf-node'
           + (isBeaten ? ' bf-node-beaten' : '')
-          + (isNext ? ' bf-node-next bf-level-next' : '')
+          + (isNext ? ' bf-node-next' : '')
           + (locked ? ' bf-node-locked' : '')
           + (level.bossId ? ' bf-node-boss' : ''),
         board,
       ) as HTMLButtonElement;
       node.type = 'button';
-      node.disabled = locked;
+      if (locked) node.setAttribute('aria-disabled', 'true');
       node.dataset.level = String(level.id);
       node.style.gridRow = String(row + 1);
       node.style.gridColumn = String(col + 1);
@@ -266,7 +270,10 @@ export class LevelMapScreen implements Screen {
       for (const earned of starFlags(medal)) icon(earned ? 'star' : 'starEmpty', 'bf-node-star', pips);
 
       node.addEventListener('click', () => {
-        if (locked) return;
+        if (locked) {
+          lockedPress(node, opensAfter(level.id));
+          return;
+        }
         if (this.selected === level.id) {
           this.fight(level.id);
           return;
@@ -497,4 +504,9 @@ function worldPath(nodes: readonly MapNode[], shape: World): SVGSVGElement {
   svg.append(make('bf-world-path-shade', pieces.length), make('bf-world-path-all', pieces.length));
   if (travelled > 0) svg.append(make('bf-world-path-done', travelled));
   return svg;
+}
+
+/** What a locked level says when pressed: the win that opens it. */
+function opensAfter(levelId: number): string {
+  return `Win level ${levelId - 1} to open this one!`;
 }

@@ -66,6 +66,8 @@ export class CharacterSelectScreen implements Screen {
     this.grid = buildRosterGrid(layout.board, {
       slots: CHARACTERS.map((def) => this.slotFor(def, game)),
       capacity: ROSTER_CAPACITY,
+      columns: 5,
+      soon: 'MORE FIGHTERS COMING!',
       selectedId: this.selectedId,
       onSelect: (id) => this.select(id, true),
     });
@@ -90,7 +92,7 @@ export class CharacterSelectScreen implements Screen {
     return {
       id: def.id,
       name: def.name,
-      portrait: characterPortrait(def.id, game.save.skins[def.id]),
+      portrait: () => characterPortrait(def.id, game.save.skins[def.id]),
       color: characterCssColor(def),
       locked,
       lockHint: def.unlock.type === 'level' ? `Beat level ${def.unlock.level}` : 'Unlock it in the Market',

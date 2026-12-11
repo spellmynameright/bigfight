@@ -16,6 +16,9 @@
 //                                                 Market, then lose a real fight (<out>/film-<desk|phone>-journey.mp4)
 //   --walk pages                                  with --film: the hub, a set-up page changing its picks, a trophy
 //                                                 prize claimed and a look changed (<out>/film-<desk|phone>-pages.mp4)
+//   --walk front                                  with --film: the title's arrival, the hub's fighter poked into a dance,
+//                                                 a level picked, a fighter and weapon chosen, a fight won and its
+//                                                 results show (<out>/film-<desk|phone>-front.mp4)
 //   --flows [--flow quick,...]                     press through the hub locks, the save backup, the results, the map,
 //                                                 the market, real offline fights and the progress pages; exit 1 on a fault
 //   --skins [--fighter volt]                      capture every earned look in fights on Peak and Cavern
@@ -48,8 +51,8 @@ const check = flags.has('--check') || flags.has('--flows');
 const flowsOnly = flags.has('--flows');
 const film = args.get('--film');
 const filmWalk = args.get('--walk');
-if (filmWalk !== undefined && filmWalk !== 'journey' && filmWalk !== 'pages') {
-  console.error(`unknown walk ${filmWalk}: the walks are journey and pages`);
+if (filmWalk !== undefined && !['journey', 'pages', 'front'].includes(filmWalk)) {
+  console.error(`unknown walk ${filmWalk}: the walks are journey, pages and front`);
   process.exit(2);
 }
 const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
@@ -758,7 +761,7 @@ async function measure(page, size, state, screen) {
     const scale = rect.height / copy.height;
     const from = Math.max(0, rect.top + top * scale);
     // Only what shows: a card in front of the stage hides what is behind it.
-    const card = stage.host.parentElement?.querySelector('.bf-hero-card')?.getBoundingClientRect();
+    const card = stage.host.parentElement?.querySelector('.bf-hero-card, .bf-hub-hero-plate')?.getBoundingClientRect();
     const to = Math.min(innerHeight, rect.top + bottom * scale, card ? card.top : Infinity);
     return (to - from) / innerHeight;
   });
@@ -769,6 +772,13 @@ async function measure(page, size, state, screen) {
     for (const fault of scene.faults) faults.push(`${tag}: ${fault}`);
   }
   if (['fighter', 'weapon'].includes(screen) && !size.phone && result.hero !== null && result.hero < 0.45) faults.push(`${tag}: the chosen fighter stands ${Math.round(result.hero * 100)}% of the height, under 45%`);
+  // A results page is a show, never a table: no table, no rows of a score sheet.
+  if (['results', 'lose', 'resultslong', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose', 'onlineresults'].includes(screen)) {
+    const tables = await page.evaluate(() => [...document.querySelectorAll('#ui table, #ui [role="table"], #ui [role="grid"], #ui .bf-loot-row')].filter((node) => !node.closest('.bf-leaving')).length);
+    if (tables > 0) faults.push(`${tag}: a results page draws ${tables} table${tables === 1 ? '' : 's'} or score rows`);
+  }
+  // The front door: your own fighter stands at least half the height of the window, on every size.
+  if (['hub', 'hub2'].includes(screen) && (result.hero === null || result.hero < 0.5)) faults.push(`${tag}: the hub's hero stands ${result.hero === null ? 'nowhere' : `${Math.round(result.hero * 100)}% of the height`}, under half`);
   for (const fault of await drawnSizes(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of result.faults) faults.push(`${tag}: ${fault}`);
   if (result.backs > 1) faults.push(`${tag}: ${result.backs} back buttons (Esc must go back exactly once)`);
@@ -1120,7 +1130,9 @@ async function drawnSizes(page, size, screen) {
 async function keyboardWalk(page) {
   const found = await page.evaluate(() => {
     const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
-    const buttons = [...root.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetWidth > 0 && getComputedStyle(b).visibility !== 'hidden');
+    // A locked map stop is off the road the arrows walk (the road ends at the
+    // next level, then FIGHT!); it is pressable only so a tap can say how to open it.
+    const buttons = [...root.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetWidth > 0 && getComputedStyle(b).visibility !== 'hidden' && !b.matches('.bf-world .bf-node[aria-disabled="true"]'));
     const name = (b) => (b.getAttribute('aria-label') || b.textContent).trim();
     window.__walkNames = buttons.map(name);
     window.__walkFind = (walk) => {
@@ -1262,6 +1274,8 @@ async function runFlows(size) {
     ['road-rematch', roadRematchFlow],
     ['trophy-count', trophyCountFlow],
     ['still-poses', stillPosesFlow],
+    ['press-sounds', pressSoundsFlow],
+    ['handover', handoverFlow],
   ];
   for (const [name, flow] of checks) {
     if (args.has('--flow') && !args.get('--flow').split(',').includes(name)) continue;
@@ -1967,6 +1981,180 @@ async function backupFlow(page, found) {
  * the fight's victory pose and a loss the good-sport bow, each standing
  * still, and the two clearly different. Read off the stage's own pixels.
  */
+/**
+ * Every press makes a sound. On each menu screen every button and card is
+ * pressed with the screen changes held back (the press runs, nothing
+ * navigates), and the menu sounds it made are counted: the ones its screen
+ * played during the click, and the plain one the shared rule adds after a
+ * click that made none. A press with neither is silent. The evidence lists
+ * the presses that had no sound of their own: the ones that were silent
+ * before the shared rule.
+ */
+async function pressSoundsFlow(page, found) {
+  const screensToPress = ['title', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'coopresults', 'onlineresults', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'settings', 'trophies', 'fighterpage', 'quick', 'road', 'endless', 'bossRush', 'launch', 'wild', 'lesson', 'controls', 'pause', 'road-break'];
+  const evidence = { screens: 0, pressed: 0, ownSound: 0, noOwnSound: [], silent: [] };
+  for (const screen of screensToPress) {
+    await show(page, screen);
+    if (['results', 'lose', 'coopresults'].includes(screen)) await key(page, 'Space');
+    await page.waitForTimeout(150);
+    const result = await page.evaluate(async () => {
+      const { events } = await import('/bigfight/src/core/events.ts');
+      const screens = window.__bf.game.screens;
+      const held = { replace: screens.replace, push: screens.push, pop: screens.pop };
+      screens.replace = () => undefined;
+      screens.push = () => undefined;
+      screens.pop = () => undefined;
+      const ui = document.getElementById('ui');
+      const root = [...ui.children].reverse().find((child) => !child.classList.contains('bf-leaving') && child.querySelector('button'));
+      const shown = (node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden';
+      };
+      // The online card would open the lobby's real connection: its press is read from the hub's card code instead.
+      const presses = root ? [...root.querySelectorAll('button, [role="button"]')].filter((node) => !node.disabled && shown(node) && node.dataset.mode !== 'online') : [];
+      const rows = [];
+      let during = false;
+      let inside = 0;
+      let after = 0;
+      const off = events.on('ui', () => {
+        if (during) inside += 1;
+        else after += 1;
+      });
+      try {
+        for (const node of presses) {
+          if (!node.isConnected) continue;
+          inside = 0;
+          after = 0;
+          // A screen that takes one press and then waits for its next screen
+          // (stubbed here) is let go again, so each press is heard on its own.
+          for (const latch of ['picked', 'started']) if (screens.top?.[latch] === true) screens.top[latch] = false;
+          during = true;
+          node.click();
+          during = false;
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          rows.push({ what: (node.getAttribute('aria-label') || node.textContent || node.className).trim().replace(/\s+/g, ' ').slice(0, 40), inside, after });
+          // A press that opened a dialog over the screen: close it again with its own way out.
+          document.querySelector('.bf-confirm [data-back], .bf-confirm .bf-back')?.click();
+        }
+      } finally {
+        off();
+        Object.assign(screens, held);
+      }
+      return rows;
+    });
+    evidence.screens += 1;
+    for (const row of result) {
+      evidence.pressed += 1;
+      if (row.inside > 0) evidence.ownSound += 1;
+      else evidence.noOwnSound.push(`${screen}: ${row.what}`);
+      if (row.inside + row.after === 0) {
+        evidence.silent.push(`${screen}: ${row.what}`);
+        found.push(`silent press on ${screen}: "${row.what}"`);
+      }
+    }
+  }
+  if (evidence.pressed < 100) found.push(`only ${evidence.pressed} presses tried`);
+  return evidence;
+}
+
+/**
+ * No screen change leaves input dead. Each change is made with a real
+ * click; from the press, every frame is read until every button of the
+ * new screen is under the pointer where it stands (nothing over it) and at
+ * least half seen. That must happen inside 250 ms. The old screen, while it
+ * slides away, must take no press, and Esc right after goes back exactly
+ * one screen.
+ */
+async function handoverFlow(page, found) {
+  const evidence = [];
+  const steps = [
+    { from: 'title', press: '.bf-title-play', to: ['ModeSelectScreen', 'LessonOfferScreen'] },
+    { from: 'hub', press: '[data-mode="campaign"]', to: 'LevelMapScreen', esc: 'ModeSelectScreen' },
+    { from: 'hub', press: '.bf-topbar-action', to: 'MarketScreen', esc: 'ModeSelectScreen' },
+    { from: 'hub', press: '.bf-hub-hero-plate', to: 'FighterPageScreen', esc: 'ModeSelectScreen' },
+    { from: 'hub', press: 'button[aria-label^="Fighters"]', to: 'CharacterSelectScreen', esc: 'ModeSelectScreen' },
+    { from: 'hub', press: '[data-mode="quick"]', to: 'ModeSetupScreen', esc: 'ModeSelectScreen' },
+    { from: 'fighter', press: '.bf-select-go', to: 'WeaponSelectScreen', esc: 'CharacterSelectScreen' },
+    { from: 'market', press: '.bf-back', to: ['ModeSelectScreen', 'LevelMapScreen'] },
+  ];
+  for (const step of steps) {
+    await show(page, step.from);
+    const box = await page.locator(step.press).first().boundingBox();
+    if (!box) {
+      found.push(`${step.from}: nothing to press at ${step.press}`);
+      continue;
+    }
+    await page.evaluate(() => {
+      const ui = document.getElementById('ui');
+      const old = [...ui.children].reverse().find((child) => child.querySelector('button'));
+      window.__handover = null;
+      // From the moment the finger goes down (the title starts on the press itself).
+      window.addEventListener('pointerdown', () => {
+        const start = performance.now();
+        const effective = (node) => {
+          let opacity = 1;
+          for (let at = node; at && at !== document.body; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
+          return opacity;
+        };
+        let oldTook = false;
+        const last = new Map();
+        const frames = [];
+        const probe = () => {
+          frames.push(Math.round(performance.now() - start));
+          const fresh = [...ui.children].reverse().find((child) => child !== old && !child.classList.contains('bf-leaving') && child.querySelector('button'));
+          if (fresh) {
+            const buttons = [...fresh.querySelectorAll('button')].filter((node) => {
+              const r = node.getBoundingClientRect();
+              const x = r.left + r.width / 2;
+              const y = r.top + r.height / 2;
+              return !node.disabled && r.width > 0 && x > 0 && y > 0 && x < innerWidth && y < innerHeight && getComputedStyle(node).visibility !== 'hidden';
+            });
+            const dead = buttons.filter((node) => {
+              const r = node.getBoundingClientRect();
+              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              if (hit && old && old.contains(hit)) oldTook = true;
+              return !(hit && (hit === node || node.contains(hit))) || effective(node) < 0.5;
+            });
+            const now = Math.round(performance.now() - start);
+            for (const node of dead) last.set(node, now);
+            if (buttons.length > 0 && dead.length === 0) {
+              const slowest = [...last.entries()].filter(([, at]) => at > 250).sort((a, b) => b[1] - a[1]).slice(0, 4)
+                .map(([node, at]) => `${(node.getAttribute('aria-label') || node.textContent || node.className).trim().replace(/\s+/g, ' ').slice(0, 28)} ${at} ms`);
+              window.__handover = { ms: now, buttons: buttons.length, oldTook, dead: slowest, frames: frames.slice(0, 8) };
+              return;
+            }
+            if (performance.now() - start > 900) {
+              window.__handover = { ms: Infinity, buttons: buttons.length, oldTook, dead: dead.slice(0, 4).map((node) => (node.getAttribute('aria-label') || node.textContent).trim().slice(0, 30)) };
+              return;
+            }
+          } else if (performance.now() - start > 900) {
+            window.__handover = { ms: Infinity, buttons: 0, oldTook };
+            return;
+          }
+          requestAnimationFrame(probe);
+        };
+        requestAnimationFrame(probe);
+      }, { capture: true, once: true });
+    });
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForFunction(() => window.__handover !== null, null, { timeout: 3000 });
+    const result = await page.evaluate(() => window.__handover);
+    const top = await page.evaluate(() => window.__bf.game.screens.top?.constructor.name);
+    const row = { change: `${step.from} -> ${[step.to].flat()[0]}`, ms: result.ms, top, frames: result.frames };
+    if (![step.to].flat().includes(top)) found.push(`${row.change}: landed on ${top}`);
+    if (!(result.ms <= 250)) found.push(`${row.change}: input dead ${result.ms} ms (over 250)${result.dead ? `: ${result.dead.join(', ')}` : ''}`);
+    if (result.oldTook) found.push(`${row.change}: the leaving screen was under the pointer`);
+    if (step.esc) {
+      await key(page, 'Escape');
+      await page.waitForTimeout(120);
+      row.esc = await page.evaluate(() => window.__bf.game.screens.top?.constructor.name);
+      if (row.esc !== step.esc) found.push(`${row.change}: Esc went to ${row.esc}, not ${step.esc}`);
+    }
+    evidence.push(row);
+  }
+  return evidence;
+}
+
 async function stillPosesFlow(page, found) {
   const shoot = (won, online) => page.evaluate(async ({ won, online }) => {
     const g = window.__bf.game;
@@ -2366,6 +2554,67 @@ async function pagesWalk(page) {
   }
 }
 
+/**
+ * The front door film: the title's arrival, Play pressed (the first lesson
+ * skipped when offered), the hub's own fighter poked into a dance, the
+ * campaign card, a level's FIGHT!, a fighter and a weapon picked on the
+ * boards, a few seconds of the fight, the level cleared, and the whole
+ * results show played out.
+ */
+async function frontWalk(page) {
+  // A player's press: the mouse at the middle of the thing. Breathing buttons
+  // never hold still, so Playwright's own click would wait on them for ever.
+  const press = async (selector) => {
+    const target = page.locator(selector).first();
+    await target.waitFor({ state: 'visible', timeout: 15000 });
+    const box = await target.boundingBox();
+    if (!box) throw new Error(`front walk: ${selector} has no box`);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await show(page, 'title');
+  await page.waitForTimeout(3200);
+  await press('.bf-title-play');
+  await page.waitForTimeout(2600);
+  // A save that has not had the first lesson is offered it first: skip it, as a player may.
+  if (await page.evaluate(() => window.__bf.game.screens.top?.constructor.name === 'LessonOfferScreen')) {
+    await press('.bf-lesson-skip');
+    await page.waitForTimeout(2600);
+  }
+  await press('.bf-hub-hero-poke');
+  await page.waitForTimeout(3800);
+  await press('[data-mode="campaign"]');
+  await page.waitForTimeout(2200);
+  await press('.bf-level-card-fight');
+  await page.waitForTimeout(1600);
+  for (const id of ['grim', 'volt']) {
+    await press(`[data-tile-id="${id}"]`);
+    await page.waitForTimeout(1000);
+  }
+  await press('.bf-select-go');
+  await page.waitForTimeout(1400);
+  await press('[data-tile-id="laserRifle"]');
+  await page.waitForTimeout(1000);
+  await press('.bf-select-go');
+  await page.waitForTimeout(3500);
+  // Six seconds of the fight, then the level is cleared through the game's own
+  // clear (its victory beat, then the real payout and results): a campaign
+  // level is won against waves of mobs, which no script plays well.
+  await page.waitForTimeout(6000);
+  const won = await page.evaluate(async () => {
+    const g = window.__bf.game;
+    const top = g.screens.top;
+    if (top?.constructor?.name !== 'GameplayScreen') return false;
+    top.beginLevelCleared(g);
+    for (let tries = 0; tries < 40; tries += 1) {
+      if (g.screens.top?.constructor?.name === 'ResultsScreen') return g.screens.top.top?.celebrate === true;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return false;
+  });
+  if (!won) throw new Error('the fight did not end in a win');
+  await page.waitForTimeout(14000);
+}
+
 async function recordFilm(size) {
   const { context, page } = await openPage(size, filmWalk === 'pages' ? 'all' : 'mid');
   const frames = join(out, `film-${size.name}${filmWalk ? `-${filmWalk}` : ''}-frames`);
@@ -2385,6 +2634,7 @@ async function recordFilm(size) {
   const walk = filmWalk ? [] : ['title', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'results', 'settings'];
   if (filmWalk === 'journey') await journeyWalk(page);
   if (filmWalk === 'pages') await pagesWalk(page);
+  if (filmWalk === 'front') await frontWalk(page);
   for (const screen of walk) {
     await show(page, screen);
     if (screen === 'fighter') {
@@ -2409,7 +2659,7 @@ async function recordFilm(size) {
   writeFileSync(listFile, `${list.join('\n')}\n`);
   const mp4 = join(out, `film-${size.phone ? 'phone' : 'desk'}${filmWalk ? `-${filmWalk}` : ''}.mp4`);
   const scale = size.phone ? `scale=${size.width * 2}:${size.height * 2}` : `scale=${size.width}:${size.height}`;
-  const run = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', `${scale}:flags=lanczos:in_range=pc:out_range=tv,fps=30,format=yuv420p`, '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
+  const run = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', `${scale}:flags=lanczos:in_range=pc:out_range=tv,fps=60,format=yuv420p`, '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
   if (run.status !== 0) throw new Error('ffmpeg failed');
   console.log(`film ${mp4} from ${stamps.length} frames`);
 }

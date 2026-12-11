@@ -111,6 +111,8 @@ function topMenuRoot(): HTMLElement | null {
   if (!ui) return null;
   for (let i = ui.children.length - 1; i >= 0; i -= 1) {
     const child = ui.children[i] as HTMLElement;
+    // A screen sliding away after a change is deaf: keys go to the screen that replaced it.
+    if (child.inert || child.classList.contains('bf-leaving')) continue;
     if (buttonsIn(child).length > 0) return child;
   }
   return null;
@@ -118,16 +120,14 @@ function topMenuRoot(): HTMLElement | null {
 
 function buttonsIn(root: HTMLElement): HTMLButtonElement[] {
   const all = Array.from(root.querySelectorAll('button'));
-  const scrollablePage = root.matches('.bf-pages');
-  return all.filter((b) => !b.disabled && isVisible(b, scrollablePage));
+  return all.filter((b) => !b.disabled && isVisible(b));
 }
 
 /** Laid out and on screen. Uses offset sizes so a pop-in animation (scale
  * from 0) doesn't hide a button from the very first key press. */
-function isVisible(el: HTMLElement, scrollablePage: boolean): boolean {
+function isVisible(el: HTMLElement): boolean {
   if (el.offsetWidth === 0 || el.offsetHeight === 0) return false;
   const rect = el.getBoundingClientRect();
-  if (scrollablePage && el.closest('.bf-page-scroll')) return getComputedStyle(el).visibility !== 'hidden';
   if (rect.bottom < 0 || rect.right < 0) return false;
   if (window.innerHeight > 0 && rect.top > window.innerHeight) return false;
   if (window.innerWidth > 0 && rect.left > window.innerWidth) return false;
@@ -152,7 +152,7 @@ function initialButton(root: HTMLElement): HTMLButtonElement | null {
   const selected = buttons.find((b) =>
     b.classList.contains('bf-tile-selected')
     || b.classList.contains('bf-page-picked')
-    || b.classList.contains('bf-level-next')
+    || b.classList.contains('bf-node-next')
     || b.classList.contains('bf-button-green'),
   );
   if (selected) return selected;

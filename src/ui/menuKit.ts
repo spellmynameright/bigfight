@@ -4,6 +4,7 @@ import type { Game } from '../Game';
 import { PLATE_LAYERS, plateUrl } from '../stages/plates';
 import { el, uiRoot } from './dom';
 import { icon } from './icons';
+import { installMotion } from './motion';
 
 /**
  * Pieces every menu screen is built from: a full-screen root over the
@@ -21,24 +22,39 @@ export function calmMotion(game: Game): boolean {
 /** A menu screen's root under #ui, drawn over a painted stage. */
 export function menuRoot(game: Game, className: string, theme: StageTheme): HTMLElement {
   document.documentElement.classList.toggle('bf-calm', calmMotion(game));
+  installMotion();
   const root = uiRoot(`bf-menu ${className}`);
   backdrop(root, theme);
   return root;
 }
 
-/** The painted stage behind a menu: sky, far and near plates, light and shade. */
-export function backdrop(parent: HTMLElement, theme: StageTheme): HTMLElement {
+/** One painting of its own behind a page, in place of a stage's plates. */
+export interface BackdropPicture {
+  picture: string;
+}
+
+/**
+ * The painted stage behind a menu: sky, far and near plates, light and
+ * shade; or one painting of its own. Pictures decode before the frame that
+ * shows them, so a screen never opens on a frame of bare colour once its
+ * plates have loaded before.
+ */
+export function backdrop(parent: HTMLElement, world: StageTheme | BackdropPicture): HTMLElement {
   const scene = el('div', 'bf-scene', parent);
-  scene.dataset.theme = theme;
   scene.setAttribute('aria-hidden', 'true');
-  for (const layer of PLATE_LAYERS[theme]) {
-    const image = el('img', `bf-scene-layer bf-scene-${layer}`, scene);
+  const layers = typeof world === 'string'
+    ? PLATE_LAYERS[world].map((layer) => ({ url: plateUrl(world, layer), className: `bf-scene-layer bf-scene-${layer}` }))
+    : [{ url: world.picture, className: 'bf-scene-layer' }];
+  if (typeof world === 'string') scene.dataset.theme = world;
+  else scene.classList.add('bf-scene-picture');
+  for (const layer of layers) {
+    const image = el('img', layer.className, scene);
     image.alt = '';
-    image.decoding = 'async';
+    image.decoding = 'sync';
     image.draggable = false;
-    image.src = plateUrl(theme, layer);
+    image.src = layer.url;
   }
-  el('div', 'bf-scene-motes', scene);
+  if (typeof world === 'string') el('div', 'bf-scene-motes', scene);
   el('div', 'bf-scene-shade', scene);
   return scene;
 }

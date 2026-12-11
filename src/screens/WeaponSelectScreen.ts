@@ -70,12 +70,14 @@ export class WeaponSelectScreen implements Screen {
       slots: WEAPONS.map((weapon) => ({
         id: weapon.id,
         name: weapon.name,
-        portrait: weaponPortrait(weapon.id),
+        portrait: () => weaponPortrait(weapon.id),
         color: WEAPON_CATEGORY_COLORS[weapon.category],
         locked: !ownedIds.has(weapon.id),
         lockHint: 'Craft it in the Market',
       })),
       capacity: ROSTER_CAPACITY,
+      columns: 5,
+      soon: 'MORE WEAPONS COMING!',
       selectedId: this.selectedId,
       onSelect: (id) => this.select(id, true),
     });

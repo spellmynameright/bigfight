@@ -34,7 +34,7 @@ const HUB_ART: readonly Omit<HubMode, 'name' | 'line'>[] = [
     players: '1 PLAYER',
     color: '#ff4b5c',
     theme: 'finale',
-    art: [{ kind: 'fighter', id: 'volt' }],
+    art: [{ kind: 'scene', id: 'campaign' }],
   },
   {
     id: 'online',

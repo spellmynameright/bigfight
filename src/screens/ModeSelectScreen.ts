@@ -8,15 +8,28 @@ import { plateUrl } from '../stages/plates';
 import { el } from '../ui/dom';
 import { HUB_MODES, type HubMode } from '../ui/hubModes';
 import { icon } from '../ui/icons';
-import { counter, counterWords, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { calmMotion, counter, counterWords, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { modeRoute } from '../ui/modeRoutes';
 import type { HubSceneId } from '../ui/hubScenes';
 import { bossShot, enemyShot, fighterShot, hubScene, photoInto } from '../ui/portraits';
+import { namedAnnouncement } from '../audio/announcer';
+import { characterById } from '../data/characters';
+import { paletteFor } from '../data/skins';
+import { masteryProgress } from '../progress/mastery';
+import { heroFor } from '../ui/heroMemory';
+import { MenuStage } from '../ui/menuStage';
+import { countUp, lockedPress } from '../ui/motion';
 import type { Screen } from './Screen';
 
+/** The gold the hub last showed, so coming back from a fight counts the new gold up. */
+let shownGold: number | null = null;
+
 /**
- * The hub, "PICK YOUR FIGHT": one big illustrated card per way to play,
- * Campaign the biggest. A card is drawn only for a mode that has a route;
+ * The hub, "PICK YOUR FIGHT": your own fighter stands large and live at
+ * the front, the one you last took into a fight, in the colours you wear
+ * and holding the weapon you carried. They breathe and fidget; poked, they
+ * dance and the announcer calls their name; their plate opens their page.
+ * Beside them, one big illustrated card per way to play, Campaign the biggest. A card is drawn only for a mode that has a route;
  * a locked mode shows its lock and how to open it, and cannot be started.
  * The top strip carries gold, stars and trophies, and the ways to the
  * market and settings.
@@ -24,6 +37,7 @@ import type { Screen } from './Screen';
 export class ModeSelectScreen implements Screen {
   private root: HTMLElement | null = null;
   private picked = false;
+  private stage: MenuStage | null = null;
 
   constructor(
     private readonly callbacks: {
@@ -33,6 +47,8 @@ export class ModeSelectScreen implements Screen {
       onStars: () => void;
       onTrophies: () => void;
       onFighters: () => void;
+      /** The hero's plate: that fighter's own page (the fighter board when not given). */
+      onFighter?: (characterId: string) => void;
     },
   ) {}
 
@@ -45,7 +61,10 @@ export class ModeSelectScreen implements Screen {
     const stars = starTotals(game.save);
     const trophies = TROPHIES.filter((tile) => tile.done(game.save)).length;
     const counters = el('div', 'bf-counters', right);
-    counter(counters, 'gold', formatCount(game.save.gold), 'Gold');
+    const gold = counter(counters, 'gold', formatCount(game.save.gold), 'Gold');
+    const goldValue = gold.querySelector<HTMLElement>('.bf-counter-value');
+    if (goldValue && shownGold !== null && shownGold < game.save.gold) countUp(goldValue, game.save.gold, { from: shownGold, format: formatCount });
+    shownGold = game.save.gold;
     const link = (name: string, label: string, count: string, open: () => void) => {
       const button = menuButton(count, () => {
         events.emit('ui', { kind: 'confirm' });
@@ -67,12 +86,63 @@ export class ModeSelectScreen implements Screen {
     }, { tone: 'plain', iconName: 'gear', parent: right, className: 'bf-icon-button' });
     settings.setAttribute('aria-label', 'Settings');
 
+    const body = el('div', 'bf-hub-body', root);
+    this.hero(body, game);
     const modes = HUB_MODES.filter((mode) => modeRoute(mode.id));
-    const grid = el('div', 'bf-hub', root);
+    const grid = el('div', 'bf-hub', body);
     grid.dataset.count = String(modes.length);
     modes.forEach((mode, index) => this.card(grid, game, mode, index));
 
     events.emit('music', { mood: 'menu' });
+  }
+
+  /** The player's own fighter on a plinth, with their name plate. */
+  private hero(parent: HTMLElement, game: Game): void {
+    const hero = heroFor(game.save);
+    const fighter = characterById(hero.characterId);
+    const box = el('div', 'bf-hub-hero', parent);
+    const skin = game.save.skins[fighter.id];
+    const palette = skin ? paletteFor(fighter.id, skin) : fighter.palette;
+    box.style.setProperty('--hero', `#${palette.core.toString(16).padStart(6, '0')}`);
+    const host = el('div', 'bf-hub-hero-stage', box);
+    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 1.55 });
+    this.stage.fighter(fighter.id, {
+      pose: 'idle',
+      skin,
+      weaponId: hero.weaponId,
+      turn: 0.35,
+      fidget: true,
+      delay: 0.12,
+    });
+    const poke = el('button', 'bf-hub-hero-poke', box);
+    poke.type = 'button';
+    poke.setAttribute('aria-label', `Make ${fighter.name} dance`);
+    poke.addEventListener('click', () => {
+      events.emit('ui', { kind: 'launchCheer' });
+      const call = namedAnnouncement(fighter.id);
+      if (call) events.emit('announce', { id: call });
+      this.stage?.play('dance', 0, 3.2);
+    });
+
+    const xp = game.save.mastery[fighter.id] ?? 0;
+    const progress = masteryProgress(xp);
+    const plate = el('button', 'bf-hub-hero-plate', box);
+    plate.type = 'button';
+    plate.setAttribute('aria-label', `${fighter.name}, fighter level ${progress.level}. See ${fighter.name}'s page`);
+    const level = el('span', 'bf-hub-hero-level', plate);
+    el('span', 'bf-hub-hero-level-word', level).textContent = 'LEVEL';
+    el('span', 'bf-hub-hero-level-value', level).textContent = String(progress.level);
+    const words = el('span', 'bf-hub-hero-words', plate);
+    el('span', 'bf-hub-hero-name', words).textContent = fighter.name.toUpperCase();
+    const bar = el('span', 'bf-hub-hero-bar', words);
+    const fill = el('span', 'bf-hub-hero-fill', bar);
+    fill.style.setProperty('--fill', progress.need ? String(Math.min(1, progress.earned / progress.need)) : '1');
+    el('span', 'bf-hub-hero-more', plate).textContent = '▶';
+    plate.addEventListener('click', () => {
+      events.emit('ui', { kind: 'confirm' });
+      if (this.callbacks.onFighter) this.callbacks.onFighter(fighter.id);
+      else this.callbacks.onFighters();
+    });
   }
 
   private card(parent: HTMLElement, game: Game, mode: HubMode, index: number): void {
@@ -115,10 +185,7 @@ export class ModeSelectScreen implements Screen {
 
     card.addEventListener('click', () => {
       if (locked) {
-        events.emit('ui', { kind: 'error' });
-        card.classList.remove('bf-shake');
-        void card.offsetWidth;
-        card.classList.add('bf-shake');
+        lockedPress(card, modeUnlockHint(mode.id) || 'Keep playing to open it.');
         return;
       }
       const start = modeRoute(mode.id);
@@ -130,9 +197,17 @@ export class ModeSelectScreen implements Screen {
   }
 
   exit(): void {
+    this.stage?.dispose();
+    this.stage = null;
     this.root?.remove();
     this.root = null;
   }
 
-  update(): void {}
+  update(_game: Game, dt: number): void {
+    this.stage?.update(dt);
+  }
+
+  render(): void {
+    this.stage?.render();
+  }
 }
