@@ -1937,6 +1937,7 @@ async function clickText(page, text) {
 async function runFlows(size) {
   const checks = [
     ['hub', hubFlow],
+    ...(size.touch ? [['quick-taps', quickTapFlow]] : []),
     ['backup', backupFlow],
     ['results', resultsFlow],
     ['map', mapFlow],
@@ -1978,6 +1979,37 @@ async function runFlows(size) {
     for (const fault of found) faults.push(`${size.name} ${name}: ${fault}`);
     report.push({ tag: name, evidence, summary: `${name.padEnd(10)} ${found.length === 0 ? 'pass' : `${found.length} faults`}` });
   }
+}
+
+/** A whole tap can happen between updates. Exercise the browser's pointer and touch events together. */
+async function quickTapFlow(page, found) {
+  await page.evaluate(() => window.__bf.flow.startLevel(window.__bf.game, 1, 'volt', 'rustyPistol'));
+  await waitForFight(page);
+  await page.waitForFunction(() => document.querySelector('.tc-pause')?.getBoundingClientRect().width > 0);
+  const buttons = await page.evaluate(() => {
+    const game = window.__bf.game;
+    game.stop();
+    game.input.update();
+    return [...document.querySelectorAll('#touch [data-touch-block]')].map((button) => {
+      const box = button.getBoundingClientRect();
+      return { id: button.dataset.touchBlock, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+  });
+  if (buttons.length !== 4) throw new Error(`Expected four touch buttons, found ${buttons.length}`);
+  const samples = {};
+  for (const { id, x, y } of buttons) {
+    await page.touchscreen.tap(x, y);
+    const steps = await page.evaluate(() => {
+      const { input } = window.__bf.game;
+      return [0, 1].map(() => {
+        input.update();
+        return ['attack', 'jump', 'weapon', 'pause'].filter((key) => input.state[key + 'Pressed']);
+      });
+    });
+    samples[id] = steps;
+    if (steps[0].length !== 1 || steps[0][0] !== id || steps[1].length) found.push(`${id} tap: expected one press, got ${JSON.stringify(steps)}`);
+  }
+  return samples;
 }
 
 async function waitForFight(page) {

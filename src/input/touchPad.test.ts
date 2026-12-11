@@ -40,6 +40,23 @@ test('a tap shorter than a step still counts once', () => {
   }
 });
 
+test('the last finger lifting releases ghost holds but preserves unread taps until a step or cancellation', () => {
+  for (const c of CIRCLES) {
+    const model = pad();
+    model.down(1, 120, 290);
+    model.move(1, 190, 290);
+    model.down(2, c.x, c.y);
+    model.releaseContacts();
+    assert.equal(model.stickOwner, null);
+    assert.equal(model.held(c.id), false);
+    assert.deepEqual(snap(model), { ...emptySnapshot(), [c.id]: true });
+    assert.deepEqual(snap(model), emptySnapshot());
+    model.down(3, c.x, c.y);
+    model.releaseAll();
+    assert.deepEqual(snap(model), emptySnapshot());
+  }
+});
+
 test('two buttons at once', () => {
   const model = pad();
   model.down(1, 640, 318);

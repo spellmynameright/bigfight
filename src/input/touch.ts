@@ -139,7 +139,8 @@ export class TouchInput {
    */
   private readonly onTouchChange = (event: TouchEvent): void => {
     if (event.touches.length === 0) {
-      this.model.releaseAll();
+      if (event.type === 'touchend') this.model.releaseContacts();
+      else this.model.releaseAll();
       this.draw();
       return;
     }

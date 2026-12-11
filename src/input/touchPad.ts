@@ -96,11 +96,17 @@ export class TouchPadModel {
     }
   }
 
-  releaseAll(): void {
+  /** The last finger lifted. Release any orphaned holds, but keep taps until the next step. */
+  releaseContacts(): void {
     this.owners.clear();
-    this.latched.clear();
     this.stickPointer = null;
     this.stick.release();
+  }
+
+  /** Cancel even unread taps on interruption or when leaving the fight. */
+  releaseAll(): void {
+    this.releaseContacts();
+    this.latched.clear();
   }
 
   /** The finger on the stick, or null. */
