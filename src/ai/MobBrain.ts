@@ -1,4 +1,4 @@
-import { ATTACK_TOKENS, GRAVITY } from '../config';
+import { ATTACK_TOKENS, DROP_THROUGH_TIME, GRAVITY } from '../config';
 import type { SimRng } from '../core/rng';
 import { exp, hypot } from '../core/simmath';
 import { simPhase } from '../net/simPhase';
@@ -157,6 +157,8 @@ export class MobBrain {
   afterFighterUpdate(dt: number): void {
     const def = this.mob.enemyDef;
     if (!def.brain.canFly) return;
+    // A launch carries the enemy until its stun expires.
+    if (this.mob.isEndlessEnemy && (this.mob.state === 'launched' || this.mob.state === 'hitstun')) return;
 
     const target = this.target;
     const targetPos = target?.body.pos;
@@ -180,6 +182,11 @@ export class MobBrain {
 
     const side = this.mob.body.pos.x < targetPos.x ? -1 : 1;
     if (this.state === 'approach') {
+      // A flying approach can descend through a one-way ledge. Solid ground
+      // still stops the eagle.
+      if (this.mob.isEndlessEnemy && targetPos.y + 0.6 < this.mob.body.pos.y) {
+        this.mob.body.dropThroughTimer = DROP_THROUGH_TIME;
+      }
       // Put the flyer inside its strike range before it starts winding up.
       this.steerFlyingToward(targetPos.x + side * def.brain.attackRange * 0.65,
         targetPos.y + this.mob.body.height * 0.5 + 0.3, this.mob.def.speed, dt);

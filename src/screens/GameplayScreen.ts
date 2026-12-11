@@ -28,7 +28,7 @@ import { Coach } from '../ui/coach';
 import { LaunchReadout } from '../ui/launchReadout';
 import { fightOutcome, type FightOutcome } from '../match/outcome';
 import { buildIntentSources } from '../match/sources';
-import { endlessPrewarm, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
+import { endlessLaunchBonus, endlessPrewarm, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { powerupById } from '../data/powerups';
 import { formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
@@ -608,7 +608,7 @@ export class GameplayScreen implements Screen {
 
     if (!this.levelEnding) {
       this.waveSpawner?.stepMobs(this.mobs, ctx);
-      this.waveSpawner?.update(dt);
+      this.waveSpawner?.update(dt, ctx);
       this.updateBossSpawn(game, dt);
     }
 
@@ -930,7 +930,10 @@ export class GameplayScreen implements Screen {
     if (!pool || !ctx) return null;
     const mob = pool.obtain(enemyId);
     mob.koReset(pos);
-    if (this.match.rules?.endless) mob.setEndlessWave(this.waveSpawner!.currentWaveNumber);
+    if (this.match.rules?.endless) {
+      const wave = this.waveSpawner!.currentWaveNumber;
+      mob.setEndlessWave(wave, endlessLaunchBonus(wave, this.level!.stageId));
+    }
     const target = ctx.nearestAlivePlayer(pos.x, pos.y);
     if (target) {
       mob.setTarget(target);
@@ -1193,10 +1196,18 @@ export class GameplayScreen implements Screen {
 
     if (mob.enemyDef.splitsInto) {
       const count = mob.enemyDef.splitsInto;
-      particles.burst(x, y, mob.enemyDef.palette.core, 18, 5);
+      const tuning = MODE_TUNING.endless;
+      const splitOnFloor = this.match.rules?.endless
+        && (this.waveSpawner?.currentWaveNumber ?? 0) >= tuning.walkOffSplitWave
+        && (x < blast.left || x > blast.right)
+        && tuning.walkOffLaunch.stages.includes(stage.def.id);
+      // Keep late-wave splits from falling straight back through a walk-off blast line.
+      const splitX = splitOnFloor ? dropX : x;
+      const splitY = splitOnFloor ? plat.y : mob.body.pos.y;
+      particles.burst(splitX, splitOnFloor ? splitY + 0.25 : y, mob.enemyDef.palette.core, 18, 5);
       for (let i = 0; i < count; i += 1) {
-        this.splitSpawnPos.x = mob.body.pos.x + (i - (count - 1) * 0.5) * 0.45;
-        this.splitSpawnPos.y = mob.body.pos.y + 0.25;
+        this.splitSpawnPos.x = splitX + (i - (count - 1) * 0.5) * 0.45;
+        this.splitSpawnPos.y = splitY + 0.25;
         const child = this.spawnMob(game, mob.enemyDef.splitChildId ?? 'slimeSmall', this.splitSpawnPos);
         if (child) {
           const rng = this.rng!.spawn;

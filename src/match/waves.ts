@@ -36,18 +36,37 @@ export function isEventWave(wave: number): boolean {
   return wave % tuning.groupEvery === 0;
 }
 
-export function endlessProfile(wave: number) {
+export function endlessLaunchBonus(wave: number, stageId: string): number {
+  const edge = tuning.walkOffLaunch;
+  if (edge.stages.includes(stageId)) {
+    const opening = tuning.tiers[1].wave;
+    const ramp = Math.min(1, Math.max(0, (wave - opening + 1) / (edge.throughWave - opening + 1)));
+    const bonus = edge.bonus + (stageId === 'cavern' ? edge.cavernBonus : 0);
+    return bonus * ramp + Math.min(edge.maxLateBonus,
+      Math.max(0, wave - edge.lateFromWave) * edge.lateBonusPerWave);
+  }
+
+  const platforms = tuning.platformLaunch;
+  if (platforms.stages.includes(stageId)) {
+    const ramp = Math.min(1, Math.max(0, (wave - platforms.fromWave) / (platforms.throughWave - platforms.fromWave)));
+    return platforms.bonus * ramp;
+  }
+  return 0;
+}
+
+export function endlessProfile(wave: number, stageLaunchBonus = 0) {
   const tier = waveTier(wave);
   const profile = tuning.tiers[tier - 1]!;
   const event = isEventWave(wave);
   const next = tier === 3 ? { wave: tuning.finalThreatWave, threat: tuning.finalThreat } : tuning.tiers[tier];
   const fraction = tier === 1 ? 0 : Math.min(1, (wave - profile.wave) / (next.wave - profile.wave));
   const threat = profile.threat + fraction * (next.threat - profile.threat);
+  const late = Math.max(0, wave - tuning.finalThreatWave) * tuning.lateThreatPerWave;
   return {
     tier,
     event,
-    damage: (1 + threat) * (event ? tuning.event.damage : 1),
-    launch: 1 + threat * tuning.launchPerThreat,
+    damage: (1 + threat + late) * (event ? tuning.event.damage : 1),
+    launch: (1 + (threat + late) * tuning.launchPerThreat) * (1 + stageLaunchBonus),
     weight: 1 + threat * tuning.weightPerThreat,
     speed: Math.min(tuning.maxSpeedScale, 1 + threat * tuning.speedPerThreat),
     recovery: Math.max(tuning.minRecoveryScale, 1 - threat * tuning.recoveryPerThreat),
@@ -106,6 +125,14 @@ export function generateEndlessWave(seed: number, wave: number, pool: readonly W
     counts.set(pick.enemyId, (counts.get(pick.enemyId) ?? 0) + 1);
   }
   return { delay: tuning.delay, enemies: [...counts].map(([enemyId, count]) => ({ enemyId, count })) };
+}
+
+/** Room for a parent's full model and for all of its split children on the KO step. */
+export function waveEnemyTriangles(enemyId: string): number {
+  const triangles = tuning.enemyTriangles[enemyId] ?? tuning.crowdTriangles;
+  const enemy = enemyById(enemyId);
+  if (!enemy.splitsInto) return triangles;
+  return Math.max(triangles, enemy.splitsInto * (tuning.enemyTriangles[enemy.splitChildId ?? 'slimeSmall'] ?? triangles));
 }
 
 /** The pool needs room for the live group plus its split children. */

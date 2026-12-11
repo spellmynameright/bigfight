@@ -51,6 +51,19 @@ export const MODE_TUNING = {
     ],
     finalThreatWave: 23,
     finalThreat: 2.7,
+    lateThreatPerWave: 0.20,
+    walkOffLaunch: {
+      stages: ['cavern', 'ghostship'] as readonly string[],
+      throughWave: 8, bonus: 0.65, cavernBonus: 0.32, lateFromWave: 11, lateBonusPerWave: 0.10, maxLateBonus: 0.85,
+    },
+    walkOffSplitWave: 23,
+    platformLaunch: { stages: ['finale', 'icekingdom'] as readonly string[], fromWave: 15, throughWave: 19, bonus: 0.46 },
+    crowdTriangles: 46_000,
+    // Full rig, ink hull and tier marker, with no frustum culling.
+    enemyTriangles: {
+      skeleton: 26_244, slime: 9_898, slimeSmall: 8_698, ghost: 20_422, miniEagle: 11_108,
+      captain: 33_522, magmaSlime: 3_042, magmaSlimeSmall: 1_650, frostGhost: 7_278,
+    } as Readonly<Record<string, number>>,
     weightPerThreat: 0.11,
     launchPerThreat: 0.7,
     speedPerThreat: 0.2,
@@ -58,6 +71,7 @@ export const MODE_TUNING = {
     recoveryPerThreat: 0.44,
     minRecoveryScale: 0.55,
     quietFrames: 15 * 60,
+    longWave: { frames: 41 * 60, weightScale: 0.42, nearSpawnAfter: 28 * 60 },
   },
   bossRush: { startingStocks: 3, stockPerBoss: 1, health: 0.75, finalHealth: 1.3 },
 } as const;

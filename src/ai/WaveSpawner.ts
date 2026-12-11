@@ -5,7 +5,7 @@ import { MODE_TUNING } from '../data/modes';
 import type { LevelDef, Vec2, WaveDef } from '../data/types';
 import type { WorldCtx } from '../entities/Entity';
 import type { Mob } from '../entities/Mob';
-import { endlessProfile } from '../match/waves';
+import { endlessProfile, waveEnemyTriangles } from '../match/waves';
 import type { StateIO } from '../net/snapshots';
 
 type SpawnQueueItem = { enemyId: string; pos: Vec2 };
@@ -30,11 +30,13 @@ export class WaveSpawner {
   private telegraphItem: SpawnQueueItem | null = null;
   private liveMobCount = 0;
   private quietFrames = 0;
+  private waveFrames = 0;
   private splitReservations = 0;
+  private crowdTriangles = 0;
   private generated: WaveDef | null = null;
   private generatedProfile: ReturnType<typeof endlessProfile> | null = null;
   private generatedCount = 0;
-  private generatedHead = 0;
+  private readonly generatedRemaining: number[] = [];
   private waveActive = false;
   private allCleared = false;
 
@@ -57,20 +59,26 @@ export class WaveSpawner {
   }
 
   get pendingSpawns(): number {
-    return Math.max(0, this.queue.length - this.queueHead) + this.generatedCount - this.generatedHead + (this.telegraphItem ? 1 : 0);
+    return Math.max(0, this.queue.length - this.queueHead) + this.generatedCount + (this.telegraphItem ? 1 : 0);
   }
 
   stepMobs(mobs: readonly Mob[], ctx: WorldCtx): void {
     const previousCount = this.liveMobCount;
     let contact = false;
     let returning = false;
+    if (this.endless && this.waveActive) this.waveFrames += 1;
     this.liveMobCount = 0;
     this.splitReservations = 0;
+    this.crowdTriangles = 0;
     for (const mob of mobs) {
       if (this.endless && mob.takeWaveContact()) contact = true;
       if (!mob.alive) continue;
       this.liveMobCount += 1;
-      if (this.endless) this.splitReservations += Math.max(0, (mob.enemyDef.splitsInto ?? 1) - 1);
+      if (this.endless) {
+        this.splitReservations += Math.max(0, (mob.enemyDef.splitsInto ?? 1) - 1);
+        this.crowdTriangles += waveEnemyTriangles(mob.enemyDef.id);
+        if (this.waveFrames >= MODE_TUNING.endless.longWave.frames) mob.tireFromLongWave();
+      }
       if (mob.isReturningToWave) returning = true;
     }
 
@@ -99,10 +107,17 @@ export class WaveSpawner {
     this.telegraphTimer = io.f64(this.telegraphTimer);
     this.liveMobCount = io.i32(this.liveMobCount);
     this.quietFrames = io.i32(this.quietFrames);
+    this.waveFrames = io.i32(this.waveFrames);
     this.splitReservations = io.i32(this.splitReservations);
+    this.crowdTriangles = io.i32(this.crowdTriangles);
     this.waveActive = io.bool(this.waveActive);
-    this.generatedHead = io.i32(this.generatedHead);
     if (io.reading) this.setGeneratedWave(this.waveActive ? this.endless?.(this.waveIndex + 1) ?? null : null);
+    this.generatedCount = 0;
+    for (let i = 0; i < this.generatedRemaining.length; i++) {
+      const remaining = io.i32(this.generatedRemaining[i]!);
+      this.generatedRemaining[i] = remaining;
+      this.generatedCount += remaining;
+    }
     this.allCleared = io.bool(this.allCleared);
     if (io.reading) {
       const count = io.i32(0);
@@ -152,8 +167,9 @@ export class WaveSpawner {
       this.telegraphItem ? 1 : 0,
       this.liveMobCount,
       this.quietFrames,
+      this.waveFrames,
       this.splitReservations,
-      this.generatedHead,
+      this.crowdTriangles,
       this.generatedCount,
       this.waveActive ? 1 : 0,
       this.allCleared ? 1 : 0,
@@ -163,10 +179,11 @@ export class WaveSpawner {
       const { enemyId, pos } = this.telegraphItem;
       out.push(enemyIndexOf(enemyId), pos.x, pos.y);
     }
-    for (const { enemyId, count } of this.generated?.enemies ?? []) out.push(enemyIndexOf(enemyId), count);
+    this.generated?.enemies.forEach(({ enemyId }, index) =>
+      out.push(enemyIndexOf(enemyId), this.generatedRemaining[index]!));
   }
 
-  update(dt: number): void {
+  update(dt: number, ctx?: WorldCtx): void {
     if (this.allCleared) return;
 
     if (this.telegraphItem) {
@@ -180,19 +197,22 @@ export class WaveSpawner {
       return;
     }
 
-    if (this.queueHead < this.queue.length || this.generatedHead < this.generatedCount) {
-      const enemyId = this.generated ? this.nextGeneratedEnemy() : null;
-      if (enemyId) {
-        // A parent reserves the slots its children will occupy on the KO step.
-        const slots = enemyById(enemyId).splitsInto ?? 1;
-        if (this.liveMobCount + this.splitReservations + slots > this.generatedProfile!.activeLimit) return;
-      }
+    if (this.queueHead < this.queue.length || this.generatedCount > 0) {
+      const index = this.generated ? this.nextGeneratedEntry() : -1;
+      if (this.generated && index < 0) return;
       if (this.staggerTimer > 0) {
         this.staggerTimer = Math.max(0, this.staggerTimer - dt);
         return;
       }
-      const item = enemyId ? { enemyId, pos: this.nextSpawnPoint() } : this.queue[this.queueHead++]!;
-      if (enemyId) this.generatedHead += 1;
+      let item: SpawnQueueItem;
+      if (this.generated) {
+        const enemyId = this.generated.enemies[index]!.enemyId;
+        item = { enemyId, pos: this.nextEndlessSpawn(ctx) };
+        this.generatedRemaining[index] = this.generatedRemaining[index]! - 1;
+        this.generatedCount -= 1;
+      } else {
+        item = this.queue[this.queueHead++]!;
+      }
       this.telegraphItem = item;
       this.telegraphTimer = SPAWN_TELEGRAPH;
       this.telegraph(item.pos);
@@ -206,7 +226,7 @@ export class WaveSpawner {
       this.waveIndex += 1;
       this.waveActive = false;
       if (this.endless) {
-        this.generatedHead = 0;
+        this.waveFrames = 0;
         this.setGeneratedWave(null);
         this.waveDelayTimer = this.endless(this.waveIndex + 1).delay;
       } else if (this.waveIndex >= this.level.waves.length) {
@@ -229,7 +249,7 @@ export class WaveSpawner {
   private startWave(): void {
     if (this.endless) {
       this.setGeneratedWave(this.endless(this.waveIndex + 1));
-      this.generatedHead = 0;
+      this.waveFrames = 0;
       this.waveActive = true;
       this.onWaveStarted?.(this.currentWaveNumber);
       return;
@@ -256,16 +276,43 @@ export class WaveSpawner {
   private setGeneratedWave(wave: WaveDef | null): void {
     this.generated = wave;
     this.generatedProfile = wave ? endlessProfile(this.currentWaveNumber) : null;
-    this.generatedCount = wave?.enemies.reduce((sum, entry) => sum + entry.count, 0) ?? 0;
+    this.generatedRemaining.length = 0;
+    this.generatedCount = 0;
+    for (const { count } of wave?.enemies ?? []) {
+      this.generatedRemaining.push(count);
+      this.generatedCount += count;
+    }
   }
 
-  private nextGeneratedEnemy(): string {
-    let index = this.generatedHead;
-    for (const entry of this.generated!.enemies) {
-      if (index < entry.count) return entry.enemyId;
-      index -= entry.count;
+  private nextGeneratedEntry(): number {
+    const slots = this.generatedProfile!.activeLimit - this.liveMobCount - this.splitReservations;
+    const triangles = MODE_TUNING.endless.crowdTriangles - this.crowdTriangles;
+    return this.generated!.enemies.findIndex(({ enemyId }, index) =>
+      this.generatedRemaining[index]! > 0 && (enemyById(enemyId).splitsInto ?? 1) <= slots
+      && waveEnemyTriangles(enemyId) <= triangles);
+  }
+
+  private nextEndlessSpawn(ctx: WorldCtx | undefined): Vec2 {
+    const scheduled = this.nextSpawnPoint();
+    const tuning = MODE_TUNING.endless;
+    if (!ctx || this.currentWaveNumber < tuning.tiers[1].wave || this.waveFrames < tuning.longWave.nearSpawnAfter
+      || !tuning.walkOffLaunch.stages.includes(this.level.stageId)) return scheduled;
+    const target = ctx.nearestAlivePlayer(scheduled.x, scheduled.y);
+    if (!target) return scheduled;
+
+    // On the long walk-off floors, put delayed arrivals on the same side of
+    // the stage as the fight. Each still uses a normal spawn point and warning.
+    const pos = target.body.pos;
+    let nearest = scheduled;
+    let distance = spawnDistance(scheduled, pos);
+    for (const point of this.spawnPoints) {
+      const gap = spawnDistance(point, pos);
+      if (gap < distance) {
+        distance = gap;
+        nearest = point;
+      }
     }
-    throw new Error('Invalid generated wave position');
+    return nearest;
   }
 
   private nextSpawnPoint(): Vec2 {
@@ -281,4 +328,10 @@ function enemyIndexOf(enemyId: string): number {
     if (ENEMIES[i]!.id === enemyId) return i;
   }
   return 0;
+}
+
+function spawnDistance(a: Vec2, b: Vec2): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy;
 }

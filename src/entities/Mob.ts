@@ -20,6 +20,8 @@ export class Mob extends Fighter {
   lastPlayerHit = -1;
   recoveryScale = 1;
   private endlessWave = 0;
+  private waveLaunchBonus = 0;
+  private waveWeary = false;
   private mark: WaveTierMark | null = null;
   private disposeWaveSurfaces: (() => void) | null = null;
   private waveContact = false;
@@ -62,9 +64,15 @@ export class Mob extends Fighter {
     this.mark = new WaveTierMark(this.group, this.body.height);
   }
 
-  setEndlessWave(wave: number): void {
+  get isEndlessEnemy(): boolean {
+    return this.endlessWave > 0;
+  }
+
+  setEndlessWave(wave: number, stageLaunchBonus = 0): void {
     this.endlessWave = wave;
-    const profile = wave > 0 ? endlessProfile(wave) : undefined;
+    this.waveLaunchBonus = stageLaunchBonus;
+    this.waveWeary = false;
+    const profile = wave > 0 ? endlessProfile(wave, stageLaunchBonus) : undefined;
     this.attackMult = profile?.damage ?? 1;
     // Damage grows faster than the force of a fresh hit. Accumulated damage
     // still increases launch speed through the regular knockback calculation.
@@ -73,6 +81,13 @@ export class Mob extends Fighter {
     this.def.weight = this.enemyDef.weight * (profile?.weight ?? 1);
     this.recoveryScale = profile?.recovery ?? 1;
     if (!simPhase.resimulating) this.applyWaveMark();
+  }
+
+  /** A long wave makes its enemies easier to launch without changing their attacks. */
+  tireFromLongWave(): void {
+    if (this.waveWeary) return;
+    this.waveWeary = true;
+    this.def.weight *= MODE_TUNING.endless.longWave.weightScale;
   }
 
   get isReturningToWave(): boolean {
@@ -194,7 +209,7 @@ export class Mob extends Fighter {
   override digestInto(out: number[]): void {
     super.digestInto(out);
     this.brain.digestInto(out);
-    out.push(this.lastPlayerHit, this.endlessWave, this.waveContact ? 1 : 0, this.returnFrames,
+    out.push(this.lastPlayerHit, this.endlessWave, this.waveLaunchBonus, this.waveWeary ? 1 : 0, this.waveContact ? 1 : 0, this.returnFrames,
       this.returnPosition.x, this.returnPosition.y);
   }
 
@@ -203,13 +218,16 @@ export class Mob extends Fighter {
     this.brain.syncState(io, registry);
     this.lastPlayerHit = io.i32(this.lastPlayerHit);
     const wave = io.i32(this.endlessWave);
+    const stageLaunchBonus = io.f64(this.waveLaunchBonus);
+    const weary = io.bool(this.waveWeary);
     this.waveContact = io.bool(this.waveContact);
     this.returnFrames = io.i32(this.returnFrames);
     this.returnPosition.x = io.f64(this.returnPosition.x);
     this.returnPosition.y = io.f64(this.returnPosition.y);
     if (io.reading) {
       const attackMult = this.attackMult;
-      this.setEndlessWave(wave);
+      this.setEndlessWave(wave, stageLaunchBonus);
+      if (weary) this.tireFromLongWave();
       this.attackMult = attackMult;
     }
   }

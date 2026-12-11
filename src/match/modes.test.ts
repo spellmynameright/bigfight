@@ -3,12 +3,14 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { WaveSpawner } from '../ai/WaveSpawner';
 import { CHARACTERS } from '../data/characters';
-import { enemyById } from '../data/enemies';
+import { ENEMIES, enemyById } from '../data/enemies';
 import { LEVELS } from '../data/levels';
 import { MODE_TUNING, WILD_FIGHTS } from '../data/modes';
 import { POWERUPS } from '../data/powerups';
 import { STAGES } from '../data/stages';
 import { WEAPONS } from '../data/weapons';
+import type { WorldCtx } from '../entities/Entity';
+import { Mob } from '../entities/Mob';
 import { StateIO } from '../net/snapshots';
 import { batchWaveMobSurfaces } from '../render/WaveMobSurfaces';
 import { buildEnemyRig } from '../rigs/enemyBuilders';
@@ -21,7 +23,7 @@ import {
 import { fightOutcome, runOutcome } from './outcome';
 import { timedPlacements } from './rules';
 import { buildIntentSources } from './sources';
-import { endlessProfile, endlessStockBonus, generateEndlessWave, generateWave, waveEnemyPool } from './waves';
+import { endlessLaunchBonus, endlessProfile, endlessStockBonus, generateEndlessWave, generateWave, waveEnemyPool, waveEnemyTriangles } from './waves';
 
 const request: ModeRequest = {
   characterId: 'volt', weaponId: 'rustyPistol', seed: 13,
@@ -180,6 +182,80 @@ test('Endless budgets level off and event waves bring one large group of unlocke
         assert.ok(cost <= tuning.maxBudget);
       }
     }
+  }
+});
+
+test('walk-off launches grow after the opening and late waves keep gaining damage', () => {
+  for (const wave of [1, 2, 3]) {
+    assert.equal(endlessLaunchBonus(wave, 'ghostship'), 0);
+    assert.equal(endlessLaunchBonus(wave, 'finale'), 0);
+  }
+  const walkOff = endlessProfile(8, endlessLaunchBonus(8, 'ghostship'));
+  const normal = endlessProfile(8);
+  assert.ok(walkOff.launch > normal.launch);
+  assert.equal(walkOff.damage, normal.damage);
+  assert.ok(endlessLaunchBonus(19, 'finale') > 0);
+  assert.equal(endlessLaunchBonus(19, 'peak'), 0);
+  const late = endlessProfile(MODE_TUNING.endless.finalThreatWave);
+  const later = endlessProfile(MODE_TUNING.endless.finalThreatWave + 20);
+  assert.ok(later.damage > late.damage && later.launch > late.launch);
+  assert.equal(later.speed, late.speed);
+  assert.equal(later.recovery, late.recovery);
+});
+
+test('crowd budget covers each approved enemy rig and its split children', () => {
+  const tuning = MODE_TUNING.endless;
+  for (const enemy of ENEMIES) {
+    const rig = buildEnemyRig(enemy);
+    try {
+      let triangles = 2; // Tier marker
+      rig.root.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.visible) {
+          triangles += (node.geometry.index?.count ?? node.geometry.getAttribute('position').count) / 3;
+        }
+      });
+      assert.ok(tuning.enemyTriangles[enemy.id]! >= triangles, enemy.id);
+      assert.ok(waveEnemyTriangles(enemy.id) <= tuning.crowdTriangles, enemy.id);
+      if (enemy.splitsInto) {
+        assert.ok(waveEnemyTriangles(enemy.id) >= enemy.splitsInto * tuning.enemyTriangles[enemy.splitChildId ?? 'slimeSmall']!);
+      }
+    } finally {
+      rig.dispose();
+    }
+  }
+});
+
+test('crowd budget admits a smaller queued enemy and restores the others in order', () => {
+  const level = planEndless({ ...request, stageId: 'rooftop' }).level!;
+  const spawned: string[] = [];
+  const current = new Mob(enemyById('skeleton'));
+  const ctx = {} as WorldCtx;
+  const spawner = new WaveSpawner(level, [{ x: 0, y: 0 }], (id) => spawned.push(id), undefined, () => ({
+    delay: 0, enemies: [{ enemyId: 'captain', count: 1 }, { enemyId: 'skeleton', count: 1 }, { enemyId: 'miniEagle', count: 1 }],
+  }));
+  const step = (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      spawner.stepMobs([current], ctx);
+      spawner.update(1 / 60);
+    }
+  };
+  try {
+    step(100);
+    assert.deepEqual(spawned, ['miniEagle']);
+    assert.equal(spawner.pendingSpawns, 2);
+    const io = new StateIO();
+    spawner.syncState(io);
+    current.alive = false;
+    step(140);
+    const after = [...spawned];
+    assert.deepEqual(after, ['miniEagle', 'captain', 'skeleton']);
+    io.beginRead();
+    spawner.syncState(io);
+    spawned.length = 1;
+    step(140);
+    assert.deepEqual(spawned, after);
+  } finally {
+    current.dispose();
   }
 });
 
