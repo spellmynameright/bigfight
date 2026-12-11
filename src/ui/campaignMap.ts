@@ -1,105 +1,207 @@
 import { LEVELS } from '../data/levels';
-import { stageById } from '../data/stages';
 import type { LevelDef, SaveData, StageTheme } from '../data/types';
 
 /**
- * The campaign world: one painted sky with eight floating islands, one for
- * each place the campaign visits, and a node for every level standing on the
- * island its stage belongs to. Pure data and rules, so the map screen only
- * draws them.
+ * The campaign world: one painted sky, an island for every visit the
+ * campaign makes, and one road that runs through every level in order, the
+ * way a child follows it with a finger. A place visited twice gets two
+ * islands, the second painted as another part of that place. Pure data and
+ * rules, so the map screen only draws them and the tests can measure the
+ * very road it draws.
  *
- * There are two worlds with the same islands: one shaped to fill a computer
- * screen, and a wider one for phones that scrolls sideways so every node
- * stays big enough to press. Positions are in world units from the top left.
+ * There are two worlds with the same islands: one that snakes across a
+ * computer screen in three rows, and a wider one for phones that zigzags
+ * once from left to right and scrolls sideways so every stop stays big
+ * enough to press. Positions are in world units from the top left; a world
+ * unit is the same size across and down.
  */
 
+/** The painted island pictures, one per place and a second for places visited twice. */
+export type IslandPicture =
+  | 'rooftop' | 'rooftop2'
+  | 'cavern'
+  | 'graveyard'
+  | 'ghostship' | 'ghostship2'
+  | 'peak'
+  | 'finale'
+  | 'volcano' | 'volcano2'
+  | 'ice';
+
 export interface Island {
+  /** The place: every level on the island is fought on a stage of this theme. */
   theme: StageTheme;
+  picture: IslandPicture;
+  /** The levels on this island, in the order the road reaches them. */
+  levels: readonly number[];
   /** Centre of the island picture, in world units. */
   x: number;
   y: number;
   /** Width and height of the (square) island picture, in world units. */
   size: number;
+  /** Drawn mirrored, for a stretch of road that runs right to left. */
+  flip?: boolean;
 }
 
 export interface World {
   width: number;
   height: number;
-  /** The eight places, in the order the campaign first visits them. */
+  /** Every visit, in the order the road reaches it. */
   islands: readonly Island[];
 }
 
+type Spot = readonly [number, number];
+
 /**
- * Where level nodes stand on each island's flat top, as fractions of the
- * picture from its top left, read off the painted islands. A level takes the
- * next free spot in campaign order.
+ * Where level stops stand on each picture's flat top, as fractions of the
+ * trimmed picture from its top left (art/menus/prepare.py trims them),
+ * read off the paintings. A picture has one spot for each level of the
+ * visit it is painted for, first reached first.
  */
-export const ISLAND_SPOTS: Readonly<Record<StageTheme, readonly (readonly [number, number])[]>> = {
-  rooftop: [[0.38, 0.48], [0.72, 0.43]],
-  cavern: [[0.5, 0.52]],
-  graveyard: [[0.3, 0.46], [0.7, 0.4]],
-  ghostship: [[0.2, 0.49], [0.5, 0.6], [0.8, 0.49]],
-  peak: [[0.42, 0.48], [0.76, 0.42]],
-  finale: [[0.36, 0.44], [0.66, 0.34]],
-  volcano: [[0.22, 0.46], [0.8, 0.44]],
-  ice: [[0.38, 0.52], [0.74, 0.48]],
+export const ISLAND_SPOTS: Readonly<Record<IslandPicture, readonly Spot[]>> = {
+  rooftop: [[0.5, 0.48]],
+  rooftop2: [[0.6, 0.5]],
+  cavern: [[0.5, 0.56]],
+  graveyard: [[0.28, 0.42], [0.68, 0.38]],
+  ghostship: [[0.22, 0.52], [0.78, 0.5]],
+  ghostship2: [[0.45, 0.56]],
+  peak: [[0.36, 0.52], [0.76, 0.46]],
+  finale: [[0.28, 0.32], [0.66, 0.48]],
+  volcano: [[0.5, 0.58]],
+  volcano2: [[0.5, 0.54]],
+  ice: [[0.3, 0.6], [0.72, 0.6]],
 };
 
-/** For a computer screen: two rows of islands, the whole journey in view. */
-export const WORLD: World = {
-  width: 150,
-  height: 100,
-  islands: [
-    { theme: 'rooftop', x: 18, y: 70, size: 34 },
-    { theme: 'cavern', x: 33, y: 27, size: 34 },
-    { theme: 'graveyard', x: 66, y: 27, size: 34 },
-    { theme: 'ghostship', x: 50, y: 70, size: 34 },
-    { theme: 'peak', x: 83, y: 70, size: 34 },
-    { theme: 'finale', x: 100, y: 27, size: 34 },
-    { theme: 'volcano', x: 117, y: 70, size: 34 },
-    { theme: 'ice', x: 133, y: 27, size: 34 },
-  ],
-};
+/** The visits, in road order: picture and levels. Both worlds place these. */
+const VISITS: readonly (readonly [StageTheme, IslandPicture, readonly number[]])[] = [
+  ['rooftop', 'rooftop', [1]],
+  ['cavern', 'cavern', [2]],
+  ['graveyard', 'graveyard', [3, 4]],
+  ['ghostship', 'ghostship', [5, 6]],
+  ['rooftop', 'rooftop2', [7]],
+  ['ghostship', 'ghostship2', [8]],
+  ['peak', 'peak', [9, 10]],
+  ['finale', 'finale', [11, 12]],
+  ['volcano', 'volcano', [13]],
+  ['ice', 'ice', [14, 15]],
+  ['volcano', 'volcano2', [16]],
+];
 
-/** For phones: the same journey stretched out, scrolled sideways. */
-export const WIDE_WORLD: World = {
-  width: 260,
-  height: 100,
-  islands: [
-    { theme: 'rooftop', x: 24, y: 70, size: 48 },
-    { theme: 'cavern', x: 48, y: 27, size: 48 },
-    { theme: 'graveyard', x: 98, y: 27, size: 48 },
-    { theme: 'ghostship', x: 74, y: 70, size: 48 },
-    { theme: 'peak', x: 126, y: 70, size: 48 },
-    { theme: 'finale', x: 160, y: 27, size: 48 },
-    { theme: 'volcano', x: 196, y: 70, size: 48 },
-    { theme: 'ice', x: 232, y: 27, size: 48 },
-  ],
-};
+function place(width: number, height: number, spots: readonly (readonly [number, number, number, boolean?])[]): World {
+  return {
+    width,
+    height,
+    islands: VISITS.map(([theme, picture, levels], index) => {
+      const [x, y, size, flip] = spots[index]!;
+      return { theme, picture, levels, x, y, size, ...(flip ? { flip } : {}) };
+    }),
+  };
+}
 
-/** The island a level is fought on: the one painted as its stage. */
+/**
+ * For a computer screen: three rows that snake left to right, back, and
+ * right again, the whole journey in view. Rows sit further apart than the
+ * islands along a row, so the next stop is always the nearest one; the
+ * corner islands sit between rows so the road turns round them.
+ */
+export const WORLD: World = place(130, 100, [
+  [19, 19, 38], [50, 19, 38], [80, 20, 38], [110, 24, 38],
+  [111, 54, 38, true], [83, 49, 38, true], [52, 49, 38, true], [20, 58, 38, true],
+  [26, 80, 38], [65, 81, 38], [104, 80, 40],
+]);
+
+/** For phones: one zigzag from left to right, scrolled sideways. */
+export const WIDE_WORLD: World = place(459, 100, [
+  [31, 66, 58], [71, 34, 58], [111, 66, 58], [151, 34, 58], [191, 66, 58], [231, 34, 58],
+  [271, 66, 58], [311, 34, 58], [346, 66, 58], [386, 34, 58], [428, 64, 62],
+]);
+
+/** The island a level stands on. */
 export function islandForLevel(level: LevelDef, world: World = WORLD): Island {
-  const theme = stageById(level.stageId).theme;
-  const island = world.islands.find((entry) => entry.theme === theme);
-  if (!island) throw new Error(`No island for ${theme}`);
+  const island = world.islands.find((entry) => entry.levels.includes(level.id));
+  if (!island) throw new Error(`No island for level ${level.id}`);
   return island;
 }
 
-/** Where each level's node stands, in world units. */
-export function nodePositions(levels: readonly LevelDef[] = LEVELS, world: World = WORLD): Map<number, { x: number; y: number; island: Island }> {
-  const used = new Map<StageTheme, number>();
-  const out = new Map<number, { x: number; y: number; island: Island }>();
+export interface Stop {
+  levelId: number;
+  x: number;
+  y: number;
+  island: Island;
+}
+
+/** Where each level's stop stands, in world units. */
+export function nodePositions(levels: readonly LevelDef[] = LEVELS, world: World = WORLD): Map<number, Stop> {
+  const out = new Map<number, Stop>();
   for (const level of levels) {
     const island = islandForLevel(level, world);
-    const index = used.get(island.theme) ?? 0;
-    used.set(island.theme, index + 1);
-    const spot = ISLAND_SPOTS[island.theme][index];
-    if (!spot) throw new Error(`Island ${island.theme} has no spot for level ${level.id}`);
+    const index = island.levels.indexOf(level.id);
+    const spot = ISLAND_SPOTS[island.picture][index];
+    if (!spot) throw new Error(`Island ${island.picture} has no spot for level ${level.id}`);
+    const across = island.flip ? 1 - spot[0] : spot[0];
     out.set(level.id, {
-      x: island.x + (spot[0] - 0.5) * island.size,
+      levelId: level.id,
+      x: island.x + (across - 0.5) * island.size,
       y: island.y + (spot[1] - 0.5) * island.size,
       island,
     });
+  }
+  return out;
+}
+
+export interface Point { x: number; y: number }
+
+/** One stretch of road between two stops: a cubic curve. */
+export interface RoadPiece {
+  from: Point;
+  bend1: Point;
+  bend2: Point;
+  to: Point;
+}
+
+/**
+ * The road through every stop in level order: a smooth curve (Catmull-Rom,
+ * as cubic pieces), one piece from each level to the next. The map draws
+ * exactly these pieces and the tests walk them.
+ */
+export function roadPieces(world: World = WORLD, levels: readonly LevelDef[] = LEVELS): RoadPiece[] {
+  const stops = nodePositions(levels, world);
+  const points = levels.map((level) => stops.get(level.id)!);
+  const pieces: RoadPiece[] = [];
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const p0 = points[Math.max(0, i - 1)]!;
+    const p1 = points[i]!;
+    const p2 = points[i + 1]!;
+    const p3 = points[Math.min(points.length - 1, i + 2)]!;
+    pieces.push({
+      from: { x: p1.x, y: p1.y },
+      bend1: { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 },
+      bend2: { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 },
+      to: { x: p2.x, y: p2.y },
+    });
+  }
+  return pieces;
+}
+
+/** A point along a road piece, t from 0 (its start) to 1 (its end). */
+export function pointOnPiece(piece: RoadPiece, t: number): Point {
+  const u = 1 - t;
+  const a = u * u * u;
+  const b = 3 * u * u * t;
+  const c = 3 * u * t * t;
+  const d = t * t * t;
+  return {
+    x: a * piece.from.x + b * piece.bend1.x + c * piece.bend2.x + d * piece.to.x,
+    y: a * piece.from.y + b * piece.bend1.y + c * piece.bend2.y + d * piece.to.y,
+  };
+}
+
+/** The SVG path of the road's first `upTo` pieces. */
+export function roadPathData(pieces: readonly RoadPiece[], upTo = pieces.length): string {
+  if (pieces.length === 0) return '';
+  const n = (value: number): string => value.toFixed(2);
+  let out = `M ${n(pieces[0]!.from.x)} ${n(pieces[0]!.from.y)}`;
+  for (const piece of pieces.slice(0, upTo)) {
+    out += ` C ${n(piece.bend1.x)} ${n(piece.bend1.y)} ${n(piece.bend2.x)} ${n(piece.bend2.y)} ${n(piece.to.x)} ${n(piece.to.y)}`;
   }
   return out;
 }

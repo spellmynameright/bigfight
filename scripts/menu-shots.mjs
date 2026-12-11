@@ -57,7 +57,7 @@ const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').spli
 const states = (args.get('--states') ?? 'fresh,mid,all').split(',');
 const PAGE_SCREENS = ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild', 'lesson', 'trophies',
   'fighterpage', 'controls', 'controls-pad', 'controls-touch', 'pause', 'road-break', 'road-rematch', 'boss-break'];
-const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'resultslong', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults', ...PAGE_SCREENS];
+const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'resultslong', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults', ...PAGE_SCREENS];
 const screens = (args.get('--screens') ?? ALL_SCREENS.join(',')).split(',');
 
 mkdirSync(out, { recursive: true });
@@ -349,6 +349,65 @@ async function show(page, screen, opts = {}) {
         window.__menuPayouts = payouts;
         break;
       }
+      case 'resultsendless':
+      case 'resultslaunch': {
+        // Score modes, through the same path the game takes: a real outcome,
+        // banked on a copy of the save, headed by the pages' mode header.
+        const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
+        const { applyFight } = await import('/bigfight/src/progress/apply.ts');
+        const { reportFromOutcome } = await import('/bigfight/src/progress/report.ts');
+        const { modeResultsHeader } = await import('/bigfight/src/ui/modePages.ts');
+        const endless = screen === 'resultsendless';
+        const save = structuredClone(g.save);
+        save.records.endless[fighter] = 7;
+        save.records.launch[fighter] = 0;
+        const stats = { stocksLost: endless ? 3 : 0, frames: endless ? 9000 : 900, kos: 0, mobKos: endless ? 31 : 0, damageDealt: 0, damageTaken: 0, ringOutsTop: 0 };
+        const outcome = endless
+          ? { mode: 'endless', characterId: fighter, weaponId: 'rustyPistol', won: false, stats, goldEarned: 120, materialsEarned: { boneShard: 2 }, wave: 12 }
+          : { mode: 'launch', characterId: fighter, weaponId: 'rustyPistol', won: false, stats, goldEarned: 10, materialsEarned: {}, distanceX10: 0 };
+        const oldQuickBest = save.records.quickBest;
+        const payouts = applyFight(save, reportFromOutcome(outcome));
+        g.save = save;
+        const back = () => flow.goLevelMap(g);
+        g.screens.replace(new ResultsScreen({
+          header: modeResultsHeader(outcome.mode, outcome, { records: save.records, payouts, oldQuickBest }),
+          payouts,
+          outcome,
+          onRetry: back,
+          onMap: back,
+          onMarket: back,
+        }));
+        window.__menuPayouts = payouts;
+        break;
+      }
+      case 'coopresults':
+      case 'cooplose': {
+        // An online co-op ending as the room sends it: three fighters in their
+        // chosen looks after a win, or two after a loss as a guest waiting on the host.
+        const { CoopResultsScreen } = await import('/bigfight/src/screens/online/CoopResultsScreen.ts');
+        const won = screen === 'coopresults';
+        const player = (slot, playerId, nickname, characterId, skin) => ({ playerId, slot, nickname, characterId, weaponId: 'rustyPistol', skin, team: null, claimed: true, ready: true, connected: true, danceSeq: 0 });
+        const players = won
+          ? [player(0, 'sam', 'SAM', 'grim', 'grim_pink'), player(1, 'me', 'RYDER', 'kaze', 'kaze_lime'), player(2, 'mia', 'MIA', 'volt')]
+          : [player(0, 'sam', 'SAM', 'blaze', 'blaze_leaf'), player(1, 'me', 'RYDER', 'kaze')];
+        const back = () => flow.goLevelMap(g);
+        const results = new CoopResultsScreen({
+          title: won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
+          won,
+          levelName: 'Goo Trouble',
+          theme: 'cavern',
+          players,
+          localPlayerId: 'me',
+          gold: won ? 140 : 34,
+          parts: won ? { slimeGoo: 4, boneShard: 2, ghostEssence: 1 } : {},
+          note: won ? 'This win counts on your map.' : 'You keep your loot.',
+          onRoom: back,
+          onExit: back,
+        });
+        g.screens.replace(results);
+        if (!won) results.waitForHost();
+        break;
+      }
       case 'online':
       case 'onlinefighter':
       case 'onlineweapon':
@@ -422,7 +481,7 @@ async function show(page, screen, opts = {}) {
   }, { screen, before, opts });
   // Entrances finish and the results beats play out before the picture.
   // The long payout plays every beat to its natural end, no key pressed.
-  const settle = screen === 'resultslong' ? 19000 : screen === 'results' || screen === 'lose' ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
+  const settle = screen === 'resultslong' ? 19000 : ['results', 'lose', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose'].includes(screen) ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
   await page.waitForTimeout(settle);
 }
 
@@ -430,14 +489,14 @@ async function shootState(size, state) {
   const { context, page } = await openPage(size, state);
   try {
     for (const screen of screens) {
-      if (state !== 'mid' && (screen === 'results' || screen === 'lose') && states.includes('mid')) continue;
+      if (state !== 'mid' && ['results', 'lose', 'resultsendless', 'resultslaunch', 'coopresults', 'cooplose'].includes(screen) && states.includes('mid')) continue;
       // Built from its own save, so one state pictures it; the old screen never had it.
       if (screen === 'resultslong' && (before || (state !== 'fresh' && states.includes('fresh')))) continue;
       await show(page, screen);
       const file = join(out, `${size.name}-${state}-${screen}.png`);
       await page.screenshot({ path: file });
       let measured = screen;
-      if ((screen === 'results' || screen === 'lose') && !before) {
+      if (['results', 'lose', 'resultsendless', 'resultslaunch'].includes(screen) && !before) {
         // One key press skips the beats; the finished screen shows every reward and the buttons.
         await key(page, 'Space');
         await page.waitForTimeout(900);
@@ -697,6 +756,7 @@ async function measure(page, size, state, screen) {
   });
   const tag = `${size.name} ${state} ${screen}`;
   if (['fighter', 'weapon'].includes(screen) && !size.phone && result.hero !== null && result.hero < 0.45) faults.push(`${tag}: the chosen fighter stands ${Math.round(result.hero * 100)}% of the height, under 45%`);
+  for (const fault of await drawnSizes(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of result.faults) faults.push(`${tag}: ${fault}`);
   if (result.backs > 1) faults.push(`${tag}: ${result.backs} back buttons (Esc must go back exactly once)`);
   // The title starts on any key, arrows and Esc included: it has no buttons
@@ -726,6 +786,107 @@ async function measure(page, size, state, screen) {
  * may draw a button again as focus moves (the map's level card does); the
  * new one is known by its words and stands in for the old.
  */
+/**
+ * Sizes read off what is drawn, screen by screen: every stat bar on the
+ * fighter and weapon boards is at least 48px long; every map stop is at least
+ * 72px across at 1920x1080 (44px on phones, in between scaled to the
+ * height), and there the islands' painted pixels cover at least half the
+ * map's view.
+ */
+async function drawnSizes(page, size, screen) {
+  return page.evaluate(async ({ screen, size }) => {
+    const out = [];
+    const shown = (node) => {
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+    };
+    if (['fighter', 'weapon', 'onlinefighter', 'onlineweapon'].includes(screen)) {
+      const bars = [...document.querySelectorAll('#ui .bf-hero-stat-track, #ui .bf-stat-track')].filter(shown);
+      if (['fighter', 'weapon'].includes(screen) && bars.length === 0) out.push('no stat bars drawn');
+      for (const bar of bars) {
+        const width = bar.getBoundingClientRect().width;
+        if (width < 48) out.push(`stat bar "${bar.getAttribute('aria-label') ?? bar.previousElementSibling?.textContent ?? ''}" is ${width.toFixed(0)}px long, under 48px`);
+      }
+    }
+    // A market prize fills its tile: the drawn item spans most of the picture
+    // box, and is thick enough to read (a sword is not a 1px line).
+    if (screen === 'market') {
+      const pictures = [...document.querySelectorAll('#ui .bf-shop-tile .bf-shop-picture')].filter(shown);
+      if (pictures.length === 0) out.push('no market prizes drawn');
+      await Promise.all(pictures.map((img) => img.decode().catch(() => undefined)));
+      for (const img of pictures) {
+        const box = img.parentElement.getBoundingClientRect();
+        const side = Math.min(box.width, box.height);
+        const drawn = img.getBoundingClientRect();
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(drawn.width));
+        canvas.height = Math.max(1, Math.round(drawn.height));
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        context.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        let left = canvas.width;
+        let right = -1;
+        let top = canvas.height;
+        let bottom = -1;
+        let solid = 0;
+        for (let y = 0; y < canvas.height; y += 1) {
+          for (let x = 0; x < canvas.width; x += 1) {
+            if (data[(y * canvas.width + x) * 4 + 3] < 128) continue;
+            solid += 1;
+            if (x < left) left = x;
+            if (x > right) right = x;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+          }
+        }
+        const name = img.closest('.bf-shop-tile')?.querySelector('.bf-shop-tile-name')?.textContent ?? '';
+        const span = Math.max(right - left + 1, bottom - top + 1, 0);
+        // Average thickness: the solid area over its length. An upright stick (the
+        // old katana, staff and wand pictures) reads about a tenth of the tile; a
+        // tipped, lit prize reads a sixth or more.
+        const thick = span > 0 ? solid / span : 0;
+        if (span < side * 0.62) out.push(`prize "${name}" spans ${span}px of its ${side.toFixed(0)}px tile, under 62%`);
+        if (thick < Math.max(4, side * 0.14)) out.push(`prize "${name}" is ${thick.toFixed(1)}px thick on a ${side.toFixed(0)}px tile, too thin to read`);
+      }
+    }
+    // At 1280 wide and up every star on a payout keeps its goal's words ("Win", "No lives lost", "Under 1:00").
+    if (['results-done', 'resultslong'].includes(screen) && !size.phone && size.width >= 1280) {
+      for (const words of document.querySelectorAll('#ui .bf-pip-words')) {
+        if (!shown(words)) out.push(`star goal "${words.textContent}" has no words, only its icon`);
+        else if (words.scrollWidth > words.clientWidth + 1) out.push(`star goal "${words.textContent}" is cut off`);
+      }
+    }
+    if (screen === 'map' && document.querySelector('.bf-world')) {
+      const floor = size.phone ? 44 : Math.max(44, 72 * (size.height / 1080));
+      for (const node of document.querySelectorAll('.bf-world .bf-node')) {
+        const rect = node.getBoundingClientRect();
+        if (Math.min(rect.width, rect.height) < floor - 0.5) out.push(`map stop ${node.dataset.level} is ${rect.width.toFixed(0)}px, under ${floor.toFixed(0)}px`);
+      }
+      if (size.width === 1920 && size.height === 1080) {
+        const view = document.querySelector('.bf-map-view').getBoundingClientRect();
+        const scale = 0.25;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(view.width * scale);
+        canvas.height = Math.round(view.height * scale);
+        const context = canvas.getContext('2d');
+        const islands = [...document.querySelectorAll('.bf-world .bf-island')];
+        await Promise.all(islands.map((img) => img.decode().catch(() => undefined)));
+        for (const img of islands) {
+          const rect = img.getBoundingClientRect();
+          context.drawImage(img, (rect.left - view.left) * scale, (rect.top - view.top) * scale, rect.width * scale, rect.height * scale);
+        }
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        let painted = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 40) painted += 1;
+        const cover = painted / (canvas.width * canvas.height);
+        if (cover < 0.5) out.push(`islands cover ${(cover * 100).toFixed(0)}% of the map, under 50%`);
+      }
+    }
+    return out;
+  }, { screen, size });
+}
+
 async function keyboardWalk(page) {
   const found = await page.evaluate(() => {
     const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
@@ -870,6 +1031,7 @@ async function runFlows(size) {
     ['launch-miss', missedLaunchFlow],
     ['road-rematch', roadRematchFlow],
     ['trophy-count', trophyCountFlow],
+    ['still-poses', stillPosesFlow],
   ];
   for (const [name, flow] of checks) {
     if (args.has('--flow') && !args.get('--flow').split(',').includes(name)) continue;
@@ -1544,10 +1706,85 @@ async function backupFlow(page, found) {
   await clickText(page, 'LOAD IT');
   const after = await snapshot();
   if (after.memory !== expected) found.push('the loaded game is not the saved one');
-  // A stored save always lists its co-op receipts, empty when there are none; the game in memory leaves an empty list out.
-  const storedSave = after.stored === null ? null : JSON.parse(after.stored);
-  if (storedSave && Array.isArray(storedSave.coopReceipts) && storedSave.coopReceipts.length === 0) delete storedSave.coopReceipts;
-  if (storedSave === null || JSON.stringify(storedSave) !== expected) found.push('the loaded game was not stored');
+  // Every stored save carries its co-op receipt list, empty when a code has none.
+  const stored = after.stored === null ? null : JSON.parse(after.stored);
+  if (stored && !('coopReceipts' in JSON.parse(expected)) && Array.isArray(stored.coopReceipts) && stored.coopReceipts.length === 0) delete stored.coopReceipts;
+  if (stored === null || JSON.stringify(stored) !== expected) found.push('the loaded game was not stored');
+}
+
+/**
+ * With calm motion the results stage still tells the result: a win holds
+ * the fight's victory pose and a loss the good-sport bow, each standing
+ * still, and the two clearly different. Read off the stage's own pixels.
+ */
+async function stillPosesFlow(page, found) {
+  const shoot = (won, online) => page.evaluate(async ({ won, online }) => {
+    const g = window.__bf.game;
+    g.save.settings.reducedMotion = true;
+    if (online) {
+      // Online results: this player (slot 0) first or last of two.
+      const { OnlineResultsScreen } = await import('/bigfight/src/screens/online/OnlineResultsScreen.ts');
+      const launch = { settings: { mode: 'ffa', stocks: 3, stageId: 'rooftop', levelId: 1 }, players: [{ slot: 0, nickname: 'RYDER', characterId: 'kaze', weaponId: 'rustyPistol' }, { slot: 1, nickname: 'SAM', characterId: 'grim', weaponId: 'rustyPistol' }] };
+      const result = { placements: won ? [0, 1] : [1, 0], kosBySlot: [1, 1], goldBySlot: [10, 10] };
+      g.screens.replace(new OnlineResultsScreen(launch, result, 0, { onBackToRoom: () => {}, onExitOnline: () => {} }));
+    } else {
+      const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
+      g.screens.replace(new ResultsScreen({
+        header: { won, characterId: 'kaze', mode: 'campaign', levelId: 1 },
+        payouts: [{ kind: 'gold', amount: 10 }],
+        onRetry: () => {},
+        onMap: () => {},
+      }));
+    }
+    const mask = () => {
+      for (let i = 0; i < 6; i += 1) g.screens.update(1 / 60);
+      const stage = g.screens.top.stage;
+      stage.render();
+      const canvas = stage.host.querySelector('canvas');
+      const copy = document.createElement('canvas');
+      copy.width = 96;
+      copy.height = 96;
+      copy.getContext('2d').drawImage(canvas, 0, 0, 96, 96);
+      const { data } = copy.getContext('2d').getImageData(0, 0, 96, 96);
+      return [...data].filter((_, i) => i % 4 === 3).map((alpha) => (alpha > 40 ? 1 : 0));
+    };
+    for (let i = 0; i < 90; i += 1) g.screens.update(1 / 60);
+    const first = mask();
+    for (let i = 0; i < 45; i += 1) g.screens.update(1 / 60);
+    return { first, later: mask() };
+  }, { won, online });
+  const differ = (a, b) => a.reduce((sum, bit, i) => sum + (bit !== b[i] ? 1 : 0), 0) / a.length;
+  const evidence = {};
+  for (const [where, online] of [['results', false], ['online results', true]]) {
+    const win = await shoot(true, online);
+    const loss = await shoot(false, online);
+    const seen = { winMoves: differ(win.first, win.later), lossMoves: differ(loss.first, loss.later), apart: differ(win.later, loss.later) };
+    evidence[where] = seen;
+    if (seen.winMoves > 0.002) found.push(`${where}: the still winner moved: ${(seen.winMoves * 100).toFixed(1)}% of the stage changed`);
+    if (seen.lossMoves > 0.002) found.push(`${where}: the still good sport moved: ${(seen.lossMoves * 100).toFixed(1)}% of the stage changed`);
+    if (seen.apart < 0.02) found.push(`${where}: win and loss stand the same: only ${(seen.apart * 100).toFixed(1)}% of the stage differs`);
+  }
+  // Calm motion keeps the Market's shine: each weapon's glint stands still on its card, not off it.
+  await show(page, 'market');
+  evidence.market = await page.evaluate(() => {
+    const calm = document.documentElement.classList.contains('bf-calm');
+    const tiles = [...document.querySelectorAll('#ui .bf-shop-tile')].filter((tile) => tile.querySelector('.bf-shop-glint'));
+    const off = [];
+    for (const tile of tiles) {
+      const glint = tile.querySelector('.bf-shop-glint');
+      const box = tile.getBoundingClientRect();
+      const band = glint.getBoundingClientRect();
+      const middle = band.left + band.width * 0.48;
+      const still = getComputedStyle(glint).animationName === 'none';
+      if (!still || middle < box.left + box.width * 0.05 || middle > box.right - box.width * 0.05) off.push(tile.querySelector('.bf-shop-tile-name')?.textContent ?? '?');
+    }
+    window.__bf.game.save.settings.reducedMotion = false;
+    return { calm, tiles: tiles.length, off };
+  });
+  if (!evidence.market.calm) found.push('market: calm motion was not on');
+  if (evidence.market.tiles === 0) found.push('market: no weapon glints drawn');
+  for (const name of evidence.market.off) found.push(`market: with calm motion "${name}" has no still glint on its card`);
+  return evidence;
 }
 
 async function resultsFlow(page, found) {
@@ -1668,7 +1905,7 @@ async function mapFlow(page, found) {
       selected: Number(document.querySelector('.bf-node-selected')?.dataset.level),
     };
   });
-  if (!start.sky || start.islands !== 8 || start.board) found.push(`world drew sky ${start.sky}, ${start.islands} islands, board fallback ${start.board}`);
+  if (!start.sky || start.islands !== 11 || start.board) found.push(`world drew sky ${start.sky}, ${start.islands} islands, board fallback ${start.board}`);
   if (start.nodes !== 16) found.push(`world shows ${start.nodes} levels`);
   if (start.selected !== start.next) found.push(`map opened on level ${start.selected}, next is ${start.next}`);
   const where = () => page.evaluate(() => {
@@ -1758,6 +1995,10 @@ async function marketFlow(page, found) {
     const recipe = WEAPONS.find((w) => w.id === id).recipe;
     const before = structuredClone(g.save.materials);
     craft.click();
+    // The board is drawn again under the new prize, but its cards stay put: none flies in again or fades.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const moving = [...document.querySelectorAll('.bf-shop-tile')].filter((card) => card.getAnimations().some((run) => run.animationName === 'bf-card-in') || Number(getComputedStyle(card).opacity) < 0.99);
+    if (moving.length > 0) out.faults.push(`after CRAFT ${moving.length} cards fly in again`);
     await new Promise((resolve) => setTimeout(resolve, 300));
     const stored = JSON.parse(localStorage.getItem('bigfight_save_v1'));
     if (!g.save.craftedWeapons.includes(id) || !stored.craftedWeapons.includes(id)) out.faults.push(`${id} was not kept after CRAFT`);
@@ -1775,12 +2016,15 @@ async function marketFlow(page, found) {
 
 /** A silent walk through every screen, filmed from the page's own frames. */
 /**
- * The round-two film: the campaign map walked with the arrow keys, the Market
- * (a thing you cannot make yet, one you can, crafting it, the other shelves),
- * then a real fight lost: the fighter is dropped past the stage's edge until
- * the lives run out, and the game's own end of fight opens the results.
+ * The journey film: the hub's cards, the campaign road walked with the arrow
+ * keys, the fighter board, the Market (a thing you cannot make yet, one you
+ * can, crafting it, the other shelves), then a real fight lost: the fighter
+ * is dropped past the stage's edge until the lives run out, and the game's
+ * own end of fight opens the results.
  */
 async function journeyWalk(page) {
+  await show(page, 'hub');
+  await page.waitForTimeout(2500);
   await show(page, 'map');
   await page.waitForTimeout(800);
   for (const press of ['ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']) {
@@ -1788,6 +2032,12 @@ async function journeyWalk(page) {
     await page.waitForTimeout(750);
   }
   await page.waitForTimeout(600);
+
+  await show(page, 'fighter');
+  for (const id of ['volt', 'grim', 'kaze']) {
+    await page.evaluate((id) => document.querySelector(`[data-tile-id="${id}"]`)?.click(), id);
+    await page.waitForTimeout(1100);
+  }
 
   await show(page, 'market');
   const pick = async (state) => {

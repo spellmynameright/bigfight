@@ -67,13 +67,31 @@ export function topBar(
 }
 
 /** A counter in the top strip: an icon and a number, with a label for screen readers. */
-export function counter(parent: HTMLElement, iconName: string, value: string, label: string): HTMLElement {
+/**
+ * A count with its picture and, under the number, the word for what it
+ * counts ("GOLD", "STARS"), so a child never has to guess. `words` is that
+ * word when it should be shorter than the spoken label.
+ */
+export function counter(parent: HTMLElement, iconName: string, value: string, label: string, words = label): HTMLElement {
   const chip = el('div', 'bf-counter', parent);
   chip.setAttribute('role', 'img');
   chip.setAttribute('aria-label', `${label}: ${value}`);
   icon(iconName, 'bf-counter-icon', chip);
-  el('span', 'bf-counter-value', chip).textContent = value;
+  const text = el('span', 'bf-counter-text', chip);
+  el('span', 'bf-counter-value', text).textContent = value;
+  el('span', 'bf-counter-words', text).textContent = words.toUpperCase();
   return chip;
+}
+
+/** Gives a counting button (the hub's stars and trophies) the word for what it counts, under its number. */
+export function counterWords(button: HTMLElement, words: string): void {
+  const label = button.querySelector<HTMLElement>('.bf-btn-label');
+  if (!label || label.querySelector('.bf-counter-words')) return;
+  const value = label.textContent ?? '';
+  label.textContent = '';
+  label.classList.add('bf-counter-text');
+  el('span', 'bf-counter-value', label).textContent = value;
+  el('span', 'bf-counter-words', label).textContent = words.toUpperCase();
 }
 
 export type ButtonTone = 'hot' | 'go' | 'sun' | 'sky' | 'grape' | 'plain';

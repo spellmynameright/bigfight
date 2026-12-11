@@ -12,6 +12,7 @@ import { danceFor } from '../rigs/dances';
 import type { Rig } from '../rigs/FighterRig';
 import { poseFightStance, poseIdle } from '../rigs/poses';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
+import { RAISE_TIME, showBow, showVictory } from '../show/poses';
 
 /**
  * Live fighters inside a menu's layout. One see-through WebGL canvas is
@@ -21,7 +22,12 @@ import { buildWeaponModel } from '../rigs/weaponBuilders';
  * a fight.
  */
 
-export type StagePose = 'stance' | 'idle' | 'dance';
+/**
+ * How a fighter stands. `win` dances, and with calm motion holds the fight's
+ * own victory pose still, arm or weapon up; `goodSport` gives the fight's
+ * good-sport bow, still. Both match how the fight itself ends.
+ */
+export type StagePose = 'stance' | 'idle' | 'dance' | 'win' | 'goodSport';
 
 export interface StageFighterOptions {
   /** Feet position in stage units. The camera frames x -1..1 around 0. */
@@ -132,7 +138,11 @@ class StageFighter {
     const blend = 1 - Math.exp(-14 * dt);
     let bob = 0;
     let spin = 0;
-    if (this.pose === 'dance' && !calm) {
+    if (this.pose === 'win' && calm) {
+      this.rig.setPose(showVictory(RAISE_TIME), 1);
+    } else if (this.pose === 'goodSport') {
+      this.rig.setPose(showBow(calm ? 1 : this.t), blend);
+    } else if ((this.pose === 'dance' || this.pose === 'win') && !calm) {
       const dance = danceFor(this.characterId);
       this.rig.setPose(dance.pose(this.t), blend);
       bob = dance.bob?.(this.t) ?? 0;

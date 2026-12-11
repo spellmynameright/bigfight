@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
 import { BOSSES, ENEMIES, TRAINING_BAG } from '../data/enemies';
+import { paletteFor } from '../data/skins';
 import { SIDEKICKS } from '../data/sidekicks';
 import { weaponById } from '../data/weapons';
 import type { BossId } from '../data/types';
@@ -10,7 +11,8 @@ import { buildBossRig } from '../rigs/bossBuilders';
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import { buildEnemyRig, TrainingBagRig } from '../rigs/enemyBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
-import { poseFightStance, poseIdle } from '../rigs/poses';
+import type { HubSceneId } from './hubScenes';
+import { poseAttack, poseFightStance, poseHit, poseIdle, type Pose } from '../rigs/poses';
 import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
 
 /**
@@ -27,10 +29,14 @@ const CARD_SIZE = 512;
 const cache = new Map<string, string>();
 let renderer: THREE.WebGLRenderer | null = null;
 
-/** Data URL of a head-and-shoulders portrait for one character. */
-export function characterPortrait(characterId: string): string {
-  return cached(`character:${characterId}`, () => {
-    const rig = buildCharacterRig(characterById(characterId));
+/**
+ * Data URL of a head-and-shoulders portrait for one character, wearing the
+ * look (skin) given: no look, or one that does not fit this fighter, is the
+ * fighter's own colours.
+ */
+export function characterPortrait(characterId: string, skinId?: string): string {
+  return cached(`character:${characterId}:${skinId ?? ''}`, () => {
+    const rig = buildCharacterRig(dressed(characterId, skinId));
     rig.setShadow(null, 0);
     // t=0 keeps the idle sway centered: any other phase bakes a lean into
     // every portrait and the faces sit visibly off-center in their tiles.
@@ -51,10 +57,42 @@ export function weaponPortrait(weaponId: string): string {
   });
 }
 
-/** The whole fighter in a ready stance, turned a little toward the camera. */
-export function fighterShot(characterId: string): string {
-  return cached(`fighter:${characterId}`, () => {
-    const rig = buildCharacterRig(characterById(characterId));
+/**
+ * A market prize: the weapon large and tipped corner to corner, turned three
+ * quarters so its sides show, lit like the fight and ringed in a dark
+ * outline so its shape reads even on a small phone tile.
+ */
+export function prizeShot(weaponId: string): string {
+  return cached(`prize:${weaponId}`, () => {
+    const weapon = weaponById(weaponId);
+    const model = buildWeaponModel(weapon);
+    model.position.set(0, 0, 0);
+    // Weapons are built along -y from the grip. Turn about that length to
+    // show a side, then tip it so the business end points up and right.
+    model.rotation.y = PRIZE_TURNS[weapon.model] ?? PRIZE_TURN;
+    const tipped = new THREE.Group();
+    tipped.add(model);
+    tipped.rotation.z = PRIZE_TIP;
+    const holder = new THREE.Group();
+    holder.add(tipped);
+    holder.rotation.x = PRIZE_LEAN;
+    const url = photographOutlined(holder, TILE_SIZE);
+    holder.remove(tipped);
+    return url;
+  });
+}
+
+/** The prize's turn about its own length, its tip across the frame and its lean toward the camera. */
+const PRIZE_TURN = -0.75;
+/** Launchers carry a barrel across the grip: a small turn keeps the barrel side-on instead of end-on. */
+const PRIZE_TURNS: Partial<Record<string, number>> = { rocketLauncher: -0.32, magmaCannon: -0.32 };
+const PRIZE_TIP = (Math.PI * 3) / 4;
+const PRIZE_LEAN = 0.28;
+
+/** The whole fighter in a ready stance, turned a little toward the camera, wearing the look given. */
+export function fighterShot(characterId: string, skinId?: string): string {
+  return cached(`fighter:${characterId}:${skinId ?? ''}`, () => {
+    const rig = buildCharacterRig(dressed(characterId, skinId));
     rig.setShadow(null, 0);
     rig.setPose(poseFightStance(0.4), 1);
     rig.root.rotation.y = -Math.PI / 2 + 0.38;
@@ -120,6 +158,143 @@ export function sidekickPortrait(sidekickId: string): string {
   });
 }
 
+
+/** Turned toward screen right or left, three quarters to the camera. */
+const FACE_RIGHT = -0.55;
+const FACE_LEFT = -Math.PI + 0.55;
+
+/**
+ * A hub card's picture: the fight the card starts, posed with the live
+ * models. Online squares four fighters up, Endless sends a crowd at one
+ * fighter, Boss Rush stands a boss over a small fighter, Big Launch sends
+ * the bag flying off a swing, Rumble Road puts two rivals face to face and
+ * Wild Fights hands a fighter a giant hammer.
+ */
+export function hubScene(id: HubSceneId): string {
+  return cached(`scene:${id}`, () => {
+    const set = new SceneSet();
+    const stance = poseFightStance(0.4);
+    switch (id) {
+      case 'online':
+        // Two pairs squared up, the back pair between the front pair's shoulders.
+        set.fighter('ace', -0.45, -2.2, FACE_RIGHT, poseFightStance(0.9));
+        set.fighter('blaze', 0.45, -2.2, FACE_LEFT, poseFightStance(0.9));
+        set.fighter('volt', -1.25, 0.6, FACE_RIGHT, stance);
+        set.fighter('grim', 1.25, 0.6, FACE_LEFT, stance);
+        break;
+      case 'endless':
+        set.fighter('volt', 2.3, 0.6, FACE_LEFT, stance);
+        set.enemy('skeleton', 0.35, 0.3, FACE_RIGHT);
+        set.enemy('slime', -0.8, 1.0, FACE_RIGHT);
+        set.enemy('ghost', -1.0, -0.9, FACE_RIGHT, 0.5);
+        set.enemy('skeleton', -2.2, -0.3, FACE_RIGHT);
+        set.enemy('slimeSmall', -2.9, 1.0, FACE_RIGHT);
+        set.enemy('miniEagle', -2.1, -1.6, FACE_RIGHT, 2.4);
+        break;
+      case 'bossRush':
+        set.boss('skeletonKing', -0.7, -0.6, -Math.PI / 2 + 0.45);
+        set.fighter('kaze', 1.6, 1.0, FACE_LEFT, stance);
+        break;
+      case 'launch': {
+        set.fighter('volt', -1.5, 0.4, FACE_RIGHT, poseAttack('uppercut', 0.5));
+        const bag = set.bag(1.2, 1.9, 0);
+        bag.rotation.z = -0.75;
+        set.streaks(new THREE.Vector3(-0.4, 0.9, -0.2), new THREE.Vector3(0.6, 1.6, 0));
+        break;
+      }
+      case 'road':
+        set.fighter('kaze', -0.95, 0.3, FACE_RIGHT, stance);
+        set.fighter('grim', 0.95, 0.3, FACE_LEFT, poseFightStance(0.9));
+        break;
+      case 'wild': {
+        const swing = set.fighter('blaze', -0.9, 0.3, FACE_RIGHT, poseAttack('slam', 0));
+        set.hold(swing.weaponSocket, 'thunderHammer', 2.6);
+        set.fighter('kaze', 1.5, 0.2, FACE_LEFT, poseHit());
+        break;
+      }
+    }
+    const [width, height] = id === 'online' ? [560, 560] : [640, 480];
+    const url = photographScene(set.group, width, height);
+    set.dispose();
+    return url;
+  });
+}
+
+/** The models of one hub scene, posed where they stand, and everything to clear away after. */
+class SceneSet {
+  readonly group = new THREE.Group();
+  private readonly rigs: { dispose(): void }[] = [];
+
+  fighter(id: string, x: number, z: number, facing: number, pose: Pose) {
+    const rig = buildCharacterRig(characterById(id));
+    this.place(rig, x, 0, z, facing, pose);
+    return rig;
+  }
+
+  enemy(id: string, x: number, z: number, facing: number, y = 0): void {
+    const def = ENEMIES.find((enemy) => enemy.id === id);
+    if (!def) throw new Error(`Unknown enemy ${id}`);
+    this.place(buildEnemyRig(def), x, y, z, facing, poseIdle(0));
+  }
+
+  boss(id: BossId, x: number, z: number, facing: number): void {
+    const def = BOSSES.find((boss) => boss.id === id);
+    if (!def) throw new Error(`Unknown boss ${id}`);
+    this.place(buildBossRig(id, def), x, 0, z, facing, poseIdle(0));
+  }
+
+  bag(x: number, y: number, z: number): THREE.Group {
+    const rig = new TrainingBagRig(TRAINING_BAG);
+    this.place(rig, x, y, z, -Math.PI / 2 + 0.3, poseIdle(0));
+    return rig.root;
+  }
+
+  /** A weapon in a fighter's hand, at `scale` times its size. */
+  hold(socket: THREE.Object3D, weaponId: string, scale: number): void {
+    const model = buildWeaponModel(weaponById(weaponId));
+    model.scale.setScalar(scale);
+    socket.add(model);
+    this.rigs.push({
+      dispose: () => model.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.geometry.dispose();
+        if (node instanceof THREE.Mesh || node instanceof THREE.Sprite) {
+          for (const material of [node.material].flat()) material.dispose();
+        }
+      }),
+    });
+  }
+
+  /** Three white streaks trailing a thing in flight, from `from` toward `to`. */
+  streaks(from: THREE.Vector3, to: THREE.Vector3): void {
+    const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, toneMapped: false });
+    const along = to.clone().sub(from);
+    const length = along.length();
+    const angle = Math.atan2(along.y, along.x);
+    for (const [offset, scale] of [[-0.32, 0.7], [0, 1], [0.32, 0.8]] as const) {
+      const streak = new THREE.Mesh(new THREE.BoxGeometry(length * scale, 0.07, 0.07), material);
+      const middle = from.clone().add(to).multiplyScalar(0.5);
+      streak.position.set(middle.x - Math.sin(angle) * offset, middle.y + Math.cos(angle) * offset, middle.z);
+      streak.rotation.z = angle;
+      this.group.add(streak);
+      this.rigs.push({ dispose: () => streak.geometry.dispose() });
+    }
+    this.rigs.push(material);
+  }
+
+  private place(rig: { root: THREE.Group; setShadow(y: number | null, t: number): void; setPose(pose: Pose, blend: number): void; dispose(): void }, x: number, y: number, z: number, facing: number, pose: Pose): void {
+    rig.setShadow(null, 0);
+    rig.setPose(pose, 1);
+    rig.root.rotation.y = facing;
+    rig.root.position.set(x, y, z);
+    this.group.add(rig.root);
+    this.rigs.push(rig);
+  }
+
+  dispose(): void {
+    for (const rig of this.rigs) rig.dispose();
+  }
+}
+
 /**
  * Fills an image with a picture on a later tick, one picture per tick, so a
  * screen with many cards opens at once and its art arrives a moment later.
@@ -146,6 +321,12 @@ function drain(): void {
     next.image.classList.add('bf-photo-ready');
   }
   setTimeout(drain, 0);
+}
+
+/** A fighter's definition in the colours of a look. */
+function dressed(characterId: string, skinId: string | undefined) {
+  const def = characterById(characterId);
+  return skinId ? { ...def, palette: paletteFor(characterId, skinId) } : def;
 }
 
 function cached(key: string, make: () => string): string {
@@ -190,12 +371,131 @@ function photograph(subject: THREE.Object3D, framing: 'face' | 'upper' | 'full',
   return target.domElement.toDataURL('image/png');
 }
 
-function getRenderer(size: number): THREE.WebGLRenderer {
+/**
+ * Fits the solid parts of a subject (glows left out: they would shrink it)
+ * to fill the frame, photographs it, and draws a dark outline round it.
+ */
+function photographOutlined(subject: THREE.Object3D, size: number): string {
+  const scene = new THREE.Scene();
+  addPresentationLights(scene);
+  // A shop light from the upper left, so every prize has a bright side.
+  const shopLight = new THREE.DirectionalLight(0xfff4e0, 1.1);
+  shopLight.position.set(-3, 4, 5);
+  scene.add(shopLight);
+  scene.add(subject);
+  subject.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  subject.traverse((node) => {
+    if (node instanceof THREE.Mesh) box.expandByObject(node, true);
+  });
+  if (box.isEmpty()) box.setFromObject(subject);
+  const boxSize = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 200);
+  // A margin for the outline and the glow round the edge.
+  const radius = Math.max(boxSize.x, boxSize.y) * 0.58;
+  const distance = radius / Math.tan((camera.fov * Math.PI) / 360) + boxSize.z / 2;
+  camera.position.set(center.x, center.y, center.z + distance);
+  camera.lookAt(center);
+  const target = getRenderer(size);
+  addPresentationEnvironment(scene, target);
+  target.render(scene, camera);
+  scene.remove(subject);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d')!;
+  // The outline: the subject's solid shape (not its soft glows) filled
+  // dark, stamped in a ring round it.
+  const shape = document.createElement('canvas');
+  shape.width = size;
+  shape.height = size;
+  const shapeContext = shape.getContext('2d')!;
+  shapeContext.drawImage(target.domElement, 0, 0);
+  const pixels = shapeContext.getImageData(0, 0, size, size);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const solid = pixels.data[i + 3]! > 200;
+    pixels.data[i] = 0x1d;
+    pixels.data[i + 1] = 0x12;
+    pixels.data[i + 2] = 0x36;
+    pixels.data[i + 3] = solid ? 255 : 0;
+  }
+  shapeContext.putImageData(pixels, 0, 0);
+  const ring = Math.max(2, Math.round(size / 70));
+  for (let step = 0; step < 16; step += 1) {
+    const angle = (step / 16) * Math.PI * 2;
+    context.drawImage(shape, Math.cos(angle) * ring, Math.sin(angle) * ring);
+  }
+  context.drawImage(target.domElement, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+/** A whole scene fitted to a frame of its own shape, seen a little from above. */
+function photographScene(subject: THREE.Object3D, width: number, height: number): string {
+  const scene = new THREE.Scene();
+  addPresentationLights(scene);
+  scene.add(subject);
+  subject.updateMatrixWorld(true);
+  subject.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.computeBoundingBox(); });
+  const box = new THREE.Box3();
+  subject.traverse((node) => {
+    if (node instanceof THREE.Mesh) box.expandByObject(node, true);
+  });
+  const boxSize = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const aspect = width / height;
+  const camera = new THREE.PerspectiveCamera(26, aspect, 0.1, 200);
+  const half = Math.max(boxSize.y / 2, boxSize.x / 2 / aspect) * 1.06;
+  const distance = half / Math.tan((camera.fov * Math.PI) / 360) + boxSize.z / 2;
+  camera.position.set(center.x, center.y + distance * 0.12, center.z + distance);
+  camera.lookAt(center);
+  const target = getRenderer(width, height);
+  addPresentationEnvironment(scene, target);
+  target.render(scene, camera);
+  scene.remove(subject);
+  return trimmed(target.domElement, width, height);
+}
+
+/** The picture cut to what was drawn, with a little room, so a card can stand it on its floor. */
+function trimmed(source: HTMLCanvasElement, width: number, height: number): string {
+  const copy = document.createElement('canvas');
+  copy.width = width;
+  copy.height = height;
+  const context = copy.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(source, 0, 0);
+  const alpha = context.getImageData(0, 0, width, height).data;
+  let left = width;
+  let right = -1;
+  let top = height;
+  let bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (alpha[(y * width + x) * 4 + 3]! < 8) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < left) return copy.toDataURL('image/png');
+  const room = Math.round(Math.max(width, height) * 0.02);
+  left = Math.max(0, left - room);
+  top = Math.max(0, top - room);
+  right = Math.min(width - 1, right + room);
+  bottom = Math.min(height - 1, bottom + room);
+  const out = document.createElement('canvas');
+  out.width = right - left + 1;
+  out.height = bottom - top + 1;
+  out.getContext('2d')!.drawImage(copy, left, top, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
+
+function getRenderer(width: number, height = width): THREE.WebGLRenderer {
   if (!renderer) {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     configurePresentationRenderer(renderer);
   }
   const current = renderer.getSize(new THREE.Vector2());
-  if (current.x !== size || current.y !== size) renderer.setSize(size, size, false);
+  if (current.x !== width || current.y !== height) renderer.setSize(width, height, false);
   return renderer;
 }

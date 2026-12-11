@@ -3,6 +3,7 @@ import { characterById } from '../data/characters';
 import { levelById } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { MaterialId, StageTheme } from '../data/types';
+import type { FightOutcome } from '../match/outcome';
 import type { Game } from '../Game';
 import { masteryProgress } from '../progress/mastery';
 import { parSecondsForLevel } from '../progress/medals';
@@ -17,6 +18,7 @@ import { MenuStage } from '../ui/menuStage';
 import { modeRoute } from '../ui/modeRoutes';
 import { characterPortrait, photoInto } from '../ui/portraits';
 import { beatSeconds, beatSound, payoutBeats, STAR_GAP, type Beat, type BeatSound } from '../ui/resultBeats';
+import { resultHeadline, type Headline, type ResultSummary } from '../ui/resultHeadline';
 import { feedGrid, feedGrids, loseTip, type FeedGrid } from '../ui/resultsLayout';
 import type { Screen } from './Screen';
 
@@ -26,12 +28,16 @@ export interface ResultsHeader {
   characterId: string;
   mode: GameModeId;
   levelId?: number;
+  /** A mode's own score lines (Big Launch's throw, Quick Battle's wins in a row). */
+  summary?: ResultSummary;
 }
 
 export interface ResultsOptions {
   header: ResultsHeader;
   /** What the fight paid, as `applyFight` returned it. */
   payouts: readonly Payout[];
+  /** What a score mode's run reached: waves, bosses, road score. */
+  outcome?: Pick<FightOutcome, 'wave' | 'bossesBeaten' | 'skillX10'>;
   onNext?: () => void;
   onRetry?: () => void;
   /** Back to the map (campaign) or the hub (every other mode). */
@@ -100,6 +106,7 @@ export class ResultsScreen implements Screen {
   private calm = false;
   /** The perfect call carries the record call after it, so the two never talk over each other. */
   private recordCalled = false;
+  private top: Headline | null = null;
 
   constructor(private readonly options: ResultsOptions) {}
 
@@ -109,7 +116,20 @@ export class ResultsScreen implements Screen {
     this.calm = calmMotion(game);
     const { header } = this.options;
     const fighter = characterById(header.characterId);
-    const root = menuRoot(game, `bf-results-screen ${header.won ? 'bf-results-won' : 'bf-results-lost'}`, this.theme());
+    const top = resultHeadline({
+      won: header.won,
+      mode: header.mode,
+      characterId: header.characterId,
+      levelId: header.levelId,
+      levelName: header.levelId !== undefined ? levelById(header.levelId).name : undefined,
+      modeName: HUB_MODES.find((mode) => mode.id === header.mode)?.name,
+      summary: header.summary,
+      outcome: this.options.outcome,
+      records: game.save.records,
+      payouts: this.options.payouts,
+    });
+    this.top = top;
+    const root = menuRoot(game, `bf-results-screen ${top.celebrate ? 'bf-results-won' : 'bf-results-lost'}`, this.theme());
     this.root = root;
     root.style.setProperty('--hero', characterCssColor(fighter));
 
@@ -117,18 +137,28 @@ export class ResultsScreen implements Screen {
     const hero = el('section', 'bf-results-hero', body);
     hero.dataset.content = '';
     const banner = el('div', 'bf-results-banner', hero);
-    el('h1', 'bf-results-title', banner).textContent = this.headline();
-    el('p', 'bf-results-sub', banner).textContent = this.subline();
+    el('h1', 'bf-results-title', banner).textContent = top.title;
+    // What the run reached comes first after the title, large; then the best and a kind word.
+    if (top.score) {
+      const score = el('p', 'bf-results-score', banner);
+      el('span', '', score).textContent = top.score;
+      if (top.newBest && top.title !== 'NEW BEST!') el('span', 'bf-results-new', score).textContent = 'NEW BEST!';
+    } else if (top.sub) el('p', 'bf-results-sub', banner).textContent = top.sub;
+    if (top.best || top.note) {
+      const more = el('p', 'bf-results-best', banner);
+      if (top.best) el('span', '', more).textContent = top.best;
+      if (top.note) el('span', 'bf-results-note', more).textContent = top.note;
+    }
     const stageHost = el('div', 'bf-results-stage', hero);
     this.stage = new MenuStage(stageHost, { calm: this.calm, span: 2.2 });
-    this.stage.fighter(fighter.id, { pose: header.won ? 'dance' : 'idle', ring: true, turn: -0.2 });
+    this.stage.fighter(fighter.id, { pose: top.celebrate ? 'win' : 'goodSport', skin: game.save.skins[fighter.id], ring: true, turn: -0.2 });
 
     const side = el('section', 'bf-results-side', body);
     side.dataset.content = '';
-    if (!header.won) this.drawKeep(side);
+    if (!top.celebrate) this.drawKeep(side);
     this.feed = el('ol', 'bf-results-feed', side);
     this.feed.setAttribute('aria-live', 'polite');
-    if (!header.won) this.drawTip(side);
+    if (!top.celebrate) this.drawTip(side);
     this.skipHint = el('p', 'bf-results-skip', side);
     this.skipHint.textContent = 'Tap or press a key to skip';
     this.actions = el('div', 'bf-results-actions', root);
@@ -149,19 +179,6 @@ export class ResultsScreen implements Screen {
     const { header } = this.options;
     if (header.levelId !== undefined) return stageById(levelById(header.levelId).stageId).theme;
     return HUB_MODES.find((mode) => mode.id === header.mode)?.theme ?? 'finale';
-  }
-
-  private headline(): string {
-    const { header } = this.options;
-    if (!header.won) return 'SO CLOSE!';
-    return header.levelId !== undefined ? 'LEVEL CLEAR!' : 'YOU WIN!';
-  }
-
-  private subline(): string {
-    const { header } = this.options;
-    if (!header.won) return 'You can do it. Try again!';
-    if (header.levelId !== undefined) return `Level ${header.levelId}: ${levelById(header.levelId).name}`;
-    return HUB_MODES.find((mode) => mode.id === header.mode)?.name ?? '';
   }
 
   update(_game: Game, dt: number): void {
@@ -291,7 +308,7 @@ export class ResultsScreen implements Screen {
     }
     if (onRetry) {
       const loud = !(header.won && onNext);
-      menuButton(header.won ? 'AGAIN' : 'TRY AGAIN', go(onRetry), { tone: loud ? 'go' : 'sun', size: loud ? 'xl' : 'lg', iconName: 'again', parent: actions, className: 'bf-results-again' });
+      menuButton(this.top?.celebrate ? 'AGAIN' : 'TRY AGAIN', go(onRetry), { tone: loud ? 'go' : 'sun', size: loud ? 'xl' : 'lg', iconName: 'again', parent: actions, className: 'bf-results-again' });
     }
     if (onMarket) menuButton('MARKET', go(onMarket), { tone: 'sky', size: 'lg', iconName: 'shop', parent: actions });
     const back = menuButton(header.levelId !== undefined ? 'MAP' : 'MENU', () => {
@@ -455,14 +472,15 @@ export class ResultsScreen implements Screen {
   }
 
   private drawLoot(node: HTMLElement, beat: Extract<Beat, { type: 'loot' }>): (t: number) => void {
-    const words = this.title(node, this.options.header.won ? 'YOU GOT' : 'YOU KEEP');
+    const words = this.title(node, this.top?.celebrate ? 'YOU GOT' : 'YOU KEEP');
     return this.countRow(words, beat.gold, beat.materials);
   }
 
   private drawXp(node: HTMLElement, beat: Extract<Beat, { type: 'xp' }>): (t: number) => void {
     const face = el('img', 'bf-beat-face', node);
     face.alt = '';
-    photoInto(face, () => characterPortrait(beat.characterId));
+    const skin = this.game?.save.skins[beat.characterId];
+    photoInto(face, () => characterPortrait(beat.characterId, skin));
     const words = this.title(node, `+${formatCount(beat.amount)} XP`);
     const before = masteryProgress(beat.total - beat.amount);
     const after = masteryProgress(beat.total);
@@ -476,7 +494,7 @@ export class ResultsScreen implements Screen {
     return (t) => {
       const eased = 1 - (1 - t) ** 2;
       fill.style.setProperty('--fill', `${Math.round((from + (to - from) * eased) * 100)}%`);
-      label.textContent = `${name} · Fighter level ${before.level}`;
+      label.textContent = `${name} · Level ${before.level} · Fill the bar!`;
     };
   }
 

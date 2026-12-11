@@ -1,11 +1,14 @@
 import { el } from './dom';
+import { icon } from './icons';
 
 /**
  * Full-screen Smash-style roster board, shared by the campaign select screens
  * and the online lobby loadout. Three kinds of tile:
  *  - unlocked: portrait + name, tappable
- *  - locked (built but not earned): dark silhouette with a ? over it, "???"
- *  - future (empty roster slot): plain ? tile, waiting for fighters to come
+ *  - locked (built but not earned): dark silhouette with a lock over it, and
+ *    under it how to get them ("WIN LEVEL 4", "MARKET")
+ *  - future (empty roster slot): a quiet, smaller ? seat, waiting for
+ *    fighters to come; it can never be taken for a locked fighter
  */
 
 export interface RosterSlot {
@@ -57,7 +60,7 @@ export function buildRosterGrid(
     if (!slot.locked) tile.style.setProperty('--card', slot.color);
     if (slot.locked && slot.lockHint) tile.title = slot.lockHint;
     // The tile is named by its fighter alone, whatever chips ride on it.
-    tile.setAttribute('aria-label', slot.locked ? 'Locked' : slot.name.toUpperCase());
+    tile.setAttribute('aria-label', slot.locked ? `Locked. ${slot.lockHint ?? ''}`.trim() : slot.name.toUpperCase());
     // Taken tiles stay tappable so a tap can explain itself (shake + toast).
     tile.disabled = slot.locked;
     if (taken) tile.setAttribute('aria-disabled', 'true');
@@ -66,7 +69,7 @@ export function buildRosterGrid(
     face.src = slot.portrait;
     face.alt = '';
     face.draggable = false;
-    if (slot.locked) el('span', 'bf-tile-glyph', portrait).textContent = '?';
+    if (slot.locked) icon('lock', 'bf-tile-lock', portrait);
     if (!slot.locked) {
       for (const [claimIndex, claim] of (slot.claims ?? []).entries()) {
         const chip = el('span', 'bf-tile-claim' + (claim.locked ? ' bf-tile-claim-locked' : ''), portrait);
@@ -81,7 +84,7 @@ export function buildRosterGrid(
       }
       if (taken) tile.title = 'Locked in by another player. Pick a different fighter!';
     }
-    el('span', 'bf-tile-name', tile).textContent = slot.locked ? '???' : slot.name.toUpperCase();
+    el('span', 'bf-tile-name', tile).textContent = slot.locked ? howToGet(slot.lockHint) : slot.name.toUpperCase();
     if (!slot.locked && !taken) tile.addEventListener('click', () => opts.onSelect(slot.id));
     else if (taken) {
       tile.addEventListener('click', () => {
@@ -115,4 +118,12 @@ export function buildRosterGrid(
   };
   grid.setSelected(opts.selectedId);
   return grid;
+}
+
+/** A locked tile's few words: how to get it, from its hint ("Beat level 4" is WIN LEVEL 4). */
+export function howToGet(hint: string | undefined): string {
+  const level = hint?.match(/level (\d+)/i)?.[1];
+  if (level) return `WIN LEVEL ${level}`;
+  if (hint && /market/i.test(hint)) return 'MARKET';
+  return 'LOCKED';
 }

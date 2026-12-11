@@ -9,7 +9,7 @@ import type { LevelDef, LevelMedal } from '../data/types';
 import type { Game } from '../Game';
 import { parSecondsForLevel, starTotals } from '../progress/medals';
 import { plateUrl } from '../stages/plates';
-import { mapNodes, nodePositions, openingLevel, pathStep, WIDE_WORLD, WORLD, type MapNode, type World } from '../ui/campaignMap';
+import { mapNodes, nodePositions, openingLevel, pathStep, roadPathData, roadPieces, WIDE_WORLD, WORLD, type MapNode, type World } from '../ui/campaignMap';
 import { el } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { calmMotion, counter, formatClock, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
@@ -21,7 +21,7 @@ const ROW = 4;
 
 /** The painted world: a sky and one island picture per place. */
 const SKY_URL = `${import.meta.env.BASE_URL}menus/map/sky.webp`;
-const islandUrl = (theme: string): string => `${import.meta.env.BASE_URL}menus/map/island-${theme}.webp`;
+const islandUrl = (picture: string): string => `${import.meta.env.BASE_URL}menus/map/island-${picture}.webp`;
 
 type ArrowDir = 'left' | 'right' | 'up' | 'down';
 const ARROWS: Record<string, ArrowDir> = {
@@ -36,9 +36,9 @@ const ARROWS: Record<string, ArrowDir> = {
 };
 
 /**
- * The campaign as a journey through a painted world: eight floating islands,
- * one for each place, and a node for every level standing on the island its
- * stage belongs to, joined by a winding path. Beaten levels show their
+ * The campaign as a journey through a painted world: a floating island for
+ * every visit, a node for every level standing on its island, and one road
+ * through them all in order that never crosses itself. Beaten levels show their
  * stars, the next level pulses, locked ones are dark with a lock, and boss
  * levels are bigger and show the boss. Arrow keys walk the path. Picking a
  * level opens its card: the three goals in plain words, the best time, what
@@ -119,16 +119,17 @@ export class LevelMapScreen implements Screen {
       picture.draggable = false;
       picture.decoding = 'async';
       picture.dataset.theme = island.theme;
+      if (island.flip) picture.classList.add('bf-island-flip');
       picture.style.left = pct(island.x - island.size / 2, shape.width);
       picture.style.top = pct(island.y - island.size / 2, shape.height);
       picture.style.width = pct(island.size, shape.width);
       picture.addEventListener('error', () => picture.remove(), { once: true });
-      picture.src = islandUrl(island.theme);
+      picture.src = islandUrl(island.picture);
     }
 
     const positions = nodePositions(undefined, shape);
     const nodes = mapNodes(game.save);
-    world.appendChild(worldPath(nodes, positions, shape));
+    world.appendChild(worldPath(nodes, shape));
     for (const node of nodes) {
       const at = positions.get(node.levelId)!;
       const level = LEVELS.find((entry) => entry.id === node.levelId)!;
@@ -306,6 +307,9 @@ export class LevelMapScreen implements Screen {
     const level = Number(from.dataset.level);
     if (!level) return;
     const step = pathStep(game.save, level, dir);
+    // The menu keys may have passed over another level on the way, which
+    // showed its card: going on to FIGHT keeps the card of the level we left.
+    if (step === null && (dir === 'right' || dir === 'down') && this.selected !== level) this.select(game, level);
     const target = step === null
       ? dir === 'right' || dir === 'down' ? this.root.querySelector<HTMLButtonElement>('.bf-level-card-fight') : null
       : this.nodes.get(step) ?? null;
@@ -360,6 +364,7 @@ export class LevelMapScreen implements Screen {
       ? `${bossName(level)} waits at ${stage.name}`
       : stage.name;
 
+    el('p', 'bf-goals-title', card).textContent = 'A star for each:';
     const goals = el('ul', 'bf-goals', card);
     const [clear, noKo, fast] = starFlags(medal);
     goal(goals, 'flag', 'Win the fight', clear);
@@ -430,7 +435,7 @@ function rewardFor(level: LevelDef): { text: string; portrait?: string } | null 
     const def = characterById(unlocks.characterId);
     return { text: `Win it to get ${def.name.toUpperCase()}!`, portrait: characterPortrait(def.id) };
   }
-  if (unlocks?.powerupId) return { text: `Win it to get the ${powerupById(unlocks.powerupId).name}!` };
+  if (unlocks?.powerupId) return { text: `Win it: the ${powerupById(unlocks.powerupId).name} drops in fights!` };
   if (unlocks?.stageId) return { text: `Win it to open ${stageById(unlocks.stageId).name}!` };
   if (level.id === LEVELS.length) return { text: 'Beat the final boss!' };
   return { text: 'Win it for big gold!' };
@@ -474,37 +479,22 @@ function pathSvg(beaten: number): SVGSVGElement {
   return svg;
 }
 
-/** The winding path through every level node: dashed ahead, gold where you have been. */
-function worldPath(nodes: readonly MapNode[], positions: ReturnType<typeof nodePositions>, shape: World): SVGSVGElement {
+/** The road through every level node: dashed ahead, gold where you have been. */
+function worldPath(nodes: readonly MapNode[], shape: World): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'bf-world-path');
   svg.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`);
   svg.setAttribute('aria-hidden', 'true');
-  const points = nodes.map((node) => positions.get(node.levelId)!);
-  // A smooth curve through every node (Catmull-Rom as cubic Bezier pieces).
-  const piece = (i: number): string => {
-    const p0 = points[Math.max(0, i - 1)]!;
-    const p1 = points[i]!;
-    const p2 = points[i + 1]!;
-    const p3 = points[Math.min(points.length - 1, i + 2)]!;
-    const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
-    const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
-    return ` C ${c1.x.toFixed(2)} ${c1.y.toFixed(2)} ${c2.x.toFixed(2)} ${c2.y.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
-  };
-  const d = (upTo: number): string => {
-    let out = `M ${points[0]!.x.toFixed(2)} ${points[0]!.y.toFixed(2)}`;
-    for (let i = 0; i < upTo && i < points.length - 1; i += 1) out += piece(i);
-    return out;
-  };
+  const pieces = roadPieces(shape);
   const travelled = nodes.filter((node) => node.state === 'beaten').length;
   const make = (className: string, upTo: number): SVGPathElement => {
     const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', d(upTo));
+    path.setAttribute('d', roadPathData(pieces, upTo));
     path.setAttribute('class', className);
     return path;
   };
-  svg.append(make('bf-world-path-shade', points.length - 1), make('bf-world-path-all', points.length - 1));
+  svg.append(make('bf-world-path-shade', pieces.length), make('bf-world-path-all', pieces.length));
   if (travelled > 0) svg.append(make('bf-world-path-done', travelled));
   return svg;
 }

@@ -958,6 +958,8 @@ body.bf-aiming {
   white-space: nowrap;
 }
 .bf-counter-icon { width: 1.45em; height: 1.45em; }
+.bf-counter-text { display: grid; justify-items: start; gap: 0.12em; line-height: 1; }
+.bf-counter-words { font: 800 max(11px, var(--fs-small)) / 1 var(--text-font); font-style: normal; letter-spacing: 0.06em; color: #4a3d6b; }
 .bf-icon { display: inline-block; flex: none; line-height: 0; }
 .bf-icon svg { width: 100%; height: 100%; display: block; overflow: visible; }
 
@@ -1101,6 +1103,8 @@ body.bf-aiming {
 .bf-mode-campaign .bf-mode-hero { max-width: 96%; }
 .bf-mode-heroes-2 .bf-mode-hero { max-width: 64%; margin: 0 -9%; }
 .bf-mode-heroes-2 .bf-mode-hero:first-child { transform: translateY(4%) scale(0.92); }
+/* A whole moment of the fight stands on the card's floor, as wide as the card lets it. */
+.bf-mode-hero.bf-mode-scene { width: 100%; height: 100%; max-width: 100%; padding: 4% 4% 0; box-sizing: border-box; object-fit: contain; object-position: center bottom; }
 .bf-mode-words {
   container-type: inline-size;
   display: flex;
@@ -1200,9 +1204,10 @@ body.bf-aiming {
   width: min(100cqw, calc(100cqh * var(--world-ratio, 1.6)));
   aspect-ratio: var(--world-ratio, 1.6);
   margin: auto;
-  container-type: inline-size;
+  container-type: size;
 }
-.bf-island { position: absolute; height: auto; aspect-ratio: 1; pointer-events: none; user-select: none; filter: drop-shadow(0 1.4cqw 1.2cqw #1d123638); }
+.bf-island { position: absolute; height: auto; aspect-ratio: 1; pointer-events: none; user-select: none; filter: drop-shadow(0 1.8cqh 1.6cqh #1d123638); }
+.bf-island-flip { transform: scaleX(-1); }
 .bf-world-path { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .bf-world-path path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .bf-world-path-shade { stroke: #1d123659; stroke-width: 1.9; }
@@ -1213,7 +1218,7 @@ body.bf-aiming {
   appearance: none;
   position: absolute;
   z-index: 1;
-  width: max(44px, 4.6cqw);
+  width: max(44px, 8.4cqh);
   aspect-ratio: 1;
   translate: -50% -50%;
   display: grid;
@@ -1228,7 +1233,21 @@ body.bf-aiming {
   animation-delay: calc(var(--i, 0) * 30ms);
   transition: scale 140ms cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.bf-world .bf-node-boss { width: max(54px, 6cqw); }
+.bf-world .bf-node-boss { width: max(62px, 13cqh); }
+/* A boss stop wears a spiky gold sunburst, so a child finds the four big
+   fights at a glance, locked or not. */
+.bf-world .bf-node-boss::before {
+  content: '';
+  position: absolute;
+  inset: -24%;
+  clip-path: polygon(50.0% 0.0%, 57.8% 10.8%, 69.1% 3.8%, 72.2% 16.7%, 85.4% 14.6%, 83.3% 27.8%, 96.2% 30.9%, 89.2% 42.2%, 100.0% 50.0%, 89.2% 57.8%, 96.2% 69.1%, 83.3% 72.2%, 85.4% 85.4%, 72.2% 83.3%, 69.1% 96.2%, 57.8% 89.2%, 50.0% 100.0%, 42.2% 89.2%, 30.9% 96.2%, 27.8% 83.3%, 14.6% 85.4%, 16.7% 72.2%, 3.8% 69.1%, 10.8% 57.8%, 0.0% 50.0%, 10.8% 42.2%, 3.8% 30.9%, 16.7% 27.8%, 14.6% 14.6%, 27.8% 16.7%, 30.9% 3.8%, 42.2% 10.8%);
+  background: radial-gradient(circle, #fff3b0 0 38%, #ffc93c 58%, #d9831f 100%);
+  filter: drop-shadow(0 var(--bw) 0 var(--ink));
+  pointer-events: none;
+}
+.bf-world-live .bf-node-boss::before { animation: bf-burst-turn 30s linear infinite; }
+@keyframes bf-burst-turn { to { rotate: 1turn; } }
+.bf-world .bf-node-locked.bf-node-boss::before { background: radial-gradient(circle, #8f86ad 0 38%, #6c6390 60%, #463d66 100%); }
 .bf-node-disc {
   position: absolute;
   inset: 0;
@@ -1243,7 +1262,7 @@ body.bf-aiming {
 .bf-world .bf-node-num {
   position: relative;
   z-index: 1;
-  font: italic 900 max(20px, 2.3cqw) / 1 var(--display);
+  font: italic 900 max(20px, 3.4cqh) / 1 var(--display);
   color: var(--ink);
 }
 .bf-world .bf-node-boss .bf-node-disc { background: radial-gradient(circle at 50% 40%, #ff8a7a, #c81e3d 70%, #7d1230); border-color: var(--ink); }
@@ -1259,7 +1278,7 @@ body.bf-aiming {
   border: var(--bw) solid var(--ink);
   border-radius: 999px;
   background: var(--paper);
-  font-size: max(16px, 2cqw);
+  font-size: max(16px, 3cqh);
   box-shadow: 0 var(--bw) 0 var(--ink);
 }
 .bf-world .bf-node-next .bf-node-disc { background: radial-gradient(circle at 36% 30%, #ff9d8f 0 16%, var(--hot) 55%, var(--hot-d) 100%); }
@@ -1282,7 +1301,7 @@ body.bf-aiming {
 .bf-world .bf-node-lock { position: absolute; inset: 24%; color: #e4def2; }
 .bf-world .bf-node-boss .bf-node-lock { inset: auto 26% 8%; height: 42%; }
 .bf-world .bf-node-stars { position: absolute; top: 86%; left: 50%; translate: -50% 0; display: flex; gap: 0.05em; filter: drop-shadow(0 calc(var(--bw) * 0.6) 0 var(--ink)); }
-.bf-world .bf-node-star { width: max(13px, 1.4cqw); height: max(13px, 1.4cqw); }
+.bf-world .bf-node-star { width: max(13px, 2.2cqh); height: max(13px, 2.2cqh); }
 .bf-world .bf-node:hover:not(:disabled) { scale: 1.08; }
 .bf-world .bf-node:active:not(:disabled) { scale: 0.94; }
 .bf-world .bf-node-selected .bf-node-disc { border-color: var(--sun); box-shadow: 0 calc(var(--bw) * 1.5) 0 var(--ink), 0 0 0 calc(var(--bw) * 1.2) var(--ink), 0 0 calc(var(--bw) * 6) var(--sun); }
@@ -1432,11 +1451,12 @@ body.bf-aiming {
 .bf-hero-chip { align-self: flex-start; padding: 0.1em 0.6em 0.1em 0.45em; border-radius: 999px; background: var(--ink); color: #ffffff; font: italic 900 var(--fs-small) / 1.3 var(--display); letter-spacing: 0.1em; border: var(--bw) solid var(--ink); border-left: 0.55em solid var(--hero, var(--sky)); }
 .bf-hero-name { margin: 0; font: italic 900 var(--fs-title) / 0.9 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.6) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.4) 0 var(--ink); white-space: nowrap; }
 .bf-hero-line { margin: 0; font-weight: 800; font-size: var(--fs-body); color: var(--ink-soft); }
-.bf-hero-stats { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto minmax(0, 1fr); align-items: center; gap: calc(var(--gap) * 0.4) 0.45em; }
-.bf-hero-stat:nth-child(even) .bf-hero-stat-icon { margin-left: 0.6em; }
-.bf-hero-stat { display: contents; }
+/* Two stats side by side, each its picture, name and bar in a line; on a
+   phone the bar goes under the name, so a long name never squeezes its bar. */
+.bf-hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--gap) * 0.4) 1.1em; }
+.bf-hero-stat { min-width: 0; display: grid; grid-template-columns: auto auto minmax(48px, 1fr); align-items: center; gap: 0.2em 0.45em; }
 .bf-hero-stat-icon { width: calc(var(--fs-small) * 1.5); height: calc(var(--fs-small) * 1.5); }
-.bf-hero-stat-label { font: italic 900 var(--fs-small) / 1 var(--display); letter-spacing: 0.08em; }
+.bf-hero-stat-label { font: italic 900 var(--fs-small) / 1 var(--display); letter-spacing: 0.08em; white-space: nowrap; }
 .bf-hero-stat-track { position: relative; height: calc(var(--fs-small) * 0.85); border: var(--bw) solid var(--ink); border-radius: 999px; background: #ffffff; overflow: hidden; }
 .bf-hero-stat-fill { position: absolute; inset: 0 auto 0 0; width: var(--fill, 0%); background: linear-gradient(180deg, color-mix(in srgb, var(--hero, var(--sky)) 70%, #fff), var(--hero, var(--sky))); border-right: var(--bw) solid var(--ink); transition: width 0.3s cubic-bezier(0.3, 1.3, 0.5, 1); }
 .bf-mastery { display: flex; align-items: center; gap: 0.6em; }
@@ -1544,9 +1564,13 @@ body.bf-aiming {
   -webkit-text-stroke: calc(var(--bw) * 1.1) var(--ink);
   paint-order: stroke fill;
 }
-.bf-tile-future { cursor: default; border-style: dashed; border-color: #ffffff55; background: #ffffff10; box-shadow: none; }
-.bf-tile-future .bf-tile-portrait { background: #ffffff0d; }
-.bf-tile-future .bf-tile-glyph { color: #ffffff40; -webkit-text-stroke: 0; }
+.bf-tile-locked .bf-tile-lock { position: absolute; left: 50%; top: 50%; width: 38%; height: auto; aspect-ratio: 1; translate: -50% -50%; color: #ffffff; filter: drop-shadow(0 var(--bw) 0 var(--ink)); }
+.bf-tile-locked .bf-tile-name { background: #2a2245; color: #ffe48a; }
+/* Seats for fighters still to come: quiet, smaller and further back than any
+   real or locked fighter, so the eye goes to who you can play. */
+.bf-tile-future { cursor: default; border: calc(var(--bw) * 0.8) dashed #ffffff30; background: transparent; box-shadow: none; transform: scale(0.84); }
+.bf-tile-future .bf-tile-portrait { background: #ffffff08; }
+.bf-tile-future .bf-tile-glyph { color: #ffffff2e; -webkit-text-stroke: 0; font-size: clamp(16px, calc(var(--u) * 2.4), 54px); }
 .bf-tile-future .bf-tile-name { background: transparent; min-height: 1.4em; }
 .bf-tile-badge {
   position: absolute;
@@ -1586,7 +1610,8 @@ body.bf-aiming {
   transform: rotate(-1deg);
 }
 .bf-shop-info::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--bw) * 3); border-radius: var(--r) 0 0 var(--r); background: var(--card); }
-.bf-shop-kicker { align-self: flex-start; padding: 0.1em 0.6em 0.1em 0.45em; border: var(--bw) solid var(--ink); border-left: 0.55em solid var(--card); border-radius: 999px; background: var(--ink); color: #ffffff; font: italic 900 var(--fs-small) / 1.3 var(--display); letter-spacing: 0.1em; }
+.bf-goals-title { margin: 0; font: 800 var(--fs-small) / 1.2 var(--text-font); color: #4a3d6b; }
+.bf-shop-kicker { align-self: flex-start; max-width: 100%; padding: 0.1em 0.6em 0.1em 0.45em; border: var(--bw) solid var(--ink); border-left: 0.55em solid var(--card); border-radius: 999px; background: var(--ink); color: #ffffff; font: italic 900 var(--fs-small) / 1.3 var(--display); letter-spacing: 0.1em; }
 .bf-shop-title { margin: 0; font: italic 900 calc(var(--fs-title) * 0.85) / 0.9 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.6) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.4) 0 var(--ink); }
 .bf-shop-line { margin: 0; font-weight: 800; font-size: var(--fs-body); line-height: 1.2; color: var(--ink-soft); }
 .bf-price { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: calc(var(--gap) * 0.5); }
@@ -1648,16 +1673,29 @@ body.bf-aiming {
   position: relative;
   flex: 1;
   min-height: calc(var(--tile) * 0.55);
+  overflow: hidden;
   background:
-    radial-gradient(ellipse at 50% 38%, #ffffff8c 0 22%, transparent 62%),
-    linear-gradient(165deg, color-mix(in srgb, var(--card) 55%, #fff), color-mix(in srgb, var(--card) 80%, var(--ink)));
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--card) 45%, #ffffff) 0 26%, transparent 64%),
+    linear-gradient(165deg, color-mix(in srgb, var(--card) 42%, #2a1c55), color-mix(in srgb, var(--card) 30%, var(--ink)));
 }
-.bf-shop-picture { position: absolute; inset: 5%; width: 90%; height: 90%; object-fit: contain; opacity: 0; transition: opacity 0.3s ease; filter: drop-shadow(0 calc(var(--bw) * 1.2) 0 #1d123699) saturate(1.08) brightness(1.05); }
+/* The prize fills its card and rocks very gently, as if on a turntable. */
+.bf-shop-picture { position: absolute; inset: 2%; width: 96%; height: 96%; object-fit: contain; opacity: 0; transition: opacity 0.3s ease; filter: drop-shadow(0 calc(var(--bw) * 1.4) 0 #0d082099); animation: bf-prize-rock 6s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -0.7s); }
 .bf-shop-picture.bf-photo-ready { opacity: 1; }
+@keyframes bf-prize-rock { from { rotate: -3deg; scale: 0.97; } to { rotate: 3deg; scale: 1.02; } }
+.bf-shop-glint { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(115deg, transparent 38%, #ffffff66 48%, transparent 58%); translate: -120% 0; animation: bf-prize-glint 5.5s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 0.45s); }
+@keyframes bf-prize-glint { 0%, 70% { translate: -120% 0; } 100% { translate: 120% 0; } }
+/* Reduced motion: the glint holds still across the prize's lower corner, a shine that never moves. */
+.bf-calm .bf-shop-glint { translate: -32% 0; }
+.bf-shop-board[data-tab='fighters'] .bf-shop-glint, .bf-shop-board[data-tab='sidekicks'] .bf-shop-glint { display: none; }
+.bf-shop-board[data-tab='fighters'] .bf-shop-picture, .bf-shop-board[data-tab='sidekicks'] .bf-shop-picture { animation: none; }
+.bf-shop-board-still .bf-shop-tile { animation: none; }
+.bf-shop-board-still .bf-shop-picture { transition: none; }
 .bf-shop-tile-name { padding: 0.25em 0.4em 0.3em; border-top: var(--bw) solid var(--ink); font: italic 900 var(--fs-small) / 1.1 var(--display); text-align: center; overflow-wrap: anywhere; }
-.bf-shop-badge { position: absolute; right: 5%; top: 5%; display: inline-flex; align-items: center; gap: 0.2em; padding: 0.05em 0.5em 0.05em 0.25em; border: var(--bw) solid var(--ink); border-radius: 999px; color: #ffffff; font: italic 900 var(--fs-small) / 1.2 var(--display); }
-.bf-shop-badge-owned { background: #117a36; }
-.bf-shop-badge-ready { background: var(--grape-d); }
+/* In the corner the prize leaves empty (prizes point up and right), quiet
+   enough that the prize stays the loudest thing on its card. */
+.bf-shop-badge { position: absolute; left: 4%; top: 4%; z-index: 2; display: inline-flex; align-items: center; gap: 0.2em; padding: 0.02em 0.45em 0.02em 0.2em; border-radius: 999px; color: #ffffff; font: italic 900 var(--fs-small) / 1.2 var(--display); box-shadow: 0 0 0 calc(var(--bw) * 0.6) #0d082080; }
+.bf-shop-badge-owned { background: #0d5c29e0; }
+.bf-shop-badge-ready { background: #3d2a7ae0; }
 .bf-shop-badge-icon { width: 1.15em; height: 1.15em; }
 .bf-shop-tile.bf-tile-selected { border-color: var(--sun); box-shadow: 0 0 0 calc(var(--bw) * 1.2) var(--ink), 0 0 calc(var(--bw) * 7) var(--sun); translate: 0 -4px; }
 .bf-shop-tile.bf-tile-selected .bf-shop-tile-name { background: var(--sun); }
@@ -1689,6 +1727,24 @@ body.bf-aiming {
 /* The title always fits its column, LEVEL CLEAR! included. */
 .bf-results-title { font-size: min(var(--fs-hero), 14cqi); }
 .bf-results-lost .bf-results-title { color: #ffffff; }
+/* Online co-op ending: everyone in the room on the stage, their names under them, the loot large. */
+.bf-coop-hero { grid-template-rows: auto minmax(0, 1fr) auto; }
+.bf-coop-names { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr)); gap: calc(var(--gap) * 0.5); margin: 0; padding: 0 4%; list-style: none; }
+.bf-coop-name { justify-self: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.15em 0.7em; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--paper); font: italic 900 var(--fs-h3) / 1.1 var(--display); box-shadow: 0 var(--bw) 0 var(--ink); }
+.bf-coop-name-you { background: var(--sun); }
+.bf-coop-side { justify-content: center; }
+.bf-coop-loot .bf-beat-title { font-size: var(--fs-h2); }
+.bf-coop-counts { gap: 0.5em; }
+.bf-coop-counts .bf-beat-count { font-size: var(--fs-h2); }
+.bf-coop-counts .bf-beat-count-icon { width: 1.25em; height: 1.25em; }
+.bf-coop-count-name { font: 800 var(--fs-small) / 1 var(--text-font); color: #4a3d6b; }
+.bf-coop-note-text { margin: 0; font: 800 var(--fs-h3) / 1.25 var(--text-font); }
+.bf-results-won .bf-coop-note { background: linear-gradient(180deg, #eafbe9, #c8efce); }
+/* What the run reached, read first after the title; then the best and a kind word. */
+.bf-results-score { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.15em 0.4em; margin: calc(var(--gap) * 0.5) 0 0; font: italic 900 var(--fs-title) / 1 var(--display); color: #ffffff; -webkit-text-stroke: calc(var(--bw) * 1.6) var(--ink); paint-order: stroke fill; text-shadow: 0 calc(var(--bw) * 1.4) 0 var(--ink); }
+.bf-results-new { padding: 0.15em 0.55em; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--sun); color: var(--ink); font-size: 0.5em; -webkit-text-stroke: 0; text-shadow: none; box-shadow: 0 var(--bw) 0 var(--ink); transform: rotate(-4deg); }
+.bf-results-best { display: inline-grid; justify-items: center; gap: 0.15em; margin: calc(var(--gap) * 0.5) 0 0; padding: 0.3em 0.9em; border: var(--bw) solid var(--ink); border-radius: var(--r); background: var(--paper); font: italic 900 var(--fs-h3) / 1.15 var(--display); box-shadow: 0 var(--bw) 0 var(--ink); }
+.bf-results-note { max-width: 22em; font: 700 var(--fs-small) / 1.25 var(--text-font); }
 .bf-results-sub { display: inline-block; margin: calc(var(--gap) * 0.6) 0 0; padding: 0.25em 0.9em; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--paper); font: italic 900 var(--fs-h3) / 1.15 var(--display); box-shadow: 0 var(--bw) 0 var(--ink); }
 .bf-results-stage { position: relative; min-height: 0; margin-bottom: calc(var(--pad) * -0.6); }
 .bf-results-side { position: relative; min-height: 0; display: flex; flex-direction: column; gap: calc(var(--gap) * 0.6); }
@@ -1728,6 +1784,14 @@ body.bf-aiming {
 .bf-results-feed-compact .bf-pip { flex-direction: row; justify-content: center; gap: 0.15em; }
 .bf-results-feed-compact .bf-pip-words { display: none; }
 .bf-results-feed-compact .bf-pip-goal { width: calc(var(--fs-h3) * 0.95); height: calc(var(--fs-h3) * 0.95); }
+/* On a computer screen even the small cards have room for the goal words: the
+   stars drop under the title and each one stands over its icon and words. */
+@media (min-width: 1200px) and (min-height: 600px) {
+  .bf-results-feed-compact .bf-beat-stars > .bf-beat-words { flex-basis: 100%; }
+  .bf-results-feed-compact .bf-beat-stars .bf-beat-pips { flex-basis: 100%; }
+  .bf-results-feed-compact .bf-pip { flex-direction: column; gap: 0.1em; }
+  .bf-results-feed-compact .bf-pip-words { display: inline; white-space: nowrap; }
+}
 .bf-results-keep, .bf-results-tip {
   flex: none;
   display: flex;
@@ -1959,16 +2023,22 @@ body.bf-aiming {
   .bf-world { width: calc(100cqh * var(--world-ratio, 1.6)); margin: auto; }
   .bf-map-board .bf-node-name { position: absolute; left: 50%; bottom: calc(var(--fs-small) * 1.25 + 4px); translate: -50% 0; z-index: 1; width: max-content; max-width: 98%; padding: 0 0.4em; border-radius: 0.6em; background: var(--ink); font-size: 11px; line-height: 1.05; white-space: normal; text-align: center; -webkit-text-stroke: 0; }
   .bf-level-card { gap: 5px; padding: 8px 10px; }
+  .bf-level-card-art { aspect-ratio: 1.7; }
+  .bf-goals-title { font-size: 11px; line-height: 1.05; }
+  .bf-level-card-fight.bf-btn-xl { min-height: 52px; }
+  .bf-level-card .bf-goals { gap: 3px; }
+  .bf-level-card .bf-level-prize { padding-top: 2px; padding-bottom: 2px; }
   .bf-level-card-head { grid-template-columns: 0.7fr 1fr; gap: 8px; }
-  .bf-goal { padding: 2px 6px; font-size: 12px; gap: 6px; }
+  .bf-goal { padding: 1px 6px; font-size: 12px; gap: 6px; }
   .bf-goal-icon, .bf-goal-star { width: 18px; height: 18px; }
   .bf-level-prize { font-size: 14px; }
   .bf-level-prize-face, .bf-level-prize-icon { width: 30px; height: 30px; }
   .bf-select { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: 8px; }
   .bf-hero-card { padding: 6px 10px; gap: 3px; }
   .bf-hero-line { font-size: 12px; line-height: 1.15; }
-  .bf-hero-stats { gap: 2px 6px; }
-  .bf-hero-stat-icon { width: 16px; height: 16px; }
+  .bf-hero-stats { gap: 3px 10px; }
+  .bf-hero-stat { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 1px 5px; }
+  .bf-hero-stat-icon { grid-row: 1 / 3; width: 18px; height: 18px; }
   .bf-hero-stat-track, .bf-mastery-track { height: 9px; }
   .bf-mastery-badge { width: 32px; height: 32px; }
   .bf-mastery-level { font-size: 14px; }
@@ -1993,6 +2063,14 @@ body.bf-aiming {
   .bf-shop-badge { font-size: 11px; }
   .bf-results-title { font-size: min(46px, 14cqi); }
   .bf-results-sub { font-size: 14px; }
+  .bf-results-score { font-size: 30px; }
+  .bf-coop-name { font-size: 13px; padding: 1px 8px; }
+  .bf-coop-loot .bf-beat-title { font-size: 22px; }
+  .bf-coop-counts .bf-beat-count { font-size: 20px; }
+  .bf-coop-count-name { font-size: 11px; }
+  .bf-coop-note-text { font-size: 13px; }
+  .bf-results-best { font-size: 15px; padding: 3px 10px; }
+  .bf-results-note { font-size: 11px; }
   .bf-beat { padding: 5px 8px; gap: 8px; }
   .bf-beat-title { font-size: 22px; }
   .bf-beat-count { font-size: 15px; }
@@ -2019,6 +2097,7 @@ body.bf-aiming {
   .bf-level-card-name { font-size: 22px; }
   .bf-goals { gap: 3px; }
   .bf-goal { padding: 1px 6px; font-size: 11px; }
+  .bf-goals-title { font-size: 11px; line-height: 1.05; }
   .bf-goal-icon, .bf-goal-star { width: 15px; height: 15px; }
   .bf-level-prize { font-size: 12px; }
   .bf-level-prize-face, .bf-level-prize-icon { width: 24px; height: 24px; }
@@ -2335,7 +2414,7 @@ body.bf-aiming {
   #ui .bf-online-select .bf-roster-name { font-size: 24px; }
   #ui .bf-online-select .bf-roster-bar > .bf-button { font-size: 17px; padding: 0 10px; }
   #ui .bf-online-select .bf-roster-bar > .bf-button-green { font-size: 20px; }
-  #ui .bf-online-select .bf-roster-stats { grid-template-columns: auto 44px; gap: 2px 4px; }
+  #ui .bf-online-select .bf-roster-stats { grid-template-columns: auto 52px; gap: 2px 4px; }
   #ui .bf-online-waiting-controls { padding: 4px 6px; gap: 5px; }
   #ui .bf-online-player-plate { width: clamp(100px, 17vw, 160px); }
   #ui .bf-online-select .bf-tile-name { letter-spacing: 0.02em; }
@@ -2393,9 +2472,9 @@ body.bf-aiming {
 }
 #ui .bf-online-results .bf-loot-icon { font: italic 900 var(--fs-h2) / 1 var(--display); color: var(--ink); min-width: 1.2em; }
 #ui .bf-online-results .bf-loot-label { font: italic 900 var(--fs-h2) / 1.05 var(--display); color: var(--ink); }
-#ui .bf-online-results .bf-loot-value { font: 800 var(--fs-body) / 1.2 var(--text-font); color: #117a36; }
+#ui .bf-online-results .bf-loot-value { font: italic 900 var(--fs-h3) / 1.1 var(--display); color: #117a36; white-space: nowrap; }
 #ui .bf-online-results .bf-hint { margin: var(--gap) 0; color: var(--ink); font: italic 900 var(--fs-h2) / 1.1 var(--display); }
-#ui .bf-online-results .bf-button-col { gap: calc(var(--gap) * 0.7); margin-top: 0; }
+#ui .bf-online-results .bf-button-col { gap: calc(var(--gap) * 0.7); margin-top: 0; width: 100%; max-width: none; align-self: stretch; }
 #ui .bf-online-results .bf-button {
   min-height: max(44px, calc(var(--btn-h) * 1.15));
   padding: 0 1em;
@@ -2407,7 +2486,12 @@ body.bf-aiming {
   letter-spacing: 0.04em;
   box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff33, 0 calc(var(--bw) * 1.4) 0 var(--ink);
 }
-#ui .bf-online-results .bf-button-green { background: linear-gradient(180deg, #d8344b, #b01d3a); }
+#ui .bf-online-results .bf-button-green {
+  background: linear-gradient(180deg, var(--leaf), var(--leaf-d));
+  -webkit-text-stroke: calc(var(--bw) * 1.1) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 calc(var(--bw) * 0.8) 0 var(--ink);
+}
 @media (max-height: 500px) {
   #ui .bf-online-results { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); }
   #ui .bf-online-results .bf-panel { padding: 10px 16px; }

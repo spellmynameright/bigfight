@@ -75,7 +75,7 @@ export function beatSound(beat: Beat): BeatSound | null {
 const RECORD_WORDS: Record<RecordName, string> = {
   time: 'Fastest time on this level',
   road: 'Best Rumble Road score',
-  endless: 'Most waves beaten',
+  endless: 'Best wave reached',
   launch: 'Longest launch',
   bossRush: 'Most bosses beaten in a row',
   bossRushTime: 'Fastest Boss Rush',
@@ -142,7 +142,7 @@ export function payoutBeat(payout: Payout): Beat {
     case 'mastery': {
       const prizes: string[] = [];
       if (payout.skinId) prizes.push(`New colour: ${skinById(payout.skinId)?.name ?? 'a new look'}`);
-      if (payout.titleId) prizes.push(`New title: ${titleById(payout.titleId)?.name ?? 'a new title'}`);
+      if (payout.titleId) prizes.push(`New name badge: ${titleById(payout.titleId)?.name ?? 'a new badge'}`);
       if (payout.nameplate) prizes.push('A gold nameplate');
       return {
         type: 'mastery',
@@ -171,7 +171,7 @@ export function payoutBeat(payout: Payout): Beat {
       return {
         type: 'trophy',
         title: 'ROW PRIZE!',
-        text: `New title: ${titleById(payout.titleId)?.name ?? 'a new title'}`,
+        text: `New name badge: ${titleById(payout.titleId)?.name ?? 'a new badge'}`,
         iconName: 'crown',
         gold: payout.gold,
       };

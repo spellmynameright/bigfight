@@ -2,24 +2,34 @@ import { events } from '../core/events';
 import { CHARACTERS } from '../data/characters';
 import { SIDEKICKS } from '../data/sidekicks';
 import { WEAPONS } from '../data/weapons';
+import type { MaterialId } from '../data/types';
 import type { Game } from '../Game';
 import { spendMaterials } from '../progression';
-import { characterCssColor, WEAPON_CATEGORY_COLORS } from '../ui/cardColors';
+import { characterCssColor } from '../ui/cardColors';
 import { el } from '../ui/dom';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../ui/icons';
 import { fighterOffer, sidekickOffer, weaponOffer, yourFighter, type Offer } from '../ui/marketOffer';
 import { calmMotion, counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { MenuStage } from '../ui/menuStage';
-import { fighterShot, photoInto, sidekickPortrait, weaponPortrait } from '../ui/portraits';
+import { fighterShot, photoInto, prizeShot, sidekickPortrait } from '../ui/portraits';
 import type { Screen } from './Screen';
 
 type Tab = 'weapons' | 'fighters' | 'sidekicks';
 
 const TABS: readonly { id: Tab; label: string; iconName: string; kicker: string }[] = [
-  { id: 'weapons', label: 'WEAPONS', iconName: 'sword', kicker: 'WEAPON' },
-  { id: 'fighters', label: 'FIGHTERS', iconName: 'crown', kicker: 'FIGHTER' },
-  { id: 'sidekicks', label: 'SIDEKICKS', iconName: 'sidekick', kicker: 'SIDEKICK' },
+  { id: 'weapons', label: 'WEAPONS', iconName: 'sword', kicker: 'WEAPON: MADE FROM PARTS YOU WIN IN FIGHTS' },
+  { id: 'fighters', label: 'FIGHTERS', iconName: 'crown', kicker: 'FIGHTER: SOMEONE YOU PLAY AS' },
+  { id: 'sidekicks', label: 'SIDEKICKS', iconName: 'sidekick', kicker: 'SIDEKICK: A HELPER WHO FIGHTS BESIDE YOU' },
 ];
+
+/** The word under each part's count in the wallet: short, so six fit on a phone. */
+const MATERIAL_WORDS: Record<MaterialId, string> = {
+  boneShard: 'Bones',
+  slimeGoo: 'Goo',
+  ghostEssence: 'Ghosts',
+  feather: 'Feathers',
+  energyCore: 'Cores',
+};
 
 /** One thing on a shelf. */
 interface Item {
@@ -76,13 +86,13 @@ export class MarketScreen implements Screen {
         this.tab = tab.id;
         this.picked = null;
         events.emit('ui', { kind: 'move' });
-        this.refresh(game);
+        this.refresh(game, true);
       }, { tone: 'plain', size: 'lg', iconName: tab.iconName, parent: tabs, className: 'bf-tab' });
       this.tabButtons.set(tab.id, tabButton);
     }
     this.board = el('div', 'bf-shop-board', side);
     this.board.dataset.content = '';
-    this.refresh(game);
+    this.refresh(game, true);
     events.emit('music', { mood: 'menu' });
   }
 
@@ -102,8 +112,9 @@ export class MarketScreen implements Screen {
         id: weapon.id,
         name: weapon.name,
         line: weapon.tagline,
-        color: WEAPON_CATEGORY_COLORS[weapon.category],
-        picture: () => weaponPortrait(weapon.id),
+        // Each prize in its own colour, the colour of its glow.
+        color: `#${weapon.color.toString(16).padStart(6, '0')}`,
+        picture: () => prizeShot(weapon.id),
         offer: weaponOffer(save, weapon),
         get: () => {
           if (weaponOffer(save, weapon).state !== 'ready') return;
@@ -147,12 +158,13 @@ export class MarketScreen implements Screen {
     }));
   }
 
-  private refresh(game: Game): void {
+  /** Draws the wallet, tabs, board and picked thing; `enter` plays the board's way in (opening, a new shelf). */
+  private refresh(game: Game, enter = false): void {
     const save = game.save;
     if (this.wallet) {
       this.wallet.replaceChildren();
       counter(this.wallet, 'gold', formatCount(save.gold), 'Gold');
-      for (const id of MATERIAL_IDS) counter(this.wallet, id, formatCount(save.materials[id]), MATERIAL_NAMES[id]);
+      for (const id of MATERIAL_IDS) counter(this.wallet, id, formatCount(save.materials[id]), MATERIAL_NAMES[id], MATERIAL_WORDS[id]);
     }
     for (const [id, tabButton] of this.tabButtons) {
       const active = id === this.tab;
@@ -166,15 +178,17 @@ export class MarketScreen implements Screen {
         ?? items.find((item) => item.offer.state === 'short')
         ?? items[0])?.id ?? null;
     }
-    this.drawBoard(game, items);
+    this.drawBoard(game, items, enter);
     const picked = items.find((item) => item.id === this.picked);
     if (picked) this.drawPicked(game, picked);
   }
 
-  private drawBoard(game: Game, items: readonly Item[]): void {
+  private drawBoard(game: Game, items: readonly Item[], enter: boolean): void {
     const board = this.board;
     if (!board) return;
     board.replaceChildren();
+    // Drawn again after a craft or a sidekick pick: the cards stay put instead of flying in again.
+    board.classList.toggle('bf-shop-board-still', !enter);
     board.dataset.tab = this.tab;
     board.style.setProperty('--count', String(items.length));
     for (const [index, item] of items.entries()) {
@@ -185,6 +199,8 @@ export class MarketScreen implements Screen {
       tile.style.setProperty('--i', String(index));
       tile.setAttribute('aria-pressed', String(item.id === this.picked));
       const art = el('span', 'bf-shop-tile-art', tile);
+      // A slow glint crosses each prize in turn; calm motion keeps it still.
+      el('span', 'bf-shop-glint', art).setAttribute('aria-hidden', 'true');
       const image = el('img', 'bf-shop-picture', art);
       image.alt = '';
       image.draggable = false;

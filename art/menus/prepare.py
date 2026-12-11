@@ -19,6 +19,8 @@ OUT = ROOT / 'public/menus/map'
 
 SKY_WIDTH = 1600
 ISLAND_SIZE = 640
+TRIMMED_SIZE = 560
+TRIM_ROOM = 6
 
 
 def key_out(image: Image.Image) -> Image.Image:
@@ -47,6 +49,20 @@ def key_out(image: Image.Image) -> Image.Image:
     return keyed
 
 
+def trim(island: Image.Image) -> tuple[Image.Image, tuple[int, int, int]]:
+    """The smallest square around the painted island (a little room kept), so
+    the picture's box is the island and islands can fill the map. Returns the
+    square's left, top and side in the 640 picture: the level spots in
+    src/ui/campaignMap.ts are measured on the trimmed picture."""
+    alpha = island.split()[3].point(lambda value: 255 if value > 40 else 0)
+    left, top, right, bottom = alpha.getbbox()
+    side = min(ISLAND_SIZE, max(right - left, bottom - top) + 2 * TRIM_ROOM)
+    x = min(max(0, round((left + right - side) / 2)), ISLAND_SIZE - side)
+    y = min(max(0, round((top + bottom - side) / 2)), ISLAND_SIZE - side)
+    square = island.crop((x, y, x + side, y + side)).resize((TRIMMED_SIZE, TRIMMED_SIZE), Image.LANCZOS)
+    return square, (x, y, side)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     sky = Image.open(SOURCES / 'sky.png').convert('RGB')
@@ -58,8 +74,9 @@ def main() -> None:
         theme = path.stem[len('island-'):-len('-key')]
         island = key_out(Image.open(path))
         island = island.resize((ISLAND_SIZE, ISLAND_SIZE), Image.LANCZOS)
+        island, crop = trim(island)
         island.save(OUT / f'island-{theme}.webp', 'WEBP', quality=86, method=6)
-        print(f'island-{theme}.webp', island.size)
+        print(f'island-{theme}.webp', island.size, 'square cut from the 640 picture at', crop)
 
 
 if __name__ == '__main__':
