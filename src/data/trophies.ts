@@ -308,23 +308,24 @@ export const TROPHIES: readonly TrophyTile[] = [
     source: 'bossRush sets records.bossRushFrames',
     done: (save) => save.records.bossRushFrames > 0,
   },
-  // Launch mode sets records.launch. Distance 10 is stored as 100.
+  // Launch mode sets records.launch in tenths: distance 25 is stored as 250.
+  // Every fighter's measured best is past 60 with any kind of weapon, and the
+  // far line is at 130, so the first tile is a clean hit and the second a real launch.
   {
-    id: 'score_10',
+    id: 'score_launch_1',
     rowId: 'score',
     name: 'Long Shot',
-    howTo: 'Launch the bag past 10.',
-    source: 'launch sets records.launch',
-    done: (save) => someRecord(save.records.launch, 100),
-  },
-  // Launch mode sets records.launch. Distance 25 is stored as 250.
-  {
-    id: 'score_25',
-    rowId: 'score',
-    name: 'Out of the Park',
     howTo: 'Launch the bag past 25.',
     source: 'launch sets records.launch',
     done: (save) => someRecord(save.records.launch, 250),
+  },
+  {
+    id: 'score_launch_2',
+    rowId: 'score',
+    name: 'Out of the Park',
+    howTo: 'Launch the bag past 60.',
+    source: 'launch sets records.launch',
+    done: (save) => someRecord(save.records.launch, 600),
   },
   // Wild mode appends save.wild on a first win.
   {

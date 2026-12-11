@@ -192,11 +192,11 @@ function reach(id: string, save: SaveData): void {
     case 'score_rush':
       save.records.bossRushFrames = 1;
       return;
-    case 'score_10':
-      save.records.launch.volt = 100;
-      return;
-    case 'score_25':
+    case 'score_launch_1':
       save.records.launch.volt = 250;
+      return;
+    case 'score_launch_2':
+      save.records.launch.volt = 600;
       return;
     case 'wild_1':
       save.wild = WILD_FIGHT_IDS.slice(0, 1);
@@ -304,11 +304,11 @@ function miss(id: string, save: SaveData): void {
       return;
     case 'score_rush':
       return;
-    case 'score_10':
-      save.records.launch.volt = 99;
-      return;
-    case 'score_25':
+    case 'score_launch_1':
       save.records.launch.volt = 249;
+      return;
+    case 'score_launch_2':
+      save.records.launch.volt = 599;
       return;
     case 'wild_1':
       return;
