@@ -1,0 +1,23 @@
+/* Gamepad caps beside the keyboard and mouse caps (ui/keyCaps.ts). Three
+   classes per rule so the themes' key-cap styles never paint over them. */
+.bf-kbd.bf-pad.bf-pad-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9em;
+  min-width: 1.9em;
+  height: 1.9em;
+  padding: 0;
+  border-radius: 50%;
+  color: #ffffff;
+  font-weight: 900;
+  line-height: 1;
+}
+.bf-kbd.bf-pad-face.bf-pad-a { background: #36b35a; }
+.bf-kbd.bf-pad-face.bf-pad-b { background: #e5414e; }
+.bf-kbd.bf-pad-face.bf-pad-x { background: #3c82e8; }
+.bf-kbd.bf-pad-face.bf-pad-y { background: #f2b62b; color: #3b2604; }
+.bf-kbd.bf-pad.bf-pad-shape { display: inline-flex; align-items: center; justify-content: center; gap: 0.2em; }
+.bf-pad-glyph { width: 1.25em; height: 1.25em; flex: none; }
+.bf-pad-line { fill: none; stroke: currentColor; stroke-width: 1.9; }
+.bf-pad-fill { fill: currentColor; }

@@ -1,330 +1,365 @@
-import { clamp } from '../core/math';
+import { controlSettings } from './controlSettings';
+import { lastDevice, onDeviceChange } from './device';
+import { STICK_CONFIG } from './stick';
+import { clampTouchScale, touchLayout } from './touchLayout';
+import { emptySnapshot, TouchPadModel, type TouchButtonId } from './touchPad';
 
-const STICK_RADIUS = 60;
-const STICK_DEADZONE = 15;
+/**
+ * The touch overlay for phones and tablets: a stick for the left thumb and
+ * the action buttons for the right one (`input/stick.ts`, `input/touchPad.ts`
+ * hold the maths). Attack is the biggest button, jump sits beside it, the
+ * weapon sits above them with its recharge shown as a sweep, and pause is a
+ * small button in the top-right corner, clear of the fight status.
+ *
+ * The stick floats (its base appears under the thumb and stays there) or sits
+ * in one fixed spot, and the buttons come in three sizes: both follow the
+ * settings live. Every target is at least 78 CSS pixels across, about 12 mm
+ * on a phone, even when it is drawn smaller. Everything keeps inside the
+ * notch and home-bar insets, and the stick's base never sits on the status
+ * strip along the top.
+ */
 
-/** DOM touch overlay with a floating stick and neon action buttons. */
+export const TOUCH_LABELS: Readonly<Record<Exclude<TouchButtonId, 'pause'>, string>> = {
+  attack: 'ATTACK',
+  jump: 'JUMP',
+  weapon: 'WEAPON',
+};
+
+/** Button fills (light, dark) and icon colour; the HOW TO PLAY picture uses them too. */
+export const TOUCH_COLORS: Readonly<Record<Exclude<TouchButtonId, 'pause'>, readonly [string, string, string]>> = {
+  attack: ['#ff6475', '#d0283f', '#ffffff'],
+  jump: ['#4ea1ff', '#1d5fd6', '#ffffff'],
+  weapon: ['#ffd25e', '#eaa21c', '#3b2604'],
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICONS: Record<TouchButtonId, string> = {
+  // A burst for a hit, an arrow for a jump, a star for the weapon, bars for pause.
+  attack: 'M12 1.5l2.6 6.2 6.6-1.3-4.3 5.1 4.3 5.3-6.6-1.4L12 22.5l-2.6-7.1-6.6 1.4 4.3-5.3-4.3-5.1 6.6 1.3z',
+  jump: 'M12 3l8 9h-5v8H9v-8H4z',
+  weapon: 'M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z',
+  pause: 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z',
+};
+
 export class TouchInput {
-  /** True while the jump button is held. */
+  /** True while the jump button is held (or was tapped since the last step). */
   jumpHeld = false;
-  /** True while the attack button is held. */
   attackHeld = false;
-  /** True while the weapon button is held. */
   weaponHeld = false;
-  /** True while the pause button is held. */
   pauseHeld = false;
-  /** Horizontal virtual-stick axis, -1..1. */
+  /** Stick axes, -1..1, up positive. */
   moveX = 0;
-  /** Vertical virtual-stick axis, -1..1, up is positive. */
   moveY = 0;
 
   private readonly root: HTMLElement | null;
-  private readonly stickBase: HTMLDivElement | null = null;
-  private readonly stickKnob: HTMLDivElement | null = null;
-  private readonly weaponButton: HTMLButtonElement | null = null;
-  private stickPointerId: number | null = null;
-  private jumpPointerId: number | null = null;
-  private attackPointerId: number | null = null;
-  private weaponPointerId: number | null = null;
-  private pausePointerId: number | null = null;
-  private stickBaseX = 0;
-  private stickBaseY = 0;
+  private readonly model = new TouchPadModel();
+  private readonly snap = emptySnapshot();
+  private readonly buttons = new Map<TouchButtonId, HTMLElement>();
+  private stickBase: HTMLElement | null = null;
+  private stickKnob: HTMLElement | null = null;
+  private safeProbe: HTMLElement | null = null;
+  private visible = false;
   private interactionQueued = false;
+  /** What the layout was built for; a change rebuilds it. */
+  private laidOut = { w: 0, h: 0, scale: 0, stick: '' };
+  private cooldownStep = -1;
+  private readonly drawnDown = new Map<TouchButtonId, boolean>();
+  private drawnStick = { active: false, bx: NaN, by: NaN, kx: NaN, ky: NaN };
 
-  private readonly onRootPointerDown = (event: PointerEvent): void => {
+  private readonly onPointerDown = (event: PointerEvent): void => {
     // A mouse on a touchscreen laptop is mouse combat (input/mouse.ts), not
     // the stick. Returning before preventDefault keeps its mousedown alive.
     if (event.pointerType === 'mouse') return;
     event.preventDefault();
     this.interactionQueued = true;
-    if (event.clientX > window.innerWidth * 0.55) return;
-
-    // A fresh finger on the stick zone ALWAYS takes over the stick. iOS can
-    // drop pointerup during rapid multi-touch, which would otherwise leave the
-    // stick owned by a dead pointer forever.
-    if (this.stickPointerId !== null) this.releasePointer(this.stickPointerId);
-    this.stickPointerId = event.pointerId;
-    this.stickBaseX = event.clientX;
-    this.stickBaseY = event.clientY;
-    this.root?.setPointerCapture(event.pointerId);
-    this.showStick(true);
-    this.positionStick(this.stickBaseX, this.stickBaseY, this.stickBaseX, this.stickBaseY);
-    this.updateStick(event.clientX, event.clientY);
+    const took = this.model.down(event.pointerId, event.clientX, event.clientY);
+    if (took) {
+      try {
+        this.root?.setPointerCapture(event.pointerId);
+      } catch {
+        // Capture can fail for a pointer the browser already ended.
+      }
+    }
+    this.draw();
   };
 
-  private readonly onRootPointerMove = (event: PointerEvent): void => {
-    if (event.pointerId !== this.stickPointerId) return;
-    event.preventDefault();
-    this.updateStick(event.clientX, event.clientY);
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'mouse') return;
+    this.model.move(event.pointerId, event.clientX, event.clientY);
+    this.draw();
   };
 
-  private readonly onRootPointerUp = (event: PointerEvent): void => {
-    this.releasePointer(event.pointerId);
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    this.model.up(event.pointerId);
+    this.draw();
   };
 
-  /** Builds controls inside the supplied `#touch` root. */
+  /**
+   * iOS can end a touch with no pointerup or pointercancel (system gestures,
+   * palm edges). On every real touch change, a stick with no finger anywhere
+   * near it lets go, and no finger on the glass at all lets go of everything.
+   */
+  private readonly onTouchChange = (event: TouchEvent): void => {
+    if (event.touches.length === 0) {
+      this.model.releaseAll();
+      this.draw();
+      return;
+    }
+    if (this.model.stickOwner === null) return;
+    const stick = this.model.stick;
+    const reach = STICK_CONFIG.radius * 3.5;
+    for (let i = 0; i < event.touches.length; i += 1) {
+      const touch = event.touches.item(i);
+      if (!touch) continue;
+      if (Math.hypot(touch.clientX - stick.knobX, touch.clientY - stick.knobY) < reach) return;
+    }
+    this.model.up(this.model.stickOwner);
+    this.draw();
+  };
+
+  private readonly onLeave = (): void => {
+    this.model.releaseAll();
+    this.draw();
+  };
+
+  private readonly onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') this.onLeave();
+  };
+
+  private readonly onResize = (): void => {
+    if (this.visible) this.layout(true);
+  };
+
+  /** Builds the controls inside the supplied `#touch` root. */
   constructor(root: HTMLElement | null) {
     this.root = root;
-    if (!this.root) return;
+    if (!root) return;
+    injectStyles();
+    root.textContent = '';
+    root.classList.add('tc');
+    root.style.display = 'none';
+    root.style.pointerEvents = 'auto';
 
-    this.root.textContent = '';
-    this.root.style.display = 'none';
-    this.root.style.pointerEvents = 'auto';
+    this.safeProbe = make('div', 'tc-safe', root);
+    this.stickBase = make('div', 'tc-stick', root);
+    this.stickBase.setAttribute('aria-hidden', 'true');
+    this.stickKnob = make('div', 'tc-knob', this.stickBase);
 
-    const base = document.createElement('div');
-    base.style.cssText = 'position:absolute;width:112px;height:112px;border-radius:999px;'
-      + 'border:2px solid var(--neon-cyan);background:rgba(0,234,255,0.10);'
-      + 'box-shadow:0 0 18px rgba(0,234,255,0.45),inset 0 0 18px rgba(0,234,255,0.12);'
-      + 'display:none;transform:translate(-50%,-50%);pointer-events:none;';
-    this.root.appendChild(base);
-    this.stickBase = base;
+    for (const id of ['weapon', 'attack', 'jump', 'pause'] as TouchButtonId[]) {
+      const btn = make('div', `tc-btn tc-${id}`, root);
+      btn.dataset.touchBlock = id;
+      btn.setAttribute('role', 'img');
+      btn.setAttribute('aria-label', id === 'pause' ? 'pause' : TOUCH_LABELS[id].toLowerCase());
+      if (id === 'weapon') make('div', 'tc-sweep', btn);
+      btn.appendChild(touchIcon(id));
+      if (id !== 'pause') make('span', 'tc-label', btn).textContent = TOUCH_LABELS[id];
+      this.buttons.set(id, btn);
+      this.drawnDown.set(id, false);
+    }
 
-    const knob = document.createElement('div');
-    knob.style.cssText = 'position:absolute;width:56px;height:56px;border-radius:999px;'
-      + 'border:2px solid var(--neon-cyan);background:rgba(5,5,12,0.58);'
-      + 'box-shadow:0 0 20px rgba(0,234,255,0.62),inset 0 0 12px rgba(0,234,255,0.18);'
-      + 'display:none;transform:translate(-50%,-50%);pointer-events:none;';
-    this.root.appendChild(knob);
-    this.stickKnob = knob;
-
-    // Sizes +30% (playtest: originals were fiddly for kid thumbs). Offsets
-    // recomputed so the 16px gaps hold: JUMP spans 20..120 from the corner,
-    // ATK sits left of it (136+), WPN above it (136+), centers aligned.
-    const jump = this.createButton('JUMP', 'var(--neon-cyan)', 100);
-    jump.style.right = 'calc(var(--safe-r) + 20px)';
-    jump.style.bottom = 'calc(var(--safe-b) + 20px)';
-    this.bindButton(jump, 'jump');
-
-    const attack = this.createButton('ATK', 'var(--neon-pink)', 84);
-    attack.style.right = 'calc(var(--safe-r) + 136px)';
-    attack.style.bottom = 'calc(var(--safe-b) + 26px)';
-    this.bindButton(attack, 'attack');
-
-    const weapon = this.createButton('WPN', 'var(--neon-yellow)', 74);
-    weapon.style.right = 'calc(var(--safe-r) + 33px)';
-    weapon.style.bottom = 'calc(var(--safe-b) + 136px)';
-    weapon.style.setProperty('--cooldown-frac', '0');
-    weapon.style.background = 'conic-gradient(var(--neon-yellow) calc(var(--cooldown-frac, 0) * 1turn),'
-      + 'rgba(255,233,74,0.10) 0),rgba(5,5,12,0.58)';
-    this.bindButton(weapon, 'weapon');
-    this.weaponButton = weapon;
-
-    const pause = this.createButton('II', 'var(--neon-violet)', 44);
-    pause.style.right = 'calc(var(--safe-r) + 16px)';
-    pause.style.top = 'calc(var(--safe-t) + 14px)';
-    pause.style.fontSize = '18px';
-    pause.style.minWidth = '44px';
-    pause.style.minHeight = '44px';
-    this.bindButton(pause, 'pause');
-
-    this.root.addEventListener('pointerdown', this.onRootPointerDown);
-    this.root.addEventListener('pointermove', this.onRootPointerMove);
-    this.root.addEventListener('pointerup', this.onRootPointerUp);
-    this.root.addEventListener('pointercancel', this.onRootPointerUp);
-    // Safety nets: ups/cancels that escape the overlay (iOS gesture zones,
-    // rapid multi-touch) still release whatever they owned; losing the page
-    // releases everything so nothing stays held.
-    window.addEventListener('pointerup', this.onRootPointerUp, { capture: true });
-    window.addEventListener('pointercancel', this.onRootPointerUp, { capture: true });
-    window.addEventListener('blur', () => this.releaseAll());
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.releaseAll();
-    });
-    window.addEventListener('pagehide', () => this.releaseAll());
-
-    // Ghost-stick reconciliation: iOS can end a touch WITHOUT any up/cancel
-    // event (system gestures, palm edges), leaving the stick "held" at its
-    // last vector — the character runs away forever. On every real touch
-    // interaction, if NO finger is anywhere near the stick anchor, the stick
-    // owner is a ghost → release it.
-    const reconcileStick = (event: TouchEvent): void => {
-      if (this.stickPointerId === null) return;
-      for (let i = 0; i < event.touches.length; i += 1) {
-        const touch = event.touches.item(i);
-        if (!touch) continue;
-        const dx = touch.clientX - this.stickBaseX;
-        const dy = touch.clientY - this.stickBaseY;
-        if (dx * dx + dy * dy < 220 * 220) return; // plausibly still the stick finger
-      }
-      this.releasePointer(this.stickPointerId);
-    };
-    window.addEventListener('touchstart', reconcileStick, { capture: true, passive: true });
-    window.addEventListener('touchend', reconcileStick, { capture: true, passive: true });
-    window.addEventListener('touchcancel', reconcileStick, { capture: true, passive: true });
+    root.addEventListener('pointerdown', this.onPointerDown);
+    root.addEventListener('pointermove', this.onPointerMove);
+    root.addEventListener('pointerup', this.onPointerUp);
+    root.addEventListener('pointercancel', this.onPointerUp);
+    // Ups and cancels that escape the overlay still release what they owned;
+    // losing the page releases everything so nothing stays held.
+    window.addEventListener('pointerup', this.onPointerUp, { capture: true });
+    window.addEventListener('pointercancel', this.onPointerUp, { capture: true });
+    window.addEventListener('touchstart', this.onTouchChange, { capture: true, passive: true });
+    window.addEventListener('touchend', this.onTouchChange, { capture: true, passive: true });
+    window.addEventListener('touchcancel', this.onTouchChange, { capture: true, passive: true });
+    window.addEventListener('blur', this.onLeave);
+    window.addEventListener('pagehide', this.onLeave);
+    window.addEventListener('resize', this.onResize);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    onDeviceChange((device) => root.classList.toggle('tc-dim', device !== 'touch'));
+    root.classList.toggle('tc-dim', lastDevice() !== 'touch');
   }
 
-  /** Shows or hides the overlay root. */
+  /** Shows or hides the overlay. */
   setVisible(visible: boolean): void {
     if (!this.root) return;
+    this.visible = visible;
     this.root.style.display = visible ? 'block' : 'none';
-    if (!visible) this.releaseAll();
+    if (visible) this.layout(true);
+    else this.onLeave();
   }
 
-  /** Sets the weapon cooldown ring fill, where 0 is ready and 1 is just used. */
+  /** Weapon recharge sweep: 0 ready, 1 just used. Writes only when the sweep visibly moves. */
   setWeaponCooldown(frac: number): void {
-    this.weaponButton?.style.setProperty('--cooldown-frac', String(clamp(frac, 0, 1)));
+    const step = Math.round(Math.min(1, Math.max(0, frac)) * 48);
+    if (step === this.cooldownStep) return;
+    this.cooldownStep = step;
+    const btn = this.buttons.get('weapon');
+    if (!btn) return;
+    btn.style.setProperty('--cd', String(step / 48));
+    btn.classList.toggle('is-charging', step > 0);
   }
 
-  /** Returns and clears whether any pointer went down since the last step. */
+  /** Once per sim step: follow the settings and take the step's snapshot. */
+  update(): void {
+    if (this.visible) this.layout(false);
+    const s = this.model.snapshot(this.snap);
+    this.attackHeld = s.attack;
+    this.jumpHeld = s.jump;
+    this.weaponHeld = s.weapon;
+    this.pauseHeld = s.pause;
+    this.moveX = s.moveX;
+    this.moveY = s.moveY;
+    this.draw();
+  }
+
+  /** Returns and clears whether a finger went down since the last step. */
   consumeInteraction(): boolean {
     const interacted = this.interactionQueued;
     this.interactionQueued = false;
     return interacted;
   }
 
-  private createButton(label: string, color: string, size: number): HTMLButtonElement {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.style.cssText = 'position:absolute;display:flex;align-items:center;justify-content:center;'
-      + `width:${size}px;height:${size}px;min-width:56px;min-height:56px;border-radius:999px;`
-      + `border:2px solid ${color};background:rgba(5,5,12,0.58);color:${color};`
-      + `box-shadow:0 0 18px color-mix(in srgb, ${color} 58%, transparent),`
-      + `inset 0 0 12px color-mix(in srgb, ${color} 18%, transparent);`
-      + 'font:800 14px/1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;'
-      + 'letter-spacing:0;text-align:center;padding:0;touch-action:none;user-select:none;'
-      + '-webkit-user-select:none;pointer-events:auto;';
-    this.root?.appendChild(button);
-    return button;
-  }
+  /** Places every control for the window, the safe insets and the settings. */
+  private layout(force: boolean): void {
+    const root = this.root;
+    if (!root) return;
+    const settings = controlSettings();
+    const scale = clampTouchScale(settings.touchScale);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const was = this.laidOut;
+    if (!force && was.w === w && was.h === h && was.scale === scale && was.stick === settings.stick) return;
+    this.laidOut = { w, h, scale, stick: settings.stick };
 
-  private bindButton(button: HTMLButtonElement, kind: 'jump' | 'attack' | 'weapon' | 'pause'): void {
-    button.addEventListener('pointerdown', (event: PointerEvent): void => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.interactionQueued = true;
-      button.setPointerCapture(event.pointerId);
-      this.setButtonPointer(kind, event.pointerId);
-      this.setButtonHeld(kind, true);
+    const safe = this.safeProbe?.getBoundingClientRect();
+    // Keep the floating base below whatever status the HUD shows at the top.
+    const status = document.querySelector('[data-hud-status]');
+    const layout = touchLayout({
+      width: w,
+      height: h,
+      safe: {
+        left: safe ? safe.left : 0,
+        top: safe ? safe.top : 0,
+        right: safe ? w - safe.right : 0,
+        bottom: safe ? h - safe.bottom : 0,
+      },
+      scale,
+      statusBottom: status ? status.getBoundingClientRect().bottom : 0,
     });
-    button.addEventListener('pointerup', (event: PointerEvent): void => {
-      this.releaseButtonPointer(kind, event.pointerId);
-    });
-    button.addEventListener('pointercancel', (event: PointerEvent): void => {
-      this.releaseButtonPointer(kind, event.pointerId);
-    });
-  }
-
-  private setButtonPointer(kind: 'jump' | 'attack' | 'weapon' | 'pause', pointerId: number): void {
-    switch (kind) {
-      case 'jump':
-        this.jumpPointerId = pointerId;
-        return;
-      case 'attack':
-        this.attackPointerId = pointerId;
-        return;
-      case 'weapon':
-        this.weaponPointerId = pointerId;
-        return;
-      case 'pause':
-        this.pausePointerId = pointerId;
-        return;
+    for (const b of layout.buttons) {
+      const btn = this.buttons.get(b.id)!;
+      btn.style.width = `${b.size}px`;
+      btn.style.height = `${b.size}px`;
+      btn.style.left = `${b.x - b.size / 2}px`;
+      btn.style.top = `${b.y - b.size / 2}px`;
     }
-  }
-
-  private setButtonHeld(kind: 'jump' | 'attack' | 'weapon' | 'pause', held: boolean): void {
-    switch (kind) {
-      case 'jump':
-        this.jumpHeld = held;
-        return;
-      case 'attack':
-        this.attackHeld = held;
-        return;
-      case 'weapon':
-        this.weaponHeld = held;
-        return;
-      case 'pause':
-        this.pauseHeld = held;
-        return;
-    }
-  }
-
-  private releaseButtonPointer(kind: 'jump' | 'attack' | 'weapon' | 'pause', pointerId: number): void {
-    switch (kind) {
-      case 'jump':
-        if (this.jumpPointerId !== pointerId) return;
-        this.jumpPointerId = null;
-        break;
-      case 'attack':
-        if (this.attackPointerId !== pointerId) return;
-        this.attackPointerId = null;
-        break;
-      case 'weapon':
-        if (this.weaponPointerId !== pointerId) return;
-        this.weaponPointerId = null;
-        break;
-      case 'pause':
-        if (this.pausePointerId !== pointerId) return;
-        this.pausePointerId = null;
-        break;
-    }
-    this.setButtonHeld(kind, false);
-  }
-
-  private updateStick(clientX: number, clientY: number): void {
-    const rawDx = clientX - this.stickBaseX;
-    const rawDy = clientY - this.stickBaseY;
-    const rawLen = Math.hypot(rawDx, rawDy);
-    const clampedLen = Math.min(rawLen, STICK_RADIUS);
-    const scale = rawLen > 0 ? clampedLen / rawLen : 0;
-    const dx = rawDx * scale;
-    const dy = rawDy * scale;
-
-    this.positionStick(this.stickBaseX, this.stickBaseY, this.stickBaseX + dx, this.stickBaseY + dy);
-
-    if (clampedLen <= STICK_DEADZONE || rawLen === 0) {
-      this.moveX = 0;
-      this.moveY = 0;
-      return;
-    }
-
-    const axis = (clampedLen - STICK_DEADZONE) / (STICK_RADIUS - STICK_DEADZONE);
-    this.moveX = (dx / clampedLen) * axis;
-    this.moveY = (-dy / clampedLen) * axis;
-  }
-
-  private positionStick(baseX: number, baseY: number, knobX: number, knobY: number): void {
+    const stick = layout.stick;
+    this.model.stick.configure(settings.stick, { ...STICK_CONFIG, radius: stick.radius }, stick.homeX, stick.homeY, stick.zone);
+    this.model.setLayout(layout.buttons, (x) => x < stick.split);
     if (this.stickBase) {
-      this.stickBase.style.left = `${baseX}px`;
-      this.stickBase.style.top = `${baseY}px`;
+      this.stickBase.style.width = `${stick.baseSize}px`;
+      this.stickBase.style.height = `${stick.baseSize}px`;
+      this.stickBase.classList.toggle('tc-fixed', settings.stick === 'fixed');
     }
     if (this.stickKnob) {
-      this.stickKnob.style.left = `${knobX}px`;
-      this.stickKnob.style.top = `${knobY}px`;
+      this.stickKnob.style.width = `${stick.knob}px`;
+      this.stickKnob.style.height = `${stick.knob}px`;
     }
+    root.style.setProperty('--tc-s', String(scale));
+    this.drawnStick = { active: !this.model.stick.active, bx: NaN, by: NaN, kx: NaN, ky: NaN };
+    this.draw();
   }
 
-  private releasePointer(pointerId: number): void {
-    if (pointerId === this.stickPointerId) {
-      this.stickPointerId = null;
-      this.moveX = 0;
-      this.moveY = 0;
-      this.showStick(false);
+  /** Writes what changed: held buttons and the stick's base and knob. */
+  private draw(): void {
+    for (const [id, btn] of this.buttons) {
+      const down = this.model.held(id);
+      if (this.drawnDown.get(id) === down) continue;
+      this.drawnDown.set(id, down);
+      btn.classList.toggle('is-down', down);
     }
-
-    this.releaseButtonPointer('jump', pointerId);
-    this.releaseButtonPointer('attack', pointerId);
-    this.releaseButtonPointer('weapon', pointerId);
-    this.releaseButtonPointer('pause', pointerId);
-  }
-
-  private releaseAll(): void {
-    this.stickPointerId = null;
-    this.jumpPointerId = null;
-    this.attackPointerId = null;
-    this.weaponPointerId = null;
-    this.pausePointerId = null;
-    this.jumpHeld = false;
-    this.attackHeld = false;
-    this.weaponHeld = false;
-    this.pauseHeld = false;
-    this.moveX = 0;
-    this.moveY = 0;
-    this.showStick(false);
-  }
-
-  private showStick(visible: boolean): void {
-    if (this.stickBase) this.stickBase.style.display = visible ? 'block' : 'none';
-    if (this.stickKnob) this.stickKnob.style.display = visible ? 'block' : 'none';
+    const stick = this.model.stick;
+    const drawn = this.drawnStick;
+    if (drawn.active !== stick.active) {
+      drawn.active = stick.active;
+      this.stickBase?.classList.toggle('is-active', stick.active);
+    }
+    if (drawn.bx !== stick.baseX || drawn.by !== stick.baseY) {
+      drawn.bx = stick.baseX;
+      drawn.by = stick.baseY;
+      if (this.stickBase) this.stickBase.style.transform = `translate(${stick.baseX}px, ${stick.baseY}px) translate(-50%, -50%)`;
+    }
+    const kx = stick.knobX - stick.baseX;
+    const ky = stick.knobY - stick.baseY;
+    if (drawn.kx !== kx || drawn.ky !== ky) {
+      drawn.kx = kx;
+      drawn.ky = ky;
+      if (this.stickKnob) this.stickKnob.style.transform = `translate(${kx}px, ${ky}px) translate(-50%, -50%)`;
+    }
   }
 }
+
+function make(tag: string, className: string, parent: HTMLElement): HTMLElement {
+  const node = document.createElement(tag);
+  node.className = className;
+  parent.appendChild(node);
+  return node;
+}
+
+/** A touch button's icon, as drawn on the button (the HOW TO PLAY page draws it too). */
+export function touchIcon(id: TouchButtonId): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('tc-icon');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', ICONS[id]);
+  svg.appendChild(path);
+  return svg;
+}
+
+/** The overlay's look lives here so the controls work in any screen that shows them. */
+function injectStyles(): void {
+  if (document.getElementById('tc-style')) return;
+  const style = document.createElement('style');
+  style.id = 'tc-style';
+  style.textContent = TOUCH_CSS;
+  document.head.appendChild(style);
+}
+
+const TOUCH_CSS = `
+#touch.tc { --tc-s: 1; user-select: none; -webkit-user-select: none; }
+.tc-safe { position: fixed; left: var(--safe-l); top: var(--safe-t); right: var(--safe-r); bottom: var(--safe-b); pointer-events: none; visibility: hidden; }
+.tc-btn {
+  position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border-radius: 50%; color: #fff; pointer-events: none;
+  background: radial-gradient(circle at 50% 35%, #ffffff30, #ffffff00 62%), var(--tc-fill);
+  border: 3px solid #ffffffd9;
+  box-shadow: 0 5px 0 #0b122480, 0 8px 18px #0b122450, inset 0 -6px 0 #00000026;
+  transition: transform 60ms ease-out, box-shadow 60ms ease-out, opacity 160ms ease;
+  opacity: 0.8;
+}
+.tc-btn.is-down { transform: translateY(3px) scale(0.95); box-shadow: 0 2px 0 #0b122480, inset 0 -3px 0 #00000026; opacity: 1; }
+.tc-attack { --tc-fill: linear-gradient(160deg, ${TOUCH_COLORS.attack[0]}, ${TOUCH_COLORS.attack[1]}); }
+.tc-jump { --tc-fill: linear-gradient(160deg, ${TOUCH_COLORS.jump[0]}, ${TOUCH_COLORS.jump[1]}); }
+.tc-weapon { --tc-fill: linear-gradient(160deg, ${TOUCH_COLORS.weapon[0]}, ${TOUCH_COLORS.weapon[1]}); color: ${TOUCH_COLORS.weapon[2]}; }
+.tc-pause { --tc-fill: #0b1224b3; border-width: 2px; opacity: 0.9; }
+.tc-icon { width: 38%; height: 38%; fill: currentColor; filter: drop-shadow(0 2px 0 #0003); position: relative; }
+.tc-pause .tc-icon { width: 46%; height: 46%; }
+.tc-label { position: relative; font: italic 900 calc(13px * var(--tc-s)) 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.06em; line-height: 1; text-shadow: 0 1px 0 #0004; }
+.tc-weapon .tc-label { font-size: calc(12px * var(--tc-s)); }
+.tc-sweep {
+  position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(#0b1224b8 calc(var(--cd, 0) * 1turn), transparent 0);
+}
+.tc-weapon:not(.is-charging) { box-shadow: 0 5px 0 #0b122480, 0 0 0 4px #ffd25e55, 0 8px 18px #0b122450, inset 0 -6px 0 #00000026; }
+.tc-stick { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none;
+  border: 3px solid #ffffff; background: radial-gradient(circle, #0b122440 0 55%, #0b122466 100%);
+  opacity: 0.95; transition: opacity 120ms ease; }
+.tc-stick:not(.is-active):not(.tc-fixed) { opacity: 0.32; background: none; border-width: 2px; }
+.tc-stick:not(.is-active):not(.tc-fixed) .tc-knob { opacity: 0.6; }
+.tc-stick.tc-fixed:not(.is-active) { opacity: 0.7; }
+.tc-stick.is-active { transition: none; }
+.tc-knob { position: absolute; left: 50%; top: 50%; border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #ffffff, #c9d6ea); border: 3px solid #fff;
+  box-shadow: 0 4px 0 #0b122466, 0 6px 14px #0b122455; }
+#touch.tc-dim .tc-btn, #touch.tc-dim .tc-stick { opacity: 0.3; }
+@media (prefers-reduced-motion: reduce) { .tc-btn, .tc-stick { transition: none; } }
+`;

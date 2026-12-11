@@ -1,0 +1,105 @@
+import { STICK_CONFIG, type StickZone } from './stick';
+import type { ButtonCircle, TouchButtonId } from './touchPad';
+
+/**
+ * Where the touch controls go for a screen, free of the DOM: the overlay
+ * places its elements from this, and the HOW TO PLAY page draws its picture
+ * of the controls from it, so the picture can never drift from the real
+ * thing.
+ */
+
+/** Smallest hit target, CSS pixels (about 12 mm on a phone). */
+export const MIN_TARGET = 78;
+
+/** Drawn diameters at normal size, CSS pixels. */
+export const BUTTON_DIAMETERS: Readonly<Record<TouchButtonId, number>> = { attack: 104, jump: 84, weapon: 76, pause: 44 };
+/** Gaps from the screen edges and between buttons at normal size. */
+const EDGE = 20;
+const GAP = 16;
+/** Knob diameter at normal size. */
+const KNOB = 58;
+
+export interface TouchScreen {
+  width: number;
+  height: number;
+  /** Notch and home-bar insets, CSS pixels. */
+  safe: { left: number; top: number; right: number; bottom: number };
+  /** The touch button size setting (`touchScale`, 0.8 to 1.4). */
+  scale: number;
+  /** Bottom edge of the fight status along the top; the stick's base stays below it. */
+  statusBottom: number;
+}
+
+export interface PlacedButton extends ButtonCircle {
+  /** Drawn diameter; the hit circle `r` may be larger (never under `MIN_TARGET`). */
+  size: number;
+}
+
+export interface TouchLayout {
+  buttons: PlacedButton[];
+  scale: number;
+  stick: {
+    /** The rim radius the stick maths uses. */
+    radius: number;
+    /** Drawn base diameter and knob diameter. */
+    baseSize: number;
+    knob: number;
+    /** Where a fixed stick sits and a floating one rests. */
+    homeX: number;
+    homeY: number;
+    /** The area a floating base keeps inside. */
+    zone: StickZone;
+    /** Fingers left of this x drive the stick. */
+    split: number;
+  };
+}
+
+export function clampTouchScale(scale: number): number {
+  return Math.min(1.4, Math.max(0.8, Number.isFinite(scale) && scale > 0 ? scale : 1));
+}
+
+export function touchLayout(screen: TouchScreen): TouchLayout {
+  const { width: w, height: h, safe } = screen;
+  const scale = clampTouchScale(screen.scale);
+  const d = {
+    attack: BUTTON_DIAMETERS.attack * scale,
+    jump: BUTTON_DIAMETERS.jump * scale,
+    weapon: BUTTON_DIAMETERS.weapon * scale,
+    pause: BUTTON_DIAMETERS.pause,
+  };
+  const jump = { x: w - safe.right - EDGE - d.jump / 2, y: h - safe.bottom - EDGE - 4 - d.jump / 2 };
+  const attack = { x: jump.x - d.jump / 2 - GAP * scale - d.attack / 2, y: h - safe.bottom - EDGE + 4 - d.attack / 2 };
+  const weapon = { x: (attack.x + jump.x) / 2, y: attack.y - d.attack / 2 - GAP * scale - d.weapon / 2 - 2 };
+  const pause = { x: w - safe.right - 8 - MIN_TARGET / 2, y: safe.top + 6 + MIN_TARGET / 2 };
+  const place = (id: TouchButtonId, c: { x: number; y: number }, size: number): PlacedButton => ({
+    id,
+    x: c.x,
+    y: c.y,
+    r: Math.max(size, MIN_TARGET) / 2,
+    size,
+  });
+
+  const radius = STICK_CONFIG.radius * scale;
+  const baseSize = radius * 2 + 28;
+  const half = baseSize / 2;
+  const split = w * 0.5;
+  const statusBottom = Math.max(safe.top, screen.statusBottom);
+  return {
+    buttons: [
+      place('attack', attack, d.attack),
+      place('jump', jump, d.jump),
+      place('weapon', weapon, d.weapon),
+      place('pause', pause, d.pause),
+    ],
+    scale,
+    stick: {
+      radius,
+      baseSize,
+      knob: KNOB * scale,
+      homeX: safe.left + EDGE + 10 + half,
+      homeY: h - safe.bottom - EDGE - 6 - half,
+      zone: { left: safe.left + half, top: statusBottom + half, right: split - half * 0.5, bottom: h - safe.bottom - half },
+      split,
+    },
+  };
+}

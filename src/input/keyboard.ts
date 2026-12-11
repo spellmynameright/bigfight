@@ -32,7 +32,7 @@ export class KeyboardInput {
   private interactionQueued = false;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    // Typing in a text field (e.g. the online nickname) wins over game input —
+    // Typing in a text field (e.g. the online nickname) wins over game input;
     // otherwise WASD/P/space never reach the field.
     if (isEditableTarget(event.target)) return;
     // Browser/OS shortcuts (Ctrl+S, Cmd+Q...) are not game input, and macOS

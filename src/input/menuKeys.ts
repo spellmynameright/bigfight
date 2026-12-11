@@ -1,21 +1,24 @@
 /**
- * Keyboard navigation for every menu screen (desktop play). Generic on
- * purpose: it looks at whatever buttons the TOP screen root under #ui holds,
- * so a new screen gets arrow-key focus + Enter for free.
+ * Keyboard and gamepad navigation for every menu screen. Generic on purpose:
+ * it looks at whatever buttons the TOP screen root under #ui holds, so a new
+ * screen gets arrow-key and pad focus for free.
  *
- *   arrows / WASD  move focus to the nearest button in that direction
- *   Enter / Space / J / Z  press the focused button (first press just focuses)
- *   Esc  press the screen's back button (the "◀" round button or [data-back])
+ *   arrows / WASD, d-pad / stick  move focus to the nearest button that way
+ *   Enter / Space / J / Z, pad A  press the focused button (first press just focuses)
+ *   Esc, pad B  press the screen's back button (the "◀" round button or [data-back])
  *   mouse back (side) button  same as Esc, instead of leaving the site
  *
+ * The pad reaches this through `menuMove` / `menuConfirm` / `menuBack`
+ * (input/InputManager.ts), the same functions the keys use.
+ *
  * Overlays that pause gameplay (pause, controls, settings) don't carry a
- * back button — they close themselves on Esc via `input.state.pausePressed`,
+ * back button: they close themselves on Esc via `input.state.pausePressed`,
  * so Esc never double-fires there.
  */
 
-type Dir = 'left' | 'right' | 'up' | 'down';
+export type MenuDir = 'left' | 'right' | 'up' | 'down';
 
-const NAV_KEYS: Record<string, Dir> = {
+const NAV_KEYS: Record<string, MenuDir> = {
   ArrowLeft: 'left',
   KeyA: 'left',
   ArrowRight: 'right',
@@ -37,34 +40,16 @@ export function installMenuKeys(target: Window = window): () => void {
     if (isEditableTarget(event.target)) return;
     const dir = NAV_KEYS[event.code];
     if (dir) {
-      const root = topMenuRoot();
-      if (!root) return;
-      moveFocus(root, dir);
-      event.preventDefault();
+      if (menuMove(dir)) event.preventDefault();
       return;
     }
     if (event.repeat) return;
     if (CONFIRM_KEYS.has(event.code)) {
-      const root = topMenuRoot();
-      if (!root) return;
-      const focused = focusedButton(root);
-      if (!focused) {
-        setFocus(root, initialButton(root));
-        event.preventDefault();
-        return;
-      }
-      // Enter on a focused button already clicks natively — don't double up.
-      if (event.code !== 'Enter') {
-        focused.click();
-        event.preventDefault();
-      }
+      // Enter on a focused button already clicks natively: don't double up.
+      if (menuConfirm(event.code !== 'Enter')) event.preventDefault();
       return;
     }
-    if (BACK_KEYS.has(event.code)) {
-      const root = topMenuRoot();
-      const back = root ? backButton(root) : null;
-      if (back) back.click();
-    }
+    if (BACK_KEYS.has(event.code)) menuBack();
   };
   const onMouseUp = (event: MouseEvent): void => {
     if (event.button !== 3) return;
@@ -87,8 +72,43 @@ export function installMenuKeys(target: Window = window): () => void {
   };
 }
 
+/** Moves focus one button in `dir`. Returns false when no menu is up. */
+export function menuMove(dir: MenuDir): boolean {
+  const root = topMenuRoot();
+  if (!root) return false;
+  moveFocus(root, dir);
+  return true;
+}
+
+/**
+ * Presses the focused button, or focuses the main one when nothing has focus
+ * yet. `click` false only focuses (the browser clicks on Enter by itself).
+ * Returns false when no menu is up.
+ */
+export function menuConfirm(click = true): boolean {
+  const root = topMenuRoot();
+  if (!root) return false;
+  const focused = focusedButton(root);
+  if (!focused) {
+    setFocus(root, initialButton(root));
+    return true;
+  }
+  if (click) focused.click();
+  return click;
+}
+
+/** Presses the screen's back button. Returns false when it has none. */
+export function menuBack(): boolean {
+  const root = topMenuRoot();
+  const back = root ? backButton(root) : null;
+  if (!back) return false;
+  back.click();
+  return true;
+}
+
 /** The last #ui child that holds any usable button = the active menu. */
 function topMenuRoot(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
   const ui = document.getElementById('ui');
   if (!ui) return null;
   for (let i = ui.children.length - 1; i >= 0; i -= 1) {
@@ -121,7 +141,7 @@ function focusedButton(root: HTMLElement): HTMLButtonElement | null {
 }
 
 /** Where focus lands first: the current pick if the screen shows one, then
- * the green "go" button, else the top-most of the biggest buttons — the main
+ * the green "go" button, else the top-most of the biggest buttons: the main
  * action on every screen, never the little back arrow or the settings gear. */
 function initialButton(root: HTMLElement): HTMLButtonElement | null {
   const buttons = buttonsIn(root).filter((b) => !isBack(b));
@@ -157,7 +177,7 @@ function setFocus(root: HTMLElement, button: HTMLButtonElement | null): void {
   button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
-function moveFocus(root: HTMLElement, dir: Dir): void {
+function moveFocus(root: HTMLElement, dir: MenuDir): void {
   const from = focusedButton(root);
   if (!from) {
     setFocus(root, initialButton(root));
@@ -169,13 +189,13 @@ function moveFocus(root: HTMLElement, dir: Dir): void {
 
 /**
  * Nearest button in `dir`, three passes like TV/console UIs:
- *  1. beam — anything whose row/column overlaps ours; nearest wins
- *  2. cone — within ~30° of straight ahead (so "right" from a tile row skips
+ *  1. beam: anything whose row/column overlaps ours; nearest wins
+ *  2. cone: within ~30° of straight ahead (so "right" from a tile row skips
  *     the tiny back arrow up in the corner and lands on the bar below)
  *  3. anything ahead at all, so a lone button still gets reached
  * Nothing behind us ever counts.
  */
-function neighbor<T extends HTMLElement>(from: HTMLElement, candidates: T[], dir: Dir): T | null {
+function neighbor<T extends HTMLElement>(from: HTMLElement, candidates: T[], dir: MenuDir): T | null {
   const a = from.getBoundingClientRect();
   const ax = a.left + a.width / 2;
   const ay = a.top + a.height / 2;

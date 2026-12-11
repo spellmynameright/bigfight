@@ -1,6 +1,9 @@
 import type { IInput, InputState } from '../contracts';
 import { clamp } from '../core/math';
+import { noteDevice } from './device';
+import { GamepadInput, type PadSource } from './gamepad';
 import { KeyboardInput } from './keyboard';
+import { menuBack, menuConfirm, menuMove } from './menuKeys';
 import { MouseInput } from './mouse';
 import { TouchInput } from './touch';
 
@@ -10,7 +13,12 @@ import { TouchInput } from './touch';
  */
 const AIM_DEADZONE_NDC = 0.01;
 
-/** Merges keyboard, mouse and touch input into the frozen per-step input contract. */
+/**
+ * Merges keyboard, mouse, touch and gamepad input into the frozen per-step
+ * input contract. Every device only sets held flags; the pressed flags are
+ * the edges of the merged held flags, so each is true for exactly one step
+ * whichever device pressed it.
+ */
 export class InputManager implements IInput {
   /** Current input snapshot. Refreshed once per fixed step. */
   readonly state: InputState = {
@@ -33,6 +41,11 @@ export class InputManager implements IInput {
   private readonly keyboard = new KeyboardInput();
   private readonly mouse = new MouseInput();
   private readonly touch: TouchInput;
+  private readonly pad: GamepadInput;
+  /** True while a fight takes input (no menu or overlay on top). */
+  private gameplayActive = false;
+  /** One-step pause request: the pad that drove the fighter went away. */
+  private pausePulse = false;
   private prevJumpHeld = false;
   private prevAttackHeld = false;
   private prevWeaponHeld = false;
@@ -49,31 +62,54 @@ export class InputManager implements IInput {
   private aimByPointer = false;
   private aimAnchorNdcX: number | null = null;
 
-  /** Finds `#touch` and creates the hidden touch overlay. */
-  constructor() {
+  /** Finds `#touch` and creates the hidden touch overlay. `pads` stands in for `navigator.getGamepads`. */
+  constructor(options: { pads?: PadSource } = {}) {
     const touchRoot = typeof document === 'undefined' ? null : document.getElementById('touch');
     this.touch = new TouchInput(touchRoot);
     this.touch.setVisible(false);
+    this.pad = new GamepadInput(options.pads);
+    if (this.isTouch) noteDevice('touch');
   }
 
   /** Refreshes axes and edge-triggered buttons for one fixed simulation step. */
   update(): void {
+    this.touch.update();
+    this.pad.poll();
+    const pad = this.pad;
     const aimedAttackHeld = this.mouse.attackHeld;
     const aimedWeaponHeld = this.mouse.weaponHeld || this.keyboard.aimedWeaponHeld;
-    const unaimedAttackHeld = this.keyboard.attackHeld || this.touch.attackHeld;
-    const unaimedWeaponHeld = this.keyboard.weaponHeld || this.touch.weaponHeld;
+    const unaimedAttackHeld = this.keyboard.attackHeld || this.touch.attackHeld || pad.attackHeld;
+    const unaimedWeaponHeld = this.keyboard.weaponHeld || this.touch.weaponHeld || pad.weaponHeld;
 
-    const jumpHeld = this.keyboard.jumpHeld || this.touch.jumpHeld;
+    const jumpHeld = this.keyboard.jumpHeld || this.touch.jumpHeld || pad.jumpHeld;
     const attackHeld = aimedAttackHeld || unaimedAttackHeld;
     const weaponHeld = aimedWeaponHeld || unaimedWeaponHeld;
-    const pauseHeld = this.keyboard.pauseHeld || this.touch.pauseHeld;
+    const pauseHeld = this.keyboard.pauseHeld || this.touch.pauseHeld || pad.pauseHeld;
     const jumpPressed = jumpHeld && !this.prevJumpHeld;
     const attackPressed = attackHeld && !this.prevAttackHeld;
     const weaponPressed = weaponHeld && !this.prevWeaponHeld;
-    const pausePressed = pauseHeld && !this.prevPauseHeld;
     const keyboardInteracted = this.keyboard.consumeInteraction();
     const mouseInteracted = this.mouse.consumeInteraction();
     const touchInteracted = this.touch.consumeInteraction();
+    const padInteracted = pad.consumeInteraction();
+    if (keyboardInteracted || mouseInteracted) noteDevice('keys');
+    if (touchInteracted) noteDevice('touch');
+    if (padInteracted) noteDevice('pad', pad.activeIndex);
+
+    // The pad that was driving the fighter went away mid-fight: stop the fight.
+    if (pad.consumeLost() && this.gameplayActive) this.pausePulse = true;
+    // Menus on a pad walk the same path the arrow keys do; B is Esc (back,
+    // and closes the overlays that close on pause).
+    if (!this.gameplayActive) {
+      if (pad.menuDir) menuMove(pad.menuDir);
+      if (pad.confirmPressed) menuConfirm();
+      if (pad.backPressed) {
+        menuBack();
+        this.pausePulse = true;
+      }
+    }
+    const pausePressed = (pauseHeld && !this.prevPauseHeld) || this.pausePulse;
+    this.pausePulse = false;
 
     // Same-step presses from both hands: the pointer wins, it is the newer habit.
     if (
@@ -89,8 +125,8 @@ export class InputManager implements IInput {
       this.aimByPointer = true;
     }
 
-    this.state.moveX = clamp(this.keyboard.moveX + this.touch.moveX, -1, 1);
-    this.state.moveY = clamp(this.keyboard.moveY + this.touch.moveY, -1, 1);
+    this.state.moveX = clamp(this.keyboard.moveX + this.touch.moveX + pad.moveX, -1, 1);
+    this.state.moveY = clamp(this.keyboard.moveY + this.touch.moveY + pad.moveY, -1, 1);
     this.state.jumpPressed = jumpPressed;
     this.state.jumpHeld = jumpHeld;
     this.state.attackPressed = attackPressed;
@@ -105,7 +141,8 @@ export class InputManager implements IInput {
       || pausePressed
       || keyboardInteracted
       || mouseInteracted
-      || touchInteracted;
+      || touchInteracted
+      || padInteracted;
 
     this.prevJumpHeld = jumpHeld;
     this.prevAttackHeld = attackHeld;
@@ -119,6 +156,7 @@ export class InputManager implements IInput {
 
   /** Gameplay on/off: touch overlay (touch devices only) and mouse combat. */
   setGameplayControlsActive(active: boolean): void {
+    this.gameplayActive = active;
     this.touch.setVisible(this.isTouch && active);
     this.mouse.setArmed(active);
     if (!active) this.aimAnchorNdcX = null;
