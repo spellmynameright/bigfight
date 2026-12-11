@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { PRESENTATION_EXPOSURE, TOON_SURFACES, finishCast, hasCastFinish } from './castFinish';
 
 const requestedLook = typeof window === 'undefined'
   ? null
@@ -33,7 +34,9 @@ export function forgetPresentationEnvironment(renderer: THREE.WebGLRenderer): vo
   environments.delete(renderer);
 }
 
-export type PresentationFamily = 'fighter' | 'weapon' | 'enemy' | 'boss' | 'stage' | 'prop';
+export type PresentationFamily = 'fighter' | 'weapon' | 'enemy' | 'boss' | 'pickup' | 'stage' | 'prop';
+/** Families that are part of the cast and take its finish; stage pieces and scenery keep the matte gloss. */
+const CAST_FAMILIES: ReadonlySet<PresentationFamily> = new Set(['fighter', 'weapon', 'enemy', 'boss', 'pickup']);
 type Surface = 'matte' | 'satin' | 'metal' | 'energy' | 'glass';
 type FinishUniforms = {
   arenaGloss: THREE.IUniform<number>;
@@ -44,7 +47,8 @@ type FinishUniforms = {
 };
 
 const finishes = new WeakMap<THREE.MeshToonMaterial, FinishUniforms>();
-const bloomExcluded = new WeakSet<THREE.MeshStandardMaterial>();
+/** Materials held under the bloom threshold, with the compile hook and cache key they had before. */
+const bloomExcluded = new WeakMap<THREE.MeshStandardMaterial, { compile: THREE.Material['onBeforeCompile']; key: () => string }>();
 const SURFACES: Record<Surface, readonly [number, number, number, number]> = {
   matte: [12, 0.035, 0.035, 0],
   satin: [28, 0.18, 0.085, 0],
@@ -58,7 +62,7 @@ export function configurePresentationRenderer(renderer: THREE.WebGLRenderer): vo
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   if (!ARENA_PRESENTATION) return;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = PRESENTATION_EXPOSURE;
 }
 
 /**
@@ -68,10 +72,10 @@ export function configurePresentationRenderer(renderer: THREE.WebGLRenderer): vo
 export function excludeFromLuminanceBloom(material: THREE.MeshStandardMaterial): void {
   if (!ARENA_PRESENTATION || bloomExcluded.has(material)
     || (material.emissive.getHex() !== 0 && material.emissiveIntensity > 0)) return;
-  bloomExcluded.add(material);
   const previousCompile = material.onBeforeCompile;
-  const previousKey = material.customProgramCacheKey.bind(material);
-  const baseKey = previousKey();
+  const previousKey = material.customProgramCacheKey;
+  bloomExcluded.set(material, { compile: previousCompile, key: previousKey });
+  const baseKey = previousKey.call(material);
   material.onBeforeCompile = (shader, renderer) => {
     previousCompile.call(material, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -81,6 +85,20 @@ export function excludeFromLuminanceBloom(material: THREE.MeshStandardMaterial):
     `);
   };
   material.customProgramCacheKey = () => `${baseKey}:no-luminance-bloom-v1`;
+  material.needsUpdate = true;
+}
+
+/**
+ * Takes the bloom hold off a material that is about to get the cast finish,
+ * which holds paint under the threshold itself; with both, paint and lights
+ * would compile to two programs where one does.
+ */
+export function releaseLuminanceExclusion(material: THREE.MeshStandardMaterial): void {
+  const previous = bloomExcluded.get(material);
+  if (!previous) return;
+  bloomExcluded.delete(material);
+  material.onBeforeCompile = previous.compile;
+  material.customProgramCacheKey = previous.key;
   material.needsUpdate = true;
 }
 
@@ -119,9 +137,18 @@ export function addPresentationLights(scene: THREE.Scene): THREE.Group {
   return lights;
 }
 
-/** Keep the original materials so damage flashes and ghost opacity still own them. */
+/**
+ * Keep the original materials so damage flashes and ghost opacity still own
+ * them. Cast families take the cast finish (`castFinish.ts`); stage pieces and
+ * scenery keep the matte gloss and rim below.
+ */
 export function applyToonPresentation(material: THREE.MeshToonMaterial, family: PresentationFamily = 'prop'): void {
   if (!ARENA_PRESENTATION) return;
+  if (CAST_FAMILIES.has(family)) {
+    finishCast(material, TOON_SURFACES[surfaceFor(material, family)]);
+    return;
+  }
+  if (hasCastFinish(material)) return;
   let uniforms = finishes.get(material);
   if (!uniforms) {
     uniforms = {
@@ -134,6 +161,8 @@ export function applyToonPresentation(material: THREE.MeshToonMaterial, family: 
     const baseKey = previousKey();
     material.onBeforeCompile = (shader, renderer) => {
       previousCompile.call(material, shader, renderer);
+      // A material made as scenery and then dressed as cast shades as cast only.
+      if (hasCastFinish(material)) return;
       Object.assign(shader.uniforms, uniforms);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
         #include <common>

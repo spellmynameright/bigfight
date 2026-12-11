@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { BLOOM_LUMINANCE, Bloom, type ChainRenderer } from './Bloom';
 import { FINAL_FRAGMENT, THEME_GRADES, gradeFor, NEUTRAL_GRADE, vignetteAspect } from './grade';
 import { tierFeatures } from './Renderer';
+import { hasCastFinish } from './castFinish';
+import { excludeFromLuminanceBloom } from './presentation';
 import { blobTightness, fitShadowCamera, receiverBounds } from './shadows';
-import { applyToonRamp, toonRamp, toonRampFragment } from './toon';
+import { applyToonRamp, toonRamp } from './toon';
 import { drawWithEverythingShown, warmUp, type WarmupRenderer } from './warmup';
 import type { StageTheme } from '../data/types';
 
@@ -27,24 +29,18 @@ test('toon ramp is a hard-edged lookup table of three or four bands, dark to lit
   assert.equal(values[values.length - 1], 255);
 });
 
-test('PBR surfaces read direct light through the ramp and keep their specular', () => {
-  const shader = toonRampFragment(THREE.ShaderLib.physical.fragmentShader);
-  const define = shader.indexOf('#define RE_Direct RE_Direct_Toon');
-  assert.ok(define > 0 && define < shader.indexOf('#include <lights_fragment_begin>'));
-  assert.ok(shader.indexOf('void RE_Direct_Toon') < shader.indexOf('void main() {'));
-  assert.match(shader, /directSpecular \+= irradiance \* BRDF_GGX_Multiscatter/);
-  assert.match(shader, /float band = texture2D\( toonRampMap/);
-  assert.match(shader, /directDiffuse \+= band \* directLight\.color \* BRDF_Lambert/);
-
+test('cast PBR surfaces take the cast finish once, keep their colour, and drop the separate bloom hold', () => {
   const material = new THREE.MeshStandardMaterial({ color: 0x3388ff });
-  const key = material.customProgramCacheKey();
+  excludeFromLuminanceBloom(material);
+  const held = material.customProgramCacheKey();
   applyToonRamp(material);
   applyToonRamp(material);
+  assert.ok(hasCastFinish(material));
   const compiled = { fragmentShader: THREE.ShaderLib.physical.fragmentShader, vertexShader: '', uniforms: {} as Record<string, THREE.IUniform> };
   material.onBeforeCompile(compiled as never, null as never);
-  assert.equal(compiled.uniforms.toonRampMap!.value, toonRamp());
-  assert.equal(compiled.fragmentShader.split('void RE_Direct_Toon').length, 2, 'patched once');
-  assert.notEqual(material.customProgramCacheKey(), key);
+  assert.equal(compiled.fragmentShader.split('vec3 castC = diffuseColor.rgb;').length, 2, 'patched once');
+  assert.ok(!compiled.fragmentShader.includes('outgoingLight = min(outgoingLight, vec3(1.0));'), 'the finish caps paint itself');
+  assert.notEqual(material.customProgramCacheKey(), held);
   assert.equal(material.color.getHex(), 0x3388ff, 'family colour untouched');
 });
 
@@ -53,6 +49,7 @@ function chainRecorder() {
   let target: THREE.WebGLRenderTarget | null = null;
   const renderer: ChainRenderer = {
     toneMappingExposure: 1.08,
+    autoClear: true,
     getDrawingBufferSize: (out: THREE.Vector2) => out.set(1920, 1080),
     setRenderTarget: (next: THREE.WebGLRenderTarget | null) => { target = next; },
     render: (object: THREE.Object3D) => {
@@ -70,7 +67,8 @@ test('high tier: scene to HDR, bloom on scene-linear light above 1.0, then one t
     calls.push(read === bloom.sceneTarget ? 'bloom(hdr)' : 'bloom(other)');
   };
   bloom.render();
-  assert.deepEqual(calls, ['scene->hdr', 'bloom(hdr)', 'final->canvas']);
+  // Between the scene and the final pass: the glow's source, its two blurs and its add (see castFinish.test.ts).
+  assert.deepEqual(calls, ['scene->hdr', 'final->hdr', 'bloom(hdr)', 'final->hdr', 'final->hdr', 'final->hdr', 'final->canvas']);
   assert.equal(BLOOM_LUMINANCE, 1);
   assert.equal(bloom.bloomPass.threshold, 1);
   assert.equal(bloom.sceneTarget.texture.type, THREE.HalfFloatType);

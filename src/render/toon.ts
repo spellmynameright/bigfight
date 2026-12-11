@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { ARENA_PRESENTATION, applyToonPresentation } from './presentation';
+import { finishCast, standardSurface } from './castFinish';
+import { ARENA_PRESENTATION, applyToonPresentation, releaseLuminanceExclusion } from './presentation';
 
 /**
- * Shared cartoon shading. Every toon material and every fighter, enemy and
- * boss surface reads its direct light through the same stepped ramp, so the
- * whole cast shades in the same few flat bands.
+ * Shared cartoon shading. Stage pieces and scenery read their direct light
+ * through the stepped ramp below; the cast (fighters, enemies, bosses,
+ * sidekicks, weapons, pick-ups) takes the cast finish from `castFinish.ts`.
  */
 
 /**
@@ -50,45 +51,15 @@ export function makeToonMaterial(color: number): THREE.MeshToonMaterial {
   return material;
 }
 
-const DIRECT_DIFFUSE = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution );';
-const toonedStandard = new WeakSet<THREE.MeshStandardMaterial>();
-
 /**
- * Shade a PBR surface's direct light through the shared ramp. The lit colour,
- * the image-based fill and the specular highlight stay as authored; only the
- * diffuse falloff of each light becomes stepped. The ramp is bound as a
- * uniform, so every patched material shares one program per variant.
+ * Gives a cast PBR surface (the approved fighters, enemies, bosses and
+ * sidekicks) the cast finish: three hard bands with the lit band in the part's
+ * own colour, a highlight and rim from its metalness and roughness, and its
+ * emissive parts drawn as lights. See `castFinish.ts`. The colour stays the
+ * builder's; everything else is uniforms, so the cast shares its programs.
  */
 export function applyToonRamp(material: THREE.MeshStandardMaterial): void {
-  if (!ARENA_PRESENTATION || toonedStandard.has(material)) return;
-  toonedStandard.add(material);
-  const previousCompile = material.onBeforeCompile;
-  const previousKey = material.customProgramCacheKey.bind(material);
-  const baseKey = previousKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    previousCompile.call(material, shader, renderer);
-    shader.uniforms.toonRampMap = { value: toonRamp() };
-    shader.fragmentShader = toonRampFragment(shader.fragmentShader);
-  };
-  material.customProgramCacheKey = () => `${baseKey}:toon-ramp-v1`;
-  material.needsUpdate = true;
-}
-
-/** The fragment shader rewrite behind `applyToonRamp`, exposed for tests. */
-export function toonRampFragment(fragmentShader: string): string {
-  return fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform sampler2D toonRampMap;')
-    .replace('#include <lights_fragment_begin>', `
-      #undef RE_Direct
-      #define RE_Direct RE_Direct_Toon
-      #include <lights_fragment_begin>`)
-    .replace('void main() {', `
-void RE_Direct_Toon( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
-  float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
-  vec3 irradiance = dotNL * directLight.color;
-  reflectedLight.directSpecular += irradiance * BRDF_GGX_Multiscatter( directLight.direction, geometryViewDir, geometryNormal, material );
-  float band = texture2D( toonRampMap, vec2( dot( geometryNormal, directLight.direction ) * 0.5 + 0.5, 0.5 ) ).r;
-  ${DIRECT_DIFFUSE.replace('irradiance', 'band * directLight.color')}
-}
-void main() {`);
+  if (!ARENA_PRESENTATION) return;
+  releaseLuminanceExclusion(material);
+  finishCast(material, standardSurface(material));
 }
