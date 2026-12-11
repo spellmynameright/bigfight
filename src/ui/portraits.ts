@@ -26,6 +26,8 @@ import { addPresentationEnvironment, addPresentationLights, configurePresentatio
 const TILE_SIZE = 352;
 /** Card art and full-body shots. */
 const CARD_SIZE = 512;
+/** The fight's opening splash and winner cards: big panels, sharp on a 2x screen. */
+export const SHOW_SIZE = 768;
 const cache = new Map<string, string>();
 let renderer: THREE.WebGLRenderer | null = null;
 
@@ -89,28 +91,28 @@ const PRIZE_TURNS: Partial<Record<string, number>> = { rocketLauncher: -0.32, ma
 const PRIZE_TIP = (Math.PI * 3) / 4;
 const PRIZE_LEAN = 0.28;
 
-/** The whole fighter in a ready stance, turned a little toward the camera, wearing the look given. */
-export function fighterShot(characterId: string, skinId?: string): string {
-  return cached(`fighter:${characterId}:${skinId ?? ''}`, () => {
+/** The whole fighter in a ready stance, turned a little toward the camera, wearing the look given, `size` pixels square. */
+export function fighterShot(characterId: string, skinId?: string, size = CARD_SIZE): string {
+  return cached(`fighter:${characterId}:${skinId ?? ''}:${size}`, () => {
     const rig = buildCharacterRig(dressed(characterId, skinId));
     rig.setShadow(null, 0);
     rig.setPose(poseFightStance(0.4), 1);
     rig.root.rotation.y = -Math.PI / 2 + 0.38;
-    const url = photograph(rig.root, 'full', CARD_SIZE);
+    const url = photograph(rig.root, 'full', size);
     rig.dispose();
     return url;
   });
 }
 
-export function bossShot(bossId: BossId): string {
-  return cached(`boss:${bossId}`, () => {
+export function bossShot(bossId: BossId, size = CARD_SIZE): string {
+  return cached(`boss:${bossId}:${size}`, () => {
     const def = BOSSES.find((boss) => boss.id === bossId);
     if (!def) throw new Error(`Unknown boss ${bossId}`);
     const rig = buildBossRig(bossId, def);
     rig.setShadow(null, 0);
     rig.setPose(poseIdle(0), 1);
     rig.root.rotation.y = -Math.PI / 2 + 0.3;
-    const url = photograph(rig.root, 'full', CARD_SIZE);
+    const url = photograph(rig.root, 'full', size);
     rig.dispose();
     return url;
   });

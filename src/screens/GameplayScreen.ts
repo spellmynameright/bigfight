@@ -52,12 +52,14 @@ import { unlockedPowerupIds } from '../progression';
 import { Hud } from '../ui/hud';
 import { emptyFeed, Show, type ShowFeed } from '../show';
 import { bindControlSettings } from '../input/controlSettings';
+import { touchThumbZones } from '../input/touch';
 import { Body } from '../physics/Body';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CameraRig } from '../render/CameraRig';
 import { FxDirector } from '../render/fx/FxDirector';
 import { Particles } from '../render/Particles';
 import { Trails } from '../render/Trails';
+import { ThreatMarks } from '../render/threatMarks';
 import { Boss } from '../entities/Boss';
 import { GiantEagle } from '../entities/bosses/GiantEagle';
 import { GiantGhost } from '../entities/bosses/GiantGhost';
@@ -180,6 +182,8 @@ export class GameplayScreen implements Screen {
   private waveSpawner: WaveSpawner | null = null;
   private pickupManager: PickupManager | null = null;
   private projectileManager: ProjectileManager | null = null;
+  /** View only: a ring on every enemy shot in flight. */
+  private threatMarks: ThreatMarks | null = null;
   private powerupSpawner: PowerupSpawner | null = null;
   private boss: Boss | null = null;
   private initialBossState: StateIO | null = null;
@@ -298,6 +302,8 @@ export class GameplayScreen implements Screen {
       touch: game.input.isTouch,
       lesson: rules?.lesson,
       seed: viewSeed,
+      thumbs: touchThumbZones,
+      localIndex: this.localSlot,
     });
     this.cameraRig.setStage(stageDef);
     this.fx = new FxDirector(game.renderer.scene, {
@@ -322,6 +328,7 @@ export class GameplayScreen implements Screen {
       if (material) this.materialsEarned[material] = (this.materialsEarned[material] ?? 0) + 1;
     });
     const projectileManager = new ProjectileManager(game.renderer.scene);
+    this.threatMarks = new ThreatMarks(game.renderer.scene);
     this.projectileManager = projectileManager;
     // Crate table must be identical on every peer: synth-solo keeps the save-
     // derived unlocks (classic behavior); real configs carry it explicitly.
@@ -554,6 +561,8 @@ export class GameplayScreen implements Screen {
     this.mobPool = null;
     this.projectileManager?.dispose();
     this.projectileManager = null;
+    this.threatMarks?.dispose();
+    this.threatMarks = null;
     this.powerupSpawner?.dispose();
     this.powerupSpawner = null;
     this.pickupManager?.dispose();
@@ -788,6 +797,16 @@ export class GameplayScreen implements Screen {
     }
   }
 
+  /** View only: where the boss's coming hit lands, and a ring on every enemy shot in flight. */
+  private drawDangerMarks(game: Game, dt: number): void {
+    const stage = this.ctx?.stage;
+    if (!stage) return;
+    const motion = !game.save.settings.reducedMotion;
+    if (this.boss && this.bossSpawned) this.boss.drawWarnings(stage, dt, motion);
+    else this.boss?.hideWarnings();
+    if (this.projectileManager) this.threatMarks?.draw(this.projectileManager.threats, stage, dt, motion);
+  }
+
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
   private updateViewTail(game: Game, dt: number): void {
     if (this.practiceBag) this.practiceBag.reconcileView();
@@ -799,7 +818,9 @@ export class GameplayScreen implements Screen {
     this.trails?.update(dt);
     for (let slot = 0; slot < this.players.length; slot += 1) {
       const player = this.players[slot]!;
-      this.hud?.setPlayer(slot, player.damage, player.stocks, this.matchState.slots[slot]!.eliminated);
+      // Co-op never marks a fighter out, so a fighter down with no lives left shows OUT too.
+      const out = this.matchState.slots[slot]!.eliminated || (!player.alive && player.stocks <= 0);
+      this.hud?.setPlayer(slot, player.damage, player.stocks, out);
     }
     this.hud?.setBoss(this.boss?.alive ? this.boss.bossDef.name : null, this.boss?.hpFrac ?? 0);
     // A fight with one wave (a boss leg, a single rush) has nothing to count.
@@ -811,6 +832,7 @@ export class GameplayScreen implements Screen {
     if (this.launchReadout) this.launchReadout.update(this.modeReadout());
     else this.hud?.setReadout(this.modeReadout());
     if (this.practiceBag) this.updatePracticeView(game, dt);
+    this.drawDangerMarks(game, dt);
     this.updateShow(dt);
     if (DEBUG) this.updateDebug(dt);
     // Navigation/persist callbacks never fire mid-resim; the 2.2s end beat
@@ -836,6 +858,7 @@ export class GameplayScreen implements Screen {
     feed.bossDefeated = state.bossDefeated;
     feed.wavesCleared = state.wavesCleared;
     feed.crates = this.powerupSpawner;
+    feed.mobs = this.mobs;
     show.update(dt, feed);
   }
 
