@@ -54,7 +54,17 @@
   border-radius: 4px;
 }
 
-.motion-review-tags span:last-child { background: #f4bd43; }
+.motion-review-tags span:last-child,
+.motion-review-tags .motion-review-tag-new { background: #f4bd43; }
+.motion-review-tags span[hidden] { display: none; }
+
+/* Three columns: smaller tags that wrap inside their column. */
+.motion-review-tags-many span {
+  max-width: 30%;
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-align: center;
+}
 
 .motion-review .motion-review-new-look { color: #14253c; background: #f4bd43; border-color: #f4bd43; }
 .motion-review .motion-review-new-look[aria-pressed='true'] { background: #eaf4ff; border-color: #eaf4ff; }

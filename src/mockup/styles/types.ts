@@ -28,7 +28,13 @@ export interface ConceptRig {
 export interface LabLook {
   /** Names the look in caches and on its model (`approved-<subject>.<key>`). */
   key: string;
+  /** What the Lab calls it over its column (`★ NEW` when left out). */
+  label?: string;
   build(subject: ConceptSubject): ConceptRig;
   /** Its ink as a multiple of the cast's (`setInkScale`); 1 when left out. */
   inkScale?: number;
+  /** Reads what the look is built from (a model file), once; `build` throws until it has. Left out when there is nothing to read. */
+  load?(): Promise<void>;
+  /** Whether `load` has finished. */
+  loaded?(): boolean;
 }

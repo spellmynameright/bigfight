@@ -22,7 +22,8 @@ export const VOLT_NEW_EYE = 0x3ff2ff;
 /** The NEW look's ink, as a multiple of the cast's: bold enough to hold the silhouette at fight size. */
 export const VOLT_NEW_INK = 1.2;
 
-class VoltSculpture extends Sculpture {
+/** Volt's sculpture with the NEW looks' colours: one gold for every trim, bright cyan eyes and core. */
+export class VoltSculpture extends Sculpture {
   constructor(subject: ConceptSubject) {
     super(subject);
     // One gold: today's brass parts (fins, cheeks, belt, ring, knuckles, strips) take the accent's gold and finish.
@@ -121,4 +122,4 @@ export function buildVoltNew(subject: ConceptSubject): ConceptRig {
 }
 
 /** The look as the Lab asks for it (`buildApprovedRig(subject, height, { look: VOLT_NEW_LOOK })`). */
-export const VOLT_NEW_LOOK: LabLook = Object.freeze({ key: 'new', build: buildVoltNew, inkScale: VOLT_NEW_INK });
+export const VOLT_NEW_LOOK: LabLook = Object.freeze({ key: 'new', label: '★ NEW', build: buildVoltNew, inkScale: VOLT_NEW_INK });

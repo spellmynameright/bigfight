@@ -482,7 +482,7 @@ export class Sculpture {
   }
 }
 
-function sentinel(s: Sculpture): void {
+export function sentinel(s: Sculpture): void {
   const b = s.body;
   s.torso(b, 1.91, 1.06, 0.89, 0.47);
   s.legs(b, 1.3, 1.17, 0.27, 0.32);

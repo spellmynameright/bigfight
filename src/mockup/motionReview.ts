@@ -17,9 +17,10 @@
  * start), or the old animation beside the new, both turned (`turned`) or both
  * side-on (`side`, the game before the turn).
  *
- * ★ NEW LOOK (`&newlook`, `setNewLook(on)`) shows, for a fighter with a look
- * awaiting sign-off (`styles/labLooks.ts`), the game's look beside the new one,
- * both turned as the fight draws them, playing the same move.
+ * ★ NEW LOOK (`&newlook`, `setNewLook(on)`) shows, for a fighter with looks
+ * awaiting sign-off (`styles/labLooks.ts`), the game's look beside each new
+ * one (a column apiece), all turned as the fight draws them, playing the same
+ * move. A look read from a model file joins once it has loaded (`looksReady()`).
  */
 import * as THREE from 'three';
 import { CHARACTERS } from '../data/characters';
@@ -33,7 +34,7 @@ import {
   BLEND, BOSS_MOVES, ENEMY_MOVES, FRAME, MOVES, bossStretches, enemyStretches, moveStretches, type MoveId, type Stretch,
 } from '../rigs/motionScript';
 import { subjectById } from './styles/catalog';
-import { labLookFor } from './styles/labLooks';
+import { labLooksFor } from './styles/labLooks';
 import type { LabLook } from './styles/types';
 import './motionReview.css';
 
@@ -44,7 +45,7 @@ const REST_FRAMES = 30;
 
 interface Side { rig: ApprovedRig; legacy: boolean; look?: LabLook }
 
-/** What the two columns show: side-on beside turned, or old beside new in one stance. */
+/** What the two stance columns show: side-on beside turned, or old beside new in one stance. */
 export type StanceView = 'both' | 'turned' | 'side';
 const STANCE_VIEWS: readonly StanceView[] = ['both', 'turned', 'side'];
 const STANCE_LABELS: Readonly<Record<StanceView, string>> = {
@@ -100,6 +101,9 @@ export class MotionReview {
   /** Framed on the faces, for the expressions. */
   private closeUp = false;
   private readonly tags: HTMLSpanElement[] = [];
+  private tagRow: HTMLDivElement | null = null;
+  /** Looks still reading their model files, for `looksReady`. */
+  private loads: Promise<unknown> = Promise.resolve();
   private stanceView: StanceView = 'both';
   private readonly note = document.createElement('p');
   private sides: Side[] = [];
@@ -136,7 +140,8 @@ export class MotionReview {
       for (const subject of SUBJECTS.filter(s => s.group === group)) {
         const option = document.createElement('option');
         option.value = subject.id;
-        option.textContent = subject.name.toUpperCase() + (labLookFor(subject.id) ? ' ★ NEW LOOK' : '');
+        const looks = labLooksFor(subject.id).length;
+        option.textContent = subject.name.toUpperCase() + (looks > 1 ? ' ★ NEW LOOKS' : looks ? ' ★ NEW LOOK' : '');
         optgroup.appendChild(option);
       }
       this.fighterSelect.appendChild(optgroup);
@@ -174,7 +179,8 @@ export class MotionReview {
 
     const tags = document.createElement('div');
     tags.className = 'motion-review-tags';
-    for (let i = 0; i < 2; i += 1) {
+    this.tagRow = tags;
+    for (let i = 0; i < 3; i += 1) {
       const tag = document.createElement('span');
       this.tags.push(tag);
       tags.appendChild(tag);
@@ -242,11 +248,20 @@ export class MotionReview {
     if (!subject.moves.some(m => m.id === this.move)) this.move = subject.moves[0]?.id ?? 'idle';
     for (const side of this.sides) side.rig.dispose();
     const look = subject.palette ? { ...subjectById(subject.id), palette: subject.palette } : subjectById(subject.id);
-    const labLook = labLookFor(subject.id);
-    this.lookButton.hidden = !labLook;
-    this.showStance();
-    // Left column, then right: [old animation?, turned toward the camera?, the look awaiting sign-off?].
-    const columns: readonly [boolean, boolean, LabLook | undefined][] = this.newLook && labLook ? [[false, true, undefined], [false, true, labLook]]
+    const labLooks = labLooksFor(subject.id);
+    this.lookButton.hidden = labLooks.length === 0;
+    // A look read from a model file joins its column once read: pick again then.
+    const unread = this.newLook ? labLooks.filter(look => look.load && !look.loaded?.()) : [];
+    if (unread.length) {
+      this.loads = Promise.all(unread.map(look => look.load!())).then(() => {
+        if (this.subject === subject && this.newLook) this.pick(subject.id);
+      }, (error: unknown) => console.error(error));
+    }
+    const shown = labLooks.filter(look => !unread.includes(look));
+    this.showStance(shown);
+    // Columns from left to right: [old animation?, turned toward the camera?, the look awaiting sign-off?].
+    const columns: readonly [boolean, boolean, LabLook | undefined][] = this.newLook && labLooks.length
+      ? [[false, true, undefined], ...shown.map(look => [false, true, look] as [boolean, boolean, LabLook])]
       : this.stanceView === 'both' ? [[false, false, undefined], [false, true, undefined]]
       : this.stanceView === 'turned' ? [[true, true, undefined], [false, true, undefined]] : [[true, false, undefined], [false, false, undefined]];
     this.sides = columns.map(([legacy, turned, lookAsked]) => {
@@ -257,11 +272,11 @@ export class MotionReview {
       this.scene.add(rig.root);
       return { rig, legacy, look: lookAsked };
     });
-    // A boss needs a wider floor (and depth to fall on).
+    // A boss needs a wider floor (and depth to fall on); three columns need a longer one.
     const size = this.spread() / SPREAD;
-    this.floor.scale.set(size, 1, Math.max(1, size * 0.8));
+    this.floor.scale.set(size * Math.max(1, this.sides.length / 2), 1, Math.max(1, size * 0.8));
     this.play(this.move);
-    this.frameCamera();
+    this.resize();
   }
 
   play(move: string): void {
@@ -294,15 +309,27 @@ export class MotionReview {
     if (this.sides.length > 0) this.pick(this.subject.id);
   }
 
-  private showStance(): void {
+  /** Resolves once every look the review asked for has read its model file (for scripted review). */
+  looksReady(): Promise<void> {
+    return this.loads.then(() => undefined);
+  }
+
+  private showStance(shown: readonly LabLook[] = labLooksFor(this.subject.id).filter(look => !look.load || look.loaded?.())): void {
     this.stanceButton.textContent = STANCE_LABELS[this.stanceView];
-    const looking = this.newLook && !!labLookFor(this.subject.id);
-    this.lookButton.textContent = looking ? '★ NEW LOOK: SHOWN' : '★ NEW LOOK';
+    const looks = labLooksFor(this.subject.id);
+    const looking = this.newLook && looks.length > 0;
+    const plural = looks.length > 1 ? 'S' : '';
+    this.lookButton.textContent = looking ? `★ NEW LOOK${plural}: SHOWN` : `★ NEW LOOK${plural}`;
     this.lookButton.setAttribute('aria-pressed', String(looking));
     this.stanceButton.disabled = looking;
-    const [left, right] = looking ? ['TODAY', '★ NEW, NEEDS YOUR OK!'] : this.stanceView === 'both' ? ['SIDE-ON', 'TURNED'] : ['OLD', 'NEW'];
-    this.tags[0]!.textContent = left;
-    this.tags[1]!.textContent = right;
+    const labels = looking ? ['TODAY', ...shown.map(look => `${look.label ?? '★ NEW'}, NEEDS YOUR OK!`)]
+      : this.stanceView === 'both' ? ['SIDE-ON', 'TURNED'] : ['OLD', 'NEW'];
+    this.tags.forEach((tag, i) => {
+      tag.textContent = labels[i] ?? '';
+      tag.hidden = i >= labels.length;
+      tag.classList.toggle('motion-review-tag-new', looking && i > 0);
+    });
+    this.tagRow?.classList.toggle('motion-review-tags-many', labels.length > 2);
   }
 
   /** Frames the camera on the two faces (the Faces move's view), or the whole bodies. */
@@ -339,7 +366,7 @@ export class MotionReview {
     this.render();
   };
 
-  /** Poses both rigs at the current frame of the script, the fight's way. */
+  /** Poses every rig at the current frame of the script, the fight's way. */
   private draw(): void {
     const total = this.script.reduce((sum, s) => sum + frames(s), 0);
     const at = this.frame % (total + REST_FRAMES);
@@ -359,15 +386,16 @@ export class MotionReview {
     this.rise = stretch.y?.(t) ?? 0;
     this.aimCamera();
     const spread = this.spread();
+    const middle = (this.sides.length - 1) / 2;
     this.sides.forEach((side, index) => {
-      side.rig.root.position.set((index === 0 ? -1 : 1) * spread, this.rise, 0);
+      side.rig.root.position.set((index - middle) * 2 * spread, this.rise, 0);
       side.rig.setFacing(stretch.facing ?? 1);
       side.rig.setPose(pose, blend);
       side.rig.update(FRAME);
     });
   }
 
-  /** Half the gap between the two rigs: wider for a boss. */
+  /** Half the gap between two neighbouring rigs: wider for a boss. */
   private spread(): number {
     return Math.max(SPREAD, this.subject.height * 0.85);
   }
@@ -379,12 +407,12 @@ export class MotionReview {
    */
   private render(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2()).divideScalar(this.renderer.getPixelRatio());
-    const half = size.x / 2;
+    const column = size.x / Math.max(1, this.sides.length);
     this.renderer.setScissorTest(true);
     this.sides.forEach((side, index) => {
       const x = side.rig.root.position.x;
-      this.renderer.setViewport(index * half, 0, half, size.y);
-      this.renderer.setScissor(index * half, 0, half, size.y);
+      this.renderer.setViewport(index * column, 0, column, size.y);
+      this.renderer.setScissor(index * column, 0, column, size.y);
       if (this.closeUp) {
         // The close-up follows the face wherever the move takes it (a tumble, a fall).
         const face = side.rig.facePoint(this.facePoint);
@@ -394,7 +422,7 @@ export class MotionReview {
         this.camera.position.x = x;
         this.camera.lookAt(x, this.lookY, 0);
       }
-      // Each half shows its own body only: a long reach would poke into the other half.
+      // Each column shows its own body only: a long reach would poke into the next one.
       for (const other of this.sides) other.rig.root.visible = other === side;
       this.renderer.render(this.scene, this.camera);
     });
@@ -405,7 +433,7 @@ export class MotionReview {
   private frameCamera(): void {
     const height = this.subject.height;
     const aspect = Math.max(0.25, this.camera.aspect);
-    // Fit one body in its half, with room for a flailing arm above.
+    // Fit one body in its column, with room for a flailing arm above.
     const width = height * (this.closeUp ? 0.9 : 1.5);
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const tall = height * (this.closeUp ? 0.7 : 1.8);
@@ -426,7 +454,7 @@ export class MotionReview {
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / 2 / h;
+    this.camera.aspect = w / Math.max(2, this.sides.length) / h;
     this.camera.updateProjectionMatrix();
     this.frameCamera();
   }

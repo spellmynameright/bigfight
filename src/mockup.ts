@@ -10,7 +10,7 @@ import { toonRamp } from './render/toon';
 import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
 import { PedestalRoom } from './mockup/PedestalRoom';
 import { MotionReview } from './mockup/motionReview';
-import { labLookFor } from './mockup/styles/labLooks';
+import { labLooksFor } from './mockup/styles/labLooks';
 import { ALL_CHARS, buildMockRig, type CharId, type MockRig } from './mockup/rigs';
 import { castLight } from './render/castFinish';
 import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from './render/presentation';
@@ -149,10 +149,10 @@ function openMotionReview(move?: string): MotionReview {
   }
   return motionReview;
 }
-// A look awaiting sign-off (Volt's NEW look): the motion review shows it beside today's.
+// Looks awaiting sign-off (Volt's two NEW looks): the motion review shows them beside today's.
 const newLookLink = document.createElement('a');
 newLookLink.className = 'lab-new-look';
-newLookLink.textContent = '★ NEW VOLT LOOK';
+newLookLink.textContent = '★ NEW VOLT LOOKS';
 newLookLink.href = '?motion&fighter=volt&newlook';
 newLookLink.addEventListener('click', (event) => {
   event.preventDefault();
@@ -194,7 +194,8 @@ function labelFor(id: CharId): string {
   const def = CHARACTERS.find((c) => c.id === id);
   const name = (def?.name ?? id).toUpperCase();
   const flair = NEW_CHARS.includes(id) ? ' · ★ NEW — NEEDS YOUR OK!'
-    : labLookFor(id) ? ' · ★ NEW LOOK, NEEDS YOUR OK! (MOTION REVIEW)' : '';
+    : labLooksFor(id).length > 1 ? ` · ★ ${labLooksFor(id).length} NEW LOOKS, NEED YOUR OK! (MOTION REVIEW)`
+    : labLooksFor(id).length ? ' · ★ NEW LOOK, NEEDS YOUR OK! (MOTION REVIEW)' : '';
   if (id === 'comet') return `${name} · SPACE CADET · SIGNATURE PREVIEW: METEOR DIVE`;
   return def ? `${name} · ${def.tagline.toUpperCase()}${flair}` : name;
 }
@@ -220,7 +221,7 @@ for (const id of ALL_CHARS) {
   const opt = document.createElement('option');
   const def = CHARACTERS.find((c) => c.id === id);
   opt.value = id;
-  opt.textContent = (def?.name ?? id).toUpperCase() + (NEW_CHARS.includes(id) ? ' ★ NEW' : labLookFor(id) ? ' ★ NEW LOOK' : '');
+  opt.textContent = (def?.name ?? id).toUpperCase() + (NEW_CHARS.includes(id) ? ' ★ NEW' : labLooksFor(id).length > 1 ? ' ★ NEW LOOKS' : labLooksFor(id).length ? ' ★ NEW LOOK' : '');
   chrSelect.appendChild(opt);
 }
 function syncChrSelect(): void {
