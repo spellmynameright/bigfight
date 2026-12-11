@@ -33,6 +33,12 @@ export class Sculpt {
     this.proportions.set(node, node.scale.clone().multiply(new THREE.Vector3(x, y, z)));
   }
 
+  private ready?: (time: number) => void;
+
+  readyPose(pose: (time: number) => void) {
+    this.ready = pose;
+  }
+
   constructor(readonly base: ConceptRig) {}
 
   joint(name: string): Parent {
@@ -142,6 +148,7 @@ export class Sculpt {
       root,
       animate: (time, motion) => {
         animate(time, motion);
+        if (motion === 'ready') this.ready?.(time);
         for (const [node, scale] of this.proportions) node.scale.copy(scale);
       },
       dispose: () => {

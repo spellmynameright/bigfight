@@ -128,3 +128,12 @@
   .presentation-lab .panel.top :is(button, select.chr) { font-size: 10px; letter-spacing: 0.4px; }
   .presentation-lab #label { font-size: 10px; padding: 0 8px; letter-spacing: 0.6px; }
 }
+
+.arena-lab #lab {
+  background:
+    radial-gradient(ellipse 55% 59% at 50% var(--spot, 50%), #496ba7, #223963 53%, transparent),
+    linear-gradient(#101b36, #162a51 75%, #0a1026);
+}
+
+.presentation-lab #lab, .presentation-lab .lobby-review:has(.arena-select:not([hidden])) { touch-action: none; cursor: grab; }
+.presentation-lab #lab:active { cursor: grabbing; }

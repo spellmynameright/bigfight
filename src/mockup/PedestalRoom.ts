@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { weaponById } from '../data/weapons';
 import { makeToonMaterial } from '../render/toon';
 import { poseAttack, poseFightStance, type Pose } from '../rigs/poses';
-import { buildMockRig, type CharId, type MockRig } from './rigs';
+import { LabRig, type CharId } from './rigs';
 
 // Adapted from Derek's shipped PedestalStage. The same world spacing, camera
 // framing, projected nameplate anchors, glowing empty platforms, and ready
@@ -25,7 +25,7 @@ class Pedestal {
   private readonly glowMat: THREE.MeshBasicMaterial;
   private readonly spot: THREE.SpotLight;
   private readonly mats: THREE.Material[] = [];
-  private rig: MockRig | null = null;
+  private rig: LabRig | null = null;
   private characterId: CharId | null = null;
   private weaponId: string | null = null;
   private punchT = -1;
@@ -91,7 +91,7 @@ class Pedestal {
     this.rig?.dispose();
     this.rig = null;
     if (!characterId) return;
-    const rig = buildMockRig(characterId);
+    const rig = new LabRig(characterId);
     rig.root.scale.setScalar(FIGHTER_SCALE);
     rig.root.position.y = 0.2;
     this.group.add(rig.root);
@@ -168,7 +168,7 @@ class Pedestal {
     }
     this.rig.setPose(pose, blend);
     this.rig.update(dt);
-    this.rig.root.rotation.y = -Math.PI / 2;
+    this.rig.root.rotation.y = -0.68;
   }
 }
 

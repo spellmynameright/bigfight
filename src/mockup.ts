@@ -11,7 +11,8 @@ import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
 import { PedestalRoom } from './mockup/PedestalRoom';
 import { MotionReview } from './mockup/motionReview';
 import { labLooksFor } from './mockup/styles/labLooks';
-import { ALL_CHARS, buildMockRig, type CharId, type MockRig } from './mockup/rigs';
+import { ALL_CHARS, LAB_HEIGHT, LabRig, type CharId } from './mockup/rigs';
+import { addHeroLight } from './render/heroLight';
 import { castLight } from './render/castFinish';
 import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from './render/presentation';
 import './mockup/presentation.css';
@@ -20,13 +21,31 @@ document.documentElement.classList.add('presentation-lab');
 document.documentElement.classList.toggle('arena-lab', ARENA_PRESENTATION);
 
 const canvas = document.getElementById('lab') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setClearColor(ARENA_PRESENTATION ? 0x10223b : 0x8fd3ff);
 configurePresentationRenderer(renderer);
 
 const scene = new THREE.Scene();
-addPresentationLights(scene);
+if (ARENA_PRESENTATION) {
+  const studio = addHeroLight(scene, renderer);
+  scene.environmentIntensity = 0.25;
+  const key = studio.lights.children.find(node => node instanceof THREE.DirectionalLight);
+  if (key instanceof THREE.DirectionalLight) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    key.position.set(-5, 8, 6);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -2.6, right: 2.6, bottom: -2.6, top: 2.6 });
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.normalBias = 0.009;
+    key.shadow.bias = -0.0003;
+    key.shadow.radius = 3;
+    key.shadow.intensity = 0.61;
+  }
+  renderer.setClearAlpha(0);
+} else addPresentationLights(scene);
 
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
 camera.position.set(0, 1.2, 7);
@@ -34,18 +53,25 @@ camera.lookAt(0, 0.9, 0);
 
 // Ground disc so scale reads.
 const ground = new THREE.Mesh(
-  new THREE.CylinderGeometry(2.4, 2.4, 0.18, 36),
-  new THREE.MeshToonMaterial({ color: ARENA_PRESENTATION ? 0x536b85 : 0x9fe098, gradientMap: toonRamp() }),
+  new THREE.CylinderGeometry(1.34, 1.42, 0.14, 80),
+  new THREE.MeshToonMaterial({ color: ARENA_PRESENTATION ? 0x283869 : 0x9fe098, gradientMap: toonRamp() }),
 );
-ground.position.y = -0.09;
+ground.position.y = -0.07;
+ground.receiveShadow = true;
 if (ARENA_PRESENTATION) {
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(2.36, 0.025, 8, 64),
+    new THREE.TorusGeometry(1.31, 0.009, 8, 96),
     new THREE.MeshBasicMaterial({ color: 0x90c8f8, toneMapped: false }),
   );
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.1;
-  ground.add(rim);
+  rim.position.y = 0.073;
+  const inner = rim.clone();
+  inner.scale.setScalar(0.91);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.38, 0.08, 80),
+    new THREE.MeshStandardMaterial({ color: 0x111d42, metalness: 0.42, roughness: 0.38 }));
+  foot.position.y = -0.11;
+  ground.add(rim, inner, foot);
+  ground.scale.set(0.90, 1, 0.77);
   applyPresentation(ground, 'stage');
 }
 scene.add(ground);
@@ -75,19 +101,42 @@ const pedestalRoom = new PedestalRoom(scene, waitingColors);
 
 function showLobbyScene(mode: 'browser' | 'select' | 'waiting' | 'lab'): void {
   ground.visible = mode === 'lab';
+  camera.clearViewOffset();
   selectionPedestal.visible = mode === 'select';
   pedestalRoom.setVisible(mode === 'waiting');
   wrap.visible = mode === 'select' || mode === 'lab';
   if (mode !== 'waiting') {
     camera.position.set(0, 1.2, 7);
     camera.lookAt(0, 0.9, 0);
+    if (mode === 'lab') frameSolo();
   }
 }
 
 function resize(): void {
   renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
+  camera.aspect = Math.max(1, innerWidth) / Math.max(1, innerHeight);
   camera.updateProjectionMatrix();
+  if (ground.visible) frameSolo();
+}
+
+function frameSolo(): void {
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  const rail = h <= 500 && w >= 520;
+  const top = document.querySelector('.lab-presentation')?.getBoundingClientRect().bottom ?? 58;
+  const cap = rail ? top : document.getElementById('label')!.getBoundingClientRect().bottom;
+  const bottom = rail ? h : document.getElementById('characterBottom')!.getBoundingClientRect().top;
+  const room = Math.max(1, bottom - cap);
+  const pixels = Math.min(room * 0.75, w * (rail ? 0.39 : 0.89));
+  const distance = LAB_HEIGHT * h / (2 * pixels * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  const middle = cap + room * (rail ? 0.447 : 0.47);
+  if (ARENA_PRESENTATION) {
+    const width = Math.min(0.9, w * 0.7 / pixels);
+    ground.scale.set(width, rail ? 0.78 : 1, rail ? 0.66 : width * 0.85);
+  }
+  camera.position.set(0, LAB_HEIGHT * 0.63, distance);
+  camera.lookAt(0, LAB_HEIGHT * 0.5, 0);
+  camera.setViewOffset(w, h, 0, h / 2 - middle, w, h);
+  canvas.style.setProperty('--spot', middle + 'px');
 }
 resize();
 window.addEventListener('resize', resize);
@@ -97,13 +146,14 @@ window.addEventListener('resize', resize);
 // ---------------------------------------------------------------------------
 const initialFighter = new URLSearchParams(window.location.search).get('fighter');
 let chr: CharId = ALL_CHARS.includes(initialFighter as CharId) ? initialFighter as CharId : 'volt';
-let rig: MockRig | null = null;
+let rig: LabRig | null = null;
 const wrap = new THREE.Group();
 scene.add(wrap);
 
 let t = 0;
 let running = false;
 let spinning = false;
+let viewTurn = 0;
 let dancingUntil = 0;
 let attackQueue: { poseId: string; duration: number }[] = [];
 let attackPhase = 0;
@@ -210,19 +260,25 @@ function labelFor(id: CharId): string {
 
 function show(): void {
   rig?.dispose();
-  rig = buildMockRig(chr);
-  applyPresentation(rig.root, 'fighter');
+  rig = new LabRig(chr, () => {
+    label.textContent = 'Showing the original Volt. Reload to retry.';
+  });
   wrap.clear();
   wrap.add(rig.root);
-  wrap.rotation.y = -Math.PI / 2 + 0.2;
+  viewTurn = 0;
+  wrap.rotation.y = -0.46;
   attackQueue = [];
   label.textContent = labelFor(chr);
+  if (ground.visible) frameSolo();
   syncReviewLinks();
 }
 show();
+const layout = new ResizeObserver(() => { if (ground.visible) frameSolo(); });
+layout.observe(label);
+layout.observe(document.getElementById('characterBottom')!);
 
 // ---------------------------------------------------------------------------
-// UI — one dropdown picks the fighter; everyone renders in the shipped style.
+// The dropdown selects a fighter for both the stage and motion review.
 // ---------------------------------------------------------------------------
 const chrSelect = document.getElementById('chrSelect') as HTMLSelectElement;
 for (const id of ALL_CHARS) {
@@ -511,8 +567,25 @@ document.getElementById('run')!.addEventListener('click', function (this: HTMLEl
 });
 document.getElementById('spinBtn')!.addEventListener('click', function (this: HTMLElement) {
   spinning = !spinning;
+  if (!spinning) viewTurn = 0;
   this.classList.toggle('on', spinning);
 });
+
+for (const surface of [canvas, lobbyReview]) {
+  let startX = 0;
+  surface.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || !wrap.visible || (event.target as Element).closest('button,select,input')) return;
+    surface.setPointerCapture(event.pointerId);
+    startX = event.clientX;
+    spinning = false;
+    document.getElementById('spinBtn')!.classList.remove('on');
+  });
+  surface.addEventListener('pointermove', event => {
+    if (!surface.hasPointerCapture(event.pointerId)) return;
+    viewTurn += (event.clientX - startX) * 8 / surface.clientWidth;
+    startX = event.clientX;
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Loop
@@ -569,14 +642,15 @@ function tick(dt: number): void {
     }
   }
 
-  if (spinning) wrap.rotation.y += dt * 1.2;
-  else wrap.rotation.y = -Math.PI / 2 + 0.2 + Math.sin(t * 0.4) * 0.12;
+  if (spinning) viewTurn += dt * 1.2;
+  wrap.rotation.y = -0.46 + viewTurn + Math.sin(t * 0.4) * 0.07;
 }
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  if (motionReview?.isOpen) return;
   tick(dt);
   renderer.render(scene, camera);
 }
