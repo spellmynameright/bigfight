@@ -206,7 +206,7 @@ export class GameplayScreen implements Screen {
   private levelWon = false;
   private levelEndTimer = 0;
   private levelEndSent = false;
-  /** A lost fight's result, taken on the first view frame after it was lost and handed over after its beat. */
+  /** A lost fight's result, taken on the step it was lost and handed over after its beat. */
   private lostResult: LevelEndResult | null = null;
   private bossSpawnQueued = false;
   private bossSpawnTimer = 0;
@@ -754,7 +754,19 @@ export class GameplayScreen implements Screen {
       if (isVersus(this.match.mode)) this.evaluateVersusEnd(game, true);
       else this.beginLevelFailed(game);
     }
+    this.keepLostResult();
     if (!simPhase.resimulating) this.updateViewTail(game, dt);
+  }
+
+  /**
+   * A lost fight keeps the result it had on the step it was lost: nothing in its beat can change it.
+   * Taken inside the step, so every player banks flying loot on the same frame, and dropped again when a
+   * rollback takes the loss away.
+   */
+  private keepLostResult(): void {
+    const lost = this.levelEnding && !this.levelWon && !!this.level && !isVersus(this.match.mode) && !this.matchState.practice;
+    if (!lost) this.lostResult = null;
+    else if (!this.lostResult) this.lostResult = this.levelResult();
   }
 
   /** Computer-controlled fighters look at the stage and set their intents for this step. */
@@ -1272,7 +1284,6 @@ export class GameplayScreen implements Screen {
     this.matchState.ended = true;
     this.levelWon = false;
     this.levelEndTimer = CLEAR_BEAT_SECONDS;
-    this.lostResult = null;
     game.events.emit('levelFailed', { levelId: this.level.id });
     game.events.emit('music', { mood: 'defeat' });
   }
@@ -1286,8 +1297,6 @@ export class GameplayScreen implements Screen {
       this.practiceResultSent = true;
     } else {
       if (this.levelEndSent) return;
-      // A lost fight keeps the result it had when it was lost: nothing in its beat can change it.
-      if (!this.levelWon && !this.lostResult && this.level && !isVersus(this.match.mode)) this.lostResult = this.levelResult();
       if (this.levelEndTimer > 0) {
         this.levelEndTimer = Math.max(0, this.levelEndTimer - dt);
         if (this.levelEndTimer > 0) return;
@@ -1301,7 +1310,7 @@ export class GameplayScreen implements Screen {
     }
     if (!this.level) return;
 
-    const result = this.lostResult ?? this.levelResult();
+    const result = !this.levelWon && this.lostResult ? this.lostResult : this.levelResult();
     if (this.opts.onOutcome) {
       const practice = this.matchState.practice;
       const mode = practice?.kind === 'launch' ? 'launch' : this.opts.fightMode ?? 'campaign';
