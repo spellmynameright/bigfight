@@ -245,6 +245,10 @@ export class PowerupSpawner {
   private readonly slots: PowerupSlot[] = [];
   private dropTimer = POWERUP_DROP_INTERVAL * 0.55;
 
+  get visibleCrates(): readonly Readonly<{ x: number; y: number }>[] {
+    return this.slots.filter((slot) => slot.active).map(({ x, y }) => ({ x, y }));
+  }
+
   constructor(
     private readonly scene: THREE.Scene,
     private readonly unlockedIds: readonly PowerupId[],

@@ -47,6 +47,16 @@ const STICKY_TRIGGER_RADIUS = 1.2;
 const STICKY_TRIGGER_RADIUS_SQ = STICKY_TRIGGER_RADIUS * STICKY_TRIGGER_RADIUS;
 const EPSILON = 0.0001;
 
+export interface ProjectileThreat {
+  readonly teamId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly gravityScale: number;
+  readonly radius: number;
+}
+
 class ProjectileSlot implements FighterLike {
   readonly group = new THREE.Group();
   /** Stable pool identity (net ids + active-list serialization). */
@@ -156,6 +166,18 @@ class ProjectileSlot implements FighterLike {
 
   get diY(): number {
     return 0;
+  }
+
+  get threat(): ProjectileThreat {
+    return {
+      teamId: this.teamId,
+      x: this.body.pos.x,
+      y: this.body.pos.y,
+      vx: this.body.vel.x,
+      vy: this.body.vel.y,
+      gravityScale: this.stuck || this.exploding ? 0 : this.gravityScale,
+      radius: Math.max(this.radius, this.stuck ? STICKY_TRIGGER_RADIUS : 0, this.explodeRadius, this.pullRadius),
+    };
   }
 
   fire(
@@ -773,6 +795,10 @@ export class ProjectileManager {
   private readonly pool: Pool<ProjectileSlot>;
   private readonly active: ProjectileSlot[] = [];
   private readonly all: readonly ProjectileSlot[];
+
+  get threats(): readonly ProjectileThreat[] {
+    return this.active.map((projectile) => projectile.threat);
+  }
 
   constructor(private readonly scene: THREE.Scene) {
     let nextIndex = 0;
