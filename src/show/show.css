@@ -1,0 +1,200 @@
+/*
+ * The show layer (show/ShowDirector.ts): the opening card, the countdown,
+ * wave and end words, the winner's and boss's plates, pickup names and
+ * "2 LEFT" tags. Sizes are in --su (1px at 1920x1080, set from the view),
+ * with floors so phones stay readable. Every piece is placed by the director
+ * with a transform; the words use the logo's outline: white or yellow fill,
+ * a thick navy stroke and a solid drop.
+ */
+.sh {
+  --su: 1px;
+  --ink: #1e2a4a;
+  --gold: #ffd84d;
+  --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: #ffffff;
+  user-select: none;
+}
+#ui > .sh, .sh * { pointer-events: none; }
+.sh [hidden] { display: none !important; }
+
+.sh-sprite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  text-align: center;
+  will-change: transform, opacity;
+}
+
+.sh-text, .sh-sub {
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 900;
+  paint-order: stroke fill;
+}
+.sh-text { line-height: 0.92; letter-spacing: 0.02em; }
+.sh-sub { letter-spacing: 0.08em; }
+
+/* ---- the countdown ---- */
+.sh-count .sh-text {
+  font-size: max(64px, calc(300 * var(--su)));
+  -webkit-text-stroke: max(5px, calc(16 * var(--su))) var(--ink);
+  text-shadow: 0 max(5px, calc(16 * var(--su))) 0 var(--ink);
+  padding: 0 0.12em;
+}
+.sh-count.is-go .sh-text {
+  font-size: max(88px, calc(420 * var(--su)));
+  color: var(--gold);
+  -webkit-text-stroke-width: max(6px, calc(20 * var(--su)));
+  text-shadow: 0 max(6px, calc(20 * var(--su))) 0 var(--ink);
+}
+
+/* ---- big words: the last KO, a wave ---- */
+.sh-word .sh-text {
+  font-size: max(52px, calc(240 * var(--su)));
+  color: var(--gold);
+  -webkit-text-stroke: max(4px, calc(14 * var(--su))) var(--ink);
+  text-shadow: 0 max(4px, calc(14 * var(--su))) 0 var(--ink);
+  padding: 0 0.12em;
+}
+.sh-word.is-wave .sh-text { font-size: max(40px, calc(170 * var(--su))); color: #ffffff; }
+.sh-word .sh-sub {
+  margin-top: max(2px, calc(8 * var(--su)));
+  font-size: max(18px, calc(56 * var(--su)));
+  color: var(--gold);
+  -webkit-text-stroke: max(2px, calc(6 * var(--su))) var(--ink);
+  text-shadow: 0 max(2px, calc(5 * var(--su))) 0 var(--ink);
+}
+
+/* ---- the winner's plate, and a lost fight's kind words ---- */
+.sh-plate {
+  --sc: var(--gold);
+  padding: max(6px, calc(18 * var(--su))) max(16px, calc(56 * var(--su))) max(8px, calc(22 * var(--su)));
+  border-radius: max(6px, calc(16 * var(--su)));
+  background: linear-gradient(100deg, #0b1224e6, #172846e6);
+  border: max(2px, calc(5 * var(--su))) solid var(--sc);
+  box-shadow: 0 max(4px, calc(12 * var(--su))) 0 #0b122499;
+}
+.sh-plate .sh-text {
+  font-size: max(36px, calc(128 * var(--su)));
+  color: var(--sc);
+  -webkit-text-stroke: max(3px, calc(8 * var(--su))) var(--ink);
+  text-shadow: 0 max(3px, calc(8 * var(--su))) 0 var(--ink);
+}
+.sh-plate .sh-sub {
+  margin-top: max(3px, calc(10 * var(--su)));
+  font-size: max(16px, calc(44 * var(--su)));
+  color: #ffffff;
+}
+
+/* ---- a boss's name plate, beside the boss ---- */
+.sh-boss {
+  padding: max(6px, calc(16 * var(--su))) max(14px, calc(40 * var(--su))) max(8px, calc(20 * var(--su)));
+  border-radius: max(6px, calc(12 * var(--su)));
+  background: linear-gradient(100deg, #2a0f19ee, #4a1426e6);
+  border-left: max(4px, calc(10 * var(--su))) solid #ff4d5e;
+  box-shadow: 0 max(4px, calc(10 * var(--su))) 0 #0b122480;
+  text-align: left;
+}
+.sh-boss .sh-text {
+  font-size: max(30px, calc(110 * var(--su)));
+  -webkit-text-stroke: max(3px, calc(7 * var(--su))) var(--ink);
+  text-shadow: 0 max(3px, calc(7 * var(--su))) 0 var(--ink);
+}
+.sh-boss .sh-sub {
+  margin-top: max(2px, calc(8 * var(--su)));
+  font-size: max(15px, calc(40 * var(--su)));
+  color: #ffc0a8;
+}
+
+/* ---- the opening card ---- */
+.sh-card {
+  padding: max(8px, calc(22 * var(--su))) max(20px, calc(64 * var(--su))) max(10px, calc(26 * var(--su)));
+  border-radius: max(8px, calc(18 * var(--su)));
+  background: linear-gradient(100deg, #0b1224eb, #172846e6);
+  box-shadow: 0 max(4px, calc(12 * var(--su))) 0 #0b122499;
+  border-bottom: max(3px, calc(8 * var(--su))) solid var(--gold);
+}
+.sh-card .sh-text {
+  font-size: max(30px, calc(96 * var(--su)));
+  color: var(--gold);
+  -webkit-text-stroke: max(3px, calc(7 * var(--su))) var(--ink);
+  text-shadow: 0 max(3px, calc(7 * var(--su))) 0 var(--ink);
+}
+.sh-card .sh-sub { margin-top: max(3px, calc(10 * var(--su))); font-size: max(16px, calc(46 * var(--su))); }
+.sh-card.is-versus .sh-text { font-size: max(22px, calc(60 * var(--su))); margin-top: max(4px, calc(12 * var(--su))); }
+.sh-faces { display: flex; align-items: center; justify-content: center; gap: max(8px, calc(22 * var(--su))); }
+.sh-face { --sc: #ffffff; position: relative; display: flex; flex-direction: column; align-items: center; }
+.sh-face-pic {
+  position: relative;
+  overflow: hidden;
+  width: max(52px, calc(170 * var(--su)));
+  height: max(52px, calc(170 * var(--su)));
+  border-radius: max(6px, calc(14 * var(--su)));
+  border: max(3px, calc(6 * var(--su))) solid var(--sc);
+  background: linear-gradient(140deg, var(--sc), #13213a 80%);
+}
+.sh-face-pic img { position: absolute; width: 118%; height: 118%; left: -9%; bottom: -12%; object-fit: cover; }
+.sh-face.is-right .sh-face-pic img { transform: scaleX(-1); }
+.sh-face-name {
+  margin-top: max(3px, calc(8 * var(--su)));
+  font: italic 900 max(15px, calc(40 * var(--su))) / 1 var(--display);
+  letter-spacing: 0.06em;
+  color: var(--sc);
+  -webkit-text-stroke: max(2px, calc(4 * var(--su))) var(--ink);
+  paint-order: stroke fill;
+}
+.sh-you, .sh-cpu {
+  position: absolute;
+  top: max(-10px, calc(-14 * var(--su)));
+  padding: max(1px, calc(3 * var(--su))) max(6px, calc(12 * var(--su)));
+  border-radius: max(3px, calc(5 * var(--su)));
+  font: italic 900 max(12px, calc(26 * var(--su))) / 1 var(--display);
+  letter-spacing: 0.08em;
+}
+.sh-you { background: #ffffff; color: #0b1224; }
+.sh-cpu { background: #0b1224; color: #c6d5eb; border: 1px solid #c6d5eb; }
+.sh-vs {
+  font: italic 900 max(26px, calc(84 * var(--su))) / 1 var(--display);
+  color: var(--gold);
+  -webkit-text-stroke: max(3px, calc(7 * var(--su))) var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 max(3px, calc(6 * var(--su))) 0 var(--ink);
+}
+
+/* ---- a pickup's name, then its tag over the fighter ---- */
+.sh-pick { --sc: #ffffff; }
+.sh-pick .sh-text {
+  font-size: max(40px, calc(120 * var(--su)));
+  color: var(--sc);
+  -webkit-text-stroke: max(4px, calc(10 * var(--su))) var(--ink);
+  text-shadow: 0 max(3px, calc(8 * var(--su))) 0 var(--ink);
+  padding: 0 0.1em;
+}
+
+/* ---- "2 LEFT" ---- */
+.sh-life, .sh-cardtag {
+  --sc: #ffffff;
+  padding: max(2px, calc(5 * var(--su))) max(8px, calc(16 * var(--su)));
+  border-radius: max(4px, calc(8 * var(--su)));
+  background: #0b1224d9;
+  border: max(2px, calc(4 * var(--su))) solid var(--sc);
+}
+.sh-life .sh-text, .sh-cardtag .sh-text {
+  font-size: max(16px, calc(38 * var(--su)));
+  color: #ffffff;
+  letter-spacing: 0.06em;
+}
+.sh-life.is-wait::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border: max(6px, calc(12 * var(--su))) solid transparent;
+  border-top-color: var(--sc);
+}
+.sh-cardtag .sh-text { font-size: max(14px, calc(30 * var(--su))); }

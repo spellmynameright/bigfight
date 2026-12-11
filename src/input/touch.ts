@@ -32,6 +32,13 @@ export const TOUCH_COLORS: Readonly<Record<Exclude<TouchButtonId, 'pause'>, read
   weapon: ['#ffd25e', '#eaa21c', '#3b2604'],
 };
 
+/**
+ * Class the fight puts on a button while a fighter stands behind it: the
+ * button is drawn as a hollow ring so the fighter shows through. Drawing
+ * only; the hit area stays the same.
+ */
+export const TOUCH_SEE_THROUGH = 'is-see-through';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS: Record<TouchButtonId, string> = {
   // A burst for a hit, an arrow for a jump, a star for the weapon, bars for pause.
@@ -361,5 +368,9 @@ const TOUCH_CSS = `
   background: radial-gradient(circle at 50% 35%, #ffffff, #c9d6ea); border: 3px solid #fff;
   box-shadow: 0 4px 0 #0b122466, 0 6px 14px #0b122455; }
 #touch.tc-dim .tc-btn, #touch.tc-dim .tc-stick { opacity: 0.3; }
+.tc-btn.is-see-through { background: radial-gradient(circle, #0b122400 0 58%, #0b122438 100%); box-shadow: 0 0 0 2px #0b122459; opacity: 0.9; }
+.tc-btn.is-see-through .tc-icon, .tc-btn.is-see-through .tc-label { opacity: 0.85; filter: drop-shadow(0 1px 1px #0b1224) drop-shadow(0 0 2px #0b1224); }
+.tc-btn.is-see-through .tc-sweep { opacity: 0.35; }
+.tc-btn.is-see-through.is-down { background: radial-gradient(circle, #ffffff1f 0 58%, #0b122438 100%); }
 @media (prefers-reduced-motion: reduce) { .tc-btn, .tc-stick { transition: none; } }
 `;

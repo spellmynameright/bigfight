@@ -1,0 +1,245 @@
+/**
+ * When each showmanship moment of a fight is on screen and how it moves, as
+ * plain functions of the fight frame or of the seconds since its cause. The
+ * director feeds them what the fight holds each frame, so a stepped capture,
+ * a test and a rolled-back online fight all see the same picture for the same
+ * state. Nothing here reads a clock or keeps state.
+ */
+import { MATCH_COUNTDOWN_FRAMES } from '../config';
+import type { AnnouncerId } from '../audio/announcer';
+
+export const FRAME = 1 / 60;
+
+/** A word or plate's look this frame. `opacity` 0 means it is not shown. */
+export interface Look {
+  opacity: number;
+  scale: number;
+  /** Extra lift in multiples of the word's own height (negative is up). */
+  lift: number;
+}
+
+export function look(out: Look, opacity: number, scale = 1, lift = 0): Look {
+  out.opacity = opacity;
+  out.scale = scale;
+  out.lift = lift;
+  return out;
+}
+
+export const clamp01 = (value: number): number => (value <= 0 ? 0 : value >= 1 ? 1 : value);
+export const smooth = (value: number): number => {
+  const x = clamp01(value);
+  return x * x * (3 - 2 * x);
+};
+/** Ease out with a little overshoot: a punch that lands and settles. */
+export const easeOutBack = (value: number): number => {
+  const x = clamp01(value) - 1;
+  return 1 + 2.4 * x * x * x + 1.4 * x * x;
+};
+const easeOut = (value: number): number => 1 - (1 - clamp01(value)) ** 3;
+
+/** A value that rises over [a, b], holds, and falls over [c, d]. */
+export function window01(t: number, a: number, b: number, c: number, d: number): number {
+  if (t <= a || t >= d) return 0;
+  if (t < b) return smooth((t - a) / (b - a));
+  if (t <= c) return 1;
+  return 1 - smooth((t - c) / (d - c));
+}
+
+// ---------------------------------------------------------------------------
+// The opening (inside the countdown)
+// ---------------------------------------------------------------------------
+
+export interface CountMark {
+  at: number;
+  text: string;
+  voice: AnnouncerId;
+}
+
+/** The countdown's words and voice lines, on the frames they have always played. */
+export const COUNT_MARKS: readonly CountMark[] = [
+  { at: 6, text: '3', voice: 'ann_3' },
+  { at: 60, text: '2', voice: 'ann_2' },
+  { at: 114, text: '1', voice: 'ann_1' },
+  { at: MATCH_COUNTDOWN_FRAMES, text: 'GO!', voice: 'ann_go' },
+];
+
+/** GO! stays this many frames after the fight starts. */
+export const GO_FRAMES = 54;
+/** The first frame with no countdown word on screen. */
+export const COUNT_END = MATCH_COUNTDOWN_FRAMES + GO_FRAMES;
+
+/** Index of the countdown word shown at `frame`, or -1. */
+export function countIndex(frame: number): number {
+  for (let i = COUNT_MARKS.length - 1; i >= 0; i -= 1) {
+    const mark = COUNT_MARKS[i]!;
+    if (frame < mark.at) continue;
+    const next = COUNT_MARKS[i + 1];
+    const end = next ? next.at : mark.at + GO_FRAMES;
+    return frame < end ? i : -1;
+  }
+  return -1;
+}
+
+/**
+ * The countdown word at `frame`: each number punches in and is punched out
+ * just before the next lands; GO! lands harder and is the biggest of all.
+ */
+export function countLook(out: Look, frame: number, reduced: boolean): Look {
+  const i = countIndex(frame);
+  if (i < 0) return look(out, 0);
+  const mark = COUNT_MARKS[i]!;
+  const go = i === COUNT_MARKS.length - 1;
+  const age = frame - mark.at;
+  const span = go ? GO_FRAMES : COUNT_MARKS[i + 1]!.at - mark.at;
+  const outFrames = go ? 14 : 9;
+  const outT = clamp01((age - (span - outFrames)) / outFrames);
+  if (reduced) return look(out, clamp01(age / 6) * (1 - outT));
+  const inFrames = go ? 9 : 7;
+  const landing = 1 + (go ? 1.3 : 0.9) * (1 - easeOutBack(age / inFrames));
+  const leaving = go ? 1 + 0.35 * easeOut(outT) : 1 - 0.45 * easeOut(outT);
+  return look(out, clamp01(age / 3) * (1 - outT), landing * leaving);
+}
+
+/** The card that names the fight: in, held over the wide shot, gone well before "1". */
+export const CARD_IN = 2;
+export const CARD_OUT = 84;
+export const CARD_GONE = 102;
+
+export function cardLook(out: Look, frame: number, reduced: boolean): Look {
+  if (frame >= CARD_GONE) return look(out, 0);
+  const shown = window01(frame, CARD_IN - 1, CARD_IN + 12, CARD_OUT, CARD_GONE);
+  if (reduced) return look(out, shown);
+  const rise = (1 - easeOutBack((frame - CARD_IN) / 16)) * 0.6;
+  const leave = frame > CARD_OUT ? -0.4 * smooth((frame - CARD_OUT) / (CARD_GONE - CARD_OUT)) : 0;
+  return look(out, shown, 1 - 0.08 * (1 - shown), rise + leave);
+}
+
+/** How much of the opening's wide stage shot is in the camera (1 = all of it). */
+export function wideShotWeight(frame: number): number {
+  if (frame <= 22) return 1;
+  return 1 - smooth((frame - 22) / 78);
+}
+
+/** Seconds into the countdown's ready pose for one fighter (staggered by slot), or -1 before it. */
+export function readyPoseTime(frame: number, slot: number): number {
+  const start = 30 + slot * 9;
+  return frame < start ? -1 : (frame - start) * FRAME;
+}
+
+// ---------------------------------------------------------------------------
+// Boss entrance
+// ---------------------------------------------------------------------------
+
+/** The boss's name plate: in, read, out. */
+export const BOSS_PLATE_SECONDS = 2.8;
+
+export function bossPlateLook(out: Look, age: number, reduced: boolean): Look {
+  const shown = window01(age, 0, 0.22, BOSS_PLATE_SECONDS - 0.35, BOSS_PLATE_SECONDS);
+  if (reduced || shown === 0) return look(out, shown);
+  return look(out, shown, 1, 0);
+}
+
+/** The camera's one look at an arriving boss, back before its first attack can land. */
+export function bossLookWeight(age: number): number {
+  return window01(age, 0, 0.3, 0.62, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Waves and pickups
+// ---------------------------------------------------------------------------
+
+export const WAVE_SECONDS = 1.45;
+
+/** A wave word: big for a beat, then up and out of the way. */
+export function waveLook(out: Look, age: number, reduced: boolean): Look {
+  if (age < 0 || age >= WAVE_SECONDS) return look(out, 0);
+  const shown = window01(age, 0, 0.12, 0.95, WAVE_SECONDS);
+  if (reduced) return look(out, shown);
+  const landing = 1 + 0.6 * (1 - easeOutBack(age / 0.18));
+  const away = smooth((age - 0.95) / (WAVE_SECONDS - 0.95));
+  return look(out, shown, landing * (1 - 0.45 * away), -1.4 * away);
+}
+
+export const PICKUP_SECONDS = 2.2;
+/** Seconds the pickup's name spends in the middle before it flies to the fighter. */
+export const PICKUP_CENTRE = 0.32;
+export const PICKUP_FLIGHT = 0.36;
+
+/**
+ * Share of the way from the middle of the screen to the fighter's tag. With
+ * reduced motion the name is read big in the middle, then shows by the
+ * fighter when the flight would have landed, with nothing in between.
+ */
+export function pickupTravel(age: number, reduced: boolean): number {
+  if (reduced) return age < PICKUP_CENTRE + PICKUP_FLIGHT ? 0 : 1;
+  return smooth((age - PICKUP_CENTRE) / PICKUP_FLIGHT);
+}
+
+export function pickupLook(out: Look, age: number, reduced: boolean): Look {
+  if (age < 0 || age >= PICKUP_SECONDS) return look(out, 0);
+  if (reduced) {
+    // Fades out in the middle, then fades in by the fighter: never seen changing size.
+    const land = PICKUP_CENTRE + PICKUP_FLIGHT;
+    const middle = window01(age, 0, 0.08, land - 0.15, land - 0.05);
+    const tag = window01(age, land, land + 0.1, PICKUP_SECONDS - 0.3, PICKUP_SECONDS);
+    return look(out, Math.max(middle, tag));
+  }
+  const shown = window01(age, 0, 0.08, PICKUP_SECONDS - 0.3, PICKUP_SECONDS);
+  const landing = 1 + 0.5 * (1 - easeOutBack(age / 0.14));
+  return look(out, shown, landing);
+}
+
+// ---------------------------------------------------------------------------
+// The last KO and the winner's moment (inside the 2.2 s end beat)
+// ---------------------------------------------------------------------------
+
+/** The word slams in, holds, then lifts away for the winner's plate. */
+export const WORD_OUT = 1.02;
+export const WORD_GONE = 1.28;
+export const WINNER_AT = 1.0;
+export const PLATE_AT = 1.12;
+
+export function endWordLook(out: Look, age: number, reduced: boolean): Look {
+  if (age < 0 || age >= WORD_GONE) return look(out, 0);
+  const shown = window01(age, 0, reduced ? 0.12 : 0.05, WORD_OUT, WORD_GONE);
+  if (reduced) return look(out, shown);
+  const slam = 1 + 1.5 * (1 - easeOutBack(age / 0.16));
+  const away = smooth((age - WORD_OUT) / (WORD_GONE - WORD_OUT));
+  return look(out, shown, slam * (1 - 0.25 * away), -0.6 * away);
+}
+
+export function winnerPlateLook(out: Look, age: number, reduced: boolean): Look {
+  if (age < PLATE_AT) return look(out, 0);
+  const shown = smooth((age - PLATE_AT) / 0.14);
+  if (reduced) return look(out, shown);
+  return look(out, shown, 1 + 0.4 * (1 - easeOutBack((age - PLATE_AT) / 0.2)));
+}
+
+/** The camera's one hard look at the last KO. */
+export function koLookWeight(age: number): number {
+  return window01(age, 0, 0.07, 0.55, 0.95);
+}
+
+/** The camera going to the winner for the rest of the beat. */
+export function winnerShotWeight(age: number): number {
+  return smooth((age - 0.92) / 0.5);
+}
+
+export const BURST_SECONDS = 0.95;
+
+/** A lost fight's kind words fade in and stay. */
+export function lossLook(out: Look, age: number, reduced: boolean): Look {
+  if (age < 0) return look(out, 0);
+  const shown = smooth(age / 0.25);
+  if (reduced) return look(out, shown);
+  return look(out, shown, 1 + 0.3 * (1 - easeOutBack(age / 0.3)));
+}
+
+// ---------------------------------------------------------------------------
+// A stock is lost
+// ---------------------------------------------------------------------------
+
+/** "2 LEFT" while a fighter waits to come back and while they drop back in. */
+export function livesLeftText(stocks: number): string {
+  return stocks === 1 ? 'LAST LIFE!' : `${stocks} LEFT`;
+}

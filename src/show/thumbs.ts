@@ -1,0 +1,82 @@
+/**
+ * Phone thumbs: a fighter standing behind the attack, jump or weapon button
+ * is hidden by it. While any fighter's body is behind a button, that button
+ * is drawn see-through (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back
+ * when they leave. Drawing only: the buttons' hit areas never change.
+ */
+import { TOUCH_SEE_THROUGH } from '../input/touch';
+import type { Rect, RectList } from './layout';
+
+/** Buttons the fighters can hide behind (pause is small and in the corner). */
+const IDS = ['attack', 'jump', 'weapon'] as const;
+/** Pixels a body may poke under a button's rim before it counts as behind it. */
+const RIM = 6;
+/** Frames between reads of where the buttons are drawn. */
+const READ_EVERY = 30;
+
+interface Button {
+  el: HTMLElement;
+  cx: number;
+  cy: number;
+  r: number;
+  on: boolean;
+}
+
+/** True when the circle at (cx, cy) with radius r overlaps the rectangle. */
+export function circleHitsRect(cx: number, cy: number, r: number, box: Rect): boolean {
+  const nx = cx < box.l ? box.l : cx > box.r ? box.r : cx;
+  const ny = cy < box.t ? box.t : cy > box.b ? box.b : cy;
+  const dx = cx - nx;
+  const dy = cy - ny;
+  return dx * dx + dy * dy < r * r;
+}
+
+export class SeeThrough {
+  private readonly buttons: Button[] = [];
+  private age = READ_EVERY;
+  private w = 0;
+  private h = 0;
+
+  /** `fighters` are the bodies on screen this frame, in CSS pixels. */
+  update(fighters: RectList, width: number, height: number): void {
+    this.age += 1;
+    if (this.age >= READ_EVERY || width !== this.w || height !== this.h) this.read(width, height);
+    for (let b = 0; b < this.buttons.length; b += 1) {
+      const button = this.buttons[b]!;
+      let behind = false;
+      if (button.r > 0) {
+        for (let i = 0; i < fighters.count && !behind; i += 1) {
+          behind = circleHitsRect(button.cx, button.cy, button.r - RIM, fighters.items[i]!);
+        }
+      }
+      if (behind !== button.on) {
+        button.on = behind;
+        button.el.classList.toggle(TOUCH_SEE_THROUGH, behind);
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const button of this.buttons) if (button.on) button.el.classList.remove(TOUCH_SEE_THROUGH);
+    this.buttons.length = 0;
+  }
+
+  private read(width: number, height: number): void {
+    this.age = 0;
+    this.w = width;
+    this.h = height;
+    if (typeof document === 'undefined') return;
+    if (this.buttons.length === 0) {
+      for (const id of IDS) {
+        const el = document.querySelector<HTMLElement>(`#touch [data-touch-block="${id}"]`);
+        if (el) this.buttons.push({ el, cx: 0, cy: 0, r: 0, on: false });
+      }
+    }
+    for (const button of this.buttons) {
+      const r = button.el.getBoundingClientRect();
+      button.cx = (r.left + r.right) / 2;
+      button.cy = (r.top + r.bottom) / 2;
+      button.r = Math.min(r.width, r.height) / 2;
+    }
+  }
+}

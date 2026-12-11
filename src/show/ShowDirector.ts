@@ -1,0 +1,1216 @@
+/**
+ * The showmanship around a fight: the opening card and wide shot, the big
+ * 3-2-1-GO!, a boss's name plate and the camera's look at it, wave words,
+ * pickup names that fly to the fighter who took them, "2 LEFT" when a stock
+ * is lost, the last KO's word, burst and camera look, and the winner's moment.
+ *
+ * View only. The fight screen builds it and calls `update` once per displayed
+ * sim step with what the fight holds (`ShowFeed`), after the fight camera has
+ * placed itself. Every moment is worked out again each frame from that state,
+ * the fight frame and the seconds since its cause, so an online fight that is
+ * rolled back loses a moment whose cause went away on the next shown frame.
+ * Nothing here changes the sim, reads a clock or slows the game.
+ *
+ * Words are page elements that are written only when they visibly change, so
+ * a quiet fight costs no page work; the burst is one quad in the scene.
+ */
+import * as THREE from 'three';
+import { events as globalEvents, type EventBus, type GameEvents } from '../core/events';
+import type { LevelDef, PowerupId } from '../data/types';
+import { MODE_TUNING, MODES, type FightMode } from '../data/modes';
+import { endlessStockBonus } from '../match/waves';
+import type { MatchModeId } from '../match/MatchConfig';
+import { steadyTarget, type CameraStage } from '../render/CameraRig';
+import { waveBanner } from '../ui/hud/readouts';
+import { FlashGate } from '../render/fx/flashGate';
+import { motionReduced, type FxSettings } from '../render/fx/viewSettings';
+import type { Pose } from '../rigs/poses';
+import {
+  endlessWaveSub,
+  endWord,
+  levelLine,
+  lossLine,
+  PICKUP_WORDS,
+  slotColor,
+  teamColor,
+  teamName,
+  winnerLine,
+  type EndKind,
+  type LossKind,
+  type WinnerLine,
+} from './copy';
+import { free, held, holdBox, keep, placeBox, RectList, type Held, type Placement } from './layout';
+import { showBow, showRaise, showReady, showVictory, RAISE_TIME } from './poses';
+import { BURST_Z, ShowBurst, type BurstState } from './ShowBurst';
+import { blendToward, lookToward, winnerShot, type CamPos, type ShotSubject } from './shots';
+import { Sprite } from './sprite';
+import { SeeThrough } from './thumbs';
+import {
+  bossLookWeight,
+  bossPlateLook,
+  BOSS_PLATE_SECONDS,
+  BURST_SECONDS,
+  cardLook,
+  CARD_GONE,
+  CARD_OUT,
+  COUNT_END,
+  COUNT_MARKS,
+  countIndex,
+  countLook,
+  endWordLook,
+  FRAME,
+  koLookWeight,
+  livesLeftText,
+  look,
+  lossLook,
+  pickupLook,
+  pickupTravel,
+  PICKUP_SECONDS,
+  readyPoseTime,
+  waveLook,
+  WAVE_SECONDS,
+  wideShotWeight,
+  WINNER_AT,
+  winnerPlateLook,
+  WORD_OUT,
+  winnerShotWeight,
+  type Look,
+} from './timeline';
+
+/** A fighter as the show reads it (the sim's `Player` fits this). */
+export interface ShowFighter extends ShotSubject {
+  readonly stocks: number;
+  readonly isInvulnerable: boolean;
+  readonly body: ShotSubject['body'] & { readonly grounded: boolean; readonly vel: { readonly x: number; readonly y: number } };
+  readonly rig: { setPose(pose: Pose, blend: number): void };
+  readonly def: { readonly name: string; readonly palette: { readonly glow: number } };
+}
+
+export interface ShowBoss extends ShotSubject {
+  readonly bossDef: { readonly name: string; readonly title: string; readonly palette: { readonly glow: number } };
+}
+
+export interface ShowSlot {
+  readonly eliminated: boolean;
+  readonly eliminationFrame: number;
+  readonly respawnTimer: number;
+}
+
+/** What the fight holds this frame. The fight screen refills one of these every view step. */
+export interface ShowFeed {
+  /** The fight frame (`MatchState.frame`). */
+  frame: number;
+  /** The fight has ended (won or lost). */
+  ended: boolean;
+  won: boolean;
+  /** Seconds left of the end beat after a win. */
+  endBeatLeft: number;
+  timeUp: boolean;
+  placements: readonly number[];
+  slots: readonly ShowSlot[];
+  players: readonly ShowFighter[];
+  /** The level's boss once it has arrived (alive or beaten), else null. */
+  boss: ShowBoss | null;
+  bossDefeated: boolean;
+  wavesCleared: number;
+  /** Crates still in play, read only while a pickup's name is up. */
+  crates: { readonly visibleCrates: readonly { readonly x: number; readonly y: number }[] } | null;
+}
+
+export function emptyFeed(): ShowFeed {
+  return {
+    frame: 0, ended: false, won: false, endBeatLeft: 0, timeUp: false, placements: [], slots: [], players: [],
+    boss: null, bossDefeated: false, wavesCleared: 0, crates: null,
+  };
+}
+
+export interface ShowFighterSetup {
+  slot: number;
+  characterId: string;
+  nickname: string;
+  teamId: number;
+  cpuLevel?: number;
+}
+
+export interface ShowOptions {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  stage: CameraStage & { readonly respawnPoint: { readonly x: number; readonly y: number }; readonly name: string };
+  settings: () => FxSettings;
+  touch: boolean;
+  localSlot: number;
+  mode: MatchModeId;
+  fightMode?: FightMode;
+  level: LevelDef | null;
+  fighters: readonly ShowFighterSetup[];
+  /** Waves in the level, 0 when there is no last wave. */
+  totalWaves: number;
+  endless: boolean;
+  /** Length of the end beat after a win, in seconds. */
+  endBeat: number;
+  /** Where a returning fighter drops in, left or right of the stage's respawn point. */
+  respawnOffsetX: (slot: number) => number;
+  bus?: EventBus;
+  /** Page parent for the layer (default `#ui`). */
+  parent?: HTMLElement | null;
+  /** CSS-pixel size of the view (default the window). */
+  viewport?: () => { width: number; height: number };
+}
+
+export interface ShowDeps {
+  portrait: (characterId: string) => string;
+  characterName: (characterId: string) => string;
+}
+
+/** Sizes in units of the view (1 unit = 1 px at 1920x1080), for the page layer. */
+const COMPACT_HEIGHT = 540;
+/** Gap kept between a word and anything it must not cover, in CSS pixels. */
+const GAP = 10;
+/** How finely a word's pop is cut back when it has no room to grow. */
+const POP_STEP = 0.02;
+/** Seconds a boss plate is up before a taken spot makes it leave rather than move. */
+const PLATE_READ = 1.2;
+
+interface Word {
+  sprite: Sprite;
+  text: HTMLElement;
+  sub: HTMLElement;
+  /** Shown text, sub line and modifier class, as last written. */
+  shownText: string;
+  shownSub: string;
+  mod: string;
+  /** Untransformed size in CSS pixels, measured after the text or the view changes. */
+  w: number;
+  h: number;
+  dirty: boolean;
+  /** Where the word sits while it is up. */
+  held: Held;
+}
+
+const MODS = ['is-end', 'is-wave', 'is-wait', 'is-go'] as const;
+
+/** Take a word off screen; it picks a fresh spot the next time it shows. */
+function hide(word: Word): void {
+  word.sprite.place(0, 0, 0, 1);
+  word.held.on = false;
+}
+
+interface Pickup {
+  id: PowerupId;
+  x: number;
+  y: number;
+  slot: number;
+  frame: number;
+}
+
+export class ShowDirector {
+  private readonly opts: ShowOptions;
+  private readonly deps: ShowDeps;
+  private readonly bus: EventBus;
+  private readonly root: HTMLElement;
+  private readonly burst: ShowBurst;
+  private readonly burstState: BurstState = { age: -1, life: BURST_SECONDS, x: 0, y: 0, radius: 1, strength: 0, moving: true, color: 0xffffff };
+  private readonly flashGate = new FlashGate();
+  private readonly seeThrough: SeeThrough | null;
+  private readonly unsubs: (() => void)[] = [];
+
+  private readonly card: Word;
+  private readonly count: Word;
+  private readonly word: Word;
+  private readonly plate: Word;
+  private readonly bossPlate: Word;
+  private readonly pickup: Word;
+  private readonly lifeTags: Word[] = [];
+  private readonly cardTags: Word[] = [];
+
+  // Scratch, reused every frame.
+  private readonly look: Look = { opacity: 0, scale: 1, lift: 0 };
+  private readonly place: Placement = { x: 0, y: 0, scale: 1, clear: true };
+  private readonly avoid = new RectList();
+  /** The boxes of the words already drawn this frame: a word drawn later keeps clear of them. */
+  private readonly taken = new RectList();
+  /** The boss's box in `fighterRects`, or -1. */
+  private bossRect = -1;
+  /** Which of the fighter boxes is the player's own fighter, or -1. */
+  private localRect = -1;
+  private readonly hudRects = new RectList();
+  private readonly fighterRects = new RectList();
+  private readonly v = new THREE.Vector3();
+  private readonly pos: CamPos = { x: 0, y: 0, z: 0 };
+  private readonly target: CamPos = { x: 0, y: 0, z: 0 };
+  private readonly subjects: (ShotSubject | null)[] = [];
+  private readonly winners: ShotSubject[] = [];
+  private readonly line: WinnerLine = { text: '', sub: '', color: '' };
+
+  private width = 0;
+  private height = 0;
+  private su = 1;
+  private compact = false;
+  private hudAge = Number.POSITIVE_INFINITY;
+  private voiced = -1;
+
+  // When a cause was first seen (fight frame), for moments the sim keeps no clock for.
+  private bossFrame = -1;
+  /** The boss plate's age when it left early because its spot was taken, or -1. */
+  private plateCut = -1;
+  private waveShown = 0;
+  private waveFrame = -1;
+  private waveText = '';
+  private waveSub = '';
+  private lossFrame = -1;
+  private burstStarted = false;
+  private burstStrength = 0;
+  private pickupNow: Pickup | null = null;
+  private readonly pickupSlot: Pickup = { id: 'healOrb', x: 0, y: 0, slot: 0, frame: 0 };
+  private readonly wasAlive: boolean[] = [];
+  private readonly backFrame: number[] = [];
+
+  constructor(opts: ShowOptions, deps: ShowDeps) {
+    this.opts = opts;
+    this.deps = deps;
+    this.bus = opts.bus ?? globalEvents;
+    const parent = opts.parent === undefined ? document.getElementById('ui') : opts.parent;
+    this.root = document.createElement('div');
+    this.root.className = `sh${opts.touch ? ' sh--touch' : ''}`;
+    this.root.setAttribute('aria-hidden', 'true');
+    parent?.appendChild(this.root);
+
+    this.card = this.buildCard();
+    this.count = this.makeWord('sh-count');
+    this.word = this.makeWord('sh-word');
+    this.plate = this.makeWord('sh-plate');
+    this.bossPlate = this.makeWord('sh-boss');
+    this.pickup = this.makeWord('sh-pick');
+    for (let i = 0; i < opts.fighters.length; i += 1) {
+      const setup = opts.fighters[i]!;
+      const color = opts.mode === 'teams' ? teamColor(setup.teamId) : slotColor(setup.slot);
+      const life = this.makeWord('sh-life');
+      life.sprite.color(color);
+      this.lifeTags.push(life);
+      const tag = this.makeWord('sh-cardtag');
+      tag.sprite.color(color);
+      this.cardTags.push(tag);
+      this.wasAlive.push(true);
+      this.backFrame.push(-1);
+    }
+
+    this.burst = new ShowBurst(opts.scene);
+    this.seeThrough = opts.touch ? new SeeThrough() : null;
+    this.unsubs.push(this.bus.on('powerup', (e) => this.onPowerup(e)));
+    this.resize();
+  }
+
+  dispose(): void {
+    for (const off of this.unsubs) off();
+    this.unsubs.length = 0;
+    this.seeThrough?.dispose();
+    this.burst.dispose();
+    this.root.remove();
+  }
+
+  /** Once per displayed sim step, after the fight camera has placed itself. */
+  update(_dt: number, feed: ShowFeed): void {
+    this.resize();
+    const settings = this.opts.settings();
+    const reduced = motionReduced(settings);
+    const cameraMoves = !reduced && settings.camera !== 'steady';
+    const frame = feed.frame;
+
+    // Causes, from the state the fight holds now.
+    if (!feed.boss) this.bossFrame = -1;
+    else if (this.bossFrame < 0) this.bossFrame = frame;
+    const bossAge = this.bossFrame < 0 ? -1 : (frame - this.bossFrame) * FRAME;
+    // A boss that arrives during the countdown gets its plate once GO! is gone: one big word at a time.
+    const plateFrom = Math.max(this.bossFrame, COUNT_END);
+    const plateAge = this.bossFrame < 0 || frame < plateFrom ? -1 : (frame - plateFrom) * FRAME;
+    const winAge = feed.ended && feed.won ? Math.max(0, this.opts.endBeat - feed.endBeatLeft) : -1;
+    if (!feed.ended || feed.won) this.lossFrame = -1;
+    else if (this.lossFrame < 0) this.lossFrame = frame;
+    const lossAge = this.lossFrame < 0 ? -1 : (frame - this.lossFrame) * FRAME;
+    this.trackWaves(feed);
+    this.trackPickup(feed);
+
+    // Camera first, so everything placed on the page matches this frame's view.
+    this.shoot(feed, frame, bossAge, winAge, cameraMoves);
+    this.projectFighters(feed);
+    this.poses(feed, frame, winAge, lossAge);
+
+    const anyUp = frame < CARD_GONE + 90 || plateAge >= 0 && plateAge < BOSS_PLATE_SECONDS || winAge >= 0 || lossAge >= 0
+      || this.waveFrame >= 0 || this.pickupNow !== null || this.anyLifeTag(feed, frame);
+    this.hudAge += 1;
+    if (anyUp && this.hudAge > 20) this.readHud();
+
+    this.taken.clear();
+    this.drawCountdown(frame, reduced);
+    this.drawBossPlate(feed, plateAge, reduced);
+    this.drawCentreWord(feed, frame, winAge, lossAge, reduced);
+    this.drawPlate(feed, winAge, lossAge, reduced);
+    this.drawPickup(feed, frame, reduced);
+    this.drawLives(feed, frame);
+    this.drawBurst(feed, winAge, reduced, settings.flashes);
+    this.seeThrough?.update(this.fighterRects, this.width, this.height);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Causes
+  // ---------------------------------------------------------------------------
+
+  private trackWaves(feed: ShowFeed): void {
+    const cleared = feed.wavesCleared;
+    if (cleared < this.waveShown) {
+      // Rolled back past a cleared wave: its word goes.
+      this.waveShown = cleared;
+      this.waveFrame = -1;
+      return;
+    }
+    if (cleared > this.waveShown) {
+      this.waveShown = cleared;
+      const total = this.opts.totalWaves;
+      const next = cleared + 1;
+      if (!feed.ended && (total === 0 || next <= total)) {
+        this.waveFrame = feed.frame;
+        this.waveText = waveBanner(next, total > 0 ? total : null);
+        const group = this.opts.endless && next % MODE_TUNING.endless.groupEvery === 0;
+        this.waveSub = this.opts.endless ? endlessWaveSub(group, endlessStockBonus(cleared)) : '';
+      } else {
+        this.waveFrame = -1;
+      }
+    }
+    if (this.waveFrame >= 0 && ((feed.frame - this.waveFrame) * FRAME >= WAVE_SECONDS || feed.ended)) this.waveFrame = -1;
+  }
+
+  private onPowerup(e: GameEvents['powerup']): void {
+    const players = this.lastPlayers;
+    if (!players) return;
+    let best = -1;
+    let bestD = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < players.length; i += 1) {
+      const p = players[i]!;
+      if (!p.alive) continue;
+      const dx = p.body.pos.x - e.pos.x;
+      const dy = p.body.pos.y + p.body.height * 0.5 - e.pos.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best < 0) return;
+    const slot = this.pickupSlot;
+    slot.id = e.id;
+    slot.x = e.pos.x;
+    slot.y = e.pos.y;
+    slot.slot = best;
+    slot.frame = this.lastFrame;
+    this.pickupNow = slot;
+  }
+
+  private lastPlayers: readonly ShowFighter[] | null = null;
+  private lastFrame = 0;
+
+  private trackPickup(feed: ShowFeed): void {
+    this.lastPlayers = feed.players;
+    this.lastFrame = feed.frame;
+    const p = this.pickupNow;
+    if (!p) return;
+    const age = (feed.frame - p.frame) * FRAME;
+    const taker = feed.players[p.slot];
+    if (age < 0 || age >= PICKUP_SECONDS || !taker || !taker.alive || this.crateBack(feed, p)) this.pickupNow = null;
+  }
+
+  /** The crate this pickup came from is in play again: the pickup was rolled back. */
+  private crateBack(feed: ShowFeed, p: Pickup): boolean {
+    const crates = feed.crates?.visibleCrates;
+    if (!crates) return false;
+    for (let i = 0; i < crates.length; i += 1) {
+      const c = crates[i]!;
+      if (Math.abs(c.x - p.x) < 0.05 && Math.abs(c.y - p.y) < 0.6) return true;
+    }
+    return false;
+  }
+
+  private anyLifeTag(feed: ShowFeed, frame: number): boolean {
+    for (let i = 0; i < feed.players.length; i += 1) if (this.lifeState(feed, i, frame) !== 0) return true;
+    return false;
+  }
+
+  /** 0 nothing, 1 waiting to come back, 2 just back. */
+  private lifeState(feed: ShowFeed, slot: number, frame: number): number {
+    const p = feed.players[slot];
+    const s = feed.slots[slot];
+    if (!p || !s || feed.ended) return 0;
+    if (!p.alive) return !s.eliminated && s.respawnTimer > 0 && p.stocks > 0 ? 1 : 0;
+    const back = this.backFrame[slot]!;
+    return back >= 0 && p.isInvulnerable && (frame - back) * FRAME < 1.6 ? 2 : 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Camera
+  // ---------------------------------------------------------------------------
+
+  private shoot(feed: ShowFeed, frame: number, bossAge: number, winAge: number, moves: boolean): void {
+    const camera = this.opts.camera;
+    if (!moves) {
+      camera.updateMatrixWorld();
+      return;
+    }
+    const pos = this.pos;
+    pos.x = camera.position.x;
+    pos.y = camera.position.y;
+    pos.z = camera.position.z;
+    const fov = camera.fov;
+    const aspect = camera.aspect || 1;
+    const subjects = this.subjects;
+    subjects.length = 0;
+    for (let i = 0; i < feed.players.length; i += 1) subjects.push(feed.players[i]!);
+
+    const wide = wideShotWeight(frame);
+    if (wide > 0) {
+      const t = steadyTarget(this.opts.stage, fov, aspect, this.opts.touch);
+      this.target.x = t.x;
+      this.target.y = t.y;
+      this.target.z = Math.max(t.dist, pos.z);
+      blendToward(pos, this.target, wide);
+    }
+
+    const boss = feed.boss;
+    if (boss && boss.alive && bossAge >= 0) {
+      const w = bossLookWeight(bossAge);
+      if (w > 0) {
+        subjects.push(boss);
+        const b = boss.body;
+        lookToward(this.target, pos, b.pos.x, b.pos.y + b.height * 0.5, 0.5, 1.15, subjects, fov, aspect);
+        blendToward(pos, this.target, w);
+      }
+    }
+
+    if (winAge >= 0) {
+      const ko = this.koPoint(feed);
+      const w = koLookWeight(winAge);
+      if (ko && w > 0) {
+        lookToward(this.target, pos, ko.x, ko.y, 0.45, 1.22, subjects, fov, aspect);
+        blendToward(pos, this.target, w);
+      }
+      const ww = winnerShotWeight(winAge);
+      if (ww > 0 && this.collectWinners(feed) > 0
+        && winnerShot(this.target, this.winners, this.opts.stage, fov, aspect, this.opts.touch)) {
+        blendToward(pos, this.target, ww);
+      }
+    }
+
+    if (pos.x !== camera.position.x || pos.y !== camera.position.y || pos.z !== camera.position.z) {
+      camera.position.set(pos.x, pos.y, pos.z);
+    }
+    camera.updateMatrixWorld();
+  }
+
+  private readonly koScratch = { x: 0, y: 0 };
+
+  /** Where the match was won: the last fighter knocked out, or the beaten boss. Null for a clock or a cleared wave. */
+  private koPoint(feed: ShowFeed): { x: number; y: number } | null {
+    const kind = this.endKind(feed);
+    if (kind === 'boss' && feed.boss) {
+      const b = feed.boss.body;
+      this.koScratch.x = b.pos.x;
+      this.koScratch.y = b.pos.y + b.height * 0.5;
+      return this.koScratch;
+    }
+    if (kind !== 'game') return null;
+    let last = -1;
+    let lastFrame = -1;
+    for (let i = 0; i < feed.slots.length; i += 1) {
+      const s = feed.slots[i]!;
+      if (s.eliminated && s.eliminationFrame > lastFrame) {
+        lastFrame = s.eliminationFrame;
+        last = i;
+      }
+    }
+    const p = feed.players[last];
+    if (!p) return null;
+    this.koScratch.x = p.body.pos.x;
+    this.koScratch.y = p.body.pos.y + p.body.height * 0.5;
+    return this.koScratch;
+  }
+
+  private endKind(feed: ShowFeed): EndKind {
+    if (this.versus) return feed.timeUp ? 'time' : 'game';
+    return feed.bossDefeated && feed.boss ? 'boss' : 'victory';
+  }
+
+  private get versus(): boolean {
+    return this.opts.mode === 'ffa' || this.opts.mode === 'teams';
+  }
+
+  /** The winners this frame (one fighter, or a whole team). */
+  private collectWinners(feed: ShowFeed): number {
+    const winners = this.winners;
+    winners.length = 0;
+    if (this.versus) {
+      const top = feed.placements[0];
+      if (top === undefined) return 0;
+      const team = this.opts.mode === 'teams' ? this.opts.fighters[top]?.teamId : undefined;
+      for (let i = 0; i < feed.players.length; i += 1) {
+        const p = feed.players[i]!;
+        const mine = team === undefined ? i === top : this.opts.fighters[i]?.teamId === team;
+        if (mine && p.alive) winners.push(p);
+      }
+    } else {
+      for (let i = 0; i < feed.players.length; i += 1) if (feed.players[i]!.alive) winners.push(feed.players[i]!);
+    }
+    return winners.length;
+  }
+
+  private isWinner(feed: ShowFeed, slot: number): boolean {
+    if (!this.versus) return true;
+    const top = feed.placements[0];
+    if (top === undefined) return false;
+    if (this.opts.mode !== 'teams') return slot === top;
+    return this.opts.fighters[slot]?.teamId === this.opts.fighters[top]?.teamId;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Poses
+  // ---------------------------------------------------------------------------
+
+  private poses(feed: ShowFeed, frame: number, winAge: number, lossAge: number): void {
+    const players = feed.players;
+    for (let i = 0; i < players.length; i += 1) {
+      const p = players[i]!;
+      // A fighter dropping back in starts clean, not mid tumble.
+      if (p.alive && !this.wasAlive[i] && frame > 1) {
+        this.backFrame[i] = frame;
+        p.rig.setPose(showReady(0), 1);
+      }
+      if (!p.alive) this.backFrame[i] = -1;
+      this.wasAlive[i] = p.alive;
+      if (!p.alive) continue;
+
+      if (frame <= COUNT_MARKS[COUNT_MARKS.length - 1]!.at) {
+        // The countdown: the stance, one short raise, back to the stance.
+        const t = readyPoseTime(frame, i);
+        if (t < 0) p.rig.setPose(showReady(frame * FRAME), 1);
+        else if (t < RAISE_TIME + 0.25) p.rig.setPose(showRaise(t), 1);
+        else p.rig.setPose(showReady(frame * FRAME), 0.2);
+        continue;
+      }
+      const still = p.body.grounded && Math.abs(p.body.vel.x) < 0.6;
+      if (winAge >= WINNER_AT && still) {
+        if (this.isWinner(feed, i)) p.rig.setPose(showVictory(winAge - WINNER_AT + 0.2), 1);
+        else p.rig.setPose(showBow(winAge - WINNER_AT), 1);
+      } else if (lossAge >= 0 && still) {
+        p.rig.setPose(showBow(lossAge), 1);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Page layer
+  // ---------------------------------------------------------------------------
+
+  private drawCountdown(frame: number, reduced: boolean): void {
+    // Voice lines on the frames they have always played.
+    for (let i = this.voiced + 1; i < COUNT_MARKS.length; i += 1) {
+      const mark = COUNT_MARKS[i]!;
+      if (frame < mark.at) break;
+      this.voiced = i;
+      if (frame - mark.at < 30) this.bus.emit('announce', { id: mark.voice });
+    }
+
+    const lk = cardLook(this.look, frame, reduced);
+    const cardUp = lk.opacity > 0;
+    if (cardUp) {
+      const card = this.card;
+      if (card.dirty) this.measure(card);
+      const y = this.compact ? this.height * 0.6 : this.height * 0.56;
+      this.avoidFor(true);
+      if (frame >= CARD_OUT && card.held.on) {
+        // On its way out: it stays where it is rather than move.
+        this.place.x = card.held.x;
+        this.place.y = card.held.y;
+        this.place.scale = card.held.scale;
+        this.place.clear = true;
+      } else {
+        holdBox(this.place, card.held, this.width / 2, card.w + GAP, card.h + GAP, y, this.top, this.bottom, this.avoid, reduced, GAP, this.width - GAP);
+      }
+      if (!this.place.clear) this.settleCrowded(card, card.w + GAP, card.h + GAP, y, GAP, this.width - GAP);
+      const scale = this.place.scale;
+      const cy = this.place.y + lk.lift * card.h * 0.3;
+      const cx = this.place.x;
+      card.sprite.place(lk.opacity, cx, cy, lk.scale * scale);
+      const hw = (card.w * scale) / 2;
+      const hh = (card.h * scale) / 2;
+      this.cardBox.l = cx - hw;
+      this.cardBox.r = cx + hw;
+      this.cardBox.t = cy - hh;
+      this.cardBox.b = cy + hh;
+      this.taken.push(this.cardBox.l - GAP / 2, this.cardBox.t - GAP / 2, this.cardBox.r + GAP / 2, this.cardBox.b + GAP / 2);
+    } else {
+      hide(this.card);
+    }
+
+    const i = countIndex(frame);
+    const clk = countLook(this.look, frame, reduced);
+    const count = this.count;
+    if (i < 0 || clk.opacity <= 0) {
+      hide(count);
+      return;
+    }
+    const go = i === COUNT_MARKS.length - 1;
+    this.setWord(count, COUNT_MARKS[i]!.text, '', go ? 'is-go' : '');
+    this.drawCentred(count, clk.opacity, clk.scale, this.height * 0.36, 0, reduced, cardUp);
+  }
+
+  /** The last KO's word, a wave's word, or a lost fight's kind words. */
+  private drawCentreWord(feed: ShowFeed, frame: number, winAge: number, lossAge: number, reduced: boolean): void {
+    const word = this.word;
+    let lk: Look;
+    if (winAge >= 0) {
+      lk = endWordLook(this.look, winAge, reduced);
+      this.setWord(word, endWord(this.endKind(feed)), '', 'is-end');
+    } else if (lossAge >= 0) {
+      lk = look(this.look, 0);
+    } else if (this.waveFrame >= 0) {
+      lk = waveLook(this.look, (frame - this.waveFrame) * FRAME, reduced);
+      this.setWord(word, this.waveText, this.waveSub, 'is-wave');
+    } else {
+      lk = look(this.look, 0);
+    }
+    if (lk.opacity <= 0) {
+      hide(word);
+      return;
+    }
+    // The last KO's word gives its place to the winner's plate as it lifts away.
+    this.drawCentred(word, lk.opacity, lk.scale, this.height * 0.34, lk.lift, reduced, false, winAge < WORD_OUT);
+  }
+
+  /** The winner's plate after a win, or the kind words after a loss. */
+  private drawPlate(feed: ShowFeed, winAge: number, lossAge: number, reduced: boolean): void {
+    const plate = this.plate;
+    let lk: Look;
+    if (winAge >= 0) {
+      lk = winnerPlateLook(this.look, winAge, reduced);
+      if (lk.opacity > 0) this.winnerText(feed);
+    } else if (lossAge >= 0) {
+      lk = lossLook(this.look, lossAge, reduced);
+      lossLine(this.line, this.lossKind(feed), feed.wavesCleared);
+    } else {
+      lk = look(this.look, 0);
+    }
+    if (lk.opacity <= 0) {
+      hide(plate);
+      return;
+    }
+    plate.sprite.color(this.line.color);
+    this.setWord(plate, this.line.text, this.line.sub, '');
+    this.drawCentred(plate, lk.opacity, lk.scale, this.height * 0.3, 0, reduced);
+  }
+
+  private winnerText(feed: ShowFeed): void {
+    const top = this.versus ? feed.placements[0] ?? this.opts.localSlot : this.opts.localSlot;
+    const setup = this.opts.fighters[top];
+    const teams = this.opts.mode === 'teams';
+    const local = this.opts.fighters[this.opts.localSlot];
+    const you = teams ? setup?.teamId === local?.teamId : top === this.opts.localSlot;
+    const name = setup ? this.deps.characterName(setup.characterId).toUpperCase() : '';
+    const color = teams ? teamColor(setup?.teamId ?? 1) : this.versus ? slotColor(top) : '#ffd84d';
+    winnerLine(this.line, { name, color, you, team: teams ? setup?.teamId ?? 1 : null, solo: !this.versus });
+    if (!this.versus && this.opts.level && this.opts.level.id > 0 && !this.opts.fightMode) {
+      this.line.sub = `${levelLine(this.opts.level.id)} CLEAR!`;
+    }
+  }
+
+  private lossKind(feed: ShowFeed): LossKind {
+    if (this.opts.endless) return 'endless';
+    if (feed.timeUp) return 'time';
+    if (this.opts.fightMode === 'wild') return 'wild';
+    return 'campaign';
+  }
+
+  private drawBossPlate(feed: ShowFeed, age: number, reduced: boolean): void {
+    const plate = this.bossPlate;
+    const boss = feed.boss;
+    // Taken back to before it left early: it is up again.
+    if (age < this.plateCut) this.plateCut = -1;
+    if (!boss || age < 0 || age >= BOSS_PLATE_SECONDS || !boss.alive || this.plateCut >= 0) {
+      if (age < 0) this.plateCut = -1;
+      hide(plate);
+      return;
+    }
+    const lk = bossPlateLook(this.look, age, reduced);
+    if (lk.opacity <= 0) {
+      hide(plate);
+      return;
+    }
+    this.setWord(plate, boss.bossDef.name.toUpperCase(), boss.bossDef.title.toUpperCase(), '');
+    if (plate.dirty) this.measure(plate);
+    // Beside the boss, on the side away from it, never over it.
+    const b = boss.body;
+    this.project(b.pos.x, b.pos.y + b.height * 0.5);
+    const bossX = this.v.x;
+    const margin = this.width * 0.04;
+    const leftX = margin + plate.w / 2;
+    const rightX = this.width - margin - plate.w / 2;
+    // The side is picked when the plate appears and kept, so it never hops across the screen.
+    const held = plate.held;
+    const away = bossX > this.width / 2 ? leftX : rightX;
+    const first = held.on ? (held.x < this.width / 2 ? leftX : rightX) : away;
+    const second = first === leftX ? rightX : leftX;
+    this.avoidFor(true);
+    // Once it has been read, a plate whose spot is taken leaves rather than jump across the screen.
+    if (held.on && age >= PLATE_READ && !free(held.x, held.y, (plate.w + GAP) * held.scale, (plate.h + GAP) * held.scale, this.avoid)) {
+      this.plateCut = age;
+      hide(plate);
+      return;
+    }
+    const preferY = this.compact ? this.height * 0.42 : this.height * 0.4;
+    holdBox(this.place, held, first, plate.w + GAP, plate.h + GAP, preferY, this.top, this.bottom, this.avoid, reduced);
+    let x = first;
+    if (!this.place.clear) {
+      holdBox(this.place, held, second, plate.w + GAP, plate.h + GAP, preferY, this.top, this.bottom, this.avoid, reduced);
+      x = second;
+    }
+    if (!this.place.clear) {
+      // Neither side is clear of everyone: it keeps its side, clear of the HUD, the other words, the
+      // boss and the player's fighter. Only with no room for that may the player's fighter be behind it.
+      this.avoidFor(false);
+      this.avoidFighter(this.bossRect);
+      this.avoidFighter(this.localRect);
+      placeBox(this.place, first, plate.w + GAP, plate.h + GAP, preferY, this.top, this.bottom, this.avoid);
+      if (!this.place.clear) {
+        this.avoidFor(false);
+        this.avoidFighter(this.bossRect);
+        placeBox(this.place, first, plate.w + GAP, plate.h + GAP, preferY, this.top, this.bottom, this.avoid);
+      }
+      keep(held, first, this.place);
+      x = first;
+    }
+    const slide = reduced ? 0 : (1 - lk.opacity) * (x < this.width / 2 ? -40 : 40) * this.su;
+    plate.sprite.place(lk.opacity, x + slide, this.place.y, lk.scale * this.place.scale);
+    this.claim(x, this.place.y, (plate.w + GAP) * this.place.scale, (plate.h + GAP) * this.place.scale);
+  }
+
+  private drawPickup(feed: ShowFeed, frame: number, reduced: boolean): void {
+    const tag = this.pickup;
+    const p = this.pickupNow;
+    if (!p) {
+      hide(tag);
+      return;
+    }
+    const age = (frame - p.frame) * FRAME;
+    const lk = pickupLook(this.look, age, reduced);
+    const taker = feed.players[p.slot]!;
+    this.setWord(tag, PICKUP_WORDS[p.id] ?? 'POWER UP!', '', '');
+    tag.sprite.color(this.opts.mode === 'teams' ? teamColor(this.opts.fighters[p.slot]?.teamId ?? 1) : slotColor(p.slot));
+    if (tag.dirty) this.measure(tag);
+    const travel = pickupTravel(age, reduced);
+    // Start: the middle of the screen, clear of the fighters.
+    this.avoidFor(true);
+    holdBox(this.place, tag.held, this.width / 2, tag.w + GAP, tag.h + GAP, this.height * 0.36, this.top, this.bottom, this.avoid, reduced, GAP, this.width - GAP);
+    if (!this.place.clear) this.settleCrowded(tag, tag.w + GAP, tag.h + GAP, this.height * 0.36, GAP, this.width - GAP);
+    const startX = this.place.x;
+    const startY = this.place.y;
+    const startScale = this.place.scale;
+    const pop = travel === 0 && lk.scale > 1 ? this.trimPop(tag, startX, startY, lk.scale, this.place.clear) : lk.scale;
+    // End: a small tag above the fighter's head.
+    const b = taker.body;
+    this.project(b.pos.x, b.pos.y + b.height);
+    const endScale = 0.34;
+    const endX = this.v.x;
+    const endY = this.v.y - tag.h * endScale * 0.5 - 12 * this.su - 6;
+    const x = startX + (endX - startX) * travel;
+    const y = startY + (endY - startY) * travel;
+    const scale = (startScale + (endScale - startScale) * travel) * (travel < 1 ? pop : 1);
+    tag.sprite.place(lk.opacity, x, y, scale);
+    if (lk.opacity > 0) this.claim(x, y, (tag.w + GAP) * scale, (tag.h + GAP) * scale);
+  }
+
+  private drawLives(feed: ShowFeed, frame: number): void {
+    const respawn = this.opts.stage.respawnPoint;
+    for (let i = 0; i < this.lifeTags.length; i += 1) {
+      const life = this.lifeTags[i]!;
+      const cardTag = this.cardTags[i]!;
+      const state = this.lifeState(feed, i, frame);
+      const p = feed.players[i];
+      if (state === 0 || !p) {
+        life.sprite.place(0, 0, 0, 1);
+        cardTag.sprite.place(0, 0, 0, 1);
+        continue;
+      }
+      const text = livesLeftText(p.stocks);
+      this.setWord(life, text, '', state === 1 ? 'is-wait' : '');
+      this.setWord(cardTag, text, '', '');
+      if (life.dirty) this.measure(life);
+      if (cardTag.dirty) this.measure(cardTag);
+      if (state === 1) {
+        // Where they will drop back in.
+        this.project(respawn.x + this.opts.respawnOffsetX(i), respawn.y - 0.4);
+      } else {
+        const b = p.body;
+        this.project(b.pos.x, b.pos.y + b.height + 0.25);
+      }
+      const fade = state === 2 ? Math.min(1, (1.6 - (frame - this.backFrame[i]!) * FRAME) / 0.3) : 1;
+      // The drop-in point is often above the view: the tag waits at the edge, pointing down.
+      const edge = GAP + 40 * this.su;
+      const lx = Math.min(this.width - edge - life.w / 2, Math.max(edge + life.w / 2, this.v.x));
+      const ly = Math.min(this.height - edge, Math.max(edge + life.h, this.v.y));
+      // Never under the HUD or a button: step down (or up) to the nearest clear height.
+      this.avoidFor(false);
+      placeBox(this.place, lx, life.w + GAP, life.h + GAP, ly - life.h * 0.5, this.top, this.bottom, this.avoid);
+      life.sprite.place(fade, lx, this.place.y, this.place.scale);
+      // A second tag waiting at the same drop-in point steps clear of this one.
+      this.claim(lx, this.place.y, (life.w + GAP) * this.place.scale, (life.h + GAP) * this.place.scale);
+      // Beside the fighter's HUD card: above it on the desktop, below it on phones.
+      const card = this.cardRect(i);
+      if (card) {
+        const y = this.compact ? card.b + cardTag.h * 0.5 + 4 : card.t - cardTag.h * 0.5 - 6;
+        const x = this.compact ? (card.l + card.r) / 2 : card.r - cardTag.w * 0.5 - 4;
+        cardTag.sprite.place(fade, x, y, 1);
+      } else {
+        cardTag.sprite.place(0, 0, 0, 1);
+      }
+    }
+  }
+
+  private drawBurst(feed: ShowFeed, winAge: number, reduced: boolean, flashes: boolean): void {
+    const state = this.burstState;
+    const ko = winAge >= 0 ? this.koPoint(feed) : null;
+    if (!ko) {
+      state.age = -1;
+      this.burstStarted = false;
+      this.burst.update(state);
+      return;
+    }
+    if (!this.burstStarted) {
+      this.burstStarted = true;
+      this.burstStrength = this.flashGate.admit(feed.frame * FRAME, flashes);
+    }
+    const camera = this.opts.camera;
+    const viewH = 2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(1, camera.position.z - BURST_Z);
+    const halfH = viewH / 2;
+    const halfW = halfH * (camera.aspect || 1);
+    // A ring-out happens past the edge: the burst sits at the edge of the view, pointing in.
+    const inset = viewH * 0.16;
+    state.x = Math.min(camera.position.x + halfW - inset, Math.max(camera.position.x - halfW + inset, ko.x));
+    state.y = Math.min(camera.position.y + halfH - inset, Math.max(camera.position.y - halfH + inset, ko.y));
+    state.age = winAge;
+    state.radius = viewH * 0.14;
+    state.strength = this.burstStrength;
+    state.moving = !reduced;
+    const kind = this.endKind(feed);
+    state.color = kind === 'boss' && feed.boss ? feed.boss.bossDef.palette.glow : 0xffd84d;
+    this.burst.update(state);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
+  private top = 0;
+  private bottom = 0;
+
+  /**
+   * Place a word in the middle of the screen (beside the middle when it has no room) at the free
+   * height nearest `preferY`, clear of the words already drawn. It is placed by its settled size, so
+   * its pop in and out never moves it. `card`: the opening card is up, and a word on it jumps off
+   * rather than slide across it. Words drawn after it keep clear of its box unless `claim` is false.
+   */
+  private drawCentred(word: Word, opacity: number, scale: number, preferY: number, lift: number, reduced: boolean, card = false, claim = true): void {
+    if (word.dirty) this.measure(word);
+    const w = word.w + GAP;
+    const h = word.h + GAP;
+    this.avoidFor(true);
+    let snap = reduced;
+    if (card) {
+      // Words never slide across each other: off the card in one step.
+      const c = this.cardBox;
+      const held = word.held;
+      const hw = (w * held.scale) / 2;
+      const hh = (h * held.scale) / 2;
+      const x = held.x;
+      if (held.on && x - hw < c.r + GAP && x + hw > c.l - GAP && held.y - hh < c.b + GAP && held.y + hh > c.t - GAP) snap = true;
+    }
+    holdBox(this.place, word.held, this.width / 2, w, h, preferY, this.top, this.bottom, this.avoid, snap, GAP, this.width - GAP);
+    if (!this.place.clear) this.settleCrowded(word, w, h, preferY, GAP, this.width - GAP);
+    const y = this.place.y + lift * word.h;
+    const pop = scale > 1 ? this.trimPop(word, this.place.x, y, scale, this.place.clear) : scale;
+    word.sprite.place(opacity, this.place.x, y, pop * this.place.scale);
+    if (claim) this.claim(this.place.x, this.place.y, w * this.place.scale, h * this.place.scale);
+  }
+
+  /**
+   * A word's pop makes it bigger than its settled size for a moment. Where it has no room to grow,
+   * the extra size is cut back until it clears the HUD, the buttons, the words already drawn, the
+   * fighters it was placed clear of and the edge of the view.
+   */
+  private trimPop(word: Word, x: number, y: number, scale: number, fighters: boolean): number {
+    this.avoidFor(fighters);
+    if (!fighters) this.avoidFighter(this.localRect);
+    const k = this.place.scale;
+    for (let s = scale; s > 1; s -= POP_STEP) {
+      const w = word.w * k * s;
+      const h = word.h * k * s;
+      const inView = x - w / 2 >= 0 && x + w / 2 <= this.width && y - h / 2 >= 0 && y + h / 2 <= this.height;
+      if (inView && free(x, y, w, h, this.avoid)) return s;
+    }
+    return 1;
+  }
+
+  /** Words drawn after this frame's box `w` by `h` at (x, y) keep clear of it. */
+  private claim(x: number, y: number, w: number, h: number): void {
+    this.taken.push(x - w / 2, y - h / 2, x + w / 2, y + h / 2);
+  }
+
+  /**
+   * No spot is clear of every fighter: the word keeps clear of the HUD, the buttons, the other words
+   * and the player's own fighter, and may sit in front of another fighter for a moment. Only when
+   * even that has no room may the player's fighter be behind it, never a word or the HUD.
+   */
+  private settleCrowded(word: Word, w: number, h: number, preferY: number, left: number, right: number): void {
+    const x = this.width / 2;
+    this.avoidFor(false);
+    this.avoidFighter(this.localRect);
+    placeBox(this.place, x, w, h, preferY, this.top, this.bottom, this.avoid, left, right);
+    if (!this.place.clear) {
+      this.avoidFor(false);
+      placeBox(this.place, x, w, h, preferY, this.top, this.bottom, this.avoid, left, right);
+    }
+    keep(word.held, x, this.place);
+  }
+
+  /** Fill the avoid list: the HUD, the touch buttons, the words already drawn this frame and, when asked, every fighter. */
+  private avoidFor(fighters: boolean): void {
+    const avoid = this.avoid;
+    avoid.clear();
+    for (let i = 0; i < this.hudRects.count; i += 1) {
+      const r = this.hudRects.items[i]!;
+      avoid.push(r.l - GAP, r.t - GAP, r.r + GAP, r.b + GAP);
+    }
+    for (let i = 0; i < this.taken.count; i += 1) {
+      const r = this.taken.items[i]!;
+      avoid.push(r.l, r.t, r.r, r.b);
+    }
+    if (fighters) {
+      for (let i = 0; i < this.fighterRects.count; i += 1) {
+        const r = this.fighterRects.items[i]!;
+        avoid.push(r.l, r.t, r.r, r.b);
+      }
+    }
+  }
+
+  /** Add one fighter's box (an index into the fighter boxes, -1 for none) to the avoid list. */
+  private avoidFighter(index: number): void {
+    const r = index >= 0 ? this.fighterRects.items[index] : undefined;
+    if (index < this.fighterRects.count && r) this.avoid.push(r.l, r.t, r.r, r.b);
+  }
+
+  private projectFighters(feed: ShowFeed): void {
+    const rects = this.fighterRects;
+    rects.clear();
+    this.localRect = -1;
+    for (let i = 0; i < feed.players.length; i += 1) {
+      if (i === this.opts.localSlot && feed.players[i]!.alive) this.localRect = rects.count;
+      this.pushFighter(feed.players[i]!);
+    }
+    this.bossRect = -1;
+    if (feed.boss?.alive) {
+      this.bossRect = rects.count;
+      this.pushFighter(feed.boss);
+    }
+  }
+
+  private pushFighter(s: ShotSubject): void {
+    if (!s.alive) return;
+    const b = s.body;
+    // The body box plus what a fighter holds up and out: raised weapons, ears, hats.
+    const reach = b.height * 0.25;
+    this.project(b.pos.x - b.halfW - reach, b.pos.y);
+    const l = this.v.x;
+    const bottom = this.v.y;
+    this.project(b.pos.x + b.halfW + reach, b.pos.y + b.height + reach);
+    const pad = 8;
+    this.fighterRects.push(Math.min(l, this.v.x) - pad, Math.min(bottom, this.v.y) - pad, Math.max(l, this.v.x) + pad, Math.max(bottom, this.v.y) + pad);
+  }
+
+  /** World point (z = 0) to CSS pixels, into `this.v`. */
+  private project(x: number, y: number): void {
+    const v = this.v.set(x, y, 0).project(this.opts.camera);
+    v.x = (v.x + 1) * 0.5 * this.width;
+    v.y = (1 - v.y) * 0.5 * this.height;
+  }
+
+  /** The HUD's blocks and the touch buttons, read from the page now and then while a moment is up. */
+  private readHud(): void {
+    this.hudAge = 0;
+    const rects = this.hudRects;
+    rects.clear();
+    this.top = 0;
+    this.bottom = this.height;
+    if (typeof document === 'undefined') return;
+    const blocks = document.querySelectorAll('[data-hud-block], #touch .tc-btn');
+    for (let i = 0; i < blocks.length; i += 1) {
+      const r = (blocks[i] as HTMLElement).getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) rects.push(r.left, r.top, r.right, r.bottom);
+    }
+  }
+
+  /** Where the opening card sits this frame, so the countdown keeps clear of it. */
+  private readonly cardBox = { l: 0, t: 0, r: 0, b: 0 };
+  private readonly hudCard = { l: 0, t: 0, r: 0, b: 0 };
+
+  /** The fighter's HUD card on the page, or null. */
+  private cardRect(slot: number): { l: number; t: number; r: number; b: number } | null {
+    if (typeof document === 'undefined') return null;
+    const card = document.querySelectorAll('[data-hud-block="card"]')[slot] as HTMLElement | undefined;
+    if (!card) return null;
+    const r = card.getBoundingClientRect();
+    this.hudCard.l = r.left;
+    this.hudCard.t = r.top;
+    this.hudCard.r = r.right;
+    this.hudCard.b = r.bottom;
+    return this.hudCard;
+  }
+
+  private resize(): void {
+    const size = this.opts.viewport?.();
+    const width = size ? size.width : window.innerWidth;
+    const height = size ? size.height : window.innerHeight;
+    if (width === this.width && height === this.height) return;
+    this.width = width;
+    this.height = height;
+    this.compact = this.opts.touch || height <= COMPACT_HEIGHT;
+    this.su = Math.min(width / 1920, height / 1080);
+    this.root.style.setProperty('--su', `${this.su}px`);
+    this.root.classList.toggle('sh--compact', this.compact);
+    this.top = 0;
+    this.bottom = height;
+    this.hudAge = Number.POSITIVE_INFINITY;
+    for (const word of [this.card, this.count, this.word, this.plate, this.bossPlate, this.pickup, ...this.lifeTags, ...this.cardTags]) {
+      word.dirty = true;
+    }
+  }
+
+  private setWord(word: Word, text: string, sub: string, mod: string): void {
+    if (word.shownText !== text) {
+      word.shownText = text;
+      word.sprite.text(word.text, text);
+      word.dirty = true;
+    }
+    if (word.shownSub !== sub) {
+      word.shownSub = sub;
+      word.sprite.text(word.sub, sub);
+      word.sub.hidden = sub === '';
+      word.dirty = true;
+    }
+    if (word.mod !== mod) {
+      word.mod = mod;
+      const classes = word.sprite.el.classList;
+      for (let i = 0; i < MODS.length; i += 1) classes.toggle(MODS[i]!, MODS[i] === mod);
+      word.dirty = true;
+    }
+  }
+
+  private measure(word: Word): void {
+    word.dirty = false;
+    const el = word.sprite.el;
+    word.w = el.offsetWidth || 1;
+    word.h = el.offsetHeight || 1;
+  }
+
+  private makeWord(className: string): Word {
+    const el = document.createElement('div');
+    el.className = `sh-sprite ${className}`;
+    this.root.appendChild(el);
+    const text = document.createElement('div');
+    text.className = 'sh-text';
+    el.appendChild(text);
+    const sub = document.createElement('div');
+    sub.className = 'sh-sub';
+    sub.hidden = true;
+    el.appendChild(sub);
+    return wordOf(new Sprite(el), text, sub);
+  }
+
+  private buildCard(): Word {
+    const opts = this.opts;
+    const el = document.createElement('div');
+    el.className = 'sh-sprite sh-card';
+    this.root.appendChild(el);
+    const text = document.createElement('div');
+    text.className = 'sh-text';
+    const sub = document.createElement('div');
+    sub.className = 'sh-sub';
+    if (this.versus) {
+      el.classList.add('is-versus');
+      const row = document.createElement('div');
+      row.className = 'sh-faces';
+      el.appendChild(row);
+      const teams = opts.mode === 'teams';
+      const order = [...opts.fighters].sort((a, b) => (teams ? a.teamId - b.teamId : 0) || a.slot - b.slot);
+      for (let i = 0; i < order.length; i += 1) {
+        const f = order[i]!;
+        const prev = order[i - 1];
+        if (prev && (!teams || prev.teamId !== f.teamId)) {
+          const vs = document.createElement('div');
+          vs.className = 'sh-vs';
+          vs.textContent = 'VS';
+          row.appendChild(vs);
+        }
+        row.appendChild(this.face(f, i >= order.length / 2));
+      }
+      text.textContent = teams ? `${teamName(1)} VS ${teamName(2)}` : '';
+      if (!teams) text.hidden = true;
+      sub.textContent = this.cardSub();
+    } else {
+      const level = opts.level;
+      const mode = opts.fightMode && opts.fightMode !== 'campaign' ? MODES[opts.fightMode].name.toUpperCase() : '';
+      text.textContent = mode || (level && level.id > 0 ? levelLine(level.id) : opts.stage.name.toUpperCase());
+      const where = level?.name ? level.name.toUpperCase() : opts.stage.name.toUpperCase();
+      sub.textContent = level?.bossId ? `${where} - BOSS FIGHT!` : where;
+    }
+    el.appendChild(text);
+    el.appendChild(sub);
+    sub.hidden = sub.textContent === '';
+    return wordOf(new Sprite(el), text, sub);
+  }
+
+  private cardSub(): string {
+    const mode = this.opts.fightMode;
+    const where = this.opts.stage.name.toUpperCase();
+    if (mode && mode !== 'campaign') return `${MODES[mode].name.toUpperCase()} - ${where}`;
+    return where;
+  }
+
+  private face(f: ShowFighterSetup, right: boolean): HTMLElement {
+    const teams = this.opts.mode === 'teams';
+    const face = document.createElement('div');
+    face.className = `sh-face${right ? ' is-right' : ''}`;
+    face.style.setProperty('--sc', teams ? teamColor(f.teamId) : slotColor(f.slot));
+    const pic = document.createElement('div');
+    pic.className = 'sh-face-pic';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = this.deps.portrait(f.characterId);
+    pic.appendChild(img);
+    face.appendChild(pic);
+    const name = document.createElement('div');
+    name.className = 'sh-face-name';
+    name.textContent = this.deps.characterName(f.characterId).toUpperCase();
+    face.appendChild(name);
+    if (f.slot === this.opts.localSlot) {
+      const you = document.createElement('div');
+      you.className = 'sh-you';
+      you.textContent = 'YOU';
+      face.appendChild(you);
+    } else if (f.cpuLevel !== undefined) {
+      const cpu = document.createElement('div');
+      cpu.className = 'sh-cpu';
+      cpu.textContent = 'CPU';
+      face.appendChild(cpu);
+    }
+    return face;
+  }
+}
+
+function wordOf(sprite: Sprite, text: HTMLElement, sub: HTMLElement): Word {
+  return { sprite, text, sub, shownText: text.textContent ?? '', shownSub: sub.textContent ?? '', mod: '', w: 1, h: 1, dirty: true, held: held() };
+}

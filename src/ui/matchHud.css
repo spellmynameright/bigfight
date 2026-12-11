@@ -199,13 +199,13 @@
 }
 .fh-banner.is-on { opacity: 1; transform: none; }
 .fh-banner-text {
-  font: italic 900 calc(66 * var(--u)) / 1.05 var(--display);
-  letter-spacing: 0.04em;
-  -webkit-text-stroke: calc(2 * var(--u)) var(--ink);
+  font: italic 900 calc(96 * var(--u)) / 1.05 var(--display);
+  letter-spacing: 0.03em;
+  -webkit-text-stroke: calc(7 * var(--u)) #1e2a4a;
   paint-order: stroke fill;
-  text-shadow: 0 calc(5 * var(--u)) 0 var(--ink);
+  text-shadow: 0 calc(7 * var(--u)) 0 #1e2a4a;
 }
-.fh-banner-sub { margin-top: calc(4 * var(--u)); font: 800 calc(22 * var(--u)) / 1 Barlow, sans-serif; letter-spacing: 0.2em; text-shadow: 0 calc(2 * var(--u)) 0 var(--ink); }
+.fh-banner-sub { margin-top: calc(6 * var(--u)); font: italic 900 calc(34 * var(--u)) / 1 var(--display); letter-spacing: 0.1em; color: #ffd84d; -webkit-text-stroke: calc(3 * var(--u)) #1e2a4a; paint-order: stroke fill; text-shadow: 0 calc(3 * var(--u)) 0 #1e2a4a; }
 .fh--still .fh-banner, .fh--still .fh-boss-trail { transition: opacity 0.15s ease; transform: none; }
 
 /* ---- desktop placement ---- */
@@ -312,8 +312,8 @@
 .fh--compact.fh--touch .fh-hints { max-width: calc(100% - var(--safe-l) - var(--safe-r) - 440px); min-width: 160px; }
 .fh--compact .fh-hint .bf-kbd { font-size: 10px; }
 .fh--compact .fh-hint-what { font-size: 10px; }
-.fh--compact .fh-banner-text { font-size: 44px; -webkit-text-stroke-width: 2px; text-shadow: 0 4px 0 var(--ink); }
-.fh--compact .fh-banner-sub { margin-top: 3px; font-size: 13px; }
+.fh--compact .fh-banner-text { font-size: 48px; -webkit-text-stroke-width: 4px; text-shadow: 0 4px 0 #1e2a4a; }
+.fh--compact .fh-banner-sub { margin-top: 3px; font-size: 17px; -webkit-text-stroke-width: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .fh-banner, .fh-boss-trail { transition: opacity 0.15s ease; transform: none; }

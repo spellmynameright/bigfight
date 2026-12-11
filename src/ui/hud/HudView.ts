@@ -1,5 +1,4 @@
 import { events } from '../../core/events';
-import type { PowerupId } from '../../data/types';
 import { lastDevice, onDeviceChange, type InputDevice } from '../../input/device';
 import { FightHaptics } from '../../input/haptics';
 import { el, uiRoot } from '../dom';
@@ -9,7 +8,6 @@ import {
   fighterColor,
   MAX_STOCK_PIPS,
   shownDamage,
-  waveBanner,
   waveReadout,
   type DamageTone,
 } from './readouts';
@@ -46,14 +44,6 @@ export interface HudDeps {
   portrait: (characterId: string) => string;
   characterName: (characterId: string) => string;
 }
-
-const POWERUP_BANNERS: Record<PowerupId, string> = {
-  healOrb: 'HEALED!',
-  shieldBubble: 'SHIELD UP!',
-  rageMode: 'RAGE MODE!',
-  giantHammer: 'GIANT HAMMER!',
-  freezeRay: 'FREEZE RAY!',
-};
 
 /** Boss bar steps: the fill only moves when it would move a visible amount. */
 const BOSS_STEPS = 400;
@@ -164,18 +154,9 @@ export class HudView {
     this.haptics = new FightHaptics({ slot: opts.slot, settings: this.settings });
     this.unsubs.push(
       onDeviceChange((device) => this.showHints(device)),
-      events.on('waveCleared', ({ wave, totalWaves }) => {
+      // The wave, boss and pickup words are the fight's show layer (show/ShowDirector.ts).
+      events.on('waveCleared', ({ wave }) => {
         this.clearedByEvent = Math.max(this.clearedByEvent, wave);
-        const total = Number.isFinite(totalWaves) && totalWaves > 0 ? totalWaves : null;
-        if (total === null || wave < total) this.banner(waveBanner(wave + 1, total), 1500);
-      }),
-      events.on('bossSpawned', ({ name, title }) => {
-        this.banner(name.toUpperCase(), 1500, title.toUpperCase());
-      }),
-      // Pickups announce themselves: a silent weapon swap reads as a glitch
-      // ("why am I holding a hammer?!") instead of a reward.
-      events.on('powerup', ({ id }) => {
-        this.banner(POWERUP_BANNERS[id] ?? 'POWER UP!', 1400);
       }),
     );
   }
@@ -295,7 +276,7 @@ export class HudView {
     }
   }
 
-  /** A big, short message across the middle (countdown, waves, pickups). */
+  /** A big, short message across the upper middle, for anything the fight's show layer does not already say. */
   banner(text: string, ms = 1600, sub = ''): void {
     this.bannerText.textContent = text;
     this.bannerSub.textContent = sub;
