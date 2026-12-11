@@ -1,0 +1,6 @@
+{
+  "mist": "#d6c2df",
+  "ground": { "lip": 200, "bottom": 610, "left": 108, "right": 1174, "tile": [1174, 1174], "overlap": 0, "band": 41, "unit": 41.0, "scale": 1.0 },
+  "deck": { "lip": 214, "bottom": 586, "left": 201, "right": 1079, "tile": [1079, 1079], "overlap": 0, "band": 20, "unit": 146.33, "scale": 1.0 },
+  "top": { "crop": [280, 0, 1000, 720], "overlap": 48 }
+}

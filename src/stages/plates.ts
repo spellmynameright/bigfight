@@ -1,5 +1,6 @@
 import { LAUNCHPAD, STAGES, stageById } from '../data/stages';
 import type { StageTheme } from '../data/types';
+import { PAINT_KITS } from './paintKits';
 
 export type PlateTheme = StageTheme | 'launch';
 
@@ -10,6 +11,9 @@ export const PLATE_LAYERS: Record<PlateTheme, readonly string[]> = {
   volcano: ['far', 'near'], ice: ['far', 'near'], launch: ['far', 'near'],
 };
 
+/** A painted platform kit: the atlas of masses, then the top texture. */
+export const KIT_LAYERS = ['platforms', 'top'] as const;
+
 export type PlateImage = HTMLImageElement;
 type Decode = (url: string) => Promise<PlateImage>;
 
@@ -18,6 +22,10 @@ const KEEP_THEMES = 2;
 
 const pending = new Map<PlateTheme, Promise<readonly PlateImage[]>>();
 const decoded = new Map<PlateTheme, readonly PlateImage[]>();
+const kitPending = new Map<StageTheme, Promise<readonly PlateImage[]>>();
+const kitDecoded = new Map<StageTheme, readonly PlateImage[]>();
+/** Themes whose kit failed on its last try: a fight starts without waiting on it again. */
+const kitFailed = new Set<StageTheme>();
 let decode: Decode = decodeImage;
 
 export function plateUrl(theme: PlateTheme, layer: string): string {
@@ -61,40 +69,91 @@ export function loadThemePlates(theme: PlateTheme): Promise<readonly PlateImage[
   return request;
 }
 
+/**
+ * Loads and decodes a theme's painted platform kit. Repeated calls share one
+ * request; a failed load is forgotten so the next fight tries again.
+ */
+export function loadThemeKit(theme: StageTheme): Promise<readonly PlateImage[]> {
+  const ready = kitDecoded.get(theme);
+  if (ready) {
+    keepRecent(kitDecoded, theme, ready);
+    return Promise.resolve(ready);
+  }
+  let request = kitPending.get(theme);
+  if (!request) {
+    request = Promise.all(KIT_LAYERS.map((layer) => Promise.resolve().then(() => decode(plateUrl(theme, layer))))).then(
+      (images) => {
+        if (kitPending.get(theme) === request) kitPending.delete(theme);
+        kitFailed.delete(theme);
+        keepRecent(kitDecoded, theme, images);
+        return images;
+      },
+      (error: unknown) => {
+        if (kitPending.get(theme) === request) kitPending.delete(theme);
+        kitFailed.add(theme);
+        throw error;
+      },
+    );
+    kitPending.set(theme, request);
+  }
+  return request;
+}
+
+/** The decoded platform kit of a theme, or null when it has none or it is not loaded. */
+export function decodedKit(theme: StageTheme): readonly PlateImage[] | null {
+  return kitDecoded.get(theme) ?? null;
+}
+
 /** The decoded plates of a theme, or null while they are still loading. */
 export function decodedPlates(theme: PlateTheme): readonly PlateImage[] | null {
   return decoded.get(theme) ?? null;
 }
 
 /**
- * Starts loading a stage's backdrop. Fight starts await this so the painted
- * plate is on screen from the first frame. It rejects, and never throws, when
- * the stage is unknown or a plate cannot load.
+ * Starts loading a stage's backdrop and painted platforms. Fight starts await
+ * this so both are on screen from the first frame. It rejects, and never
+ * throws, when the stage is unknown or a plate cannot load. A platform kit that
+ * cannot load does not reject it: the fight keeps the built platforms.
  */
 export function preloadStage(stageId: string): Promise<void> {
-  return Promise.resolve().then(() => loadThemePlates(stageId === LAUNCHPAD.id ? 'launch' : stageById(stageId).theme))
-    .then(() => undefined);
+  return Promise.resolve().then((): Promise<unknown> => {
+    if (stageId === LAUNCHPAD.id) return loadThemePlates('launch');
+    const theme = stageById(stageId).theme;
+    const kit = PAINT_KITS[theme]
+      ? loadThemeKit(theme).catch(() => { console.warn(`Platform art for ${theme} did not load; keeping the built platforms.`); })
+      : undefined;
+    return Promise.all([loadThemePlates(theme), kit]);
+  }).then(() => undefined);
 }
 
-/** Whether a stage's backdrop is decoded, so a fight can start on it at once. */
+/** Whether a stage's backdrop and platform art are decoded, so a fight can start on them at once. */
 export function stageDecoded(stageId: string): boolean {
   if (stageId === LAUNCHPAD.id) return decoded.has('launch');
   const stage = STAGES.find((entry) => entry.id === stageId);
-  return Boolean(stage && decoded.has(stage.theme));
+  if (!stage || !decoded.has(stage.theme)) return false;
+  return !PAINT_KITS[stage.theme] || kitDecoded.has(stage.theme) || kitFailed.has(stage.theme);
 }
 
 function touch(theme: PlateTheme, images: readonly PlateImage[]): void {
-  decoded.delete(theme);
-  decoded.set(theme, images);
-  while (decoded.size > KEEP_THEMES) {
-    const oldest = decoded.keys().next().value as PlateTheme;
-    decoded.delete(oldest);
+  keepRecent(decoded, theme, images);
+}
+
+/** Marks a theme most recent and drops the oldest past `KEEP_THEMES`. */
+function keepRecent<T>(cache: Map<T, readonly PlateImage[]>, theme: T, images: readonly PlateImage[]): void {
+  cache.delete(theme);
+  cache.set(theme, images);
+  while (cache.size > KEEP_THEMES) {
+    const oldest = cache.keys().next().value as T;
+    cache.delete(oldest);
   }
 }
 
-/** Test seam: swap the decoder and clear the cache. */
+/** Test seam: swap the decoder and clear the caches. */
 export function resetPlatesForTest(next: Decode = decodeImage): void {
   decode = next;
   pending.clear();
   decoded.clear();
+  kitPending.clear();
+  kitDecoded.clear();
+  kitFailed.clear();
 }

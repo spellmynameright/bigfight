@@ -6,7 +6,10 @@ import { ARENA_PRESENTATION, applyPresentation } from '../render/presentation';
 import { makeToonMaterial } from '../render/toon';
 import { buildClassicStage } from './classicStage';
 import { Motes } from './motes';
+import { buildPaintedPlatforms, makePaintMaterial } from './paintedPlatforms';
+import { PAINT_KITS } from './paintKits';
 import { buildPlatformArt, type BucketName } from './platformArt';
+import { decodedKit } from './plates';
 import { buildScenery } from './Scenery';
 import { faceTexture, topTexture } from './surfaces';
 import { THEME_KITS } from './themes';
@@ -34,10 +37,18 @@ export function buildStage(def: StageDef, scene: THREE.Scene): BuiltStage {
   return ARENA_PRESENTATION || def.id === LAUNCHPAD.id ? buildArenaStage(def, scene) : buildClassicStage(def, scene);
 }
 
+/** Draws the painted platform masses after the backdrop plates and before the fight's effects. */
+const PAINT_RENDER_ORDER = -50;
+
 /**
  * Platforms with per-theme art, merged into one mesh per material, an ambient
  * mote layer and the painted backdrop. Every mesh is marked `stagePart` so the
  * outline pass leaves it alone.
+ *
+ * When the theme's painted platform kit is decoded (a fight start awaits
+ * `preloadStage`), its painting draws each platform's front and hanging mass
+ * and its painted top covers the walking surface. Otherwise the built
+ * platforms are kept for the whole fight: the art never swaps in mid-fight.
  */
 function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
   const launch = def.id === LAUNCHPAD.id;
@@ -45,10 +56,31 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
   const group = new THREE.Group();
   group.name = 'stage';
   const colliders = buildColliders(def);
-  const art = buildPlatformArt(def, kit);
-  const topMap = topTexture(kit.topPattern);
+  const paintKit = launch ? undefined : PAINT_KITS[def.theme];
+  const paintImages = paintKit ? decodedKit(def.theme) : null;
+  const art = buildPlatformArt(def, kit, paintImages ? paintKit : undefined);
   const faceMap = faceTexture(kit.facePattern);
-  const textures = [topMap, faceMap];
+  let topMap: THREE.Texture = topTexture(kit.topPattern);
+  const textures: THREE.Texture[] = [faceMap];
+  let paint: { mesh: THREE.Mesh; geometry: THREE.BufferGeometry; material: THREE.Material } | null = null;
+  if (paintKit && paintImages) {
+    topMap.dispose();
+    topMap = imageTexture(paintImages[1]!);
+    topMap.wrapS = THREE.RepeatWrapping;
+    topMap.wrapT = THREE.RepeatWrapping;
+    // Top UVs run half a unit per world unit; one repeat covers `topPeriod` units.
+    topMap.repeat.setScalar(2 / paintKit.topPeriod);
+    const atlas = imageTexture(paintImages[0]!);
+    textures.push(atlas);
+    const geometry = buildPaintedPlatforms(def, paintKit).toGeometry();
+    const material = makePaintMaterial(atlas, paintKit);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'stage-paint';
+    mesh.renderOrder = PAINT_RENDER_ORDER;
+    mesh.userData.stagePart = true;
+    paint = { mesh, geometry, material };
+  }
+  textures.push(topMap);
 
   const toon = (map: THREE.Texture | null): THREE.MeshToonMaterial => {
     const material = makeToonMaterial(0xffffff);
@@ -79,6 +111,8 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     group.add(mesh);
   }
   applyPresentation(group, 'stage');
+  // Added after the presentation pass: the painting keeps its own unlit material.
+  if (paint) group.add(paint.mesh);
 
   const motes = new Motes(kit.motes, def.blast);
   group.add(motes.points);
@@ -107,12 +141,25 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
       for (const material of Object.values(materials)) material.dispose();
       for (const texture of textures) texture.dispose();
       for (const geometry of geometries) geometry.dispose();
+      if (paint) {
+        paint.geometry.dispose();
+        paint.material.dispose();
+      }
       if (overlay) {
         overlay.geometry.dispose();
         (overlay.material as THREE.Material).dispose();
       }
     },
   };
+}
+
+/** A decoded image as a mipmapped sRGB texture. */
+function imageTexture(image: HTMLImageElement): THREE.Texture {
+  const texture = new THREE.Texture(image);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 /** `?debug`: every collider outlined over the art, so the two can be compared. */
