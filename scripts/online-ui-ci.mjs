@@ -84,8 +84,9 @@ async function makePlayer(nickname) {
   const context = await browser.newContext({ viewport: { width: 667, height: 375 } });
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${VITE_PORT}/bigfight/`, { waitUntil: 'networkidle' });
-  // Tap through the title, then pick the ONLINE mode card.
+  // Tap through the title, skip the lesson a new player is offered, then pick the ONLINE mode card.
   await page.locator('.bf-title-screen').click();
+  await page.getByText('SKIP', { exact: true }).click();
   await page.getByText('ONLINE', { exact: true }).click();
   await page.locator('input[aria-label="Your nickname"]').fill(nickname);
   return { context, page };
