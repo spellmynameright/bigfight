@@ -73,8 +73,10 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     const atlas = imageTexture(paintImages[0]!);
     textures.push(atlas);
     const set = paintKit[currentPaintSet()];
+    const underMap = paintImages[2] ? imageTexture(paintImages[2]) : null;
+    if (underMap) textures.push(underMap);
     const geometry = buildPaintedPlatforms(def, paintKit, set).toGeometry();
-    const material = makePaintMaterial(atlas, paintKit, set);
+    const material = makePaintMaterial(atlas, paintKit, set, underMap);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'stage-paint';
     mesh.renderOrder = PAINT_RENDER_ORDER;

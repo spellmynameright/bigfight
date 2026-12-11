@@ -35,16 +35,44 @@ TOP_PERIOD = 3
 # platforms' front plane is 9 units from it, under a 42 degree view
 # (CAM_NEAR and PAINT_Z in src/stages). The desktop set never falls below it.
 SHARP_UNIT = 156.3
+# Only within SHARP_REACH units under a walking edge: deeper rock, seen only
+# from the wider views, may be as coarse as DEEP_UNIT (six tenths of it).
+SHARP_REACH = 1.5
+DEEP_UNIT = 93.8
 # The desktop set is brought down to this density where a painting is denser:
-# more is not seen at 1920x1080 and only costs memory and atlas room.
+# more is not seen at 1920x1080 and only costs memory and atlas room. A kit's
+# ground may ask for less (`desktopUnit`), never under SHARP_UNIT.
 DESKTOP_UNIT = 192
 # The phone set: the ground at this density, a deck at most at PHONE_DECK_UNIT
 # of its own width. A 390 pixel tall phone screen at the game's 1.5 pixel ratio
 # needs 85; a deck painting drawn on a narrower deck (7 units on 5) stays near 130.
 PHONE_GROUND_UNIT = 56
 PHONE_DECK_UNIT = 92
-# Widest atlas row; a longer strip wraps onto the rows below.
+# The ground's underside, repainted sharp in close-ups of one guide painting of
+# the whole mass: how far each close-up may have drifted from its place in the
+# guide (guide pixels, and share of its size), the shadow the ground's own
+# painting casts on it (how dark, how far down and how soft, in world units),
+# and the phone and desktop sets' densities for it. The desktop's is a little
+# over SHARP_UNIT: an underside hangs at least a unit under the walking edge,
+# and the widest at 192 would pass the atlas size and a stage's 64 MiB.
+UNDER_SHIFT = 8
+UNDER_SCALES = (0.97, 0.985, 1.0, 1.015, 1.03)
+UNDER_SHADOW = (0.45, 0.1, 0.12)
+PHONE_UNDER_UNIT = 48
+DESKTOP_UNDER_UNIT = 160
+# The least share of the guide's outline the joined underside must keep (overlap over union).
+UNDER_MATCH = 0.9
+# The most of the guide's inside the joined underside may leave unpainted: a hole there shows the sky through rock.
+UNDER_HOLES = 0.002
+# The share of the ground's middle its depth is read over, and the share its
+# underside's outline is read over: the middle three quarters, as an island's
+# ends taper away.
+DEPTH_SPAN = 0.02
+OUTLINE_SPAN = 0.75
+# Widest atlas row; a longer strip wraps onto the rows below. No atlas is
+# taller than ATLAS_HEIGHT, the largest texture every device takes.
 ATLAS_WIDTH = 4096
+ATLAS_HEIGHT = 4096
 # Columns of the strip repeated on each side of a wrapped row, so filtering
 # and mipmaps never reach past it.
 WRAP_PAD = 32
@@ -161,19 +189,27 @@ def key_sprite(path: Path) -> np.ndarray:
     """RGBA float array of a sprite painted on a flat magenta backing.
 
     The backing colour is measured from the border (generated images come back
-    as JPEG, so it is rarely pure #FF00FF). Edge pixels mixed with the backing
-    are dropped and their colour rebuilt from the object's interior, so no pink
-    fringe survives.
+    as JPEG, so it is rarely pure #FF00FF); where the object covers most of the
+    border (a close-up from the middle of a mass), from the border's pure
+    backing pixels alone, or, with almost none, it is the #FF00FF every
+    prompt asks for. Edge pixels mixed with the backing are dropped and their
+    colour rebuilt from the object's interior, so no pink fringe survives.
     """
     data = np.array(Image.open(path).convert('RGB')).astype(np.float32)
     border = np.concatenate([data[:4].reshape(-1, 3), data[-4:].reshape(-1, 3), data[:, :4].reshape(-1, 3), data[:, -4:].reshape(-1, 3)])
     backing = np.median(border, axis=0)
+    pure = (border[:, 0] - border[:, 1] > 120) & (border[:, 2] - border[:, 1] > 60) & (border[:, 1] < 80)
+    if not (backing[0] - backing[1] > 90 and backing[2] - backing[1] > 50):
+        backing = np.median(border[pure], axis=0) if pure.mean() > 0.02 else np.array([255.0, 0.0, 255.0], np.float32)
     distance = np.abs(data - backing).max(axis=2)
     # How magenta a pixel is: red and blue above green, as the backing is.
     # Greys and every other hue are the object even when they sit close to a
     # dark backing; pinkish pixels near the backing are its edge or its glow.
     magenta = np.minimum(data[:, :, 0], data[:, :, 2]) - data[:, :, 1]
     solid = ((distance > 90) | (magenta < 40)) & ~((magenta > 70) & (distance < 150))
+    # Lilac and violet stone can sit near the backing in distance, but its
+    # magenta is a small share of its brightness, where the backing's is most.
+    solid |= (magenta < 0.35 * np.maximum(data[:, :, 0], data[:, :, 2])) & (distance > 50)
     # A bright highlight on a purple surface can read as backing: fill specks
     # the object closes around that are not the backing itself, but never a
     # gap open to the outside.
@@ -443,6 +479,204 @@ def ground_strip(directory: Path, cut: dict) -> tuple[np.ndarray, list[dict]]:
     return strip, spans
 
 
+def register(piece: np.ndarray, guide: np.ndarray, rect: dict) -> tuple[int, int, float]:
+    """Where a repainted close-up lies in its guide: the top left corner (guide
+    pixels) and scale that best lay it over the guide's own pixels, as the
+    repaint may have drifted a little from the rectangle it was cut from."""
+    x, y, w, h = rect['x'], rect['y'], rect['w'], rect['h']
+    pad = UNDER_SHIFT + int(max(w, h) * (max(UNDER_SCALES) - 1)) + 1
+    reach = np.zeros((h + 2 * pad, w + 2 * pad, 4), np.float32)
+    y0, x0 = max(0, y - pad), max(0, x - pad)
+    region = guide[y0:y + h + pad, x0:x + w + pad]
+    reach[y0 - (y - pad):y0 - (y - pad) + region.shape[0], x0 - (x - pad):x0 - (x - pad) + region.shape[1]] = region
+    def premul(image: np.ndarray) -> np.ndarray:
+        return np.dstack([image[:, :, :3] * image[:, :, 3:4] / 255, image[:, :, 3:4]])
+    target = premul(reach)
+    best = (np.inf, x, y, 1.0)
+    for scale in UNDER_SCALES:
+        pw, ph = round(w * scale), round(h * scale)
+        small = premul(resize(piece, pw, ph))
+        for dy in range(-UNDER_SHIFT, UNDER_SHIFT + 1):
+            for dx in range(-UNDER_SHIFT, UNDER_SHIFT + 1):
+                # The close-up grows from its middle, then shifts.
+                left = dx - (pw - w) // 2
+                top = dy - (ph - h) // 2
+                err = float(((target[pad + top:pad + top + ph, pad + left:pad + left + pw] - small) ** 2).mean())
+                if err < best[0]:
+                    best = (err, x + left, y + top, scale)
+    return best[1], best[2], best[3]
+
+
+def underside_strip(directory: Path, cut: dict, width: float) -> tuple[np.ndarray, float, list[dict]]:
+    """The ground's underside: the close-ups of its guide painting, each laid
+    where it lies in the guide and its colours drawn to the guide's there. The
+    close-ups of one row are joined left to right, then the rows top to
+    bottom, each where the two agree best. It covers the ground's whole width
+    and starts `drop` units under the walking edge.
+
+    Returns the strip, its pixels per world unit, and the columns each close-up
+    covers in it."""
+    guide = key_sprite(directory / f"{cut['guide']}.png")
+    g = (cut['right'] - cut['left']) / width
+    rects = cut['pieces']
+    pieces = [key_sprite(directory / f"{rect['file']}.png") for rect in rects]
+    k = min(min(piece.shape[1] / rect['w'], piece.shape[0] / rect['h']) for piece, rect in zip(pieces, rects))
+    top = cut['edge'] + cut['drop'] * g
+    height = round((max(rect['y'] + rect['h'] for rect in rects) - top) * k)
+    columns = round((cut['right'] - cut['left']) * k)
+    rows: dict[int, list] = {}
+    spans = []
+    for piece, rect in zip(pieces, rects):
+        x0, y0, scale = register(piece, guide, rect)
+        w, h = round(rect['w'] * scale * k), round(rect['h'] * scale * k)
+        image = resize(piece, w, h)
+        solid = image[:, :, 3] > 200
+        model = guide[max(0, y0):y0 + round(rect['h'] * scale), max(0, x0):x0 + round(rect['w'] * scale)]
+        model_solid = model[:, :, 3] > 200
+        if solid.any() and model_solid.any():
+            image[:, :, :3] += np.median(model[model_solid, :3], axis=0) - np.median(image[solid, :3], axis=0)
+        layer = np.zeros((height, columns, 4), np.float32)
+        left, row = round((x0 - cut['left']) * k), round((y0 - top) * k)
+        a0, b0 = max(0, -left), max(0, -row)
+        a1, b1 = min(w, columns - left), min(h, height - row)
+        layer[row + b0:row + b1, left + a0:left + a1] = image[b0:b1, a0:a1]
+        rows.setdefault(rect['y'], []).append((layer, left + a0, left + a1, row + b0, row + b1))
+        spans.append({'file': rect['file'], 'from': left + a0, 'to': left + a1})
+    bands = []
+    for y in sorted(rows):
+        strip, _, end, first_row, last_row = rows[y][0]
+        for layer, first, last, row0, row1 in rows[y][1:]:
+            overlap = end - first
+            even_out(strip[:, :end], layer[:, first:], JOIN_REACH, overlap)
+            joined = seam_blend(strip[:, first:end], layer[:, first:end], JOIN_FEATHER)
+            strip = np.concatenate([strip[:, :first], joined, layer[:, end:]], axis=1)
+            end = last
+            first_row, last_row = max(first_row, row0), min(last_row, row1)
+        bands.append((strip, first_row, last_row))
+    # Each row of close-ups meets the one below on the rows they share, cut along the path where they differ least.
+    strip, _, end = bands[0]
+    for band, first, last in bands[1:]:
+        upper, lower = strip.transpose(1, 0, 2), band.transpose(1, 0, 2)
+        even_out(upper[:, :end], lower[:, first:], JOIN_REACH, end - first)
+        joined = seam_blend(upper[:, first:end], lower[:, first:end], JOIN_FEATHER).transpose(1, 0, 2)
+        strip = np.concatenate([strip[:first], joined, band[end:]], axis=0)
+        end = last
+    # The joined underside keeps the guide's outline: a close-up keyed wrong leaves a hole or a block.
+    model = guide[round(top):round(top) + round(height / k), cut['left']:cut['right'], 3] > 128
+    shape = np.array(Image.fromarray(np.where(model, 255, 0).astype('uint8')).resize((columns, height), Image.Resampling.NEAREST)) > 0
+    solid = strip[:, :, 3] > 128
+    match = (shape & solid).sum() / max(1, (shape | solid).sum())
+    if match < UNDER_MATCH:
+        raise SystemExit(f'{directory.name}: the underside keeps {match:.3f} of its guide\'s outline, under {UNDER_MATCH}')
+    # A small hole keeps most of the outline: the guide's inside, drawn in from its edges and from its top rows
+    # (which the ground's own painting covers), must stay painted.
+    margin = max(3, round(0.02 * height)) | 1
+    inside = np.array(Image.fromarray(np.where(shape, 255, 0).astype('uint8')).filter(ImageFilter.MinFilter(margin))) > 0
+    inside[:margin] = False
+    holes = (inside & ~solid).sum() / max(1, inside.sum())
+    if holes > UNDER_HOLES:
+        raise SystemExit(f'{directory.name}: {holes:.4f} of the underside\'s inside is left unpainted, over {UNDER_HOLES}')
+    return np.clip(strip, 0, 255), k * g, spans
+
+
+def bottoms(strip: np.ndarray) -> np.ndarray:
+    """Each column's lowest painted row plus one (0 where nothing is painted)."""
+    solid = strip[:, :, 3] > 128
+    last = solid.shape[0] - np.argmax(solid[::-1], axis=0)
+    return np.where(solid.any(axis=0), last, 0)
+
+
+def columns_of(values: np.ndarray, count: int) -> np.ndarray:
+    """Per-column values read at `count` evenly spaced columns."""
+    return values[np.minimum((np.arange(count) + 0.5) * values.size / count, values.size - 1).astype(int)]
+
+
+def cast_shadow(under: np.ndarray, under_unit: float, ground: np.ndarray, ground_unit: float, drop: float) -> None:
+    """Darkens the underside just below the ground's own painting, which hangs
+    in front of it, so the join between the two reads as a ledge's shadow."""
+    strength, offset, soft = UNDER_SHADOW
+    rows, columns = under.shape[:2]
+    alpha = np.array(Image.fromarray(ground[:, :, 3].astype(np.uint8)).resize((columns, ground.shape[0]), Image.Resampling.BILINEAR)).astype(np.float32)
+    depth = drop + np.arange(rows) / under_unit - offset
+    source = np.clip(np.round(depth * ground_unit).astype(int), 0, ground.shape[0] - 1)
+    cover = np.where((depth >= 0)[:, None] & (depth * ground_unit < ground.shape[0])[:, None], alpha[source], 0)
+    blurred = np.array(Image.fromarray(cover.astype(np.uint8)).filter(ImageFilter.GaussianBlur(soft * under_unit))).astype(np.float32) / 255
+    under[:, :, :3] *= 1 - strength * np.maximum(cover / 255, blurred)[:, :, None]
+
+
+def body_range(strips: list[tuple[np.ndarray, float, float]], body: dict) -> tuple[float, float]:
+    """The lightness range the body's grade spreads over its colours: the 2nd and
+    98th percentile of every strip's body together, so the ground, its underside
+    and the decks are graded alike and meet without a step."""
+    values = [lightness(strip[:, :, :3])[(strip[:, :, 3] > 128) & (depths(strip, unit, start) >= body['from'])] for strip, unit, start in strips]
+    joined = np.concatenate(values)
+    return float(np.percentile(joined, 2)), float(np.percentile(joined, 98))
+
+
+def lightness(rgb: np.ndarray) -> np.ndarray:
+    return (0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]) / 255
+
+
+def depths(strip: np.ndarray, unit: float, start: float) -> np.ndarray:
+    """World units under the walking edge of every pixel row of a strip whose first row lies `start` under it."""
+    return np.broadcast_to((start + np.arange(strip.shape[0], dtype=np.float32) / unit)[:, None], strip.shape[:2])
+
+
+def grade_body(strip: np.ndarray, unit: float, start: float, body: dict, span: tuple[float, float]) -> None:
+    """Darkens and deepens the body of a pale painting, everything from
+    body['from'] world units under its walking edge down, so the ground stands
+    off a backdrop of the same lightness. Each colour's lightness, spread over
+    `span`, picks a colour on the kit's ramp (dark to light), mixed in by
+    body['mix']; the walking edge above keeps its own colours, faded into the
+    grade over body['fade'] units. Lit details (body['keep']: a hue range and the
+    least saturation and brightness) keep their colours and glow off the dark."""
+    stops = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in body['ramp']], dtype=np.float32)
+    rgb = strip[:, :, :3]
+    t = np.clip((lightness(rgb) - span[0]) / max(span[1] - span[0], 1e-3), 0, 1) * (len(stops) - 1)
+    low = np.minimum(t.astype(int), len(stops) - 2)
+    mapped = stops[low] + (stops[low + 1] - stops[low]) * (t - low)[:, :, None]
+    weight = np.clip((depths(strip, unit, start) - body['from'] + body['fade']) / body['fade'], 0, 1) * body['mix']
+    if 'keep' in body:
+        hue_from, hue_to = body['keep']['hue']
+        top, bottom = rgb.max(axis=2), rgb.min(axis=2)
+        saturation = (top - bottom) / np.maximum(top, 1)
+        r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+        hue = np.degrees(np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)) % 360
+        lit = (hue >= hue_from) & (hue <= hue_to) & (saturation >= body['keep']['saturation']) & (top >= body['keep']['value'] * 255)
+        soft = np.array(Image.fromarray(np.where(lit, 255, 0).astype('uint8')).filter(ImageFilter.GaussianBlur(1.5))).astype(np.float32) / 255
+        weight = weight * (1 - soft)
+    strip[:, :, :3] = rgb + (mapped - rgb) * weight[:, :, None]
+
+
+def ground_bottom(ground: np.ndarray, ground_unit: float, under: np.ndarray | None, under_unit: float, drop: float) -> np.ndarray:
+    """The lowest painted point under each column of the ground, in world units
+    below its walking edge, at the underside's columns when it has one."""
+    if under is None:
+        return bottoms(ground) / ground_unit
+    count = under.shape[1]
+    lowest = columns_of(bottoms(ground) / ground_unit, count)
+    hanging = bottoms(under)
+    return np.where(hanging > 0, np.maximum(lowest, drop + hanging / under_unit), lowest)
+
+
+def exposed(ground: np.ndarray, ground_unit: float, under: np.ndarray, under_unit: float, drop: float) -> bool:
+    """Whether any of the underside is seen within SHARP_REACH of the walking
+    edge: painted there, below where the ground's own painting ends."""
+    rows = max(0, min(under.shape[0], round((SHARP_REACH - drop) * under_unit)))
+    lowest = columns_of(bottoms(ground) / ground_unit, under.shape[1])
+    depth = drop + np.arange(rows)[:, None] / under_unit
+    return bool(((under[:rows, :, 3] > 128) & (depth >= lowest[None, :])).any())
+
+
+def depth_and_outline(bottom: np.ndarray) -> tuple[float, float]:
+    """The depth at the ground's middle, and how far the lowest and highest
+    points of its bottom outline lie apart over its middle OUTLINE_SPAN."""
+    n = bottom.size
+    middle = bottom[round(n * (1 - DEPTH_SPAN) / 2):round(n * (1 + DEPTH_SPAN) / 2)]
+    inner = bottom[round(n * (1 - OUTLINE_SPAN) / 2):round(n * (1 + OUTLINE_SPAN) / 2)]
+    return float(middle.mean()), float(inner.max() - inner.min())
+
+
 def deck_strip(directory: Path, cut: dict) -> np.ndarray:
     sprite = key_sprite(directory / f"{cut['file']}.png")
     strip = sprite[cut['lip']:cut['bottom'], cut['left']:cut['right']].copy()
@@ -472,9 +706,10 @@ def resize(array: np.ndarray, width: int, height: int) -> np.ndarray:
 
 
 def pack(strips: dict, chain: np.ndarray | None) -> tuple[np.ndarray, dict]:
-    """Packs a set's strips into one atlas. The ground fills whole rows and
-    wraps onto the next when it is longer than one; decks and the chain share
-    rows after it. Each strip's layout says where every part of it lies."""
+    """Packs strips into one atlas. The ground, or the underside in an atlas
+    of its own, fills whole rows and wraps onto the next when longer than one;
+    decks and the chain share rows after it. Each strip's layout says where
+    every part of it lies."""
     placed = []
     layout = {}
     y = 0
@@ -493,20 +728,22 @@ def pack(strips: dict, chain: np.ndarray | None) -> tuple[np.ndarray, dict]:
             height = max(height, image.shape[0])
         y += height + GUTTER
 
-    ground = strips['ground']
-    rows = -(-ground.shape[1] // (ATLAS_WIDTH - 2 * WRAP_PAD))
-    chunk = -(-ground.shape[1] // rows)
-    padded = np.zeros((ground.shape[0], ground.shape[1] + 2 * WRAP_PAD, 4), np.float32)
-    padded[:, WRAP_PAD:-WRAP_PAD] = ground
-    for i in range(rows):
-        placed.append((padded[:, i * chunk:min((i + 1) * chunk + 2 * WRAP_PAD, padded.shape[1])], 0, y))
-        if i == 0:
-            layout['ground'] = {'x': WRAP_PAD, 'y': y, 'height': ground.shape[0], 'span': ground.shape[1]}
-        y += ground.shape[0] + GUTTER
-    layout['ground'].update(chunk=chunk, stride=ground.shape[0] + GUTTER)
-    shelf([(name, image) for name, image in strips.items() if name != 'ground'] + ([('chain', chain)] if chain is not None else []))
+    long = [name for name in ('ground', 'under') if name in strips]
+    for name in long:
+        image = strips[name]
+        rows = -(-image.shape[1] // (ATLAS_WIDTH - 2 * WRAP_PAD))
+        chunk = -(-image.shape[1] // rows)
+        padded = np.zeros((image.shape[0], image.shape[1] + 2 * WRAP_PAD, 4), np.float32)
+        padded[:, WRAP_PAD:-WRAP_PAD] = image
+        for i in range(rows):
+            placed.append((padded[:, i * chunk:min((i + 1) * chunk + 2 * WRAP_PAD, padded.shape[1])], 0, y))
+            if i == 0:
+                layout[name] = {'x': WRAP_PAD, 'y': y, 'height': image.shape[0], 'span': image.shape[1]}
+            y += image.shape[0] + GUTTER
+        layout[name].update(chunk=chunk, stride=image.shape[0] + GUTTER)
+    shelf([(name, image) for name, image in strips.items() if name not in long] + ([('chain', chain)] if chain is not None else []))
     for name, image in strips.items():
-        if name != 'ground':
+        if name not in long:
             layout[name].update(chunk=image.shape[1], stride=0)
     width = max(x + image.shape[1] for image, x, _ in placed)
     atlas = np.zeros(((y - GUTTER + 3) // 4 * 4, (width + 3) // 4 * 4, 4), np.float32)
@@ -523,14 +760,39 @@ def prepare_kit(directory: Path, destination: Path | None, kit: dict) -> dict:
     """Builds both sets of a kit (written to `destination` when given) and returns its layout."""
     ground, spans = ground_strip(directory, kit['ground'])
     ground_unit = ground.shape[1] / kit['ground']['width']
+    under, under_unit, under_spans = None, 0.0, []
+    if 'under' in kit:
+        under, under_unit, under_spans = underside_strip(directory, kit['under'], kit['ground']['width'])
+        # Backing left in a close-up shows as a bright pink block: one painted pixel in a thousand is the most allowed.
+        rgb, solid = under[:, :, :3], under[:, :, 3] > 128
+        pink = solid & (rgb[:, :, 0] - rgb[:, :, 1] > 90) & (rgb[:, :, 2] - rgb[:, :, 1] > 50) & (rgb[:, :, 1] < 110)
+        if pink.sum() > 0.001 * solid.sum():
+            raise SystemExit(f'{directory.name}: {pink.sum()} pixels of magenta backing left in the underside')
+        # The underside hangs below: the ground's painting keeps no empty rows under its lowest point.
+        ground = ground[:int(bottoms(ground).max())]
+    drop = kit['under']['drop'] if under is not None else 0.0
     decks = [deck_strip(directory, cut) for cut in kit['decks']]
     deck_units = [(cut['right'] - cut['left']) / cut['width'] for cut in kit['decks']]
+    if 'body' in kit:
+        bodies = [(ground, ground_unit, 0.0)] + list(zip(decks, deck_units, [0.0] * len(decks)))
+        if under is not None:
+            bodies.append((under, under_unit, drop))
+        span = body_range(bodies, kit['body'])
+        for strip, unit, start in bodies:
+            grade_body(strip, unit, start, kit['body'], span)
+    if under is not None:
+        cast_shadow(under, under_unit, ground, ground_unit, drop)
+    bottom = ground_bottom(ground, ground_unit, under, under_unit, drop)
+    depth, outline = depth_and_outline(bottom)
     chained = [i for i, cut in enumerate(kit['decks']) if cut.get('chains')]
     chain = chain_tile(directory, kit['chain']) if chained else None
+    desktop_ground = kit['ground'].get('desktopUnit', DESKTOP_UNIT)
+    if desktop_ground < SHARP_UNIT:
+        raise SystemExit(f'{directory.name}: desktopUnit {desktop_ground} is under {SHARP_UNIT}')
     sets = {}
-    for name, ground_scale, deck_scales in (
-        ('desktop', min(1.0, DESKTOP_UNIT / ground_unit), [min(1.0, DESKTOP_UNIT / unit) for unit in deck_units]),
-        ('phone', PHONE_GROUND_UNIT / ground_unit, [min(1.0, PHONE_DECK_UNIT / unit) for unit in deck_units]),
+    for name, ground_scale, under_scale, deck_scales in (
+        ('desktop', min(1.0, desktop_ground / ground_unit), min(1.0, DESKTOP_UNDER_UNIT / max(under_unit, 1)), [min(1.0, DESKTOP_UNIT / unit) for unit in deck_units]),
+        ('phone', PHONE_GROUND_UNIT / ground_unit, min(1.0, PHONE_UNDER_UNIT / max(under_unit, 1)), [min(1.0, PHONE_DECK_UNIT / unit) for unit in deck_units]),
     ):
         def scaled(image: np.ndarray, factor: float) -> np.ndarray:
             if factor == 1.0:
@@ -547,8 +809,20 @@ def prepare_kit(directory: Path, destination: Path | None, kit: dict) -> dict:
             chain_image = resize(chain, max(2, round(width)), max(2, round(chain.shape[0] * width / chain.shape[1])))
         atlas, layout = pack(strips, chain_image)
         layout['ground']['pxPerUnit'] = round(ground_unit * ground_scale, 3)
+        if under is not None:
+            # The underside has an atlas of its own: as deep as it is, it would not fit beside the rest.
+            under_atlas, under_layout = pack({'under': scaled(under, under_scale)}, None)
+            under_file = 'under-hd' if name == 'desktop' else 'under'
+            layout['under'] = dict(under_layout['under'], pxPerUnit=round(under_unit * under_scale, 3), drop=drop,
+                                   file=under_file, atlasWidth=under_atlas.shape[1], atlasHeight=under_atlas.shape[0])
+            if under_atlas.shape[0] > ATLAS_HEIGHT:
+                raise SystemExit(f'{directory.name}: the {name} underside atlas is {under_atlas.shape[0]} rows, over {ATLAS_HEIGHT}')
+            if destination is not None:
+                save_webp(Image.fromarray(np.clip(under_atlas, 0, 255).astype('uint8')), destination / f'{under_file}.webp')
         for i, (unit, factor) in enumerate(zip(deck_units, deck_scales)):
             layout[f'deck{i}']['pxPerUnit'] = round(unit * factor, 3)
+        if atlas.shape[0] > ATLAS_HEIGHT:
+            raise SystemExit(f'{directory.name}: the {name} atlas is {atlas.shape[0]} rows, over {ATLAS_HEIGHT}')
         layout['width'], layout['height'] = atlas.shape[1], atlas.shape[0]
         sets[name] = layout
         if destination is not None:
@@ -556,6 +830,14 @@ def prepare_kit(directory: Path, destination: Path | None, kit: dict) -> dict:
             save_webp(Image.fromarray(np.clip(atlas, 0, 255).astype('uint8')), destination / file)
     if ground_unit < SHARP_UNIT:
         raise SystemExit(f'{directory.name}: the ground is {ground_unit:.1f} pixels per unit, under {SHARP_UNIT}')
+    if under is not None:
+        # Where the underside shows less than SHARP_REACH under the walking
+        # edge (the ground's own painting ends higher), it must be as sharp.
+        floor = SHARP_UNIT if exposed(ground, ground_unit, under, under_unit, drop) else DEEP_UNIT
+        shown = sets['desktop']['under']['pxPerUnit']
+        if shown < floor:
+            raise SystemExit(f'{directory.name}: the desktop underside is {shown:.1f} pixels per unit, under {floor}')
+        print(f'{directory.name}: desktop underside {shown:.1f} pixels per unit (painted at {under_unit:.1f}), depth {depth:.2f}, outline {outline:.2f}')
     for cut, unit in zip(kit['decks'], deck_units):
         if unit < SHARP_UNIT:
             raise SystemExit(f"{directory.name}/{cut['file']}: {unit:.1f} pixels per unit at its own width, under {SHARP_UNIT}")
@@ -569,6 +851,8 @@ def prepare_kit(directory: Path, destination: Path | None, kit: dict) -> dict:
     return {
         'mist': kit['mist'], 'topPeriod': TOP_PERIOD,
         'pieces': [{'file': span['file'], 'from': round(span['from'] / ground.shape[1], 5), 'to': round(span['to'] / ground.shape[1], 5)} for span in spans],
+        'under': [{'file': span['file'], 'from': round(span['from'] / under.shape[1], 5), 'to': round(span['to'] / under.shape[1], 5)} for span in under_spans],
+        'depth': round(depth, 3), 'outline': round(outline, 3),
         'decks': [{'file': cut['file'], 'width': cut['width'], 'chains': cut.get('chains')} for cut in kit['decks']],
         'chainWidth': kit['chain']['width'] if chained else None,
         'sets': sets,
@@ -617,6 +901,18 @@ def write_layouts(layouts: dict) -> None:
         '  pxPerUnit: number;',
         '}',
         '',
+        '/**',
+        ' * The ground\'s underside, in an atlas of its own: `file`.webp beside the',
+        ' * kit\'s, `atlasWidth` by `atlasHeight`. Its `y` is the atlas row of its',
+        ' * first row, which lies `drop` world units under the walking edge.',
+        ' */',
+        'export interface PaintUnder extends PaintStrip {',
+        '  drop: number;',
+        '  file: string;',
+        '  atlasWidth: number;',
+        '  atlasHeight: number;',
+        '}',
+        '',
         '/** One repeat of a chain\'s links in the atlas. */',
         'export interface PaintChain {',
         '  x: number;',
@@ -631,6 +927,7 @@ def write_layouts(layouts: dict) -> None:
         '  width: number;',
         '  height: number;',
         '  ground: PaintStrip;',
+        '  under?: PaintUnder;',
         '  decks: readonly PaintStrip[];',
         '  chain?: PaintChain;',
         '}',
@@ -651,6 +948,15 @@ def write_layouts(layouts: dict) -> None:
         '  topPeriod: number;',
         '  /** The ground\'s paintings in order, each as the share of the ground it covers. */',
         '  pieces: readonly { file: string; from: number; to: number }[];',
+        '  /** The underside\'s close-ups in order, each as the share of the ground it covers. */',
+        '  under: readonly { file: string; from: number; to: number }[];',
+        '  /** World units from the walking edge to the lowest point painted under the ground\'s middle. */',
+        '  depth: number;',
+        '  /**',
+        '   * World units between the lowest and highest points of the bottom outline',
+        '   * over the ground\'s middle three quarters.',
+        '   */',
+        '  outline: number;',
         '  /** Floating deck paintings: a stage\'s decks take them in turn. */',
         '  decks: readonly PaintDeck[];',
         '  /** World width of a chain\'s links. */',
@@ -669,6 +975,11 @@ def write_layouts(layouts: dict) -> None:
         for piece in kit['pieces']:
             lines.append(f"      {{ file: '{piece['file']}', from: {piece['from']}, to: {piece['to']} }},")
         lines.append('    ],')
+        lines.append('    under: [')
+        for piece in kit['under']:
+            lines.append(f"      {{ file: '{piece['file']}', from: {piece['from']}, to: {piece['to']} }},")
+        lines.append('    ],')
+        lines.append(f"    depth: {kit['depth']}, outline: {kit['outline']},")
         lines.append('    decks: [')
         for deck in kit['decks']:
             chains = f", chains: [{', '.join(str(c) for c in deck['chains'])}]" if deck['chains'] else ''
@@ -682,6 +993,10 @@ def write_layouts(layouts: dict) -> None:
             lines.append(f'    {name}: {{')
             lines.append(f"      file: '{file}', width: {layout['width']}, height: {layout['height']},")
             lines.append(f"      ground: {ts_strip(layout['ground'])},")
+            if 'under' in layout:
+                under = layout['under']
+                extra = f", drop: {under['drop']}, file: '{under['file']}', atlasWidth: {under['atlasWidth']}, atlasHeight: {under['atlasHeight']}"
+                lines.append(f"      under: {ts_strip(under, extra)},")
             decks = [layout[f'deck{i}'] for i in range(len(kit['decks']))]
             lines.append('      decks: [' + ', '.join(ts_strip(deck) for deck in decks) + '],')
             if 'chain' in layout:

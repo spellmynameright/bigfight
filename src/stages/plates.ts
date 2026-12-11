@@ -29,10 +29,15 @@ export function currentPaintSet(): PaintSetName {
   return paintSet;
 }
 
-/** A theme's painted platform kit layers: this device's atlas of masses, then the top texture. */
+/**
+ * A theme's painted platform kit layers: this device's atlas of masses, the
+ * top texture, then the atlas of the ground's underside when it has one.
+ */
 export function kitLayers(theme: StageTheme): readonly string[] {
   const kit = PAINT_KITS[theme];
-  return kit ? [kit[paintSet].file, 'top'] : [];
+  if (!kit) return [];
+  const set = kit[paintSet];
+  return set.under ? [set.file, 'top', set.under.file] : [set.file, 'top'];
 }
 
 export type PlateImage = HTMLImageElement;

@@ -6,7 +6,7 @@ import type { StageDef } from '../data/types';
 import { buildColliders } from '../physics/collision';
 import { CAM_NEAR, CAM_STEADY_FAR, steadyTarget, viewHeight } from '../render/CameraRig';
 import { CAM_FOV } from '../config';
-import { buildPaintedPlatforms, CHAIN_RISE, MAX_STRIPS, onCard, PAINT_Z, PaintPart, paintedPlatforms, setStrip } from './paintedPlatforms';
+import { buildPaintedPlatforms, CHAIN_RISE, MAX_STRIPS, onCard, PAINT_Z, PaintPart, paintedPlatforms, setStrip, underScale } from './paintedPlatforms';
 import { PAINT_KITS, type PaintKit, type PaintSet } from './paintKits';
 import { paintSetFor } from './plates';
 import { buildPlatformArt, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH, type BucketName } from './platformArt';
@@ -245,7 +245,15 @@ test('a painting is never stretched: it fits its platform with one even scale', 
       const platform = def.platforms[i]!;
       const strip = setStrip(set, p.strip);
       assert.ok(Math.abs(strip.span / p.unit - platform.w) < 1e-9, `${def.id}: painting ${strip.span / p.unit} wide on a ${platform.w} platform`);
-      assert.ok(Math.abs(p.top - p.bottom - strip.height / p.unit) < 1e-9, `${def.id}: depth scaled apart from width`);
+      let depth = strip.height / p.unit;
+      if (p.strip === 0 && set.under) {
+        const unit = p.unit * underScale(set);
+        assert.ok(Math.abs(set.under.span / unit - platform.w) < 1e-9, `${def.id}: underside ${set.under.span / unit} wide on a ${platform.w} ground`);
+        const scale = set.under.pxPerUnit / unit;
+        assert.ok(scale > 0.6 && scale < 1.7, `${def.id}: the ground scales its underside by ${scale.toFixed(2)}`);
+        depth = Math.max(depth, set.under.drop + set.under.height / unit);
+      }
+      assert.ok(Math.abs(p.top - p.bottom - depth) < 1e-9, `${def.id}: depth scaled apart from width`);
       const scale = strip.pxPerUnit / p.unit;
       assert.ok(scale > 0.6 && scale < 1.7, `${def.id}: a ${platform.w} wide platform scales its painting by ${scale.toFixed(2)}`);
       assert.ok(p.bottom < p.bandBottom, `${def.id}: the painting ends inside its band`);
@@ -260,6 +268,12 @@ test('the sharp set draws every platform at a texel or more per screen pixel at 
     for (const p of paintedPlatforms(def, kit, set)) {
       if (name === 'desktop') assert.ok(p.unit >= SHARP_UNIT, `${def.id}: drawn at ${p.unit.toFixed(1)} pixels per unit, under ${SHARP_UNIT.toFixed(1)}`);
       else assert.ok(p.unit <= 130, `${def.id}: the phone set draws ${p.unit.toFixed(1)} pixels per unit`);
+      if (p.strip !== 0 || !set.under) continue;
+      // The underside starts under the band and, deeper than the band reaches, may be as coarse as six tenths.
+      const unit = p.unit * underScale(set);
+      assert.ok(set.under.drop >= SOLID_DEPTH, `${def.id}: the underside starts inside the band`);
+      if (name === 'desktop') assert.ok(unit >= 0.6 * SHARP_UNIT, `${def.id}: the underside is drawn at ${unit.toFixed(1)} pixels per unit`);
+      else assert.ok(unit <= p.unit, `${def.id}: the phone set draws the underside at ${unit.toFixed(1)} pixels per unit`);
     }
     assert.ok(set.width <= 4096 && set.height <= 4096, `${def.id}: a ${set.width} by ${set.height} atlas`);
   }
@@ -294,6 +308,35 @@ test('the ground is joined from different paintings, each once, at least four be
   }
 });
 
+/**
+ * World units painted under the middle of each stage's ground when its ground
+ * was one painting (commit 63e4b14): every ground stays at least this deep.
+ */
+const FIRST_DEPTH: Readonly<Record<string, number>> = {
+  rooftop: 5.9, cavern: 4.15, graveyard: 9.88, ghostship: 4.33, peak: 7.41, finale: 8.95, volcano: 7.98, ice: 7.14,
+};
+/** The ship's side when first joined from several paintings (commit c9bc7a0): its hull is twice as deep. */
+const FIRST_JOINED_SHIP = 3.92;
+
+test('every ground is at least as deep as it first was, and hangs in an uneven shape, never one straight line', () => {
+  for (const def of STAGES) {
+    const kit = PAINT_KITS[def.theme]!;
+    const first = FIRST_DEPTH[def.theme]!;
+    assert.ok(kit.depth >= first, `${def.theme}: ${kit.depth} deep under its middle, under ${first}`);
+    if (def.theme === 'ghostship') {
+      assert.ok(kit.depth >= 2 * FIRST_JOINED_SHIP, `ghostship: the hull is ${kit.depth} deep, under twice ${FIRST_JOINED_SHIP}`);
+    } else {
+      // An island's bottom rises and falls by a quarter of its depth; the cave's long band by an eighth.
+      const share = def.theme === 'cavern' ? 8 : 4;
+      assert.ok(kit.outline >= kit.depth / share, `${def.theme}: its bottom rises and falls by ${kit.outline}, under ${(kit.depth / share).toFixed(2)}`);
+    }
+    for (const set of [kit.desktop, kit.phone]) {
+      const ground = paintedPlatforms(def, kit, set).find((p) => p.strip === 0)!;
+      assert.ok(ground.top - ground.bottom >= kit.depth, `${def.theme}: the painting is drawn ${(ground.top - ground.bottom).toFixed(2)} deep, under ${kit.depth}`);
+    }
+  }
+});
+
 test('in the steady desktop view no painted feature shows more than twice', () => {
   for (const def of STAGES) {
     const kit = PAINT_KITS[def.theme];
@@ -312,7 +355,7 @@ test('in the steady desktop view no painted feature shows more than twice', () =
           continue;
         }
         const width = p.x1 - p.x0;
-        for (const piece of kit.pieces) {
+        for (const piece of [...kit.pieces, ...kit.under]) {
           if (p.x0 + piece.to * width > left && p.x0 + piece.from * width < right) count(piece.file);
         }
       }

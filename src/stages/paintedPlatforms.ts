@@ -13,6 +13,10 @@ import { BACKDROP_Z, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH } from './platformAr
  * repeats; floating decks take the kit's deck paintings in turn. A painting is
  * scaled evenly (never on one axis alone) to its platform's width.
  *
+ * Under the ground's painting hangs its underside: one deep painting of the
+ * whole mass below it, as wide as the ground, drawn behind the ground's own
+ * painting and showing wherever that one ends.
+ *
  * Only the band down to the bottom of the collider is drawn in that front
  * plane. Everything lower is drawn on a card set back at BACKDROP_Z, behind
  * every fighter, and each pixel of the card shows the point of the painting
@@ -43,8 +47,12 @@ export const MAX_STRIPS = 4;
 /** The side of a slab, turned from the light, is drawn this much darker than the painting's front. */
 const END_SHADE = 0.8;
 
-/** Where the fade into the backdrop's haze starts (share of the depth below the band) and how far it goes. */
-const MIST: Record<'ground' | 'deck', readonly [number, number]> = { ground: [0.42, 1], deck: [0.55, 0.4] };
+/**
+ * Where the fade into the backdrop's haze starts (share of the depth below the
+ * band) and how far it goes. The ground's underside only takes on some haze,
+ * so its hanging outline still reads against the backdrop.
+ */
+const MIST: Record<'ground' | 'deck', readonly [number, number]> = { ground: [0.3, 0.5], deck: [0.55, 0.4] };
 
 /** One platform's painting, in world units. */
 export interface PaintedPlatform {
@@ -53,7 +61,7 @@ export interface PaintedPlatform {
   top: number;
   /** Bottom of the band in the front plane: the collider's bottom. */
   bandBottom: number;
-  /** Lowest point of the painting. */
+  /** Lowest point of the painting, its underside included. */
   bottom: number;
   /** 0 for the ground's painting, 1 + k for deck painting k. */
   strip: number;
@@ -69,6 +77,14 @@ export function setStrip(set: PaintSet, strip: number): PaintStrip {
 }
 
 /**
+ * The underside's atlas pixels per one of the ground painting's: both cover
+ * the ground's whole width.
+ */
+export function underScale(set: PaintSet): number {
+  return set.under ? set.under.span / set.ground.span : 0;
+}
+
+/**
  * A platform's painting. Solid ground takes the ground painting; the stage's
  * `deck`th floating deck takes the kit's deck paintings in turn.
  */
@@ -78,12 +94,14 @@ export function paintedPlatform(kit: PaintKit, set: PaintSet, platform: Platform
   const strip = index + 1;
   const source = setStrip(set, strip);
   const unit = source.span / platform.w;
+  let depth = source.height / unit;
+  if (strip === 0 && set.under) depth = Math.max(depth, set.under.drop + set.under.height / (unit * underScale(set)));
   return {
     x0,
     x1: x0 + platform.w,
     top: platform.y,
     bandBottom: platform.y - (platform.oneWay ? ONE_WAY_DEPTH : SOLID_DEPTH),
-    bottom: platform.y - source.height / unit,
+    bottom: platform.y - depth,
     strip,
     unit,
     chains: index >= 0 ? (kit.decks[index]!.chains ?? []).map((share) => x0 + share * platform.w) : [],
@@ -213,6 +231,13 @@ uniform vec4 stripA[${MAX_STRIPS}];
 uniform vec4 stripB[${MAX_STRIPS}];
 // Per strip: fade amount.
 uniform float stripMist[${MAX_STRIPS}];
+// The ground's underside, in its own atlas: x and row of its first row, length, height (length 0
+// when it has none), then pixels per atlas row, rows between them, how far under the walking edge it
+// starts in world units, and its atlas pixels per one of the ground painting's.
+uniform sampler2D underMap;
+uniform vec2 underSize;
+uniform vec4 underA;
+uniform vec4 underB;
 // One repeat of the chain's links: atlas x, y, width, height. Width 0 when the kit has none.
 uniform vec4 chainRect;
 uniform float chainWidth;
@@ -235,6 +260,13 @@ vec4 sampleAt(vec2 pixel, vec2 gradX, vec2 gradY) {
   return textureGrad(map, uv, gradX, gradY);
 }
 
+// The same in the underside's atlas, from gradients in its pixels.
+vec4 sampleUnder(vec2 pixel, vec2 gradX, vec2 gradY) {
+  vec2 uv = pixel / underSize;
+  uv.y = 1.0 - uv.y;
+  return textureGrad(underMap, uv, gradX / underSize * vec2(1.0, -1.0), gradY / underSize * vec2(1.0, -1.0));
+}
+
 void main() {
   #include <logdepthbuf_fragment>
   int s = int(vFrame.w + 0.5);
@@ -253,9 +285,10 @@ void main() {
   float along = end ? (vPart < 1.5 ? 1.5 : a.z - 1.5) : (p.x - vFrame.x) * unit;
   float down = (vFrame.y - p.y) * unit;
   // Gradients of the unwrapped position, so a jump to the next atlas row picks no blurry mip.
-  vec2 unwrapped = vec2(along, down) / atlasSize;
-  vec2 gradX = dFdx(unwrapped) * vec2(1.0, -1.0);
-  vec2 gradY = dFdy(unwrapped) * vec2(1.0, -1.0);
+  vec2 pixelX = dFdx(vec2(along, down));
+  vec2 pixelY = dFdy(vec2(along, down));
+  vec2 gradX = pixelX / atlasSize * vec2(1.0, -1.0);
+  vec2 gradY = pixelY / atlasSize * vec2(1.0, -1.0);
   if (down < 0.0) {
     // Above a deck's walking edge only its chains are drawn, on the card.
     if (!card || chainRect.z <= 0.0) discard;
@@ -273,14 +306,28 @@ void main() {
     #include <colorspace_fragment>
     return;
   }
-  if (along < 0.0 || along > a.z || down > a.w) discard;
   // The band in front draws the painting down to the collider's bottom. The
   // card starts a pixel and a half under it, so no gap shows at the join.
   float pixel = fwidth(down);
   if (card && down < b.z * unit - 1.5 * pixel) discard;
-  vec4 paint = sampleAt(atlasAt(a, b, along, down), gradX, gradY);
+  vec4 paint = along < 0.0 || along > a.z || down > a.w ? vec4(0.0) : sampleAt(atlasAt(a, b, along, down), gradX, gradY);
+  // The mass's depth in this painting's pixels.
+  float mass = a.w;
+  if (s == 0 && card && underA.z > 0.0) {
+    // The underside, behind the ground's painting.
+    float scale = underB.w;
+    float uAlong = along * scale;
+    float uDown = (down - underB.z * unit) * scale;
+    mass = max(mass, underB.z * unit + underA.w / scale);
+    if (uAlong >= 0.0 && uAlong <= underA.z && uDown >= 0.0 && uDown <= underA.w) {
+      vec4 under = sampleUnder(atlasAt(underA, underB, uAlong, uDown), pixelX * scale, pixelY * scale);
+      float alpha = paint.a + under.a * (1.0 - paint.a);
+      paint = vec4((paint.rgb * paint.a + under.rgb * under.a * (1.0 - paint.a)) / max(alpha, 1e-4), alpha);
+    }
+  }
+  if (paint.a <= 0.0) discard;
   // The bottom of a mass sinks into the backdrop's haze, then fades out.
-  float below = (down - b.z * unit) / max(1.0, a.w - b.z * unit);
+  float below = (down - b.z * unit) / max(1.0, mass - b.z * unit);
   float mist = clamp((below - b.w) / max(0.001, 1.0 - b.w), 0.0, 1.0) * stripMist[s];
   vec3 color = mix(paint.rgb, mistColor, mist * 0.8) * (end ? ${END_SHADE.toFixed(2)} : 1.0);
   float alpha = paint.a * (1.0 - smoothstep(0.72, 1.0, mist));
@@ -294,12 +341,13 @@ void main() {
  * Unlit, like the backdrop plates, so the painting keeps its own light and
  * colours. One material for every painted quad of a stage: one draw call.
  */
-export function makePaintMaterial(map: THREE.Texture, kit: PaintKit, set: PaintSet): THREE.ShaderMaterial {
+export function makePaintMaterial(map: THREE.Texture, kit: PaintKit, set: PaintSet, underMap: THREE.Texture | null): THREE.ShaderMaterial {
   const strips = [set.ground, ...set.decks];
   const pad = <T>(values: T[], fill: T): T[] => [...values, ...Array<T>(MAX_STRIPS - values.length).fill(fill)];
   const band = (i: number): number => (i === 0 ? SOLID_DEPTH : ONE_WAY_DEPTH);
   const mist = (i: number): readonly [number, number] => (i === 0 ? MIST.ground : MIST.deck);
   const chain = set.chain;
+  const under = set.under;
   const material = new THREE.ShaderMaterial({
     uniforms: {
       map: { value: map },
@@ -310,6 +358,11 @@ export function makePaintMaterial(map: THREE.Texture, kit: PaintKit, set: PaintS
       stripMist: { value: pad(strips.map((_, i) => mist(i)[1]), 0) },
       chainRect: { value: chain ? new THREE.Vector4(chain.x, chain.y, chain.width, chain.height) : new THREE.Vector4() },
       chainWidth: { value: kit.chainWidth ?? 1 },
+      // Without an underside the atlas stands in, never sampled.
+      underMap: { value: under && underMap ? underMap : map },
+      underSize: { value: under ? new THREE.Vector2(under.atlasWidth, under.atlasHeight) : new THREE.Vector2(1, 1) },
+      underA: { value: under && underMap ? new THREE.Vector4(under.x, under.y, under.span, under.height) : new THREE.Vector4() },
+      underB: { value: under ? new THREE.Vector4(under.chunk, under.stride, under.drop, underScale(set)) : new THREE.Vector4(1, 0, 0, 0) },
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
