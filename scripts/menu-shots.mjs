@@ -1544,7 +1544,10 @@ async function backupFlow(page, found) {
   await clickText(page, 'LOAD IT');
   const after = await snapshot();
   if (after.memory !== expected) found.push('the loaded game is not the saved one');
-  if (after.stored === null || JSON.stringify(JSON.parse(after.stored)) !== expected) found.push('the loaded game was not stored');
+  // A stored save always lists its co-op receipts, empty when there are none; the game in memory leaves an empty list out.
+  const storedSave = after.stored === null ? null : JSON.parse(after.stored);
+  if (storedSave && Array.isArray(storedSave.coopReceipts) && storedSave.coopReceipts.length === 0) delete storedSave.coopReceipts;
+  if (storedSave === null || JSON.stringify(storedSave) !== expected) found.push('the loaded game was not stored');
 }
 
 async function resultsFlow(page, found) {
