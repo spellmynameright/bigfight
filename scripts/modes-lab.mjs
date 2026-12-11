@@ -1198,7 +1198,7 @@ async function prepare({ phone, selected }) {
       for (const y of [body.minY, body.maxY]) ndc.push(probe.set(x, y, 0).project(camera).toArray());
     }
     const rect = document.querySelector('.bf-mode-readout-launch, .bf-coach')?.getBoundingClientRect();
-    const overlap = rect && [...document.querySelectorAll('#touch button, [data-touch-block], .bf-hud-corner')]
+    const overlap = rect && [...document.querySelectorAll('#touch button, [data-touch-block], [data-hud-block]')]
       .map((element) => element.getBoundingClientRect())
       .some((other) => other.width > 0 && other.height > 0
         && rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top);
