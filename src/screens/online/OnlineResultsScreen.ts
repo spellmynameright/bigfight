@@ -2,7 +2,10 @@ import { events } from '../../core/events';
 import type { Game } from '../../Game';
 import type { VersusEndResult } from '../GameplayScreen';
 import type { MatchLaunch } from '../../../shared/protocol';
+import { stageById } from '../../data/stages';
 import { button, el, uiRoot } from '../../ui/dom';
+import { backdrop, calmMotion } from '../../ui/menuKit';
+import { MenuStage } from '../../ui/menuStage';
 import type { Screen } from '../Screen';
 
 export interface OnlineResultsScreenCallbacks {
@@ -14,6 +17,7 @@ export interface OnlineResultsScreenCallbacks {
 export class OnlineResultsScreen implements Screen {
   private root: HTMLElement | null = null;
   private roomButton: HTMLButtonElement | null = null;
+  private stage: MenuStage | null = null;
 
   constructor(
     private readonly launch: MatchLaunch,
@@ -25,9 +29,20 @@ export class OnlineResultsScreen implements Screen {
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
     this.root = uiRoot('bf-modal-backdrop bf-results bf-online-results');
-    const panel = el('div', 'bf-panel', this.root);
     const localPlace = this.result.placements.indexOf(this.localSlot);
     const won = localPlace === 0;
+    // The stage you fought on, painted behind; your fighter on its podium.
+    backdrop(this.root, safeTheme(this.launch.settings?.stageId));
+    const you = this.launch.players.find((player) => player.slot === this.localSlot);
+    if (you?.characterId) {
+      const host = el('div', 'bf-online-results-stage', this.root);
+      host.setAttribute('aria-hidden', 'true');
+      host.dataset.content = '';
+      this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.2 });
+      this.stage.fighter(you.characterId, { pose: won ? 'dance' : 'stance', weaponId: you.weaponId, turn: -0.3, scale: 1.15 });
+    }
+    const panel = el('div', 'bf-panel', this.root);
+    panel.dataset.content = '';
 
     const title = el('h1', `bf-title ${won ? 'bf-title-win' : ''}`, panel);
     title.textContent = won ? 'YOU WIN!' : 'FIGHT RESULTS';
@@ -74,10 +89,28 @@ export class OnlineResultsScreen implements Screen {
   }
 
   exit(): void {
+    this.stage?.dispose();
+    this.stage = null;
     this.root?.remove();
     this.root = null;
     this.roomButton = null;
   }
 
-  update(): void {}
+  update(_game: Game, dt: number): void {
+    this.stage?.update(dt);
+  }
+
+  render(): void {
+    this.stage?.render();
+  }
+}
+
+/** A stage id the client does not know still gets a painted backdrop. */
+function safeTheme(stageId: string | undefined): ReturnType<typeof stageById>['theme'] {
+  if (!stageId) return 'rooftop';
+  try {
+    return stageById(stageId).theme;
+  } catch {
+    return 'rooftop';
+  }
 }

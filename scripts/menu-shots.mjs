@@ -11,8 +11,11 @@
 //                                                 (the online screens run on a stand-in session: nothing is sent anywhere)
 //   --before                                      drive the screens as they were before the rebuild
 //   --check                                       measure layout and keyboard on every screen; exit 1 on a fault
-//   --film desk|phone                             record a walk through every screen to <out>/film-<size>.mp4
-//   --flows [--flow quick,...]                     press through menus, real offline fights and results
+//   --film desk|phone                             record a walk through every screen to <out>/film-<desk|phone>.mp4
+//   --walk journey                                with --film: walk the map with the arrows, shop and craft in the
+//                                                 Market, then lose a real fight (<out>/film-<desk|phone>-journey.mp4)
+//   --flows [--flow quick,...]                     press through the hub locks, the save backup, the results, the map,
+//                                                 the market, real offline fights and the progress pages; exit 1 on a fault
 //
 // Every page is opened in its own fresh browser profile and writes its own
 // save, so the stored save of a real player is never read or touched.
@@ -41,6 +44,11 @@ const before = flags.has('--before');
 const check = flags.has('--check') || flags.has('--flows');
 const flowsOnly = flags.has('--flows');
 const film = args.get('--film');
+const filmWalk = args.get('--walk');
+if (filmWalk !== undefined && filmWalk !== 'journey') {
+  console.error(`unknown walk ${filmWalk}: the one walk is journey`);
+  process.exit(2);
+}
 const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
   const [width, height] = text.split('x').map(Number);
   return { name: text, width, height, phone: width < 1000 };
@@ -48,7 +56,7 @@ const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').spli
 const states = (args.get('--states') ?? 'fresh,mid,all').split(',');
 const PAGE_SCREENS = ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild', 'lesson', 'trophies',
   'fighterpage', 'controls', 'controls-pad', 'controls-touch', 'pause', 'road-break', 'boss-break'];
-const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults', ...PAGE_SCREENS];
+const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'resultslong', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults', ...PAGE_SCREENS];
 const screens = (args.get('--screens') ?? ALL_SCREENS.join(',')).split(',');
 
 mkdirSync(out, { recursive: true });
@@ -298,6 +306,43 @@ async function show(page, screen, opts = {}) {
         window.__menuPayouts = payouts;
         break;
       }
+      case 'resultslong': {
+        // The longest real payout: a first clear with three stars, two
+        // mastery levels, a record, two trophies and two unlocks, from a
+        // real applyFight on a save one fight short of all of it.
+        const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
+        const { applyFight } = await import('/bigfight/src/progress/apply.ts');
+        const { levelById } = await import('/bigfight/src/data/levels.ts');
+        const { parFramesForLevel } = await import('/bigfight/src/progress/medals.ts');
+        const { MASTERY_THRESHOLDS, masteryClaimId } = await import('/bigfight/src/progress/mastery.ts');
+        const { freshSave } = await import('/bigfight/src/core/save.ts');
+        const def = levelById(9);
+        const save = freshSave();
+        save.levelsBeaten = 8;
+        save.mastery.kaze = MASTERY_THRESHOLDS[5] - 5;
+        for (let n = 2; n <= 4; n += 1) save.claimed.push(masteryClaimId('kaze', n));
+        const payouts = applyFight(save, {
+          mode: 'campaign',
+          characterId: 'kaze',
+          won: true,
+          levelId: 9,
+          gold: def.goldReward,
+          materials: { boneShard: 2 },
+          stats: { stocksLost: 0, frames: parFramesForLevel(def) - 600, mobKos: 12 },
+        });
+        g.save = save;
+        const back = () => flow.goLevelMap(g);
+        g.screens.replace(new ResultsScreen({
+          header: { won: true, characterId: 'kaze', mode: 'campaign', levelId: 9 },
+          payouts,
+          onNext: back,
+          onRetry: back,
+          onMap: back,
+          onMarket: back,
+        }));
+        window.__menuPayouts = payouts;
+        break;
+      }
       case 'online':
       case 'onlinefighter':
       case 'onlineweapon':
@@ -352,7 +397,7 @@ async function show(page, screen, opts = {}) {
       }
       case 'onlineresults': {
         const { OnlineResultsScreen } = await import('/bigfight/src/screens/online/OnlineResultsScreen.ts');
-        const launch = { players: [{ slot: 0, nickname: 'RYDER' }, { slot: 1, nickname: 'SAM' }, { slot: 2, nickname: 'MIA' }] };
+        const launch = { settings: { mode: 'ffa', stocks: 3, stageId: 'rooftop', levelId: 1 }, players: [{ slot: 0, nickname: 'RYDER', characterId: 'kaze', weaponId: 'rustyPistol' }, { slot: 1, nickname: 'SAM', characterId: 'grim', weaponId: 'rustyPistol' }, { slot: 2, nickname: 'MIA', characterId: 'volt', weaponId: 'rustyPistol' }] };
         const result = { placements: [0, 2, 1], kosBySlot: [3, 0, 1], goldBySlot: [40, 10, 15] };
         g.screens.replace(new OnlineResultsScreen(launch, result, 0, { onBackToRoom: () => undefined, onExitOnline: () => flow.goModeSelect(g) }));
         break;
@@ -370,7 +415,8 @@ async function show(page, screen, opts = {}) {
     }
   }, { screen, before, opts });
   // Entrances finish and the results beats play out before the picture.
-  const settle = screen === 'results' || screen === 'lose' ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
+  // The long payout plays every beat to its natural end, no key pressed.
+  const settle = screen === 'resultslong' ? 19000 : screen === 'results' || screen === 'lose' ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
   await page.waitForTimeout(settle);
 }
 
@@ -379,6 +425,8 @@ async function shootState(size, state) {
   try {
     for (const screen of screens) {
       if (state !== 'mid' && (screen === 'results' || screen === 'lose') && states.includes('mid')) continue;
+      // Built from its own save, so one state pictures it; the old screen never had it.
+      if (screen === 'resultslong' && (before || (state !== 'fresh' && states.includes('fresh')))) continue;
       await show(page, screen);
       const file = join(out, `${size.name}-${state}-${screen}.png`);
       await page.screenshot({ path: file });
@@ -447,13 +495,33 @@ async function measure(page, size, state, screen) {
       // What is drawn at the middle of the target must be the target or inside it.
       const cx = Math.min(W - 1, Math.max(0, rect.left + rect.width / 2));
       const cy = Math.min(H - 1, Math.max(0, rect.top + rect.height / 2));
-      const scroll = node.closest('.bf-page-scroll');
-      const clip = scroll?.getBoundingClientRect();
-      if (clip && (cy <= clip.top || cy >= clip.bottom || cx <= clip.left || cx >= clip.right)) continue;
+      // A target scrolled out of its scroller's view is reached by scrolling, not covered.
+      let clip = node.parentElement;
+      while (clip && clip !== root && !/(auto|scroll)/.test(getComputedStyle(clip).overflowX + getComputedStyle(clip).overflowY)) clip = clip.parentElement;
+      if (clip && clip !== root) {
+        const view = clip.getBoundingClientRect();
+        if (cx < view.left || cx > view.right || cy < view.top || cy > view.bottom) continue;
+      }
       const hit = document.elementFromPoint(cx, cy);
       if (hit && hit !== node && !node.contains(hit) && !hit.closest('label')?.contains(node)) {
         out.faults.push(`covered: ${label(node)} by ${label(hit)}`);
       }
+    }
+    // Results: every beat shows whole inside its feed and the window, with
+    // nothing scrolled or hidden, once the show has ended.
+    const feed = root.querySelector('.bf-results-feed');
+    if (feed && root.querySelector('.bf-results-actions button')) {
+      const box = feed.getBoundingClientRect();
+      if (feed.scrollTop > 0 || feed.scrollHeight > feed.clientHeight + 1 || feed.scrollWidth > feed.clientWidth + 1) out.faults.push(`results feed overflows: ${feed.scrollWidth}x${feed.scrollHeight} in ${feed.clientWidth}x${feed.clientHeight}`);
+      for (const beat of feed.querySelectorAll('.bf-beat')) {
+        // Cards lean half a degree, so their corners get a few pixels of room.
+        const rect = beat.getBoundingClientRect();
+        const inside = rect.left >= box.left - 6 && rect.right <= box.right + 6 && rect.top >= box.top - 6 && rect.bottom <= box.bottom + 6;
+        const onScreen = rect.left >= -1 && rect.top >= -1 && rect.right <= W + 1 && rect.bottom <= H + 1;
+        if (!inside || !onScreen || rect.height < 4) out.faults.push(`beat not shown whole: ${label(beat)}`);
+        if (beat.scrollHeight > beat.clientHeight + 1 || beat.scrollWidth > beat.clientWidth + 1) out.faults.push(`beat words spill out of the card: ${label(beat)}`);
+      }
+      out.beats = feed.querySelectorAll('.bf-beat').length;
     }
     // Text: clipped, too small, too faint.
     const parse = (color) => {
@@ -643,20 +711,40 @@ async function measure(page, size, state, screen) {
 
 /**
  * Arrows reach every enabled button: from the first focus, every button
- * reached is tried with all four arrows until nothing new turns up.
+ * reached is tried with all four arrows until nothing new turns up. A screen
+ * may draw a button again as focus moves (the map's level card does); the
+ * new one is known by its words and stands in for the old.
  */
 async function keyboardWalk(page) {
   const found = await page.evaluate(() => {
     const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
     const buttons = [...root.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetWidth > 0 && getComputedStyle(b).visibility !== 'hidden');
+    const name = (b) => (b.getAttribute('aria-label') || b.textContent).trim();
+    window.__walkNames = buttons.map(name);
+    window.__walkFind = (walk) => {
+      const tagged = document.querySelector(`[data-walk="${walk}"]`);
+      if (tagged) return tagged;
+      const again = [...root.querySelectorAll('button:not([data-walk])')].find((b) => name(b) === window.__walkNames[Number(walk)]);
+      if (again) again.dataset.walk = walk;
+      return again ?? null;
+    };
+    window.__walkOf = (node) => {
+      if (!(node instanceof HTMLButtonElement)) return null;
+      if (node.dataset.walk === undefined) {
+        const walk = window.__walkNames.indexOf(name(node));
+        if (walk < 0 || document.querySelector(`[data-walk="${walk}"]`)) return null;
+        node.dataset.walk = String(walk);
+      }
+      return node.dataset.walk;
+    };
     buttons.forEach((b, i) => (b.dataset.walk = String(i)));
     document.activeElement?.blur?.();
     return buttons.length;
   });
   return page.evaluate((found) => {
   const press = (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true }));
-  const focused = () => document.activeElement?.dataset?.walk ?? null;
-  const focus = (walk) => document.querySelector(`[data-walk="${walk}"]`)?.focus();
+  const focused = () => window.__walkOf(document.activeElement);
+  const focus = (walk) => window.__walkFind(walk)?.focus();
   // The first arrow puts focus on the screen's main button.
   press('ArrowRight');
   const first = focused();
@@ -677,11 +765,13 @@ async function keyboardWalk(page) {
   const faults = [];
   if (first === null) faults.push('no button takes focus from the arrows');
   else if (reached.size < found) {
-    const missing = [...document.querySelectorAll('[data-walk]')].filter((b) => !reached.has(b.dataset.walk))
-      .map((b) => (b.getAttribute('aria-label') || b.textContent).trim().slice(0, 24));
+    const missing = window.__walkNames.filter((_, walk) => !reached.has(String(walk))).map((words) => words.slice(0, 40) || '(a button with no words)');
     faults.push(`keyboard cannot reach: ${missing.join(' | ')}`);
   }
   document.querySelectorAll('[data-walk]').forEach((b) => delete b.dataset.walk);
+  delete window.__walkNames;
+  delete window.__walkFind;
+  delete window.__walkOf;
   document.activeElement?.blur?.();
   return faults;
   }, found);
@@ -759,6 +849,8 @@ async function runFlows(size) {
     ['hub', hubFlow],
     ['backup', backupFlow],
     ['results', resultsFlow],
+    ['map', mapFlow],
+    ['market', marketFlow],
     ...['quick', 'road', 'endless', 'bossRush', 'launch', 'wild'].map((mode) => [mode, (page) => offlineFlow(page, mode)]),
     ['lesson-learn', (page) => lessonFlow(page, true)],
     ['lesson-skip', (page) => lessonFlow(page, false)],
@@ -1287,6 +1379,8 @@ async function resultsFlow(page, found) {
       title: document.querySelector('.bf-results-title')?.textContent ?? '',
       actions: [...document.querySelectorAll('.bf-results-actions button')].map((b) => b.textContent.trim()),
       stars: document.querySelectorAll('.bf-beat-stars').length,
+      keep: Boolean(document.querySelector('.bf-results-keep')),
+      tip: document.querySelector('.bf-results-tip-text')?.textContent ?? '',
       navs,
     };
   }, { won, skipAt });
@@ -1311,13 +1405,192 @@ async function resultsFlow(page, found) {
   const lost = await play(false, null);
   if (lost.title !== 'SO CLOSE!') found.push(`loss title "${lost.title}"`);
   if (lost.beats[0] !== 'loot' || lost.stars !== 0) found.push(`loss beats ${lost.beats.join(',')}`);
-  if (lost.actions.includes('NEXT LEVEL ▶') || !lost.actions.includes('AGAIN')) found.push(`loss buttons ${lost.actions.join(' | ')}`);
+  if (lost.actions.includes('NEXT LEVEL ▶') || lost.actions[0] !== 'TRY AGAIN') found.push(`loss buttons ${lost.actions.join(' | ')}`);
+  if (!lost.keep || !lost.tip) found.push(`loss shows keep card ${lost.keep} and tip "${lost.tip}"`);
+  if (full.keep || full.tip) found.push('a win shows the loss cards');
+}
+
+/**
+ * The campaign map: the painted world loads, arrows walk the path one level
+ * at a time (never onto a locked one), forward off the end reaches FIGHT,
+ * and Enter starts that level.
+ */
+async function mapFlow(page, found) {
+  const start = await page.evaluate(async () => {
+    const g = window.__bf.game;
+    window.__bf.flow.goLevelMap(g);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const loaded = (img) => img.complete && img.naturalWidth > 0;
+    const sky = document.querySelector('.bf-map-sky');
+    return {
+      next: g.save.levelsBeaten + 1,
+      sky: Boolean(sky && loaded(sky)),
+      islands: [...document.querySelectorAll('.bf-island')].filter(loaded).length,
+      nodes: document.querySelectorAll('.bf-world .bf-node').length,
+      board: Boolean(document.querySelector('.bf-map-board')),
+      selected: Number(document.querySelector('.bf-node-selected')?.dataset.level),
+    };
+  });
+  if (!start.sky || start.islands !== 8 || start.board) found.push(`world drew sky ${start.sky}, ${start.islands} islands, board fallback ${start.board}`);
+  if (start.nodes !== 16) found.push(`world shows ${start.nodes} levels`);
+  if (start.selected !== start.next) found.push(`map opened on level ${start.selected}, next is ${start.next}`);
+  const where = () => page.evaluate(() => {
+    const active = document.activeElement;
+    const card = document.querySelector('.bf-level-card-kicker')?.textContent ?? '';
+    return {
+      focus: active?.dataset?.level ? Number(active.dataset.level) : active?.classList?.contains('bf-level-card-fight') ? 'fight' : String(active?.textContent ?? '').trim().slice(0, 20),
+      card: Number(card.match(/\d+/)?.[0]),
+      // In the window and, on a phone, scrolled into the map's own view.
+      inView: (() => {
+        const rect = active?.getBoundingClientRect?.();
+        const view = active?.dataset?.level ? document.querySelector('.bf-map-view').getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        return Boolean(rect && rect.left >= Math.max(0, view.left) - 1 && rect.right <= Math.min(innerWidth, view.right) + 1 && rect.top >= Math.max(0, view.top) - 1 && rect.bottom <= Math.min(innerHeight, view.bottom) + 1);
+      })(),
+    };
+  });
+  const n = start.next;
+  const steps = [
+    ['ArrowRight', n, n],
+    ['ArrowLeft', n - 1, n - 1],
+    ['ArrowLeft', n - 2, n - 2],
+    ['ArrowUp', n - 3, n - 3],
+    ['ArrowDown', n - 2, n - 2],
+    ['ArrowRight', n - 1, n - 1],
+    ['ArrowRight', n, n],
+    ['ArrowRight', 'fight', n],
+  ];
+  for (const [press, focus, card] of steps) {
+    await page.keyboard.press(press);
+    await page.waitForTimeout(450);
+    const at = await where();
+    if (at.focus !== focus || at.card !== card) found.push(`${press} put focus on ${at.focus} with card ${at.card}, expected ${focus} with card ${card}`);
+    if (!at.inView) found.push(`${press}: the focused ${at.focus} is outside the window`);
+  }
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(600);
+  const started = await page.evaluate(() => {
+    const top = window.__bf.game.screens.top;
+    return { screen: top?.constructor?.name, level: top?.context?.levelId };
+  });
+  if (started.screen !== 'CharacterSelectScreen' || started.level !== n) found.push(`Enter on FIGHT opened ${started.screen} for level ${started.level}, expected level ${n}`);
+}
+
+/**
+ * The market: a picked thing you cannot make yet says what is missing and
+ * cannot be pressed; one you can says CRAFT on the biggest button, and
+ * pressing it spends the cost, keeps it, and marks the tile YOURS.
+ */
+async function marketFlow(page, found) {
+  const result = await page.evaluate(async () => {
+    const g = window.__bf.game;
+    const { MarketScreen } = await import('/bigfight/src/screens/MarketScreen.ts');
+    const { weaponOffer } = await import('/bigfight/src/ui/marketOffer.ts');
+    const { WEAPONS } = await import('/bigfight/src/data/weapons.ts');
+    g.screens.replace(new MarketScreen(() => window.__bf.flow.goLevelMap(g)));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const out = { faults: [] };
+    const action = () => document.querySelector('.bf-shop-action');
+    const tiles = [...document.querySelectorAll('.bf-shop-tile')];
+    const offers = new Map(WEAPONS.filter((w) => !w.starter).map((w) => [w.id, weaponOffer(g.save, w)]));
+    const first = document.querySelector('.bf-shop-tile.bf-tile-selected')?.dataset.item;
+    if (offers.get(first)?.state !== 'ready') out.faults.push(`opened on ${first}, which is ${offers.get(first)?.state}`);
+    for (const tile of tiles) {
+      const want = offers.get(tile.dataset.item)?.state;
+      if (!tile.classList.contains(`bf-shop-${want}`)) out.faults.push(`tile ${tile.dataset.item} is not drawn ${want}`);
+    }
+    // A short one: the button names what is missing and cannot be pressed.
+    const short = tiles.find((tile) => offers.get(tile.dataset.item).state === 'short');
+    short.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const shortOffer = offers.get(short.dataset.item);
+    if (action().textContent.trim() !== shortOffer.word || !action().disabled || !shortOffer.word.startsWith('NEED')) out.faults.push(`short button "${action().textContent.trim()}" disabled ${action().disabled}`);
+    const chips = [...document.querySelectorAll('.bf-price-item')].map((chip) => chip.getAttribute('aria-label'));
+    const wantChips = shortOffer.price.map((part) => `${part.name}: you have ${part.have}, you need ${part.need}`);
+    if (JSON.stringify(chips) !== JSON.stringify(wantChips)) out.faults.push(`price chips ${chips.join(' / ')}`);
+    if (document.querySelectorAll('.bf-price-item .bf-price-icon').length !== chips.length) out.faults.push('a price chip has no icon');
+    // A ready one: CRAFT, the biggest button on the screen.
+    const ready = tiles.find((tile) => offers.get(tile.dataset.item).state === 'ready');
+    const id = ready.dataset.item;
+    ready.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const craft = action();
+    const area = (b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height;
+    const biggest = Math.max(...[...document.querySelectorAll('#ui button')].filter((b) => b.offsetWidth > 0 && !b.classList.contains('bf-shop-tile')).map(area));
+    if (craft.textContent.trim() !== 'CRAFT' || craft.disabled) out.faults.push(`ready button "${craft.textContent.trim()}" disabled ${craft.disabled}`);
+    if (area(craft) < biggest) out.faults.push('CRAFT is not the biggest button');
+    const recipe = WEAPONS.find((w) => w.id === id).recipe;
+    const before = structuredClone(g.save.materials);
+    craft.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const stored = JSON.parse(localStorage.getItem('bigfight_save_v1'));
+    if (!g.save.craftedWeapons.includes(id) || !stored.craftedWeapons.includes(id)) out.faults.push(`${id} was not kept after CRAFT`);
+    for (const [material, count] of Object.entries(recipe)) {
+      if (g.save.materials[material] !== before[material] - count) out.faults.push(`${material} went ${before[material]} to ${g.save.materials[material]}, cost ${count}`);
+    }
+    const tile = document.querySelector(`.bf-shop-tile[data-item="${id}"]`);
+    if (!tile?.classList.contains('bf-shop-owned') || !tile.classList.contains('bf-tile-selected') || !tile.textContent.includes('YOURS')) out.faults.push(`after CRAFT the tile reads "${tile?.textContent}"`);
+    if (action().textContent.trim() !== 'YOURS') out.faults.push(`after CRAFT the button says "${action().textContent.trim()}"`);
+    if (document.activeElement === document.body) out.faults.push('after CRAFT focus fell off the screen');
+    return out;
+  });
+  found.push(...result.faults);
 }
 
 /** A silent walk through every screen, filmed from the page's own frames. */
+/**
+ * The round-two film: the campaign map walked with the arrow keys, the Market
+ * (a thing you cannot make yet, one you can, crafting it, the other shelves),
+ * then a real fight lost: the fighter is dropped past the stage's edge until
+ * the lives run out, and the game's own end of fight opens the results.
+ */
+async function journeyWalk(page) {
+  await show(page, 'map');
+  await page.waitForTimeout(800);
+  for (const press of ['ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']) {
+    await page.keyboard.press(press);
+    await page.waitForTimeout(750);
+  }
+  await page.waitForTimeout(600);
+
+  await show(page, 'market');
+  const pick = async (state) => {
+    await page.evaluate((state) => document.querySelector(`.bf-shop-tile.bf-shop-${state}:not(.bf-tile-selected)`)?.click(), state);
+    await page.waitForTimeout(1300);
+  };
+  await pick('short');
+  await pick('ready');
+  await page.evaluate(() => document.querySelector('.bf-shop-action:not(:disabled)')?.click());
+  await page.waitForTimeout(2000);
+  for (const tab of ['FIGHTERS', 'SIDEKICKS']) {
+    await page.evaluate((tab) => [...document.querySelectorAll('.bf-tab')].find((b) => b.textContent.trim() === tab)?.click(), tab);
+    await page.waitForTimeout(1500);
+  }
+
+  // A real campaign fight, lost the way a player loses: off the edge, three times.
+  await page.evaluate(() => window.__bf.flow.startLevel(window.__bf.game, 3, 'kaze', 'rustyPistol'));
+  await page.waitForTimeout(2500);
+  const lost = await page.evaluate(async () => {
+    const g = window.__bf.game;
+    for (let tries = 0; tries < 40; tries += 1) {
+      const top = g.screens.top;
+      if (top?.constructor?.name === 'ResultsScreen') return true;
+      const player = top?.players?.[0];
+      const blast = top?.stage?.def?.blast;
+      if (player?.alive && blast) {
+        player.body.pos.y = blast.bottom - 6;
+        player.body.vel.y = -20;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    return false;
+  });
+  if (!lost) throw new Error('the fight did not end in a loss');
+  await page.waitForTimeout(8000);
+}
+
 async function recordFilm(size) {
   const { context, page } = await openPage(size, 'mid');
-  const frames = join(out, `film-${size.name}-frames`);
+  const frames = join(out, `film-${size.name}${filmWalk ? `-${filmWalk}` : ''}-frames`);
   rmSync(frames, { recursive: true, force: true });
   mkdirSync(frames, { recursive: true });
   const cdp = await context.newCDPSession(page);
@@ -1331,7 +1604,8 @@ async function recordFilm(size) {
     await cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: size.width * (size.phone ? 2 : 1), maxHeight: size.height * (size.phone ? 2 : 1), everyNthFrame: 1 });
-  const walk = ['title', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'results', 'settings'];
+  const walk = filmWalk ? [] : ['title', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'results', 'settings'];
+  if (filmWalk === 'journey') await journeyWalk(page);
   for (const screen of walk) {
     await show(page, screen);
     if (screen === 'fighter') {
@@ -1354,7 +1628,7 @@ async function recordFilm(size) {
   list.push(`file '${stamps[stamps.length - 1].file}'`);
   const listFile = join(frames, 'list.txt');
   writeFileSync(listFile, `${list.join('\n')}\n`);
-  const mp4 = join(out, `film-${size.phone ? 'phone' : 'desk'}.mp4`);
+  const mp4 = join(out, `film-${size.phone ? 'phone' : 'desk'}${filmWalk ? `-${filmWalk}` : ''}.mp4`);
   const scale = size.phone ? `scale=${size.width * 2}:${size.height * 2}` : `scale=${size.width}:${size.height}`;
   const run = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', `${scale}:flags=lanczos:in_range=pc:out_range=tv,fps=30,format=yuv420p`, '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', '-an', mp4], { stdio: 'inherit' });
   if (run.status !== 0) throw new Error('ffmpeg failed');
