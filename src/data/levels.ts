@@ -12,6 +12,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 1,
     name: 'First Fight',
+    parSeconds: 55,
     stageId: 'rooftop',
     waves: [
       { enemies: [{ enemyId: 'skeleton', count: 2 }], delay: 1.2 },
@@ -22,6 +23,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 2,
     name: 'Goo Trouble',
+    parSeconds: 55,
     stageId: 'cavern',
     waves: [
       { enemies: [{ enemyId: 'slime', count: 2 }], delay: 1.2 },
@@ -39,6 +41,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 3,
     name: 'Bone Yard',
+    parSeconds: 55,
     stageId: 'graveyard',
     waves: [
       {
@@ -62,6 +65,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 4,
     name: 'The Bone King',
+    parSeconds: 100,
     stageId: 'graveyard',
     waves: [{ enemies: [{ enemyId: 'skeleton', count: 2 }], delay: 1.2 }],
     bossId: 'skeletonKing',
@@ -71,6 +75,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 5,
     name: 'Haunted Waters',
+    parSeconds: 55,
     stageId: 'ghostship',
     waves: [
       { enemies: [{ enemyId: 'ghost', count: 2 }], delay: 1.3 },
@@ -88,6 +93,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 6,
     name: 'Deck Brawl',
+    parSeconds: 90,
     stageId: 'ghostship',
     waves: [
       {
@@ -118,6 +124,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 7,
     name: 'Rooftop Rumble',
+    parSeconds: 60,
     stageId: 'rooftop',
     waves: [
       {
@@ -141,6 +148,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 8,
     name: 'The Haunting',
+    parSeconds: 100,
     stageId: 'ghostship',
     waves: [{ enemies: [{ enemyId: 'ghost', count: 2 }], delay: 1.3 }],
     bossId: 'giantGhost',
@@ -150,6 +158,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 9,
     name: 'Sky High',
+    parSeconds: 60,
     stageId: 'peak',
     waves: [
       { enemies: [{ enemyId: 'miniEagle', count: 3 }], delay: 1.4 },
@@ -167,6 +176,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 10,
     name: 'Storm Peak',
+    parSeconds: 60,
     stageId: 'peak',
     waves: [
       {
@@ -190,6 +200,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 11,
     name: 'The Gauntlet',
+    parSeconds: 90,
     stageId: 'finale',
     waves: [
       {
@@ -219,6 +230,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 12,
     name: 'Lord of the Skies',
+    parSeconds: 105,
     stageId: 'finale',
     waves: [{ enemies: [{ enemyId: 'miniEagle', count: 3 }], delay: 1.5 }],
     bossId: 'giantEagle',
@@ -227,6 +239,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 13,
     name: 'Lava Landing',
+    parSeconds: 60,
     stageId: 'volcano',
     waves: [
       {
@@ -250,6 +263,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 14,
     name: 'Frozen Fortress',
+    parSeconds: 60,
     stageId: 'icekingdom',
     waves: [
       { enemies: [{ enemyId: 'frostGhost', count: 3 }], delay: 1.5 },
@@ -267,6 +281,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 15,
     name: 'Fire and Ice',
+    parSeconds: 95,
     stageId: 'icekingdom',
     waves: [
       {
@@ -296,6 +311,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 16,
     name: 'The Molten King',
+    parSeconds: 105,
     stageId: 'volcano',
     waves: [{ enemies: [{ enemyId: 'magmaSlime', count: 3 }], delay: 1.5 }],
     bossId: 'lavaGolem',

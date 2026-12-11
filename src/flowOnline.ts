@@ -2,6 +2,7 @@ import type { MatchResultSummary } from '../shared/protocol';
 import type { Game } from './Game';
 import { LEVELS } from './data/levels';
 import { versusGoldFor } from './match/rules';
+import { applyFight } from './progress/apply';
 import {
   OnlineSession,
   type OnlineMatchEvent,
@@ -160,7 +161,18 @@ class OnlineFlow {
     const result = resultFromSummary(authoritative, winnerTeam);
     if (!this.rewardedMatches.has(active.launch.matchId)) {
       this.rewardedMatches.add(active.launch.matchId);
-      this.game.save.gold += result.goldBySlot[active.localSlot] ?? 0;
+      const player = active.config.players.find((entry) => entry.slot === active.localSlot);
+      const won =
+        result.winnerTeam === undefined
+          ? result.placements[0] === active.localSlot
+          : player?.teamId === result.winnerTeam;
+      applyFight(this.game.save, {
+        mode: 'online',
+        characterId: player?.characterId ?? '',
+        won,
+        gold: result.goldBySlot[active.localSlot] ?? 0,
+        stats: { kos: result.kosBySlot[active.localSlot] ?? 0 },
+      });
       this.game.persist();
     }
 

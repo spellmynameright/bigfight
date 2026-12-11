@@ -1,7 +1,7 @@
 import { events } from './core/events';
 import type { Game } from './Game';
 import { LEVELS, levelById } from './data/levels';
-import type { MaterialId } from './data/types';
+import { applyFight } from './progress/apply';
 import { startOnlineFlow } from './flowOnline';
 import { CharacterSelectScreen } from './screens/CharacterSelectScreen';
 import { ControlsScreen } from './screens/ControlsScreen';
@@ -144,12 +144,16 @@ function handleLevelEnd(
   const save = game.save;
 
   // Loot is kept win or lose (Ryder's rule: losing still makes progress).
-  save.gold += result.goldEarned;
-  for (const [id, count] of Object.entries(result.materialsEarned) as [MaterialId, number][]) {
-    save.materials[id] += count ?? 0;
-  }
-  const firstClear = result.won && result.levelId > save.levelsBeaten;
-  if (firstClear) save.levelsBeaten = result.levelId;
+  // The results screen has no fight stats yet, so this report omits them.
+  const payouts = applyFight(save, {
+    mode: 'campaign',
+    characterId,
+    won: result.won,
+    levelId: result.levelId,
+    gold: result.goldEarned,
+    materials: result.materialsEarned,
+  });
+  const firstClear = payouts.some((payout) => payout.kind === 'clear');
   game.persist();
 
   const unlocks = firstClear ? levelById(result.levelId).unlocks : undefined;

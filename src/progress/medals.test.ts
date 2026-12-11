@@ -27,8 +27,8 @@ test('every level par matches the wave rule, and a listed par wins', () => {
     parSeconds: 40,
   } as LevelDef;
   assert.equal(parSecondsForLevel(listed), 40);
-  const bare = { ...listed } as LevelDef & { parSeconds?: number };
-  delete bare.parSeconds;
+  const bare = { ...listed };
+  delete (bare as { parSeconds?: number }).parSeconds;
   assert.equal(parSecondsForLevel(bare), 25);
 });
 

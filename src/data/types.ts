@@ -361,6 +361,8 @@ export interface LevelDef {
   /** Boss spawns after all waves clear. */
   bossId?: BossId;
   goldReward: number;
+  /** Fast-star clock in seconds. 20 a wave, 2.5 a mob, 75 for a boss, rounded up to 5. */
+  parSeconds: number;
   /** Granted the first time this level is beaten. */
   unlocks?: LevelUnlocks;
 }
