@@ -134,6 +134,24 @@ test('gaps between bursts are kept only where a fighter fits', () => {
   assert.equal(boxReach(5.5, 2, 5), 2 + FIGHTER_HALF_W, 'a burst at head height reaches its half width and a fighter\'s');
 });
 
+test('no safe gap ever lies inside a burst, however the bursts overlap', () => {
+  assert.deepEqual(safeGaps([[0, 10], [2, 4]], 0, 14, 1.2), [[10, 14]], 'a small burst inside a big one');
+  assert.deepEqual(safeGaps([[5, 9], [2, 6]], 0, 12, 1.2), [[0, 2], [9, 12]], 'bursts given out of order');
+  const spans: [number, number][] = [[0, 10], [2, 4], [3, 12], [6, 7], [11, 13], [-2, 1]];
+  for (const a of spans) {
+    for (const b of spans) {
+      for (const c of spans) {
+        const danger = [a, b, c];
+        for (const [from, to] of safeGaps(danger, -3, 15, 0.5)) {
+          for (const [lo, hi] of danger) {
+            assert.ok(to <= lo || from >= hi, `gap ${from}..${to} overlaps burst ${lo}..${hi} of ${JSON.stringify(danger)}`);
+          }
+        }
+      }
+    }
+  }
+});
+
 test('the safe ground is worked out for the widest and tallest fighter', () => {
   let wide = 0;
   let tall = 0;
