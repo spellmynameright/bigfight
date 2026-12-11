@@ -1319,7 +1319,7 @@ function turnSign(joint: THREE.Object3D, axis: THREE.Vector3, probe: THREE.Vecto
 
 export function buildApprovedRig(subject: ConceptSubject, height: number, options: ApprovedRigOptions = {}): ApprovedRig {
   const rig = new ApprovedRig(subject, height, options);
-  dressCharacter(rig.root);
+  dressCharacter(rig.root, subject.family);
   return rig;
 }
 

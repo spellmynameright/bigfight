@@ -19,10 +19,21 @@
  * stage: it softened the line, so it was taken out.)
  * A rig that is see-through on purpose (a ghost boss) can keep its edge while
  * faded: a depth-only copy of its body stops the hull showing through it.
+ *
+ * Two looks ride on the same hull, so they work on any model that has one
+ * (block parts or one smooth skinned mesh): while a fighter cannot be hit the
+ * hull grows into a bright, pulsing shell in the fighter's own light colour
+ * (`setSafeLook`), the body staying solid; and a player's fighter hidden by a
+ * bigger body shows through it as a flat silhouette in its own colour with an
+ * ink line (`addXray`), a second draw of the hull with the depth test turned
+ * round.
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { castLight, GLOW_ON_PAINT } from './castFinish';
+import { fxSettings, motionReduced } from './fx/viewSettings';
+import { SHOWN_GLSL, SHOWN_UNIFORMS } from './shownColor';
 
 /** Thinnest ink in drawing-buffer pixels: 3.5 at 1080 rows, never under 2.25 on small screens, 7 at most. */
 export function outlinePixels(bufferHeight: number): number {
@@ -349,19 +360,48 @@ export class OutlineSkeleton extends THREE.Skeleton {
   }
 }
 
-/** Which part of the edge a mesh draws. */
-type EdgeKind = 'ink' | 'mask';
+/** How much wider than the ink the safe shell reaches, at the top of its pulse (times the ink width). */
+export const SAFE_GROW = 2.2;
+/**
+ * The shell is drawn this far behind each point of the fighter, in world
+ * units: the fighter's own body and ink stay in front of it, so only its outer
+ * band shows, never across the lines between the fighter's own parts.
+ */
+export const SHELL_BACK = 0.6;
+/** Pulses a second while the fighter cannot be hit. */
+export const SAFE_PULSE_HZ = 2.5;
+/** Seconds over which the shell fades in its last moments. */
+export const SAFE_FADE = 0.2;
+/**
+ * Draw order of the silhouette: after the stage and every other body has
+ * written its depth, and before the fighter's own body, which is lifted past
+ * it (`XRAY_LIFT`). So the reversed depth test sees only what really stands in
+ * front of the fighter, never the fighter itself, and the fighter then draws
+ * over its silhouette wherever it is in view.
+ */
+export const XRAY_ORDER = 5;
+/** How far a covered fighter's own solid meshes move in the draw order, to come after its silhouette. */
+export const XRAY_LIFT = 10;
+
+/** Which part of the edge a mesh draws: the ink, the depth mask, or the silhouette (through bodies, or through all). */
+type EdgeKind = 'ink' | 'mask' | 'shell' | 'xray' | 'xrayAll';
 
 function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
+  const xray = kind === 'xray' || kind === 'xrayAll';
   const material = new THREE.ShaderMaterial({
-    name: kind === 'ink' ? 'OutlineHull' : 'OutlineMask',
-    side: kind === 'mask' ? THREE.FrontSide : THREE.BackSide,
-    defines: kind === 'ink' ? {} : { EDGE_MASK: '' },
+    name: { ink: 'OutlineHull', mask: 'OutlineMask', shell: 'OutlineShell', xray: 'OutlineXray', xrayAll: 'OutlineXray' }[kind],
+    side: kind === 'ink' || kind === 'shell' ? THREE.BackSide : THREE.FrontSide,
+    defines: { ink: {}, mask: { EDGE_MASK: '' }, shell: { EDGE_SHELL: '' }, xray: { EDGE_XRAY: '' }, xrayAll: { EDGE_XRAY: '' } }[kind],
     uniforms: {
       outlinePx: { value: 2 },
       outlineResolution: { value: new THREE.Vector2(1920, 1080) },
       outlineShown: { value: 1 },
+      outlineGrow: { value: 0 },
+      outlineSafeColor: { value: new THREE.Vector3(1, 1, 1) },
+      outlineXrayColor: { value: new THREE.Vector3(1, 1, 1) },
+      outlineXrayInk: { value: new THREE.Vector3(0, 0, 0) },
       castHdr: castLight.castHdr,
+      ...SHOWN_UNIFORMS,
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -370,7 +410,12 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
       uniform float outlinePx;
       uniform vec2 outlineResolution;
       uniform float outlineShown;
+      uniform float outlineGrow;
       varying vec3 vInk;
+      #ifdef EDGE_XRAY
+        attribute float xrayFill;
+        varying float vFill;
+      #endif
       void main() {
         vInk = outlineColor;
         vec3 objectNormal = normal;
@@ -387,6 +432,9 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
         #include <skinning_vertex>
         vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
         vec4 clip = projectionMatrix * mvPosition;
+        #ifdef EDGE_XRAY
+          vFill = xrayFill;
+        #endif
         #ifndef EDGE_MASK
           vec3 viewNormal = normalize( normalMatrix * objectNormal );
           vec2 screenDir = ( projectionMatrix * vec4( viewNormal, 0.0 ) ).xy * outlineResolution;
@@ -394,7 +442,19 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
           // inkPixels: the world width where the model is big on screen, between the thinnest and boldest ink.
           float pixelsPerUnit = projectionMatrix[ 1 ][ 1 ] * outlineResolution.y * 0.5 / max( clip.w, 1e-4 );
           float inkPx = clamp( ${OUTLINE_WORLD} * pixelsPerUnit, outlinePx, outlinePx * ${OUTLINE_BOLDEST} );
+          // The safe shell reaches past the ink (outlineGrow is 0 for every other edge).
+          inkPx *= 1.0 + outlineGrow;
+          #ifdef EDGE_XRAY
+            // The silhouette's second copy is its fill, drawn over the first at the body's own size.
+            inkPx *= 1.0 - xrayFill;
+          #endif
           if ( len > 1e-6 ) clip.xy += screenDir / len * ( 2.0 * inkPx / outlineResolution ) * clip.w;
+        #endif
+        #ifdef EDGE_XRAY
+        #endif
+        #ifdef EDGE_SHELL
+          vec4 behind = projectionMatrix * ( mvPosition - vec4( 0.0, 0.0, ${SHELL_BACK.toFixed(3)}, 0.0 ) );
+          clip.z = behind.z / behind.w * clip.w;
         #endif
         // A collapsed part, or an edge not drawn this frame, moves out of view.
         if ( live <= 1e-12 || outlineShown < 0.5 ) clip = vec4( 2.0, 2.0, 2.0, 1.0 );
@@ -403,12 +463,27 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform float castHdr;
+      uniform vec3 outlineSafeColor;
+      uniform vec3 outlineXrayColor;
+      uniform vec3 outlineXrayInk;
       varying vec3 vInk;
+      #ifdef EDGE_XRAY
+        varying float vFill;
+      #endif
+      ${SHOWN_GLSL}
       void main() {
-        // On the high tier the ink is marked as the cast's own, so a light's glow lands on it only faintly.
-        gl_FragColor = vec4( vInk, castHdr > 0.5 ? ${GLOW_ON_PAINT.toFixed(3)} : 1.0 );
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        #ifdef EDGE_XRAY
+          // Flat in the player's colour inside an ink line: the inked copy, then the fill over it.
+          gl_FragColor = vec4( shown( vFill > 0.5 ? outlineXrayColor : outlineXrayInk ), 1.0 );
+        #elif defined( EDGE_SHELL )
+          // The fighter's light colour as both tiers show it; marked as a light on the high tier, so it glows.
+          gl_FragColor = vec4( shown( outlineSafeColor ), castHdr > 0.5 ? 0.0 : 1.0 );
+        #else
+          // On the high tier the ink is marked as the cast's own, so a light's glow lands on it only faintly.
+          gl_FragColor = vec4( vInk, castHdr > 0.5 ? ${GLOW_ON_PAINT.toFixed(3)} : 1.0 );
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        #endif
       }
     `,
   });
@@ -419,12 +494,30 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
     material.polygonOffsetFactor = 1;
     material.polygonOffsetUnits = 4;
   }
+  if (xray) {
+    // Drawn where something is already nearer, after every opaque body, and never hiding anything itself.
+    material.depthFunc = THREE.GreaterDepth;
+    material.depthWrite = false;
+    if (kind === 'xray') {
+      // On the high tier the scene target's alpha marks the cast (`GLOW_ON_PAINT`, a light 0) and the world (1):
+      // weighting by what is there shows the silhouette through a body and not through the stage.
+      material.blending = THREE.CustomBlending;
+      material.blendEquation = THREE.AddEquation;
+      material.blendSrc = THREE.OneMinusDstAlphaFactor;
+      material.blendDst = THREE.DstAlphaFactor;
+      material.blendSrcAlpha = THREE.ZeroFactor;
+      material.blendDstAlpha = THREE.OneFactor;
+    }
+  }
   return material;
 }
 
 const materials: Record<EdgeKind, THREE.ShaderMaterial> = {
   ink: edgeMaterial('ink'),
   mask: edgeMaterial('mask'),
+  shell: edgeMaterial('shell'),
+  xray: edgeMaterial('xray'),
+  xrayAll: edgeMaterial('xrayAll'),
 };
 
 /** The one shared hull material: every hull draws with the same program. */
@@ -448,7 +541,7 @@ interface FadeSource {
 /** One mesh of a character's edge. Uniforms are set per draw, so one material serves every character. */
 class EdgeMesh extends THREE.SkinnedMesh {
   declare skeleton: OutlineSkeleton;
-  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, private readonly kind: EdgeKind, readonly fade: FadeSource) {
+  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, protected kind: EdgeKind, readonly fade: FadeSource) {
     super(geometry, materials[kind]);
     this.frustumCulled = false;
     this.castShadow = false;
@@ -469,10 +562,20 @@ class EdgeMesh extends THREE.SkinnedMesh {
     const faded = alpha < 0.95;
     const shown = this.kind === 'mask'
       ? faded && alpha >= FADED_OUT
-      : faded ? keepWhenFaded && alpha >= FADED_OUT : true;
+      : faded ? keepWhenFaded && alpha >= FADED_OUT : this.wanted();
     uniforms.outlineShown!.value = shown ? 1 : 0;
+    uniforms.outlineGrow!.value = 0;
+    this.drawing(uniforms);
     material.uniformsNeedUpdate = true;
   }
+
+  /** Whether this edge draws at all this frame when the rig is solid. */
+  protected wanted(): boolean {
+    return true;
+  }
+
+  /** Per-draw values of a kind of its own. */
+  protected drawing(_uniforms: Record<string, THREE.IUniform>): void {}
 
   /** Bounds follow the posed parts (the bone matrices are refreshed first). */
   override computeBoundingBox(): void {
@@ -493,6 +596,187 @@ export class OutlineHull extends EdgeMesh {
     this.userData.outlineHull = true;
     this.castShadow = true;
   }
+}
+
+/**
+ * The bright shell a fighter wears while it cannot be hit (`setSafeLook`): the
+ * hull again, wider than the ink, in the fighter's light colour, drawn behind
+ * the fighter so only its outer band shows. Drawn only while it is on.
+ */
+export class OutlineShell extends EdgeMesh {
+  /** 1 while safe, down to 0 over the last moments. */
+  safe = 0;
+  /** How far past the ink it reaches this frame, in ink widths. */
+  grow = 0;
+  /** Its colour as both tiers show it (sRGB code values). */
+  readonly color = new THREE.Vector3(1, 1, 1);
+
+  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, fade: FadeSource, color: THREE.Color) {
+    super(geometry, skeleton, 'shell', fade);
+    this.name = 'outline-shell';
+    this.userData.outlineEdge = true;
+    this.color.set(...srgbOf(color));
+    this.visible = false;
+  }
+
+  protected override drawing(uniforms: Record<string, THREE.IUniform>): void {
+    uniforms.outlineGrow!.value = this.grow;
+    (uniforms.outlineSafeColor!.value as THREE.Vector3).copy(this.color);
+  }
+}
+
+/**
+ * A player's fighter seen through a body in front of it: the hull again, drawn
+ * only where something nearer already is, flat in the player's colour with an
+ * ink line. One draw while covered, none otherwise; never casts a shadow.
+ */
+export class OutlineXray extends EdgeMesh {
+  private readonly color = new THREE.Vector3();
+  private readonly ink = new THREE.Vector3();
+
+  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, fade: FadeSource, color: THREE.ColorRepresentation) {
+    super(geometry, skeleton, 'xray', fade);
+    this.name = 'outline-xray';
+    this.userData.outlineEdge = true;
+    this.renderOrder = XRAY_ORDER;
+    const fill = new THREE.Color(color);
+    const dark = outlineInk(fill, new THREE.Color());
+    this.color.set(...srgbOf(fill));
+    this.ink.set(...srgbOf(dark));
+    this.visible = false;
+  }
+
+  /** Whether it is drawn this frame. */
+  get covered(): boolean {
+    return this.visible;
+  }
+
+  /**
+   * Set each frame by the fight before drawing (`cover.ts`): `covered` when a
+   * big body is over the fighter, `throughPlatforms` when platforms hide most
+   * of it. Not covered, it is not drawn at all. Only the high tier marks what
+   * is the cast, so the phone tier shows it through whatever is in front.
+   */
+  setCover(covered: boolean, throughPlatforms: boolean): void {
+    this.visible = covered;
+    // The tier as the renderer set it (`castHdr` is on only while the chain draws, never when the fight calls this).
+    this.kind = throughPlatforms || SHOWN_UNIFORMS.uShownHigh.value < 0.5 ? 'xrayAll' : 'xray';
+    this.material = materials[this.kind];
+    if (covered) this.liftOwner();
+  }
+
+  /** The fighter's own solid meshes (a weapon picked up since included) draw after the silhouette. */
+  private liftOwner(): void {
+    this.parent?.traverse((node) => {
+      if (node === this || !(node instanceof THREE.Mesh) || node.userData.xrayLifted) return;
+      const material = node.material as THREE.Material | THREE.Material[];
+      if (Array.isArray(material) ? material.some((m) => m.transparent) : material.transparent) return;
+      node.renderOrder += XRAY_LIFT;
+      node.userData.xrayLifted = true;
+    });
+  }
+
+  protected override drawing(uniforms: Record<string, THREE.IUniform>): void {
+    (uniforms.outlineXrayColor!.value as THREE.Vector3).copy(this.color);
+    (uniforms.outlineXrayInk!.value as THREE.Vector3).copy(this.ink);
+  }
+}
+
+/** sRGB code values of a colour (three keeps colours in linear light). */
+function srgbOf(color: THREE.Color): [number, number, number] {
+  const c = color.clone().convertLinearToSRGB();
+  return [c.r, c.g, c.b];
+}
+
+/**
+ * The safe shell's colour: the fighter's own light (its largest glowing part),
+ * or its main colour when it has none, made bright and clear. Read from the
+ * materials, so a one-piece model with one material gets its emissive or base colour.
+ */
+export function safeColorOf(root: THREE.Object3D): THREE.Color {
+  let best: THREE.Color | null = null;
+  let bestSize = -1;
+  let body: THREE.Color | null = null;
+  let bodySize = -1;
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || node.userData.outlineHull || node.userData.outlineEdge) return;
+    const material = node.material;
+    if (Array.isArray(material) || !('color' in material) || !(material.color instanceof THREE.Color)) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    box.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld).getSize(size);
+    const volume = size.x * size.y * Math.max(size.z, 1e-3);
+    const standard = material as THREE.MeshStandardMaterial;
+    const glowing = standard.emissive instanceof THREE.Color && standard.emissiveIntensity > 0
+      && Math.max(standard.emissive.r, standard.emissive.g, standard.emissive.b) > 0.02;
+    if (glowing && volume > bestSize) { bestSize = volume; best = standard.emissive; }
+    if (volume > bodySize) { bodySize = volume; body = material.color; }
+  });
+  const source = (best ?? body ?? new THREE.Color(0xffd84a)) as THREE.Color;
+  const hsl = source.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+  // A grey has no colour of its own to light up with: a warm gold instead.
+  if (hsl.s < 0.12) return new THREE.Color().setHSL(0.13, 0.95, 0.66, THREE.SRGBColorSpace);
+  return new THREE.Color().setHSL(hsl.h, Math.max(hsl.s, 0.85), Math.min(Math.max(hsl.l, 0.62), 0.72), THREE.SRGBColorSpace);
+}
+
+const xrayGeometries = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+
+/** The hull twice in one buffer, so the silhouette is one draw: the inked copy, then the fill (`xrayFill` 1). */
+export function xrayGeometry(hull: THREE.BufferGeometry): THREE.BufferGeometry {
+  const known = xrayGeometries.get(hull);
+  if (known) return known;
+  const doubled = mergeGeometries([hull, hull])!;
+  const count = hull.getAttribute('position').count;
+  const fill = new Float32Array(count * 2);
+  fill.fill(1, count);
+  doubled.setAttribute('xrayFill', new THREE.BufferAttribute(fill, 1));
+  xrayGeometries.set(hull, doubled);
+  return doubled;
+}
+
+/** The character's ink hull, if it has one. */
+function hullOf(root: THREE.Object3D): OutlineHull | null {
+  for (const child of root.children) if (child instanceof OutlineHull) return child;
+  return null;
+}
+
+/**
+ * While a fighter cannot be hit: a bright shell in its own light colour round
+ * its ink line, which pulses (steady under reduced motion) and shrinks away
+ * over its last moments. `secondsLeft` is how long it stays safe, 0 when it is
+ * not. The body and its ink are untouched. View only.
+ */
+export function setSafeLook(root: THREE.Object3D, secondsLeft: number): void {
+  let shell = root.children.find((child): child is OutlineShell => child instanceof OutlineShell);
+  if (!shell) {
+    if (secondsLeft <= 0) return;
+    const hull = hullOf(root);
+    if (!hull) return;
+    shell = new OutlineShell(hull.geometry, hull.skeleton, hull.fade, safeColorOf(root));
+    root.add(shell);
+  }
+  const amount = secondsLeft > 0 ? Math.min(1, secondsLeft / SAFE_FADE) : 0;
+  const pulse = motionReduced(fxSettings()) ? 1 : 0.5 + 0.5 * Math.cos(secondsLeft * Math.PI * 2 * SAFE_PULSE_HZ);
+  shell.safe = amount;
+  shell.grow = amount * SAFE_GROW * (0.55 + 0.45 * pulse);
+  shell.visible = amount > 0;
+}
+
+/**
+ * The silhouette a player's fighter shows through a body in front of it, in
+ * the player's colour. Shares the hull's geometry and bones; returns null when
+ * the model has no hull. The fight calls `setCover` each frame.
+ */
+export function addXray(root: THREE.Object3D, color: THREE.ColorRepresentation): OutlineXray | null {
+  const hull = hullOf(root);
+  if (!hull) return null;
+  const known = root.children.find((child): child is OutlineXray => child instanceof OutlineXray);
+  if (known) return known;
+  const xray = new OutlineXray(xrayGeometry(hull.geometry), hull.skeleton, hull.fade, color);
+  root.add(xray);
+  return xray;
 }
 
 /** Depth of the body itself while it is see-through, so the hull behind it stays hidden. */

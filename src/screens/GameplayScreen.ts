@@ -64,6 +64,7 @@ import { ThreatMarks } from '../render/threatMarks';
 import { MotionFx } from '../render/fx/motionFx';
 import { MotionCues } from '../audio/motionCues';
 import { FighterRings } from '../render/fighterRings';
+import { FighterXrays } from '../render/fighterXray';
 import { fighterColor } from '../ui/hud/readouts';
 import { fightCovered } from '../ui/hud/HudView';
 import { touchFightState } from '../input/touchLayout';
@@ -204,6 +205,7 @@ export class GameplayScreen implements Screen {
   private motionFx: MotionFx | null = null;
   private motionCues: MotionCues | null = null;
   private fighterRings: FighterRings | null = null;
+  private fighterXrays: FighterXrays | null = null;
   private fighterLooks: readonly PlayerSetup[] = [];
   private powerupSpawner: PowerupSpawner | null = null;
   private boss: Boss | null = null;
@@ -422,6 +424,10 @@ export class GameplayScreen implements Screen {
       color: fighterColor(match.mode === 'teams', i, p.teamId),
       you: i === this.localSlot,
     })));
+    // A human player's fighter hidden behind a boss or big enemy shows through it in its ring's colour.
+    this.fighterXrays = new FighterXrays(match.players.flatMap((p, i) => p.cpuLevel === undefined && this.players[i]
+      ? [{ fighter: this.players[i]!, color: fighterColor(match.mode === 'teams', i, p.teamId) }]
+      : []));
 
     const players = this.players;
     this.ctx = {
@@ -602,6 +608,8 @@ export class GameplayScreen implements Screen {
     this.motionCues = null;
     this.fighterRings?.dispose();
     this.fighterRings = null;
+    this.fighterXrays?.dispose();
+    this.fighterXrays = null;
     this.powerupSpawner?.dispose();
     this.powerupSpawner = null;
     this.pickupManager?.dispose();
@@ -850,6 +858,7 @@ export class GameplayScreen implements Screen {
     else this.boss?.hideWarnings();
     // Once the fight is over the rings go: the end beat's close shot is the fighters' own.
     this.fighterRings?.update(this.levelEnding ? NO_FIGHTERS : this.players, stage);
+    this.fighterXrays?.update(this.bossSpawned ? this.boss : null, this.mobs, stage.colliders, this.levelEnding);
     this.motionCues?.update(this.players, dt);
     if (!this.projectileManager) return;
     const shots = this.projectileManager.threats;

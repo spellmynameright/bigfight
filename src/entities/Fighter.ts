@@ -30,6 +30,7 @@ import {
 } from '../rigs/poses';
 import type { TrailHandle } from '../render/Trails';
 import { fighterFx } from '../render/fx/fighterFx';
+import { setSafeLook } from '../render/outline';
 import { Entity, type WorldCtx } from './Entity';
 
 export interface FighterIntent {
@@ -896,7 +897,9 @@ export class Fighter extends Entity {
     // View only: the fight draws its bodies turned toward the camera.
     this.rig.useFightStance?.();
     this.rig.setFacing(this.facing);
-    this.rig.setGhostOpacity(this.isInvulnerable ? 0.62 : 1);
+    // While it cannot be hit the fighter stays solid and wears a bright pulsing shell in its own light colour.
+    this.rig.setGhostOpacity(1);
+    setSafeLook(this.rig.root, this.invulnTimer);
     this.rig.setPose(pose, blend);
     this.updateShadow(ctx);
     this.rig.update(dt);
