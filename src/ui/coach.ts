@@ -1,6 +1,7 @@
 import type { IInput } from '../contracts';
 import { LESSON_CELEBRATION_FRAMES, LESSON_STEPS, type PracticeState } from '../match/practice';
 import { el } from './dom';
+import { keyCap } from './keyCaps';
 import './coach.css';
 
 const STEPS = [
@@ -12,7 +13,13 @@ const STEPS = [
 ] as const;
 
 type Action = typeof STEPS[number]['action'];
-const TOUCH: Record<Exclude<Action, 'move'>, string> = { jump: 'JUMP', attack: 'ATK', weapon: 'WPN' };
+const TOUCH: Record<Exclude<Action, 'move'>, string> = { jump: 'JUMP', attack: 'ATTACK', weapon: 'WEAPON' };
+const KEYS: Record<Action, readonly string[]> = {
+  move: ['A D', '← →'],
+  jump: ['SPACE', 'W', '↑'],
+  attack: ['LMB', 'J', 'Z'],
+  weapon: ['RMB', 'E', 'K', 'X'],
+};
 
 export class Coach {
   private readonly root = el('section', 'bf-coach', document.getElementById('ui') ?? undefined);
@@ -58,6 +65,13 @@ export class Coach {
       this.showTouch(step.action);
       return;
     }
+    if (device === 'keys') {
+      for (const [i, group] of KEYS[step.action].entries()) {
+        if (i) el('span', 'bf-coach-or', this.control).textContent = 'or';
+        for (const key of group.split(' ')) keyCap(key, this.control);
+      }
+      return;
+    }
     // The fight HUD already follows the last-used device, including gamepads.
     const hint = Array.from(this.hints?.children ?? []).find((chip) =>
       chip.lastElementChild?.textContent?.toLowerCase() === step.action);
@@ -78,7 +92,7 @@ export class Coach {
       this.touched = touch?.querySelector<HTMLElement>('[data-touch-stick], .tc-stick') ?? null;
     } else {
       const matching = touch?.querySelector<HTMLElement>(`[data-touch-block="${action}"]`)
-        ?? Array.from(touch?.querySelectorAll('button') ?? []).find((button) => button.textContent === TOUCH[action]);
+        ?? Array.from(touch?.querySelectorAll('button') ?? []).find((button) => button.textContent === ({ jump: 'JUMP', attack: 'ATK', weapon: 'WPN' })[action]);
       this.touched = matching ?? null;
       const glyph = el('span', `bf-coach-button bf-coach-${action}`, this.control);
       const icon = matching?.querySelector('svg');

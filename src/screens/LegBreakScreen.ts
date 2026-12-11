@@ -13,7 +13,6 @@ export class LegBreakScreen implements Screen {
 
   constructor(
     private readonly info: LegInfo,
-    private readonly livesLeft: number,
     private readonly proceed: () => void,
     private readonly onBack: () => void,
   ) {}
@@ -28,10 +27,11 @@ export class LegBreakScreen implements Screen {
     pageImage(body, info.mode === 'road' ? 'rooftop' : 'volcano',
       () => boss ? bossShot(boss) : fighterShot(info.previous.characterId));
     const panel = pagePanel(body, 'bf-page-feature-copy');
-    pageHeading(panel, info.retry ? 'Try this fight again' : info.mode === 'road' ? 'Fight won!' : 'Boss beaten!');
-    pageText(panel, boss ? `Up next: ${bossById(boss).name}` : `Up next: Fight ${info.nextLeg} of ${info.totalLegs}`);
-    pageBadge(panel, 'heart', `${this.livesLeft} ${this.livesLeft === 1 ? 'life' : 'lives'} left`);
-    if (info.mode === 'road') pageText(panel, 'Your lives refill for the next fight.');
+    pageHeading(panel, info.retry ? 'Rematch!' : info.mode === 'road' ? 'Fight won!' : 'Boss beaten!');
+    const nextFight = boss ? bossById(boss).name : `Fight ${info.nextLeg} of ${info.totalLegs}`;
+    pageText(panel, info.retry ? `Try ${nextFight} again.` : `Up next: ${nextFight}`);
+    const lives = info.stocks;
+    pageBadge(panel, 'heart', `Start with ${lives} ${lives === 1 ? 'life' : 'lives'}`);
     const next = menuButton(info.retry ? 'TRY AGAIN ▶' : 'NEXT FIGHT ▶', () => {
       next.disabled = true;
       this.proceed();

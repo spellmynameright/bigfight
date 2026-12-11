@@ -48,12 +48,16 @@
 .bf-coach-controls {
   display: flex;
   gap: .35rem;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   min-height: 1.8rem;
 }
 .bf-coach-controls:empty { min-height: 0; }
 
+.bf-coach-or { font-size: clamp(.75rem, 1.25vw, 1.375rem); font-weight: 750; }
 .bf-coach-controls .bf-kbd {
+  font-size: clamp(.75rem, 1.25vw, 1.375rem);
   display: inline-flex;
   align-items: center;
   justify-content: center;

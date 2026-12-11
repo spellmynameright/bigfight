@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LAUNCH_FIELD_Y, LAUNCH_LIMIT, LAUNCH_PAD_EDGE } from '../data/stages';
+import { LAUNCH_FIELD_Y, LAUNCH_LIMIT, LAUNCH_PAD_EDGE, STAGES, stageById } from '../data/stages';
 import { Body } from '../physics/Body';
 import { assertMatchConfig, assertOnlineConfig } from './MatchConfig';
 import {
@@ -22,7 +22,11 @@ test('practice plans only accept one safe local fight, and do not enter the onli
   const launch = planLaunch(request);
   const lesson = planLesson(request);
   assert.equal(launch.level?.stageId, 'launchpad');
-  assert.equal(lesson.level?.stageId, 'rooftop');
+  const yard = stageById(lesson.level!.stageId);
+  assert.equal(yard.theme, 'rooftop');
+  assert.equal(yard.platforms.length, 1);
+  assert.equal(yard.platforms[0]?.oneWay, false);
+  assert.equal(STAGES.some(({ id }) => id === yard.id), false);
   for (const match of [launch, lesson]) {
     assertMatchConfig(match);
     assert.throws(() => assertOnlineConfig(match), /local/);

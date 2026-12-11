@@ -66,7 +66,7 @@ export class PauseOverlay implements Screen {
       }
       show();
     }
-    this.toggle(side, 'Mono', () => game.save.settings.monoAudio, () => {
+    this.toggle(side, 'Both ears match', () => game.save.settings.monoAudio, () => {
       game.save.settings.monoAudio = !game.save.settings.monoAudio;
       change();
     });
@@ -82,7 +82,7 @@ export class PauseOverlay implements Screen {
     const show = () => {
       const on = read();
       button.setAttribute('aria-pressed', String(on));
-      button.dataset.soundToggle = label.toLowerCase();
+      button.dataset.soundToggle = label === 'Sound' ? 'sound' : 'mono';
       words.textContent = on ? `✓ ${label.toUpperCase()} ON` : `${label.toUpperCase()} OFF`;
     };
     show();

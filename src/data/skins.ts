@@ -9,9 +9,9 @@ export const MIN_SKIN_HUE_GAP_DEG = 15;
 export const BOARD_SKIN_ID = 'grandChamp';
 
 const COLOUR_STEPS = [
-  { key: 'lime', label: 'Lime', mastery: 3 as const, glow: 0xaef50a, accent: 0xfff3b0 },
-  { key: 'pink', label: 'Pink', mastery: 6 as const, glow: 0xf42ab7, accent: 0xffd54a },
-  { key: 'leaf', label: 'Leaf', mastery: 9 as const, glow: 0x46c70f, accent: 0xd8ffb0 },
+  { key: 'lime', label: 'Lime', mastery: 3 as const, core: 0x829f18, glow: 0xaef50a, accent: 0xfff3b0 },
+  { key: 'pink', label: 'Pink', mastery: 6 as const, core: 0xcc3185, glow: 0xf42ab7, accent: 0xffd54a },
+  { key: 'leaf', label: 'Leaf', mastery: 9 as const, core: 0x177650, glow: 0x46c70f, accent: 0xd8ffb0 },
 ] as const;
 
 const MASTERY_TITLES: Record<string, { five: string; ten: string }> = {
@@ -42,6 +42,7 @@ export interface SkinDef {
   /** Fighter id, or '*' when every fighter can wear it. */
   forCharacter: string;
   name: string;
+  core: number;
   glow: number;
   accent: number;
   unlock: { kind: 'mastery'; level: 3 | 6 | 9 } | { kind: 'board' };
@@ -61,6 +62,7 @@ function buildSkins(): SkinDef[] {
         id: `${character.id}_${step.key}`,
         forCharacter: character.id,
         name: `${step.label} ${character.name}`,
+        core: step.core,
         glow: step.glow,
         accent: step.accent,
         unlock: { kind: 'mastery', level: step.mastery },
@@ -71,6 +73,7 @@ function buildSkins(): SkinDef[] {
     id: BOARD_SKIN_ID,
     forCharacter: '*',
     name: 'Super Star',
+    core: 0xac6251,
     glow: 0xf63180,
     accent: 0xffe44a,
     unlock: { kind: 'board' },
@@ -159,7 +162,7 @@ export function paletteFor(characterId: string, skinId: string): Palette {
   if (!skin || (skin.forCharacter !== '*' && skin.forCharacter !== characterId)) {
     return { ...character.palette };
   }
-  return { core: character.palette.core, glow: skin.glow, accent: skin.accent };
+  return { core: skin.core, glow: skin.glow, accent: skin.accent };
 }
 
 export function rgbHueDeg(hex: number): number {

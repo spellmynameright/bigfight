@@ -1,6 +1,6 @@
 import { CHARACTERS } from '../data/characters';
 import { MODES } from '../data/modes';
-import { LAUNCHPAD } from '../data/stages';
+import { LAUNCHPAD, LESSON_YARD } from '../data/stages';
 import { WEAPONS } from '../data/weapons';
 import { assertMatchConfig, type MatchConfig } from './MatchConfig';
 import type { ModeRequest } from './modePlans';
@@ -10,7 +10,7 @@ export function planLaunch(request: ModeRequest): MatchConfig {
 }
 
 export function planLesson(request: ModeRequest): MatchConfig {
-  return practiceMatch(request, 'lesson', 'rooftop', 'First Lesson');
+  return practiceMatch(request, 'lesson', LESSON_YARD.id, 'First Lesson');
 }
 
 function practiceMatch(request: ModeRequest, rule: 'launch' | 'lesson', stageId: string, name: string): MatchConfig {

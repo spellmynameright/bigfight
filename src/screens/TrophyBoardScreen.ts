@@ -21,6 +21,7 @@ const ROW_ICONS: Record<TrophyRowId, readonly string[]> = {
 
 export class TrophyBoardScreen implements Screen {
   private root: HTMLElement | null = null;
+  private selectedRow: TrophyRowId = 'story';
 
   constructor(private readonly onBack: () => void) {}
 
@@ -34,26 +35,43 @@ export class TrophyBoardScreen implements Screen {
       const ready = readyRowIds(game.save);
       const earned = TROPHIES.filter((tile) => tile.done(game.save)).length;
       pageHeading(panel, `${earned} / ${TROPHIES.length} trophies`);
+      const rows = el('div', 'bf-trophy-rows', panel);
+      const tabs = el('div', 'bf-trophy-tabs', rows);
+      const list = el('div', 'bf-trophy-list', rows);
+      const choose = (id: TrophyRowId) => {
+        this.selectedRow = id;
+        for (const tab of tabs.querySelectorAll<HTMLButtonElement>('button')) {
+          const on = tab.dataset.row === id;
+          tab.classList.toggle('bf-page-picked', on);
+          tab.setAttribute('aria-pressed', String(on));
+        }
+        for (const panel of list.children) panel.classList.toggle('bf-trophy-chosen', (panel as HTMLElement).dataset.row === id);
+      };
       for (const row of TROPHY_ROWS) {
-        const section = el('section', 'bf-trophy-row', panel);
+        const tiles = tilesInRow(row.id);
+        const count = `${tiles.filter((tile) => tile.done(game.save)).length} of ${tiles.length}`;
+        const tab = menuButton(`${row.titleName} · ${count}`, () => choose(row.id), { parent: tabs, size: 'lg' });
+        tab.dataset.row = row.id;
+        const section = el('section', 'bf-trophy-row', list);
+        section.dataset.row = row.id;
         const header = el('div', 'bf-trophy-row-head', section);
-        pageHeading(header, row.titleName);
+        pageHeading(header, `${row.titleName} · ${count}`);
         const claimed = game.save.claimed.includes(rowClaimId(row.id));
         const finishClaim = (key: string) => {
           game.persist();
           events.emit('ui', { kind: 'medal' });
           draw(key);
         };
+        pageText(header, claimed ? `Got ${ROW_CLAIM_GOLD} gold and the ${row.titleName} name.`
+          : `Prize: ${ROW_CLAIM_GOLD} gold + the ${row.titleName} name.`);
         if (ready.includes(row.id)) {
-          const claim = menuButton(`GET PRIZE · ${ROW_CLAIM_GOLD} GOLD`, () => {
+          const claim = menuButton('GET PRIZE', () => {
             if (claimRow(game.save, row.id).length) finishClaim(row.id);
           }, { tone: 'sun', size: 'lg', parent: header });
           claim.dataset.prize = row.id;
-        } else {
-          pageText(header, claimed ? 'Prize collected' : `Fill this row for ${ROW_CLAIM_GOLD} gold and a title.`);
         }
         const grid = el('ul', 'bf-page-grid bf-trophy-tiles', section);
-        for (const [index, tile] of tilesInRow(row.id).entries()) {
+        for (const [index, tile] of tiles.entries()) {
           const done = tile.done(game.save);
           const node = el('li', `bf-page-tile bf-trophy${done ? ' bf-trophy-earned' : ' bf-page-locked'}`, grid);
           icon(ROW_ICONS[row.id][index] ?? 'trophy', 'bf-trophy-picture', node);
@@ -62,7 +80,8 @@ export class TrophyBoardScreen implements Screen {
           el('span', '', words).textContent = done ? 'Earned' : tile.howTo;
         }
       }
-      const full = el('div', 'bf-trophy-row-head', panel);
+      choose(this.selectedRow);
+      const full = el('div', 'bf-trophy-row-head bf-trophy-board-prize', panel);
       pageHeading(full, skinById(BOARD_SKIN_ID)!.name);
       if (game.save.claimed.includes(BOARD_CLAIM_ID)) pageText(full, 'New look earned for every fighter!');
       else if (TROPHY_ROWS.every(({ id }) => game.save.claimed.includes(rowClaimId(id)))) {
@@ -74,7 +93,11 @@ export class TrophyBoardScreen implements Screen {
         }, { tone: 'sun', size: 'lg', parent: full });
         claim.dataset.prize = 'board';
       } else pageText(full, 'Collect every row prize to get this look for all fighters.');
-      if (focus) (panel.querySelector<HTMLButtonElement>('[data-prize]') ?? root.querySelector<HTMLButtonElement>('.bf-back'))?.focus();
+      if (focus) {
+        const visible = Array.from(panel.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.offsetWidth > 0
+          && (button.dataset.row === this.selectedRow || button.dataset.prize));
+        (visible ?? root.querySelector<HTMLButtonElement>('.bf-back'))?.focus();
+      }
     };
     draw();
   }

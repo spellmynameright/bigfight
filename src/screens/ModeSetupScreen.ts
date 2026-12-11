@@ -11,9 +11,9 @@ import { el } from '../ui/dom';
 import { HUB_MODES } from '../ui/hubModes';
 import { icon } from '../ui/icons';
 import { formatClock, menuButton, menuRoot, topBar } from '../ui/menuKit';
-import { stageChoices, wildChoices, type OfflineMode } from '../ui/modePages';
+import { launchMetres, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
 import { pageBadge, pageHeading, pageImage, pagePanel, pageText } from '../ui/pageCards';
-import { bossShot, characterPortrait, enemyShot, photoInto } from '../ui/portraits';
+import { bossShot, characterPortrait, enemyShot, fighterShot, photoInto } from '../ui/portraits';
 import type { Screen } from './Screen';
 import '../ui/pages.css';
 
@@ -28,9 +28,9 @@ export interface SetupPicks {
 
 const ROAD_STOPS = {
   duel: 'One on One',
-  ffa: 'Free-for-All',
+  ffa: 'Everyone Fights Everyone',
   team: 'Team Fight',
-  rival: 'Rival Fight',
+  rival: 'Fight Your Main Foe',
   boss: 'Final Fight',
 } as const;
 
@@ -38,6 +38,7 @@ export const ROAD_DIFFICULTY: RoadRequest['difficulty'] = 'normal';
 
 export class ModeSetupScreen implements Screen {
   private root: HTMLElement | null = null;
+  private resizeWild: (() => void) | undefined;
 
   constructor(
     private readonly mode: OfflineMode,
@@ -64,7 +65,8 @@ export class ModeSetupScreen implements Screen {
     pageText(side, MODES[mode].description);
     if (mode === 'quick' || mode === 'endless') this.stages(board, save);
     if (mode === 'quick') {
-      this.options(side, 'Computer', [{ value: 2, label: 'Easy' }, { value: 4, label: 'Medium' }, { value: 7, label: 'Hard' }], 'cpu');
+      pageBadge(side, 'trophy', 'Best', winsInARow(save.records.quickBest));
+      this.options(side, 'Computer player', [{ value: 2, label: 'Easy' }, { value: 4, label: 'Medium' }, { value: 7, label: 'Hard' }], 'cpu');
       this.options(side, 'Lives', Array.from({ length: MODE_TUNING.maxStocks }, (_, index) => ({ value: index + 1, label: String(index + 1) })), 'stocks');
     } else if (mode === 'endless') {
       const best = picks.characterId ? save.records.endless[picks.characterId] : Math.max(0, ...Object.values(save.records.endless));
@@ -80,7 +82,7 @@ export class ModeSetupScreen implements Screen {
         ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'Play to set a best');
       pageBadge(side, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest));
     } else if (mode === 'wild') {
-      this.wild(board, save);
+      this.wild(board, footer, save);
       pageBadge(side, 'trophy', 'Fights won', `${save.wild.length} / ${wildChoices(save).length}`);
     } else if (mode === 'launch') {
       this.launch(board, side, save);
@@ -88,6 +90,13 @@ export class ModeSetupScreen implements Screen {
     if (picks.characterId && (mode === 'road' || mode === 'endless')) {
       const fighter = unlockedCharacters(save).find(({ id }) => id === picks.characterId);
       if (fighter) pageBadge(side, 'crown', fighter.name);
+    }
+
+    if (mode !== 'launch') {
+      const piece = art.art[0]!;
+      const photo = () => piece.kind === 'fighter' ? fighterShot(piece.id)
+        : piece.kind === 'boss' ? bossShot(bossById(piece.id).id) : enemyShot(piece.id);
+      pageImage(side, art.theme, photo).classList.add('bf-setup-mode-art');
     }
 
     menuButton('PICK FIGHTER ▶', () => {
@@ -164,27 +173,51 @@ export class ModeSetupScreen implements Screen {
     });
   }
 
-  private wild(board: HTMLElement, save: SaveData): void {
+  private wild(board: HTMLElement, footer: HTMLElement, save: SaveData): void {
     const choices = wildChoices(save);
     if (!choices.some(({ fight, open }) => open && fight.id === this.picks.wildId)) {
       this.picks.wildId = choices.find(({ open }) => open)!.fight.id;
     }
     pageHeading(board, 'Pick a wild fight');
-    const grid = el('div', 'bf-page-grid bf-page-scroll bf-wild-choices', board);
-    const buttons: HTMLButtonElement[] = [];
-    for (const { fight, open, hint, won } of choices) {
-      const node = el('button', 'bf-page-tile', grid);
-      node.type = 'button';
-      this.choice(node, fight.id, !open, this.picks.wildId, () => {
-        this.picks.wildId = fight.id;
-        this.markChoice(buttons, fight.id);
-      });
-      pageImage(node, stageById(fight.stageId).theme);
-      this.tileWords(node, fight.name, fight.description, hint);
-      if (won) icon('check', 'bf-tile-status', node);
-      buttons.push(node);
-    }
+    const grid = el('div', 'bf-page-grid bf-wild-choices', board);
+    const compact = matchMedia('(max-height: 520px)');
+    const pageSize = 6;
+    let index = Math.floor(choices.findIndex(({ fight }) => fight.id === this.picks.wildId) / pageSize);
+    const pager = el('div', 'bf-wild-pager', footer);
+    const previous = menuButton('‹', () => show(index - 1), { tone: 'plain', size: 'lg', parent: pager });
+    previous.setAttribute('aria-label', 'Earlier wild fights');
+    const count = el('span', 'bf-page-count', pager);
+    const next = menuButton('›', () => show(index + 1), { tone: 'plain', size: 'lg', parent: pager });
+    next.setAttribute('aria-label', 'More wild fights');
+    const show = (page: number) => {
+      index = page;
+      const start = compact.matches ? index * pageSize : 0;
+      const end = compact.matches ? start + pageSize : choices.length;
+      count.textContent = `${start + 1} to ${end} of ${choices.length}`;
+      previous.disabled = start === 0;
+      next.disabled = end === choices.length;
+      if (!previous.disabled && next === document.activeElement && next.disabled) previous.focus();
+      if (!next.disabled && previous === document.activeElement && previous.disabled) next.focus();
+      grid.replaceChildren();
+      const buttons: HTMLButtonElement[] = [];
+      for (const { fight, open, hint, won } of choices.slice(start, end)) {
+        const node = el('button', 'bf-page-tile', grid);
+        node.type = 'button';
+        this.choice(node, fight.id, !open, this.picks.wildId, () => {
+          this.picks.wildId = fight.id;
+          this.markChoice(buttons, fight.id);
+        });
+        pageImage(node, stageById(fight.stageId).theme);
+        this.tileWords(node, fight.name, fight.description, hint);
+        if (won) icon('check', 'bf-tile-status', node);
+        buttons.push(node);
+      }
+    };
+    this.resizeWild = () => show(index);
+    show(index);
   }
+
+  onResize(): void { this.resizeWild?.(); }
 
   private launch(board: HTMLElement, side: HTMLElement, save: SaveData): void {
     pageHeading(board, 'Best throws');
@@ -197,7 +230,7 @@ export class ModeSetupScreen implements Screen {
       portrait.alt = '';
       photoInto(portrait, () => characterPortrait(fighter.id));
       const distance = save.records.launch[fighter.id];
-      this.tileWords(tile, fighter.name, distance ? `${(distance / 10).toFixed(1)} m` : 'No throw yet');
+      this.tileWords(tile, fighter.name, distance ? launchMetres(distance) : 'No throw yet');
     }
   }
 
@@ -232,6 +265,6 @@ export class ModeSetupScreen implements Screen {
     }
   }
 
-  exit(): void { this.root?.remove(); this.root = null; }
+  exit(): void { this.root?.remove(); this.root = null; this.resizeWild = undefined; }
   update(): void {}
 }

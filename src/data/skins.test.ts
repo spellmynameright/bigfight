@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Color, Mesh, MeshStandardMaterial } from 'three';
+import { subjectById } from '../mockup/styles/catalog';
+import { buildRelic } from '../mockup/styles/relic';
+import { buildWildform } from '../mockup/styles/wildform';
 import { CHARACTERS } from './characters';
 import {
   MIN_SKIN_HUE_GAP_DEG,
@@ -21,10 +25,10 @@ test('every colour stays clear of every original glow', () => {
   }
 });
 
-test('a colour changes glow and accent and keeps the fighter core', () => {
+test('a colour changes glow and accent and the fighter core', () => {
   const original = paletteFor('volt', '');
   const lime = paletteFor('volt', 'volt_lime');
-  assert.equal(lime.core, original.core);
+  assert.notEqual(lime.core, original.core);
   assert.equal(lime.glow, 0xaef50a);
   assert.notEqual(lime.glow, original.glow);
   assert.notEqual(lime.accent, original.accent);
@@ -71,3 +75,50 @@ function plainWords(text: string, maxWord: number, maxLen: number): void {
     assert.ok(bare.length > 0 && bare.length <= maxWord, `${text} / ${word}`);
   }
 }
+
+
+test('every look body is clear of the original fighter colours', () => {
+  for (const character of CHARACTERS) {
+    for (const skin of SKINS.filter((look) => look.forCharacter === character.id || look.forCharacter === '*')) {
+      const { core } = paletteFor(character.id, skin.id);
+      for (const starter of CHARACTERS) {
+        const gap = [16, 8, 0].map((shift) => ((core >> shift) & 255) - ((starter.palette.core >> shift) & 255));
+        assert.ok(Math.hypot(...gap) >= 55, `${skin.id} reads too much like ${starter.name}`);
+      }
+    }
+  }
+});
+
+test('earned looks reach the main jacket, fur and armour surfaces', () => {
+  const fighters = [
+    {
+      id: 'comet', build: buildWildform, rigBody: 'body', panelY: 1.3,
+      colour: (core: number, earned: boolean) => earned ? core : 0x395977,
+    },
+    {
+      id: 'frost', build: buildWildform, rigBody: 'body', panelY: 1.3,
+      colour: (core: number, earned: boolean) => earned ? core : 0xd4ebeb,
+    },
+    {
+      id: 'kaze', build: buildRelic, rigBody: 'relic.spine.0', panelY: 0.6835,
+      colour: (core: number, earned: boolean) => earned
+        ? new Color(core).lerp(new Color(0x283744), 0.2).getHex()
+        : new Color(0xe2dcc5).lerp(new Color(core), 0.1).getHex(),
+    },
+  ];
+  for (const { id, build, rigBody, panelY, colour } of fighters) {
+    const subject = subjectById(id);
+    for (const skinId of ['', ...SKINS.filter((skin) => skin.forCharacter === id || skin.forCharacter === '*').map(({ id }) => id)]) {
+      const palette = paletteFor(id, skinId);
+      const rig = build({ ...subject, palette });
+      try {
+        const torso = rig.root.getObjectByName(rigBody)?.children.find((part) =>
+          part instanceof Mesh && Math.abs(part.position.y - panelY) < 0.000001);
+        assert.ok(torso instanceof Mesh && torso.material instanceof MeshStandardMaterial, id);
+        assert.equal(torso.material.color.getHex(), colour(palette.core, Boolean(skinId)), skinId || id);
+      } finally {
+        rig.dispose();
+      }
+    }
+  }
+});

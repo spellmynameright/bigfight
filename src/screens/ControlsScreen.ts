@@ -66,7 +66,8 @@ export class ControlsScreen implements Screen {
     const settings = game.save.settings;
     const redraw = (): void => pictureBox.replaceChildren(touchPicture(settings.stick, settings.touchScale));
     redraw();
-    drawRows(el('div', '', body), TOUCH_ROWS);
+    drawRows(el('div', '', body), TOUCH_ROWS.filter(({ what }) => what !== 'PAUSE'));
+    drawRows(left, TOUCH_ROWS.filter(({ what }) => what === 'PAUSE'));
     if (!touchDevice) return;
 
     // Each button says how YOUR controls are now; pressing it changes them.
@@ -144,20 +145,20 @@ function touchCap(id: TouchButtonId | 'stick', parent: HTMLElement): void {
 // pointer, so you never have to turn around first.
 const KEY_ROWS: ControlRow[] = [
   { keys: ['A D', '← →'], what: 'MOVE' },
-  { keys: ['SPACE', 'W', '↑'], what: 'JUMP', tip: 'Press again in the air to double jump!' },
-  { keys: ['LMB'], what: 'ATTACK', tip: 'Hits toward your mouse pointer. Click 3 times for a combo!' },
-  { keys: ['RMB', 'E'], what: 'WEAPON', tip: 'Big hit toward your pointer, then it needs a moment to recharge.' },
+  { keys: ['SPACE', 'W', '↑'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
+  { keys: ['LMB'], what: 'ATTACK', tip: 'Hit toward the mouse. Click 3 times for 3 hits.' },
+  { keys: ['RMB', 'E'], what: 'WEAPON', tip: 'Aim with the mouse. Wait to use it again.' },
   { keys: ['S', '↓'], what: 'FALL FAST', tip: 'Hold in the air. S + SPACE drops through a platform.' },
-  { keys: ['ESC', 'P'], what: 'PAUSE' },
-  { keys: ['J', 'K'], join: 'and', what: 'KEYS ONLY', tip: 'J attacks, K fires your weapon. On the arrow keys? Z and X.' },
-  { keys: ['↑ ↓ ← →', 'ENTER'], join: 'then', what: 'MENUS', tip: 'Or just click! ESC goes back. ? opens this page anytime.' },
+  { keys: ['ESC', 'P'], what: 'PAUSE', tip: 'Esc is at the top left.' },
+  { keys: ['J', 'K'], join: 'and', what: 'WITHOUT MOUSE', tip: 'J or Z to hit. K or X for your weapon.' },
+  { keys: ['↑ ↓ ← →', 'ENTER'], join: 'then', what: 'MENUS', tip: 'Arrows pick. Enter opens. Esc goes back.' },
 ];
 
 const PAD_ROWS: ControlRow[] = [
   { keys: ['PAD_STICK', 'PAD_DPAD'], what: 'MOVE' },
-  { keys: ['PAD_A'], what: 'JUMP', tip: 'Press again in the air to double jump!' },
-  { keys: ['PAD_X'], what: 'ATTACK', tip: 'Press 3 times for a combo!' },
-  { keys: ['PAD_B', 'PAD_RT'], what: 'WEAPON', tip: 'Big hit, then it needs a moment to recharge.' },
+  { keys: ['PAD_A'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
+  { keys: ['PAD_X'], what: 'ATTACK', tip: 'Press 3 times for 3 hits.' },
+  { keys: ['PAD_B', 'PAD_RT'], what: 'WEAPON', tip: 'Wait a moment before using it again.' },
   { keys: ['~DOWN'], what: 'FALL FAST', tip: 'Hold in the air. DOWN + A drops through a platform.' },
   { keys: ['PAD_START'], what: 'PAUSE', tip: 'Unplug your controller and the game pauses for you.' },
   { keys: ['PAD_DPAD', 'PAD_A'], join: 'then', what: 'MENUS', tip: 'B goes back.' },
@@ -165,9 +166,9 @@ const PAD_ROWS: ControlRow[] = [
 
 const TOUCH_ROWS: ControlRow[] = [
   { keys: ['@stick'], what: 'MOVE', tip: 'Drag on the left. Push far to run.' },
-  { keys: ['@jump'], what: 'JUMP', tip: 'Tap again in the air to double jump!' },
-  { keys: ['@attack'], what: 'ATTACK', tip: 'Tap 3 times for a combo!' },
-  { keys: ['@weapon'], what: 'WEAPON', tip: 'Big hit. The ring shows it charging.' },
+  { keys: ['@jump'], what: 'JUMP', tip: 'Tap again in the air to jump twice.' },
+  { keys: ['@attack'], what: 'ATTACK', tip: 'Tap 3 times for 3 hits.' },
+  { keys: ['@weapon'], what: 'WEAPON', tip: 'Use it again when the ring fills.' },
   { keys: ['~DOWN_+ @jump'], what: 'DROP DOWN', tip: 'Fall through a platform.' },
   { keys: ['~DRAG_DOWN'], what: 'FAST FALL', tip: 'Drag down in the air.' },
   { keys: ['@pause'], what: 'PAUSE', tip: 'In the top right corner.' },

@@ -382,3 +382,68 @@ button.bf-page-tile { cursor: pointer; }
   .bf-pause-body { grid-template-columns: minmax(0, 1fr); }
   .bf-pause-panel { overflow-y: auto; }
 }
+
+.bf-setup-mode-art {
+  border: var(--bw) solid var(--ink);
+  border-radius: calc(var(--r) * 0.75);
+}
+.bf-setup-mode-art .bf-page-portrait { object-position: center; padding: 0.35em; }
+.bf-control-panel > .bf-control-board { flex: 1; grid-auto-rows: 1fr; }
+.bf-control-touch .bf-control-board { grid-auto-rows: 1fr; }
+.bf-control-tile { justify-content: center; }
+.bf-control-board .bf-control-caps .bf-kbd { font-size: clamp(12px, calc(var(--u) * 1.9), 44px); }
+.bf-trophy-list, .bf-fighter-section { display: grid; gap: calc(var(--gap) * 0.45); }
+.bf-trophy-tabs, .bf-fighter-tabs, .bf-wild-pager { display: none; }
+.bf-pause .bf-pause-panel { width: min(100%, 66em); }
+.bf-pause-main .bf-btn { min-height: calc(var(--btn-h) * 1.22); font-size: var(--fs-h3); }
+.bf-pause .bf-pause-panel .bf-screen-title { font-size: var(--fs-title); }
+.bf-pages-roster-note {
+  margin: calc(var(--gap) * 0.45) 0 0;
+  color: var(--ink);
+  background: var(--paper);
+  padding: 0.35em 0.6em;
+  border: 2px solid var(--ink);
+  border-radius: var(--r);
+  font: 800 var(--fs-small) / 1.1 var(--text-font);
+  text-align: center;
+}
+.bf-page-count { font-size: var(--fs-small); color: var(--ink); background: var(--paper); padding: 0.35em 0.55em; border-radius: 0.35em; }
+
+@media (min-height: 680px) {
+  .bf-pause .bf-pause-panel { min-height: 73dvh; }
+  .bf-pause-body { flex: 1; align-content: center; }
+}
+
+@media (max-height: 520px) {
+  .bf-pages .bf-page-tile-words b { letter-spacing: 0; }
+  .bf-setup-mode-art .bf-page-portrait { padding: 3px; }
+  .bf-wild-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bf-wild-pager { display: flex; align-items: center; gap: 5px; margin-right: auto; }
+  .bf-wild-pager .bf-btn { min-width: 44px; padding: 0; }
+  .bf-control-tile { justify-content: start; }
+  .bf-control-panel > .bf-control-board { flex: none; grid-auto-rows: auto; }
+  .bf-control-panel { padding-bottom: 8px; }
+  .bf-control-touch .bf-control-touch-picture .bf-control-board { grid-template-columns: 1fr; margin-top: 5px; }
+  .bf-control-touch-picture .bf-control-tile { flex-direction: row; align-items: center; }
+  .bf-control-touch .bf-control-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bf-control-touch { grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); }
+  .bf-control-touch-settings .bf-btn { padding: 0 0.35em; white-space: normal; }
+  .bf-pause-main .bf-btn { min-height: var(--btn-h); font-size: var(--fs-small); }
+  .bf-pause-toggle { white-space: normal; }
+  .bf-trophy-rows { display: grid; grid-template-columns: minmax(114px, 0.34fr) minmax(0, 1fr); min-height: 0; flex: 1; gap: 6px; }
+  .bf-trophy-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 5px; align-self: start; }
+  .bf-trophy-tabs .bf-btn { padding: 0 0.3em; font-size: 11px; line-height: 1.1; white-space: normal; }
+  .bf-trophy-tabs .bf-btn-label { white-space: normal; }
+  .bf-trophy-list .bf-trophy-row:not(.bf-trophy-chosen) { display: none; }
+  .bf-trophy-list .bf-trophy-row { grid-template-columns: 1fr; }
+  .bf-trophy-row > .bf-trophy-row-head { display: flex; }
+  .bf-trophy-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bf-trophy-board-prize .bf-page-copy { font-size: 12px; }
+  .bf-fighter-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .bf-fighter-tabs .bf-btn { padding: 0 0.25em; font-size: 12px; min-width: 44px; white-space: normal; }
+  .bf-fighter-section:not(.bf-fighter-selected) { display: none; }
+  .bf-fighter-section > .bf-page-heading { font-size: 14px; }
+  .bf-fighter-prizes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bf-fighter-prizes .bf-page-badge { flex-direction: column; align-items: start; }
+  .bf-fighter-detail .bf-page-badge b { font-size: 14px; }
+}
