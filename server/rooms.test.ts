@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CoopResultSummary } from '../shared/protocol';
-import { RoomDirectory, RoomError } from './rooms';
+import { coopLootCap, RoomDirectory, RoomError } from './rooms';
 
 function directory() {
   let now = 1_000;
@@ -61,6 +61,26 @@ test('only the host can finish co-op and only with a valid result for the room',
   assert.deepEqual(ended.result, coopResult);
   assert.deepEqual(rooms.removePlayer('a')?.completedCoop?.match.players.map(({ playerId }) => playerId), ['a', 'b']);
   assert.deepEqual(rooms.returnToLobby('b').completedCoop?.result, coopResult);
+});
+
+test('the room passes on no more co-op loot than a fight of that length could hold', () => {
+  const { rooms, tick, launch } = startTwoPlayerMatch('coop');
+  tick(60_500);
+  const cap = coopLootCap(60_000);
+  assert.deepEqual(cap, { gold: 7_500, part: 200 });
+  const ended = rooms.finishMatch('a', launch.matchId, {
+    ...coopResult, won: true, gold: 9_999_999, parts: { boneShard: 9_999, slimeGoo: 3 },
+  });
+  assert.equal(ended.result && 'kind' in ended.result && ended.result.kind === 'coop' && ended.result.gold, cap.gold);
+  const kept = ended.completedCoop?.result;
+  assert.deepEqual(kept && kept.kind === 'coop' && kept.parts, { boneShard: cap.part, slimeGoo: 3 });
+  assert.equal(kept && kept.kind === 'coop' && kept.gold, cap.gold);
+});
+
+test('an honest co-op result passes through the loot cap unchanged from the first second', () => {
+  const { rooms, launch } = startTwoPlayerMatch('coop');
+  const honest = { ...coopResult, won: true, gold: 1_500, parts: { boneShard: 20, energyCore: 1 } };
+  assert.deepEqual(rooms.finishMatch('a', launch.matchId, honest).result, honest);
 });
 
 test('a disconnect gives co-op the same pause and grace path as versus, then stops the fight', () => {

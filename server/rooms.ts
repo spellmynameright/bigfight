@@ -421,12 +421,13 @@ export class RoomDirectory {
     room.pauseStartedAt = null;
     room.pausedBy = null;
     if ('kind' in result) {
+      const cap = coopLootCap(room.launch ? this.now() - room.launch.startAt : 0);
       const copy = result.kind === 'coop' ? {
         kind: result.kind,
         won: result.won,
         levelId: result.levelId,
-        gold: result.gold,
-        parts: { ...result.parts },
+        gold: Math.min(result.gold, cap.gold),
+        parts: Object.fromEntries(Object.entries(result.parts).map(([id, count]) => [id, Math.min(count ?? 0, cap.part)])),
         frames: result.frames,
         bossDefeated: result.bossDefeated,
         slots: result.slots.map(({ stocksLost, kos, mobKos, damageDealt, ringOutsTop }) =>
@@ -522,6 +523,16 @@ function interruptedResult(room: RoomRecord, forfeiterId: string): MatchResultSu
     ],
     kosBySlot: new Array(ordered.length).fill(0),
   };
+}
+
+/**
+ * The most loot the room passes on from a co-op fight that has run this long. The host's game counts the
+ * loot and every player banks it, so a host cannot hand out more than a fight of that length could hold.
+ * A real fight earns far less: its richest boss drops 300 gold and a mob at most 20 and one part.
+ */
+export function coopLootCap(elapsedMs: number): { gold: number; part: number } {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  return { gold: 1500 + 100 * seconds, part: 20 + 3 * seconds };
 }
 
 function validResult(value: unknown, settings: RoomSettings, players: number): value is MatchResultSummary {
