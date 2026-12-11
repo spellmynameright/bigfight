@@ -1000,7 +1000,9 @@ export class ShowDirector {
       this.winners.push(me);
       // Keep room for the full recovery, without moving the camera as the fighter stands.
       const returning = me === this.standSubject;
-      tops = returning ? undefined : this.winnerTops(feed);
+      tops = this.winnerTops(feed);
+      // The returning fighter can lift what they hold directly under the message.
+      if (returning) tops = this.helds;
       depth = returning ? STAND_Z : 0;
       ok = closeShot(this.target, this.winners, fov, aspect, band, tops, depth);
     }

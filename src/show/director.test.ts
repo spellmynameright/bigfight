@@ -1794,6 +1794,35 @@ test('a raised hand stays under the end line: the line shrinks to stand over it,
   assert.ok(high.z > plain.z, `a reach the shrunk line cannot clear stands the camera back (${high.z.toFixed(2)} against ${plain.z.toFixed(2)})`);
 });
 
+test('the loss message clears the returning fighter through a high reach', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  const me = t.players[0]!;
+  const group = new THREE.Group();
+  const socket = new THREE.Group();
+  const prop = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), new THREE.MeshBasicMaterial());
+  group.add(socket);
+  socket.add(prop);
+  socket.position.y = 2.1;
+  Object.assign(me, { group });
+  Object.assign(me.rig, { root: group, weaponSocket: socket, update: () => {} });
+  while (t.feed.frame < 300) t.step();
+  me.alive = false;
+  me.stocks = 0;
+  t.feed.ended = true;
+  t.feed.won = false;
+  runBeat(t, 132);
+  t.camera.updateMatrixWorld();
+  const tip = socket.localToWorld(new THREE.Vector3(0, 0.5, 0)).project(t.camera);
+  const plate = t.word('sh-plate');
+  const transform = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(plate.styles.get('transform') ?? '')!;
+  const bottom = Number(transform[2]) + plate.offsetHeight * Number(transform[3]) / 2;
+  assert.ok(bottom < (1 - tip.y) * 540, 'the full message is above the fighter');
+  prop.geometry.dispose();
+  prop.material.dispose();
+  t.director.dispose();
+});
+
 test('a lost fight with the player already out stands their fighter back on the floor to play their own fall before the kind words, and puts it away if the finish is undone', () => {
   clearDom();
   const t = setup({ mode: 'campaign' });
