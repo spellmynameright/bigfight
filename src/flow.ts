@@ -1,5 +1,18 @@
 import type { Game } from './Game';
 import { LEVELS, levelById } from './data/levels';
+import { MODES, MODE_TUNING } from './data/modes';
+import { LAUNCHPAD, stageById } from './data/stages';
+import { bankOutcome, startBossRush, startEndless, startLaunch, startLesson, startQuick, startRoad, startWild,
+  type ModeHooks, type ModeRequest } from './flowModes';
+import { FighterPageScreen } from './screens/FighterPageScreen';
+import { LegBreakScreen } from './screens/LegBreakScreen';
+import { LessonOfferScreen } from './screens/LessonOfferScreen';
+import { ModeSetupScreen, ROAD_DIFFICULTY, type SetupPicks } from './screens/ModeSetupScreen';
+import { TrophyBoardScreen } from './screens/TrophyBoardScreen';
+import { el } from './ui/dom';
+import { HUB_MODES } from './ui/hubModes';
+import { modeAccess, modeResultsHeader, wildChoices, type OfflineMode } from './ui/modePages';
+import { isModeUnlocked } from './progression';
 import { applyFight } from './progress/apply';
 import { startOnlineFlow } from './flowOnline';
 import { CharacterSelectScreen } from './screens/CharacterSelectScreen';
@@ -26,24 +39,169 @@ import { preloadStage, stageDecoded } from './stages/plates';
 export function goTitle(game: Game): void {
   // Tap through the title, THEN pick how you want to fight (Ryder's flow) —
   // the title itself stays clean, no floating buttons.
-  game.screens.replace(new TitleScreen(() => goModeSelect(game)));
+  game.screens.replace(new TitleScreen(() => game.save.lessonDone ? goModeSelect(game) : goLessonOffer(game)));
 }
 
 // The hub draws a card only for a mode with a route here.
 registerModeRoute('campaign', (game) => goLevelMap(game));
 registerModeRoute('online', (game) => startOnlineFlow(game, () => goModeSelect(game)));
+for (const id of Object.keys(MODES) as (keyof typeof MODES)[]) {
+  if (id !== 'campaign' && id !== 'online') registerModeRoute(id, (game) => openModeSetup(game, id));
+}
+
+function goFighterBoard(game: Game, characterId?: string): void {
+  game.screens.replace(new CharacterSelectScreen({
+    onPick: (id) => game.screens.replace(new FighterPageScreen(id, () => goFighterBoard(game, id))),
+    onBack: () => goModeSelect(game),
+  }, { characterId, viewFighter: true }));
+}
+
+export function goLessonOffer(game: Game): void {
+  game.screens.replace(new LessonOfferScreen(
+    () => playLesson(game),
+    () => {
+      game.save.lessonDone = true;
+      game.persist();
+      goModeSelect(game);
+    },
+    () => goTitle(game),
+  ));
+}
+
+/** Guard the preload while the player is still on the screen that asked for it. */
+const starting = new WeakSet<object>();
+
+function startFromMenu(game: Game, open: () => Promise<void>, onError: (from: object) => void): void {
+  const from = game.screens.top;
+  if (!from || starting.has(from)) return;
+  starting.add(from);
+  void open().catch(() => {
+    onError(from);
+  }).finally(() => starting.delete(from));
+}
+
+function loadout(game: Game, characterId: string, weaponId: string): ModeRequest {
+  return {
+    characterId, weaponId, skin: game.save.skins[characterId],
+    access: modeAccess(game.save),
+    seed: Math.floor(Math.random() * 0x100000000),
+  };
+}
+
+function playLesson(game: Game): void {
+  const access = modeAccess(game.save);
+  const characterId = access.unlockedFighterIds[0]!;
+  const weaponId = 'rustyPistol';
+  startFromMenu(game, () => startLesson(game, loadout(game, characterId, weaponId), {
+    onFinish: (outcome) => {
+      bankOutcome(game, outcome);
+      goModeSelect(game);
+    },
+    onPause: () => game.screens.push(new PauseOverlay({ onQuit: () => goModeSelect(game) })),
+  }), (from) => { if (game.screens.top === from) showLoadError(); });
+}
+
+function showLoadError(): void {
+  const root = document.getElementById('ui')?.lastElementChild as HTMLElement | undefined;
+  if (!root || root.querySelector('.bf-page-load-error')) return;
+  const message = el('p', 'bf-page-load-error', root);
+  message.setAttribute('role', 'alert');
+  message.textContent = 'The stage did not load. Try again.';
+}
+
+/** One set of picks follows the player through Back, fighter and weapon. */
+export function openModeSetup(game: Game, mode: OfflineMode): void {
+  if (!isModeUnlocked(mode, game.save)) return;
+  const picks: SetupPicks = { stageId: 'rooftop', cpu: 4, stocks: 3, wildId: 'moonJump' };
+  const hub = () => goModeSelect(game);
+  const theme = () => {
+    if (mode === 'launch') return LAUNCHPAD.theme;
+    if (mode === 'quick' || mode === 'endless') return stageById(picks.stageId).theme;
+    if (mode === 'wild') return stageById(wildChoices(game.save).find(({ fight }) => fight.id === picks.wildId)!.fight.stageId).theme;
+    return HUB_MODES.find(({ id }) => id === mode)!.theme;
+  };
+  const setup = () => game.screens.replace(new ModeSetupScreen(mode, picks, fighter, hub));
+  const fighter = () => game.screens.replace(new CharacterSelectScreen({
+    onPick: (id) => {
+      picks.characterId = id;
+      weapon();
+    },
+    onBack: (id) => {
+      picks.characterId = id;
+      setup();
+    },
+  }, { characterId: picks.characterId, theme: theme() }));
+  const weapon = () => game.screens.replace(new WeaponSelectScreen({
+    onBack: (id) => {
+      picks.weaponId = id ?? undefined;
+      fighter();
+    },
+    onPick: (id) => {
+      picks.weaponId = id;
+      playMode(game, mode, picks, loadout(game, picks.characterId!, id), setup);
+    },
+  }, { characterId: picks.characterId, weaponId: picks.weaponId, theme: theme() }));
+  setup();
+}
+
+function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: ModeRequest, setup: () => void): void {
+  const hub = () => goModeSelect(game);
+  const retry = () => playMode(game, mode, picks, request, setup);
+  let paid = false;
+  let breakScreen: LegBreakScreen | undefined;
+  const hooks: ModeHooks = {
+    onPause: () => game.screens.push(new PauseOverlay({ onQuit: hub })),
+    betweenLegs: (info, proceed) => {
+      const previousLeg = MODE_TUNING.road.legs[info.nextLeg - (info.retry ? 1 : 2)];
+      const livesLeft = info.stocks ?? Math.max(0, (previousLeg?.stocks ?? 0) - info.previous.stats.stocksLost);
+      breakScreen = new LegBreakScreen(info, livesLeft, proceed, hub);
+      game.screens.replace(breakScreen);
+    },
+    onFinish: (outcome) => {
+      if (paid) return;
+      paid = true;
+      const payouts = bankOutcome(game, outcome);
+      game.screens.replace(new ResultsScreen({
+        header: modeResultsHeader(mode, outcome),
+        payouts,
+        onRetry: retry,
+        onMap: hub,
+        onMarket: () => game.screens.replace(new MarketScreen(hub)),
+      }));
+    },
+  };
+  const start = () => {
+    switch (mode) {
+      case 'quick': return startQuick(game, { ...request, stageId: picks.stageId, stocks: picks.stocks, crates: true, opponents: [picks.cpu] }, hooks);
+      case 'road': return startRoad(game, { ...request, difficulty: ROAD_DIFFICULTY }, hooks);
+      case 'endless': return startEndless(game, { ...request, stageId: picks.stageId }, hooks);
+      case 'bossRush': return startBossRush(game, request, hooks);
+      case 'launch': return startLaunch(game, request, hooks);
+      case 'wild': return startWild(game, { ...request, wildId: picks.wildId }, hooks);
+    }
+  };
+  startFromMenu(game, start, (from) => {
+    const current = game.screens.top;
+    if (current === breakScreen) setup();
+    if (current === from || current === breakScreen) showLoadError();
+  });
+}
 
 export function goModeSelect(game: Game): void {
   game.screens.replace(
     new ModeSelectScreen({
       onBack: () => goTitle(game),
       onMarket: () => game.screens.replace(new MarketScreen(() => goModeSelect(game))),
+      onStars: () => goLevelMap(game),
+      onTrophies: () => game.screens.replace(new TrophyBoardScreen(() => goModeSelect(game))),
+      onFighters: () => goFighterBoard(game),
       onSettings: () =>
         game.screens.push(
           new SettingsScreen(
             () => game.screens.pop(),
             // After a load or a reset the hub below shows the old save: rebuild it.
             () => goModeSelect(game),
+            () => playLesson(game),
           ),
         ),
     }),
@@ -124,14 +282,14 @@ function openLevel(
         game.screens.push(
           new PauseOverlay({
             onRestart: () => startLevel(game, levelId, characterId, weaponId),
-            onQuit: () => goLevelMap(game),
+            onQuit: () => goModeSelect(game),
           }),
         ),
     }),
   );
   // Desktop first fight: nothing on screen says which keys do what, so the
   // HOW TO PLAY page opens once on top (phones get labelled touch buttons).
-  if (!game.input.isTouch && !game.save.settings.controlsSeen) {
+  if (!game.input.isTouch && !game.save.lessonDone && !game.save.settings.controlsSeen) {
     game.save.settings.controlsSeen = true;
     game.persist();
     game.screens.push(new ControlsScreen());

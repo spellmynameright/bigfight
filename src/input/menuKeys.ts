@@ -11,9 +11,7 @@
  * The pad reaches this through `menuMove` / `menuConfirm` / `menuBack`
  * (input/InputManager.ts), the same functions the keys use.
  *
- * Overlays that pause gameplay (pause, controls, settings) don't carry a
- * back button: they close themselves on Esc via `input.state.pausePressed`,
- * so Esc never double-fires there.
+ * A back button consumes Esc before the fight input can read it as Pause.
  */
 
 export type MenuDir = 'left' | 'right' | 'up' | 'down';
@@ -49,7 +47,7 @@ export function installMenuKeys(target: Window = window): () => void {
       if (menuConfirm(event.code !== 'Enter')) event.preventDefault();
       return;
     }
-    if (BACK_KEYS.has(event.code)) menuBack();
+    if (BACK_KEYS.has(event.code) && menuBack()) event.preventDefault();
   };
   const onMouseUp = (event: MouseEvent): void => {
     if (event.button !== 3) return;
@@ -120,14 +118,16 @@ function topMenuRoot(): HTMLElement | null {
 
 function buttonsIn(root: HTMLElement): HTMLButtonElement[] {
   const all = Array.from(root.querySelectorAll('button'));
-  return all.filter((b) => !b.disabled && isVisible(b));
+  const scrollablePage = root.matches('.bf-pages');
+  return all.filter((b) => !b.disabled && isVisible(b, scrollablePage));
 }
 
 /** Laid out and on screen. Uses offset sizes so a pop-in animation (scale
  * from 0) doesn't hide a button from the very first key press. */
-function isVisible(el: HTMLElement): boolean {
+function isVisible(el: HTMLElement, scrollablePage: boolean): boolean {
   if (el.offsetWidth === 0 || el.offsetHeight === 0) return false;
   const rect = el.getBoundingClientRect();
+  if (scrollablePage && el.closest('.bf-page-scroll')) return getComputedStyle(el).visibility !== 'hidden';
   if (rect.bottom < 0 || rect.right < 0) return false;
   if (window.innerHeight > 0 && rect.top > window.innerHeight) return false;
   if (window.innerWidth > 0 && rect.left > window.innerWidth) return false;
@@ -144,10 +144,14 @@ function focusedButton(root: HTMLElement): HTMLButtonElement | null {
  * the green "go" button, else the top-most of the biggest buttons: the main
  * action on every screen, never the little back arrow or the settings gear. */
 function initialButton(root: HTMLElement): HTMLButtonElement | null {
-  const buttons = buttonsIn(root).filter((b) => !isBack(b));
+  const available = buttonsIn(root);
+  const first = available.find((button) => button.dataset.menuFirst !== undefined);
+  if (first) return first;
+  const buttons = available.filter((button) => !isBack(button));
   if (buttons.length === 0) return backButton(root);
   const selected = buttons.find((b) =>
     b.classList.contains('bf-tile-selected')
+    || b.classList.contains('bf-page-picked')
     || b.classList.contains('bf-level-next')
     || b.classList.contains('bf-button-green'),
   );

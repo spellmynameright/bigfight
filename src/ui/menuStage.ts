@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
+import { paletteFor } from '../data/skins';
+import { subjectById } from '../mockup/styles/catalog';
+import { buildApprovedRig } from '../rigs/ApprovedRig';
+import { ARENA_PRESENTATION } from '../render/presentation';
 import { weaponById } from '../data/weapons';
 import { makeToonMaterial } from '../render/toon';
 import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
@@ -28,6 +32,7 @@ export interface StageFighterOptions {
   turn?: number;
   pose?: StagePose;
   weaponId?: string | null;
+  skin?: string;
   /** Fighter colour of the plinth's glow ring. */
   ring?: boolean;
   /** Time offset so several fighters do not move in step. */
@@ -64,12 +69,17 @@ class StageFighter {
   /** 0 to 1 while the fighter pops in. */
   private appear = 0;
   pose: StagePose;
+  readonly skin: string | undefined;
 
   constructor(readonly characterId: string, opts: StageFighterOptions, calm: boolean) {
     const def = characterById(characterId);
     this.t = opts.phase ?? 0;
     this.pose = opts.pose ?? 'stance';
-    this.rig = buildCharacterRig(def);
+    this.skin = opts.skin;
+    const palette = opts.skin ? paletteFor(characterId, opts.skin) : def.palette;
+    this.rig = opts.skin && ARENA_PRESENTATION
+      ? buildApprovedRig({ ...subjectById(characterId), palette }, def.proportions.height)
+      : buildCharacterRig({ ...def, palette });
     this.rig.setShadow(null, 0);
     // Every fighter fills the same share of the frame, big or small.
     const height = Math.max(1.2, def.proportions.height);
@@ -81,7 +91,7 @@ class StageFighter {
     this.holder.position.x = opts.x ?? 0;
     this.base = opts.scale ?? 1;
     this.holder.scale.setScalar(this.base);
-    this.plinth = opts.ring === false ? null : this.buildPlinth(def.palette.core);
+    this.plinth = opts.ring === false ? null : this.buildPlinth(palette.core);
     if (this.plinth) this.holder.add(this.plinth);
     this.setWeapon(opts.weaponId ?? null);
     this.appear = calm ? 1 : 0;
@@ -177,7 +187,7 @@ export class MenuStage {
     const at = this.fighters.findIndex((f) => Math.abs(f.holder.position.x - x) < 0.01);
     if (at >= 0) {
       const old = this.fighters[at]!;
-      if (old.characterId === characterId) {
+      if (old.characterId === characterId && old.skin === opts.skin) {
         old.setWeapon(opts.weaponId ?? null);
         if (opts.pose) old.pose = opts.pose;
         return;

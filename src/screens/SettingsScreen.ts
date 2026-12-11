@@ -49,6 +49,7 @@ export class SettingsScreen implements Screen {
     private readonly onBack: () => void,
     /** Called after the save is replaced or reset: must rebuild stale screens below. */
     private readonly onReset: () => void = onBack,
+    private readonly onLesson?: () => void,
   ) {}
 
   enter(game: Game): void {
@@ -96,6 +97,13 @@ export class SettingsScreen implements Screen {
       events.emit('ui', { kind: 'confirm' });
       game.screens.push(new ControlsScreen());
     }, { tone: 'sun', size: 'lg', iconName: 'pad', parent: controls, className: 'bf-set-wide' });
+
+    if (this.onLesson) {
+      const open = this.onLesson;
+      menuButton('PLAY THE LESSON AGAIN', open, {
+        tone: 'plain', size: 'lg', iconName: 'again', parent: controls, className: 'bf-set-wide',
+      });
+    }
 
     const picture = this.group(middle, 'eye', 'PICTURE');
     this.choiceRow(picture, 'Picture', 'quality', [

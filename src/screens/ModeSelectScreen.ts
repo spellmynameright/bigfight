@@ -29,6 +29,9 @@ export class ModeSelectScreen implements Screen {
       onBack: () => void;
       onSettings: () => void;
       onMarket: () => void;
+      onStars: () => void;
+      onTrophies: () => void;
+      onFighters: () => void;
     },
   ) {}
 
@@ -42,8 +45,16 @@ export class ModeSelectScreen implements Screen {
     const trophies = TROPHIES.filter((tile) => tile.done(game.save)).length;
     const counters = el('div', 'bf-counters', right);
     counter(counters, 'gold', formatCount(game.save.gold), 'Gold');
-    counter(counters, 'star', `${stars.earned}/${stars.possible}`, 'Stars');
-    counter(counters, 'trophy', `${trophies}/${TROPHIES.length}`, 'Trophies');
+    const link = (name: string, label: string, count: string, open: () => void) => {
+      const button = menuButton(count, () => {
+        events.emit('ui', { kind: 'confirm' });
+        open();
+      }, { tone: 'plain', iconName: name, parent: counters, className: 'bf-hub-counter' });
+      button.setAttribute('aria-label', count === label ? label : `${label} ${count}`);
+    };
+    link('star', 'Stars', `${stars.earned}/${stars.possible}`, this.callbacks.onStars);
+    link('trophy', 'Trophies', `${trophies}/${TROPHIES.length}`, this.callbacks.onTrophies);
+    link('crown', 'Fighters', 'Fighters', this.callbacks.onFighters);
     menuButton('MARKET', () => {
       events.emit('ui', { kind: 'confirm' });
       this.callbacks.onMarket();

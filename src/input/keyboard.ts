@@ -34,6 +34,7 @@ export class KeyboardInput {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     // Typing in a text field (e.g. the online nickname) wins over game input;
     // otherwise WASD/P/space never reach the field.
+    if (event.code === 'Escape' && (event.defaultPrevented || event.repeat)) return;
     if (isEditableTarget(event.target)) return;
     // Browser/OS shortcuts (Ctrl+S, Cmd+Q...) are not game input, and macOS
     // never sends keyup for a key released while Cmd is down: it would stick.

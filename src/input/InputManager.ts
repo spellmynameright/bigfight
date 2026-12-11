@@ -103,10 +103,7 @@ export class InputManager implements IInput {
     if (!this.gameplayActive) {
       if (pad.menuDir) menuMove(pad.menuDir);
       if (pad.confirmPressed) menuConfirm();
-      if (pad.backPressed) {
-        menuBack();
-        this.pausePulse = true;
-      }
+      if (pad.backPressed && !menuBack()) this.pausePulse = true;
     }
     const pausePressed = (pauseHeld && !this.prevPauseHeld) || this.pausePulse;
     this.pausePulse = false;

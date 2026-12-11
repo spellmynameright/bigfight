@@ -1,4 +1,5 @@
 import { characterById } from '../data/characters';
+import { WILD_FIGHTS as WILD_TABLE } from '../data/modes';
 import { levelById } from '../data/levels';
 import { powerupById } from '../data/powerups';
 import { skinById, titleById } from '../data/skins';
@@ -101,9 +102,8 @@ function recordValue(name: RecordName, value: number): string {
   }
 }
 
-/** A wild fight's id as words: moonJump is Moon Jump. */
 export function wildFightName(id: string): string {
-  return id.replace(/([A-Z])/g, ' $1').replace(/^./, (first) => first.toUpperCase());
+  return WILD_TABLE.find((fight) => fight.id === id)?.name ?? 'a wild fight';
 }
 
 function addMaterials(into: Partial<Record<MaterialId, number>>, from: Partial<Record<MaterialId, number>> | undefined): void {

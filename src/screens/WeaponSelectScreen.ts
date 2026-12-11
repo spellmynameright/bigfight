@@ -1,7 +1,7 @@
 import { events } from '../core/events';
 import { pick, rand } from '../core/math';
 import { characterById } from '../data/characters';
-import type { WeaponDef } from '../data/types';
+import type { StageTheme, WeaponDef } from '../data/types';
 import { WEAPONS, weaponById } from '../data/weapons';
 import type { Game } from '../Game';
 import { ownedWeapons } from '../progression';
@@ -44,25 +44,26 @@ export class WeaponSelectScreen implements Screen {
   constructor(
     private readonly callbacks: {
       onPick: (weaponId: string) => void;
-      onBack: () => void;
+      onBack: (selectedId: string | null) => void;
     },
-    private readonly context: { levelId?: number; characterId?: string } = {},
+    private readonly context: { levelId?: number; characterId?: string; theme?: StageTheme; weaponId?: string } = {},
   ) {}
 
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
-    this.root = menuRoot(game, 'bf-select-screen bf-weapon-screen', selectTheme(this.context.levelId));
-    topBar(this.root, { title: 'PICK YOUR WEAPON', onBack: () => this.callbacks.onBack() });
+    this.root = menuRoot(game, 'bf-select-screen bf-weapon-screen', this.context.theme ?? selectTheme(this.context.levelId));
+    topBar(this.root, { title: 'PICK YOUR WEAPON', onBack: () => this.callbacks.onBack(this.selectedId) });
 
     const owned = ownedWeapons(game.save);
     const ownedIds = new Set(owned.map((weapon) => weapon.id));
+    this.selectedId = this.context.weaponId ?? this.selectedId;
     if (!this.selectedId || !ownedIds.has(this.selectedId)) this.selectedId = owned[0]!.id;
 
     const layout = selectLayout(this.root);
     this.info = layout.info;
     const fighter = characterById(this.context.characterId ?? 'volt');
     this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3 });
-    this.stage.fighter(fighter.id, { ...HERO_POSE, weaponId: this.selectedId });
+    this.stage.fighter(fighter.id, { ...HERO_POSE, weaponId: this.selectedId, skin: game.save.skins[fighter.id] });
     layout.hero.style.setProperty('--fighter', characterCssColor(fighter));
 
     this.grid = buildRosterGrid(layout.board, {

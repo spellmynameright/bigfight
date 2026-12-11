@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
-import { BOSSES, ENEMIES } from '../data/enemies';
+import { BOSSES, ENEMIES, TRAINING_BAG } from '../data/enemies';
 import { SIDEKICKS } from '../data/sidekicks';
 import { weaponById } from '../data/weapons';
 import type { BossId } from '../data/types';
@@ -8,7 +8,7 @@ import { subjectById } from '../mockup/styles/catalog';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildBossRig } from '../rigs/bossBuilders';
 import { buildCharacterRig } from '../rigs/characterBuilders';
-import { buildEnemyRig } from '../rigs/enemyBuilders';
+import { buildEnemyRig, TrainingBagRig } from '../rigs/enemyBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { poseFightStance, poseIdle } from '../rigs/poses';
 import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
@@ -96,8 +96,8 @@ export function bossPortrait(bossId: BossId): string {
 export function enemyShot(enemyId: string): string {
   return cached(`enemy:${enemyId}`, () => {
     const def = ENEMIES.find((enemy) => enemy.id === enemyId);
-    if (!def) throw new Error(`Unknown enemy ${enemyId}`);
-    const rig = buildEnemyRig(def);
+    if (!def && enemyId !== TRAINING_BAG.id) throw new Error(`Unknown enemy ${enemyId}`);
+    const rig = def ? buildEnemyRig(def) : new TrainingBagRig(TRAINING_BAG);
     rig.setShadow(null, 0);
     rig.setPose(poseIdle(0), 1);
     rig.root.rotation.y = -Math.PI / 2 + 0.3;

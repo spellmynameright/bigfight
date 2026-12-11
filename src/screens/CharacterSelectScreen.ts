@@ -43,10 +43,10 @@ export class CharacterSelectScreen implements Screen {
   constructor(
     private readonly callbacks: {
       onPick: (characterId: string) => void;
-      onBack: () => void;
+      onBack: (selectedId: string) => void;
     },
     /** The level being fought, for its stage; the fighter to start on, when coming back. */
-    private readonly context: { levelId?: number; characterId?: string } = {},
+    private readonly context: { levelId?: number; characterId?: string; theme?: StageTheme; viewFighter?: boolean } = {},
   ) {}
 
   enter(game: Game): void {
@@ -56,8 +56,8 @@ export class CharacterSelectScreen implements Screen {
     if (!isCharacterUnlocked(characterById(this.selectedId), game.save)) {
       this.selectedId = unlockedCharacters(game.save)[0]!.id;
     }
-    this.root = menuRoot(game, 'bf-select-screen bf-fighter-screen', selectTheme(this.context.levelId));
-    topBar(this.root, { title: 'PICK YOUR FIGHTER', onBack: () => this.callbacks.onBack() });
+    this.root = menuRoot(game, 'bf-select-screen bf-fighter-screen', this.context.theme ?? selectTheme(this.context.levelId));
+    topBar(this.root, { title: this.context.viewFighter ? 'FIGHTERS' : 'PICK YOUR FIGHTER', onBack: () => this.callbacks.onBack(this.selectedId) });
 
     const layout = selectLayout(this.root);
     this.info = layout.info;
@@ -73,10 +73,10 @@ export class CharacterSelectScreen implements Screen {
     menuButton('RANDOM', () => {
       this.select(pick(rand, unlockedCharacters(game.save)).id, true);
     }, { tone: 'sun', size: 'lg', iconName: 'dice', parent: layout.actions, className: 'bf-select-random' });
-    menuButton('PICK WEAPON ▶', () => {
+    menuButton(this.context.viewFighter ? 'SEE FIGHTER ▶' : 'PICK WEAPON ▶', () => {
       events.emit('ui', { kind: 'confirm' });
       const call = namedAnnouncement(this.selectedId);
-      if (call) events.emit('announce', { id: call });
+      if (call && !this.context.viewFighter) events.emit('announce', { id: call });
       this.callbacks.onPick(this.selectedId);
     }, { tone: 'go', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
@@ -104,7 +104,7 @@ export class CharacterSelectScreen implements Screen {
     this.grid?.setSelected(id);
     const def = characterById(id);
     this.root?.style.setProperty('--hero', characterCssColor(def));
-    this.stage?.fighter(id, HERO_POSE);
+    this.stage?.fighter(id, { ...HERO_POSE, skin: this.game.save.skins[id] });
 
     this.info.replaceChildren();
     this.info.classList.remove('bf-card-swap');

@@ -1,4 +1,4 @@
-import { TOUCH_COLORS, TOUCH_LABELS, touchIcon } from '../../input/touch';
+import { TOUCH_COLORS, touchIcon } from '../../input/touch';
 import { touchLayout } from '../../input/touchLayout';
 import type { StickMode } from '../../input/stick';
 
@@ -66,21 +66,17 @@ export function touchPicture(stick: StickMode, scale: number): SVGSVGElement {
   for (const b of layout.buttons) {
     const g = svgEl('g', { class: `cs-phone-btn cs-phone-${b.id}` }, svg);
     svgEl('circle', { cx: b.x, cy: b.y, r: b.size / 2, fill: b.id === 'pause' ? '#0b1224' : `url(#cs-fill-${b.id})` }, g);
-    const iconSize = b.size * (b.id === 'pause' ? 0.46 : 0.38);
+    const iconSize = b.size * 0.46;
     const icon = touchIcon(b.id);
     // Sized by attributes here, not by the overlay's own icon style.
     icon.setAttribute('class', 'cs-phone-icon');
     icon.setAttribute('x', String(b.x - iconSize / 2));
-    icon.setAttribute('y', String(b.y - iconSize / 2 - (b.id === 'pause' ? 0 : b.size * 0.08)));
+    icon.setAttribute('y', String(b.y - iconSize / 2));
     icon.setAttribute('width', String(iconSize));
     icon.setAttribute('height', String(iconSize));
     icon.setAttribute('fill', b.id === 'pause' ? '#ffffff' : TOUCH_COLORS[b.id][2]);
     g.appendChild(icon);
-    if (b.id !== 'pause') {
-      const label = svgEl('text', { x: b.x, y: b.y + b.size * 0.28, 'text-anchor': 'middle', fill: TOUCH_COLORS[b.id][2], class: 'cs-phone-label' }, g);
-      label.style.fontSize = `${13 * layout.scale}px`;
-      label.textContent = TOUCH_LABELS[b.id];
-    }
+
   }
   return svg;
 }
