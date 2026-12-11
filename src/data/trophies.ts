@@ -68,7 +68,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'story_3',
     rowId: 'story',
-    name: 'Level 3',
+    name: 'Warmed Up',
     howTo: 'Beat level 3.',
     source: 'campaign sets levelsBeaten',
     done: (save) => save.levelsBeaten >= 3,
@@ -77,7 +77,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'story_8',
     rowId: 'story',
-    name: 'Big Boss',
+    name: 'Boss Buster',
     howTo: 'Beat level 8.',
     source: 'campaign sets levelsBeaten',
     done: (save) => save.levelsBeaten >= 8,
@@ -86,7 +86,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'story_end',
     rowId: 'story',
-    name: 'The End',
+    name: 'Champion',
     howTo: 'Beat the last level.',
     source: 'campaign sets levelsBeaten',
     done: (save) => save.levelsBeaten >= 16,
@@ -95,8 +95,8 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'story_nofall',
     rowId: 'story',
-    name: 'No Falls',
-    howTo: 'Clear a level and do not fall off.',
+    name: 'Not a Scratch',
+    howTo: 'Clear a level without losing a life.',
     source: 'campaign sets medals.noKo',
     done: (save) => anyMedal(save, 'noKo'),
   },
@@ -104,7 +104,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'story_ontime',
     rowId: 'story',
-    name: 'On Time',
+    name: 'Speedy',
     howTo: 'Clear a level before the clock ends.',
     source: 'campaign sets medals.fast',
     done: (save) => anyMedal(save, 'fast'),
@@ -113,7 +113,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'fight_3',
     rowId: 'fighters',
-    name: 'Three Fighters',
+    name: 'Try Them Out',
     howTo: 'Play 3 fighters.',
     source: 'any mode sets mastery',
     done: (save) => fightersPlayed(save) >= 3,
@@ -122,7 +122,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'fight_colour',
     rowId: 'fighters',
-    name: 'New Colour',
+    name: 'Fresh Paint',
     howTo: 'Get a fighter to level 3.',
     source: 'any mode sets mastery',
     done: (save) => CHARACTERS.some((character) => masteryLevel(save.mastery[character.id] ?? 0) >= 3),
@@ -131,7 +131,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'fight_title',
     rowId: 'fighters',
-    name: 'A Title',
+    name: 'Big Name',
     howTo: 'Get a fighter to level 5.',
     source: 'any mode sets mastery',
     done: (save) => CHARACTERS.some((character) => masteryLevel(save.mastery[character.id] ?? 0) >= 5),
@@ -140,7 +140,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'fight_top',
     rowId: 'fighters',
-    name: 'Top Level',
+    name: 'Master',
     howTo: 'Get a fighter to level 10.',
     source: 'any mode sets mastery',
     done: (save) => CHARACTERS.some((character) => masteryLevel(save.mastery[character.id] ?? 0) >= 10),
@@ -149,7 +149,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'fight_all',
     rowId: 'fighters',
-    name: 'All Fighters',
+    name: 'All Aboard',
     howTo: 'Play every fighter.',
     source: 'any mode sets mastery',
     done: (save) => fightersPlayed(save) >= CHARACTERS.length,
@@ -167,7 +167,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'gear_1',
     rowId: 'gear',
-    name: 'New Weapon',
+    name: 'Maker',
     howTo: 'Make a new weapon.',
     source: 'market sets craftedWeapons',
     done: (save) => craftedNonStarters(save) >= 1,
@@ -176,7 +176,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'gear_5',
     rowId: 'gear',
-    name: 'Five Weapons',
+    name: 'Tool Box',
     howTo: 'Make 5 weapons.',
     source: 'market sets craftedWeapons',
     done: (save) => craftedNonStarters(save) >= 5,
@@ -185,7 +185,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'gear_all',
     rowId: 'gear',
-    name: 'All Weapons',
+    name: 'Got Them All',
     howTo: 'Make every weapon.',
     source: 'market sets craftedWeapons',
     done: (save) =>
@@ -204,7 +204,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'gear_buddies',
     rowId: 'gear',
-    name: 'All Buddies',
+    name: 'Buddy Club',
     howTo: 'Get every buddy.',
     source: 'market sets ownedSidekicks',
     done: (save) => knownSidekicks(save) >= SIDEKICKS.length,
@@ -213,7 +213,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'gear_gold',
     rowId: 'gear',
-    name: 'Gold Star',
+    name: 'Piggy Bank',
     howTo: 'Earn 500 gold.',
     source: 'any mode sets stats.goldEarned',
     done: (save) => save.stats.goldEarned >= 500,
@@ -222,7 +222,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'road_clear',
     rowId: 'road',
-    name: 'Road Clear',
+    name: 'Road Trip',
     howTo: 'Finish a Rumble Road.',
     source: 'road sets records.road',
     done: (save) => someRecord(save.records.road, 1),
@@ -249,7 +249,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'road_3',
     rowId: 'road',
-    name: 'Three Roads',
+    name: 'Road Crew',
     howTo: 'Finish a road with 3 fighters.',
     source: 'road sets records.road',
     done: (save) => fightersWithRoad(save) >= 3,
@@ -258,7 +258,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'road_wins',
     rowId: 'road',
-    name: 'Ten Wins',
+    name: 'On a Roll',
     howTo: 'Win 10 fights.',
     source: 'any mode sets stats.wins',
     done: (save) => save.stats.wins >= 10,
@@ -267,7 +267,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'road_kos',
     rowId: 'road',
-    name: 'KO Star',
+    name: 'Knockout Star',
     howTo: 'KO 20 fighters.',
     source: 'any mode sets stats.kos',
     done: (save) => save.stats.kos >= 20,
@@ -276,7 +276,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'score_wave5',
     rowId: 'score',
-    name: 'Wave 5',
+    name: 'Wave Rider',
     howTo: 'Reach wave 5.',
     source: 'endless sets records.endless',
     done: (save) => someRecord(save.records.endless, 5),
@@ -285,7 +285,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'score_wave15',
     rowId: 'score',
-    name: 'Wave 15',
+    name: 'Wave Master',
     howTo: 'Reach wave 15.',
     source: 'endless sets records.endless',
     done: (save) => someRecord(save.records.endless, 15),
@@ -294,7 +294,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'score_boss',
     rowId: 'score',
-    name: 'Boss Hit',
+    name: 'Boss Bopper',
     howTo: 'Beat a boss in Boss Rush.',
     source: 'bossRush sets records.bossRushBest',
     done: (save) => save.records.bossRushBest >= 1,
@@ -303,7 +303,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'score_rush',
     rowId: 'score',
-    name: 'Rush Done',
+    name: 'Rush Hour',
     howTo: 'Finish Boss Rush.',
     source: 'bossRush sets records.bossRushFrames',
     done: (save) => save.records.bossRushFrames > 0,
@@ -321,7 +321,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'score_25',
     rowId: 'score',
-    name: 'Huge Shot',
+    name: 'Out of the Park',
     howTo: 'Launch the bag past 25.',
     source: 'launch sets records.launch',
     done: (save) => someRecord(save.records.launch, 250),
@@ -330,7 +330,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'wild_1',
     rowId: 'wild',
-    name: 'Wild 1',
+    name: 'Wild Child',
     howTo: 'Win a wild fight.',
     source: 'wild sets save.wild',
     done: (save) => save.wild.length >= 1,
@@ -339,7 +339,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'wild_3',
     rowId: 'wild',
-    name: 'Wild 3',
+    name: 'Getting Wild',
     howTo: 'Win 3 wild fights.',
     source: 'wild sets save.wild',
     done: (save) => save.wild.length >= 3,
@@ -348,7 +348,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'wild_6',
     rowId: 'wild',
-    name: 'Wild 6',
+    name: 'Wild Streak',
     howTo: 'Win 6 wild fights.',
     source: 'wild sets save.wild',
     done: (save) => save.wild.length >= 6,
@@ -357,7 +357,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'wild_9',
     rowId: 'wild',
-    name: 'Wild 9',
+    name: 'Wild Thing',
     howTo: 'Win 9 wild fights.',
     source: 'wild sets save.wild',
     done: (save) => save.wild.length >= 9,
@@ -366,7 +366,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'wild_all',
     rowId: 'wild',
-    name: 'All Wild',
+    name: 'Wildest of All',
     howTo: 'Win every wild fight.',
     source: 'wild sets save.wild',
     done: (save) => save.wild.length >= 12,
@@ -375,7 +375,7 @@ export const TROPHIES: readonly TrophyTile[] = [
   {
     id: 'wild_last',
     rowId: 'wild',
-    name: 'Last Wild',
+    name: 'Deep End',
     howTo: 'Win one of the last wild fights.',
     source: 'wild sets save.wild',
     done: (save) => save.wild.includes('freezeTag') || save.wild.includes('eagleStorm'),
