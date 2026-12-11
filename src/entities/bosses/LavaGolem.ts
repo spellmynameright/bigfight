@@ -1,5 +1,7 @@
+import { cos, sin } from '../../core/simmath';
 import { simPhase } from '../../net/simPhase';
 import type { AttackDef, ProjectileDef } from '../../data/types';
+import { boxReach, footings, predictLanding, safeGaps, type Footing, type LandingStage, type WarningList } from '../../render/warningMarks';
 import type { WorldCtx } from '../Entity';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 
@@ -157,6 +159,20 @@ const PHASE_NAMES: readonly GolemPhase[] = [
 ];
 
 const STALK_MIN = 0.6;
+/** Where each hit lands, from the golem's feet: shared by the hit and the warning drawn for it. */
+const PUNCH_BOX = { reach: 1.35, lift: 0.34, w: 3.6, h: 2.8 } as const;
+const RAMPAGE_BOX = { reach: 0.6, lift: 0.4, w: 2.6, h: 3.2 } as const;
+/** The rampage stops this far inside the blast line, so he never charges off the stage. */
+const RAMPAGE_EDGE = 3.4;
+/** Eruption: where the meteors leave from, and the floor waves' height above his feet. */
+const ERUPT_LIFT = 0.9;
+const ERUPT_WAVE_LIFT = 0.34;
+/** A gap a fighter can stand in between two meteor bursts. */
+const SAFE_GAP = 1.2;
+/** The green safe box: at most this wide, and this tall over its ground. */
+const SAFE_WIDE = 3;
+const SAFE_TALL = 1.4;
+
 const STALK_MAX = 1.7;
 const PUNCH_TELEGRAPH = 0.55;
 const PUNCH_ACTIVE = 0.26;
@@ -179,6 +195,10 @@ export class LavaGolem extends Boss {
   private cycleCount = 0;
   private volleyShotsFired = 0;
   private meteorsFired = false;
+  /** View only, kept between frames so drawing the eruption makes nothing new. */
+  private readonly eruptionBursts: [number, number, number][] = [];
+  private readonly eruptionGround: Footing[] = [];
+  private readonly eruptionDanger: [number, number][] = [];
   private rampageDir: 1 | -1 = 1;
   private rampageUsed = false;
 
@@ -213,10 +233,10 @@ export class LavaGolem extends Boss {
         this.submitBossHitbox(
           ctx,
           PUNCH_ATTACK,
-          this.body.pos.x + this.facing * (this.body.halfW + 1.35),
-          this.body.pos.y + this.body.height * 0.34,
-          3.6,
-          2.8,
+          this.body.pos.x + this.facing * (this.body.halfW + PUNCH_BOX.reach),
+          this.body.pos.y + this.body.height * PUNCH_BOX.lift,
+          PUNCH_BOX.w,
+          PUNCH_BOX.h,
         );
         if (this.phaseTimer === 0) this.enterRecover();
         break;
@@ -252,10 +272,10 @@ export class LavaGolem extends Boss {
         this.submitBossHitbox(
           ctx,
           RAMPAGE_ATTACK,
-          this.body.pos.x + this.rampageDir * (this.body.halfW + 0.6),
-          this.body.pos.y + this.body.height * 0.4,
-          2.6,
-          3.2,
+          this.body.pos.x + this.rampageDir * (this.body.halfW + RAMPAGE_BOX.reach),
+          this.body.pos.y + this.body.height * RAMPAGE_BOX.lift,
+          RAMPAGE_BOX.w,
+          RAMPAGE_BOX.h,
         );
         if (!simPhase.resimulating && this.phaseTimer > 0.05) {
           ctx.particles.directional(this.body.pos.x, this.body.pos.y + 0.3, -this.rampageDir as 1 | -1, 0.2, 0xff8a3c, 4, 5);
@@ -410,26 +430,97 @@ export class LavaGolem extends Boss {
     if (this.meteorsFired) return;
     this.meteorsFired = true;
     const x = this.body.pos.x;
-    const y = this.body.pos.y + this.body.height * 0.9;
-    const count = this.isBelowHp(0.5) ? 6 : 5;
+    const y = this.body.pos.y + this.body.height * ERUPT_LIFT;
+    const count = this.meteorCount();
     for (let i = 0; i < count; i += 1) {
-      // Fan of steep lobs: center-out spread so landing spots stripe the stage.
-      const t = i / (count - 1) - 0.5;
-      const angle = 90 - t * 56; // 62°–118° from horizontal, mirrored by dir
-      const dir: 1 | -1 = angle <= 90 ? 1 : -1;
-      const meteor: ProjectileDef = {
-        ...METEOR,
-        angleDeg: dir === 1 ? angle : 180 - angle,
-        speed: 15 + Math.abs(t) * 6,
-      };
+      const { meteor, dir } = eruptionMeteor(i, count);
       ctx.fireProjectile(meteor, METEOR_ATTACK, x, y, dir, 'enemy', this.teamId, this.power);
     }
-    const waveY = this.body.pos.y + 0.34;
+    const waveY = this.body.pos.y + ERUPT_WAVE_LIFT;
     ctx.fireProjectile(SHOCKWAVE, SHOCKWAVE_ATTACK, x - 0.6, waveY, -1, 'enemy', this.teamId, this.power);
     ctx.fireProjectile(SHOCKWAVE, SHOCKWAVE_ATTACK, x + 0.6, waveY, 1, 'enemy', this.teamId, this.power);
     if (!simPhase.resimulating) {
       ctx.particles.koExplosion(x, y, 0xff6a2e);
       ctx.particles.burst(x, y, 0xffd94a, 30, 9);
+    }
+  }
+
+  private meteorCount(): number {
+    return this.isBelowHp(0.5) ? 6 : 5;
+  }
+
+  /**
+   * Every attack shows where it lands before it comes. The punch shows its
+   * box; the volley charges at his shoulders; the eruption shows where each
+   * meteor will burst, the two floor waves, and green rings over the gaps
+   * between the bursts: jump there. The rampage shows the lane he will charge.
+   */
+  protected override collectWarnings(list: WarningList, stage: LandingStage): void {
+    const b = this.body;
+    switch (this.phase) {
+      case 'punchTelegraph':
+      case 'punchActive':
+        list.add('zone', b.pos.x + this.facing * (b.halfW + PUNCH_BOX.reach), b.pos.y + b.height * PUNCH_BOX.lift,
+          PUNCH_BOX.w, PUNCH_BOX.h, this.facing, this.phase === 'punchActive' ? 1 : this.phaseProgress());
+        break;
+      case 'volleyTelegraph':
+        list.add('charge', b.pos.x, b.pos.y + b.height * 0.72, b.height * 1.2, b.height * 1.2, 0, this.phaseProgress());
+        break;
+      case 'eruptTelegraph':
+        this.eruptionWarnings(list, stage, this.phaseProgress());
+        break;
+      case 'eruptActive':
+        if (!this.meteorsFired) this.eruptionWarnings(list, stage, 1);
+        break;
+      case 'rampageTelegraph':
+      case 'rampageActive': {
+        const dir = this.rampageDir;
+        const edge = dir === 1 ? stage.blast.right - RAMPAGE_EDGE : stage.blast.left + RAMPAGE_EDGE;
+        const run = this.phase === 'rampageActive' ? this.phaseTimer : RAMPAGE_ACTIVE;
+        const stop = dir === 1 ? Math.min(edge, b.pos.x + RAMPAGE_SPEED * run) : Math.max(edge, b.pos.x - RAMPAGE_SPEED * run);
+        const front = stop + dir * (b.halfW + RAMPAGE_BOX.reach + RAMPAGE_BOX.w / 2);
+        const back = b.pos.x - dir * b.halfW;
+        list.add('zone', (front + back) / 2, b.pos.y + b.height * RAMPAGE_BOX.lift, Math.abs(front - back), RAMPAGE_BOX.h, dir,
+          this.phase === 'rampageActive' ? 1 : this.phaseProgress());
+        break;
+      }
+    }
+  }
+
+  private eruptionWarnings(list: WarningList, stage: LandingStage, progress: number): void {
+    const b = this.body;
+    const x = b.pos.x;
+    const y = b.pos.y + b.height * ERUPT_LIFT;
+    const count = this.meteorCount();
+    const bursts = this.eruptionBursts;
+    bursts.length = 0;
+    for (let i = 0; i < count; i += 1) {
+      const { meteor, dir } = eruptionMeteor(i, count);
+      const angle = (meteor.angleDeg * Math.PI) / 180;
+      const land = predictLanding(x, y, cos(angle) * meteor.speed * dir, sin(angle) * meteor.speed, meteor.gravityScale, meteor.radius, stage, meteor.lifetime);
+      if (!land) continue;
+      const burst = meteor.explodeRadius ?? meteor.radius;
+      list.add('dome', land.x, land.y, burst * 2, burst, 0, progress);
+      bursts.push([land.cx, land.cy, burst]);
+    }
+    const reach = SHOCKWAVE.speed * SHOCKWAVE.lifetime;
+    const waveY = b.pos.y + ERUPT_WAVE_LIFT;
+    for (const dir of [-1, 1]) {
+      list.add('zone', x + dir * (0.6 + reach / 2), waveY, reach, SHOCKWAVE.radius * 2, dir, progress);
+    }
+    // Green where a fighter can stand and nothing lands: every bit of ground the bursts and the floor waves miss.
+    for (const ground of footings(stage, SAFE_GAP, this.eruptionGround)) {
+      const danger = this.eruptionDanger;
+      danger.length = 0;
+      for (const [bx, by, r] of bursts) {
+        const half = boxReach(by, r, ground.y);
+        if (half > 0) danger.push([bx - half, bx + half]);
+      }
+      const wave = boxReach(waveY, SHOCKWAVE.radius, ground.y);
+      if (wave > 0) danger.push([x - 0.6 - reach - wave, x + 0.6 + reach + wave]);
+      for (const [a, c] of safeGaps(danger, ground.minX + 0.3, ground.maxX - 0.3, SAFE_GAP)) {
+        list.add('safe', (a + c) / 2, ground.y, Math.min(SAFE_WIDE, c - a), SAFE_TALL, 0, progress);
+      }
     }
   }
 
@@ -504,4 +595,17 @@ export class LavaGolem extends Boss {
     this.rampageDir = io.i32(this.rampageDir) >= 0 ? 1 : -1;
     this.rampageUsed = io.bool(this.rampageUsed);
   }
+}
+
+/** The `i`th of `count` eruption meteors: a fan of steep lobs, centre out, so the bursts stripe the stage. */
+function eruptionMeteor(i: number, count: number): { meteor: ProjectileDef; dir: 1 | -1 } {
+  const t = i / (count - 1) - 0.5;
+  const angle = 90 - t * 56; // 62°–118° from horizontal, mirrored by dir
+  const dir: 1 | -1 = angle <= 90 ? 1 : -1;
+  const meteor: ProjectileDef = {
+    ...METEOR,
+    angleDeg: dir === 1 ? angle : 180 - angle,
+    speed: 15 + Math.abs(t) * 6,
+  };
+  return { meteor, dir };
 }

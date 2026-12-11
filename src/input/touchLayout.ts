@@ -103,3 +103,27 @@ export function touchLayout(screen: TouchScreen): TouchLayout {
     },
   };
 }
+
+/**
+ * The corners of the screen the controls cover, as shares of it: the stick's
+ * resting place on the left and the attack, jump and weapon buttons on the
+ * right (pause is small and up top). `top` counts up from the bottom edge.
+ */
+export function thumbZones(layout: TouchLayout, width: number, height: number): {
+  left: { right: number; top: number };
+  right: { left: number; top: number };
+} {
+  let left = width;
+  let top = height;
+  for (const b of layout.buttons) {
+    if (b.id === 'pause') continue;
+    left = Math.min(left, b.x - b.size / 2);
+    top = Math.min(top, b.y - b.size / 2);
+  }
+  const stick = layout.stick;
+  const half = stick.baseSize / 2;
+  return {
+    left: { right: (stick.homeX + half) / width, top: 1 - (stick.homeY - half) / height },
+    right: { left: left / width, top: 1 - top / height },
+  };
+}

@@ -7,6 +7,8 @@ import { simPhase } from '../net/simPhase';
 import { netIdOf, restoreIdSet, type SimRegistry, type StateIO } from '../net/snapshots';
 import { bossById } from '../data/enemies';
 import type { AttackDef, BossDef, BossId, CharacterDef, Vec2 } from '../data/types';
+import { keepOutlineWhenFaded } from '../render/outline';
+import { WarningLayer, WarningList, type LandingStage } from '../render/warningMarks';
 import { buildBossRig, type BossRig } from '../rigs/bossBuilders';
 import { poseAttack, poseFall, poseHit, poseJump, poseLanding } from '../rigs/poses';
 import type { WorldCtx } from './Entity';
@@ -87,9 +89,14 @@ export abstract class Boss extends Fighter {
     (this as unknown as MutableRigCarrier).rig = rig;
     (this as unknown as MutableRigCarrier).group = rig.root;
     this.bossRig = rig;
+    // A boss is see-through only while it cannot be hit (a ghost hovering): it keeps its edge so it still reads.
+    keepOutlineWhenFaded(rig.root);
   }
 
   private healthScale = 1;
+  /** View only: the marks of the coming hit, made the first time they are drawn. */
+  private readonly warningList = new WarningList();
+  private warningLayer: WarningLayer | null = null;
 
   setHealthScale(scale: number): void {
     this.healthScale = scale;
@@ -181,6 +188,36 @@ export abstract class Boss extends Fighter {
   }
 
   protected abstract pattern(ctx: WorldCtx, dt: number): void;
+
+  /**
+   * View only: the shapes of the hit this boss is about to make, read from its
+   * state (never written), so a rolled back fight draws what it now holds.
+   */
+  protected collectWarnings(_list: WarningList, _stage: LandingStage): void {}
+
+  /** View only, once a frame after reconcileView: draws where the coming hit lands and when. */
+  drawWarnings(stage: LandingStage, dt: number, motion: boolean): void {
+    const parent = this.group.parent;
+    if (!this.alive || this.defeated || !parent) {
+      this.warningLayer?.hide();
+      return;
+    }
+    this.warningLayer ??= new WarningLayer(`${this.bossId}-warnings`);
+    if (this.warningLayer.group.parent !== parent) parent.add(this.warningLayer.group);
+    this.warningList.reset();
+    this.collectWarnings(this.warningList, stage);
+    this.warningLayer.draw(this.warningList, dt, motion);
+  }
+
+  hideWarnings(): void {
+    this.warningLayer?.hide();
+  }
+
+  override dispose(): void {
+    this.warningLayer?.dispose();
+    this.warningLayer = null;
+    super.dispose();
+  }
 
   // --- multi-player target policies (all collapse to the lone player solo) ---
 

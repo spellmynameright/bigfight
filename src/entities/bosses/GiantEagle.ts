@@ -1,14 +1,11 @@
-import * as THREE from 'three';
-import { hypot } from '../../core/simmath';
+import { atan2, cos, hypot, sin } from '../../core/simmath';
 import { simPhase } from '../../net/simPhase';
 import type { AttackDef, ProjectileDef } from '../../data/types';
-import { makeToonMaterial } from '../../render/toon';
+import type { LandingStage, WarningList } from '../../render/warningMarks';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 import type { WorldCtx } from '../Entity';
 
 type EaglePhase = 'perch' | 'fan' | 'screech' | 'swoopWarn' | 'swoop' | 'rest';
-
-const WARNING_BOX = new THREE.BoxGeometry(1, 1, 1);
 
 const FEATHER_ATTACK: AttackDef = {
   id: 'giantEagleFeather',
@@ -61,6 +58,14 @@ const SCREECH_TIME = 0.55;
 const SWOOP_WARN = 0.7;
 const SWOOP_WARN_PAIR = 0.45;
 const SWOOP_MAX = 1.35;
+/** The swoop's hit, from the eagle's feet: shared by the hit and its warning. */
+const SWOOP_BOX = { reach: 0.2, lift: 0.48, w: 3.5, h: 2.35 } as const;
+/** The first feather fan leaves this soon after the fan starts. */
+const FIRST_FAN = 0.08;
+/** How long before the first feather fan its paths show. */
+const FAN_PREVIEW = 0.45;
+/** How far ahead a feather path is drawn. */
+const FEATHER_PATH = 6;
 const REST_TIME = 3;
 
 export class GiantEagle extends Boss {
@@ -79,8 +84,6 @@ export class GiantEagle extends Boss {
   private rightX = 7;
   private rightY = 4.2;
   private perchesReady = false;
-  private readonly warningMaterial = makeToonMaterial(0xff3048);
-  private readonly warningLine = new THREE.Mesh(WARNING_BOX, this.warningMaterial);
 
   constructor(
     drops: BossDropCallback,
@@ -90,24 +93,11 @@ export class GiantEagle extends Boss {
     super('giantEagle', drops, requestMinion, defeated);
     this.body.gravityScale = 0;
     this.body.noclip = true;
-    this.warningMaterial.transparent = true;
-    this.warningMaterial.opacity = 0.34;
-    this.warningMaterial.depthWrite = false;
-    this.warningLine.visible = false;
-    this.warningLine.renderOrder = 8;
-    this.group.add(this.warningLine);
-  }
-
-  override dispose(): void {
-    this.warningLine.removeFromParent();
-    this.warningMaterial.dispose();
-    super.dispose();
   }
 
   protected override pattern(ctx: WorldCtx, dt: number): void {
     this.ensurePerches(ctx);
     this.phaseTimer = Math.max(0, this.phaseTimer - dt);
-    if (!simPhase.resimulating) this.warningLine.visible = false;
 
     switch (this.phase) {
       case 'perch':
@@ -124,7 +114,6 @@ export class GiantEagle extends Boss {
         if (this.phaseTimer === 0) this.enterSwoopWarn(ctx, SWOOP_WARN);
         break;
       case 'swoopWarn':
-        this.updateWarningLine(ctx);
         this.updatePerch(dt, 5.5);
         this.requestAttackPose('swoop', this.phaseProgress() * 0.28);
         if (this.phaseTimer === 0) this.enterSwoop();
@@ -187,10 +176,10 @@ export class GiantEagle extends Boss {
     this.submitBossHitbox(
       ctx,
       SWOOP_ATTACK,
-      this.body.pos.x + dir * 0.2,
-      this.body.pos.y + this.body.height * 0.48,
-      3.5,
-      2.35,
+      this.body.pos.x + dir * SWOOP_BOX.reach,
+      this.body.pos.y + this.body.height * SWOOP_BOX.lift,
+      SWOOP_BOX.w,
+      SWOOP_BOX.h,
     );
 
     const reached = dir === 1
@@ -213,7 +202,7 @@ export class GiantEagle extends Boss {
     this.phaseDuration = 1.2;
     this.phaseTimer = 1.2;
     this.fanIndex = 0;
-    this.shotTimer = 0.08;
+    this.shotTimer = FIRST_FAN;
   }
 
   private enterScreech(ctx: WorldCtx): void {
@@ -262,12 +251,36 @@ export class GiantEagle extends Boss {
     this.telegraphFlash(0xffffff, 0.12);
   }
 
-  private updateWarningLine(ctx: WorldCtx): void {
-    if (simPhase.resimulating) return;
-    const width = ctx.stage.blast.right - ctx.stage.blast.left + 12;
-    this.warningLine.visible = true;
-    this.warningLine.position.set(0, this.swoopLaneY - this.body.pos.y, 0.44);
-    this.warningLine.scale.set(width, 0.14, 0.08);
+  /**
+   * The swoop shows the whole lane the eagle's body will sweep, as tall as its
+   * hit, from where it is to the perch it flies to, the way it will fly. Each
+   * feather fan shows the five paths its feathers take before they leave.
+   */
+  protected override collectWarnings(list: WarningList, _stage: LandingStage): void {
+    const b = this.body;
+    if (this.phase === 'swoopWarn' || this.phase === 'swoop') {
+      const dir = this.targetSide;
+      const endX = (dir === 1 ? this.rightX : this.leftX) + dir * SWOOP_BOX.reach;
+      const startX = b.pos.x - dir * SWOOP_BOX.w * 0.5;
+      const y = (this.phase === 'swoop' ? b.pos.y : this.swoopFeetY) + b.height * SWOOP_BOX.lift;
+      list.add('zone', (startX + endX) / 2, y, Math.abs(endX - startX), SWOOP_BOX.h, dir, this.phase === 'swoop' ? 1 : this.phaseProgress());
+    }
+    // The first fan follows a short wait at the perch (or the rest), so its paths show through the end of that wait.
+    let progress = -1;
+    if ((this.phase === 'perch' || this.phase === 'rest') && this.phaseTimer < FAN_PREVIEW) progress = (1 - this.phaseTimer / FAN_PREVIEW) * 0.85;
+    else if (this.phase === 'fan' && this.fanIndex === 0) progress = 0.85 + 0.15 * (1 - this.shotTimer / FIRST_FAN);
+    else if (this.phase === 'fan' && this.fanIndex === 1) progress = 1 - this.shotTimer / FAN_GAP;
+    if (progress >= 0) {
+      const facing = this.perchSide === -1 ? 1 : -1;
+      const x = b.pos.x + facing * (b.halfW + 0.45);
+      const y = b.pos.y + b.height * 0.56;
+      for (const feather of FEATHERS) {
+        const angle = (feather.angleDeg * Math.PI) / 180;
+        const dx = cos(angle) * facing;
+        const dy = sin(angle);
+        list.add('zone', x + dx * FEATHER_PATH / 2, y + dy * FEATHER_PATH / 2, FEATHER_PATH, feather.radius * 2 + 0.2, 1, progress, atan2(dy, dx));
+      }
+    }
   }
 
   private ensurePerches(ctx: WorldCtx): void {

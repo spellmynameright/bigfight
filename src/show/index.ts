@@ -1,6 +1,6 @@
 import { characterById } from '../data/characters';
 import type { BossId } from '../data/types';
-import { bossShot, fighterShot } from '../ui/portraits';
+import { bossShot, fighterShot, SHOW_SIZE } from '../ui/portraits';
 import { ShowDirector, type ShowOptions } from './ShowDirector';
 import './show.css';
 
@@ -10,8 +10,8 @@ export { emptyFeed, type ShowFeed } from './ShowDirector';
 export class Show extends ShowDirector {
   constructor(opts: ShowOptions) {
     super(opts, {
-      fighterShot,
-      bossShot: (id) => bossShot(id as BossId),
+      fighterShot: (id) => fighterShot(id, SHOW_SIZE),
+      bossShot: (id) => bossShot(id as BossId, SHOW_SIZE),
       characterName: (id) => characterById(id).name,
     });
   }

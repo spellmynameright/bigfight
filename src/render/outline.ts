@@ -1,32 +1,61 @@
 /**
  * Ink outlines for characters and weapons.
  *
- * Each character gets ONE extra mesh: an inverted hull of every opaque part,
- * merged into a single skinned mesh whose bones are the parts themselves. The
- * rig keeps animating its parts as before and the hull follows them in one
- * draw call. The hull is pushed out along its normals by a constant number of
- * screen pixels, so the line keeps its width at every camera distance and on
- * thin parts such as blades. A hidden part (a sheathed weapon, a dropped
- * piece) collapses its slice of the hull, and the hull fades out with the rig
- * while it blinks after a respawn. The hull also stands in for the character
- * in the shadow pass, so shadows cost one draw per character too.
+ * Each character gets an inverted hull of every opaque part, merged into a
+ * single skinned mesh whose bones are the parts themselves. The rig keeps
+ * animating its parts as before and the hull follows them in one draw call.
+ * The hull is pushed out along its normals by a constant number of screen
+ * pixels, so the line keeps its width at every camera distance and on thin
+ * parts such as blades. A hidden part (a sheathed weapon, a dropped piece)
+ * collapses its slice of the hull, and the hull fades out with the rig while
+ * it blinks after a respawn. The hull also stands in for the character in the
+ * shadow pass, so shadows cost one draw per character too.
+ *
+ * The ink is a dark tone of the part's own colour, dark enough on a white
+ * part too, so a light fighter keeps a dark line on a light sky. (A second,
+ * light band outside the ink was tried and measured worse on the painted
+ * stage: it softened the line, so it was taken out.)
+ * A rig that is see-through on purpose (a ghost boss) can keep its edge while
+ * faded: a depth-only copy of its body stops the hull showing through it.
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-/** Outline width in drawing-buffer pixels: 2 at 1080 rows, thinner on small screens, 4 at most. */
+/** Ink width in drawing-buffer pixels: 2.5 at 1080 rows, never under 2 on small screens, 5 at most. */
 export function outlinePixels(bufferHeight: number): number {
-  return Math.min(4, Math.max(1.5, (2 * bufferHeight) / 1080));
+  return Math.min(5, Math.max(2, (2.5 * bufferHeight) / 1080));
 }
 
 /** How dark ink is against its part, and its floor, as sRGB lightness (how it looks, not linear light). */
 export const INK_LIGHTNESS = 0.25;
 export const INK_FLOOR = 0.05;
+/** Ink is never lighter than this relative luminance, so a white part still gets a dark line. */
+export const INK_MAX_LUMINANCE = 0.015;
 
-/** The ink tone of a part: its own hue, darkened by eye, never pure black. */
+/** WCAG relative luminance of a colour (three.js keeps colours in linear light). */
+export function relativeLuminance(color: THREE.Color): number {
+  return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+}
+
+/** The lightness, between `lo` and `hi`, at which `hue` and `saturation` reach `luminance`. */
+function lightnessFor(h: number, s: number, lo: number, hi: number, luminance: number, probe: THREE.Color): number {
+  for (let i = 0; i < 24; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (relativeLuminance(probe.setHSL(h, s, mid, THREE.SRGBColorSpace)) < luminance) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** The ink tone of a part: its own hue, darkened by eye, never pure black, and dark enough on a white part. */
 export function outlineInk(color: THREE.Color, target = new THREE.Color()): THREE.Color {
   const hsl = color.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
-  return target.setHSL(hsl.h, Math.min(1, hsl.s * 0.85), Math.max(INK_FLOOR, hsl.l * INK_LIGHTNESS), THREE.SRGBColorSpace);
+  const s = Math.min(1, hsl.s * 0.85);
+  let l = Math.max(INK_FLOOR, hsl.l * INK_LIGHTNESS);
+  if (relativeLuminance(target.setHSL(hsl.h, s, l, THREE.SRGBColorSpace)) > INK_MAX_LUMINANCE) {
+    l = Math.max(INK_FLOOR, lightnessFor(hsl.h, s, 0, l, INK_MAX_LUMINANCE, target) - 1e-4);
+  }
+  return target.setHSL(hsl.h, s, l, THREE.SRGBColorSpace);
 }
 
 const LIT_MATERIALS = [
@@ -59,7 +88,7 @@ interface PartSource {
 
 /** Skips a subtree that a caller marked as not part of this character (an equipped weapon has its own hull). */
 function collectParts(root: THREE.Object3D, parts: PartSource[], skip: Set<THREE.Object3D>): void {
-  if (skip.has(root) || root.userData.outlineHull) return;
+  if (skip.has(root) || root.userData.outlineHull || root.userData.outlineEdge) return;
   if (isOutlinePart(root)) {
     const mesh = root;
     if (mesh instanceof THREE.SkinnedMesh && mesh.bindMode === THREE.AttachedBindMode) {
@@ -302,74 +331,103 @@ export class OutlineSkeleton extends THREE.Skeleton {
   }
 }
 
-const hullMaterial = new THREE.ShaderMaterial({
-  name: 'OutlineHull',
-  side: THREE.BackSide,
-  uniforms: {
-    outlinePx: { value: 2 },
-    outlineResolution: { value: new THREE.Vector2(1920, 1080) },
-    outlineAlpha: { value: 1 },
-  },
-  vertexShader: /* glsl */ `
-    #include <common>
-    #include <skinning_pars_vertex>
-    attribute vec3 outlineColor;
-    uniform float outlinePx;
-    uniform vec2 outlineResolution;
-    uniform float outlineAlpha;
-    varying vec3 vInk;
-    void main() {
-      vInk = outlineColor;
-      vec3 objectNormal = normal;
-      vec3 transformed = position;
-      float live = 1.0;
-      #include <skinbase_vertex>
-      #ifdef USE_SKINNING
-        mat4 skinMatrix = skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW;
-        mat3 linear = mat3( bindMatrixInverse * skinMatrix * bindMatrix );
-        live = abs( determinant( linear ) );
-        // Parts are scaled unevenly, so normals need the inverse transpose.
-        if ( live > 1e-12 ) objectNormal = transpose( inverse( linear ) ) * objectNormal;
-      #endif
-      #include <skinning_vertex>
-      vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
-      vec3 viewNormal = normalize( normalMatrix * objectNormal );
-      vec4 clip = projectionMatrix * mvPosition;
-      vec2 screenDir = ( projectionMatrix * vec4( viewNormal, 0.0 ) ).xy * outlineResolution;
-      float len = length( screenDir );
-      if ( len > 1e-6 ) clip.xy += screenDir / len * ( 2.0 * outlinePx / outlineResolution ) * clip.w;
-      // A collapsed part or a blinking rig draws no ink: move it out of view.
-      if ( live <= 1e-12 || outlineAlpha < 0.95 ) clip = vec4( 2.0, 2.0, 2.0, 1.0 );
-      gl_Position = clip;
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    varying vec3 vInk;
-    void main() {
-      gl_FragColor = vec4( vInk, 1.0 );
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }
-  `,
-});
+/** Which part of the edge a mesh draws. */
+type EdgeKind = 'ink' | 'mask';
+
+function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
+  const material = new THREE.ShaderMaterial({
+    name: kind === 'ink' ? 'OutlineHull' : 'OutlineMask',
+    side: kind === 'mask' ? THREE.FrontSide : THREE.BackSide,
+    defines: kind === 'ink' ? {} : { EDGE_MASK: '' },
+    uniforms: {
+      outlinePx: { value: 2 },
+      outlineResolution: { value: new THREE.Vector2(1920, 1080) },
+      outlineShown: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      #include <common>
+      #include <skinning_pars_vertex>
+      attribute vec3 outlineColor;
+      uniform float outlinePx;
+      uniform vec2 outlineResolution;
+      uniform float outlineShown;
+      varying vec3 vInk;
+      void main() {
+        vInk = outlineColor;
+        vec3 objectNormal = normal;
+        vec3 transformed = position;
+        float live = 1.0;
+        #include <skinbase_vertex>
+        #ifdef USE_SKINNING
+          mat4 skinMatrix = skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW;
+          mat3 linear = mat3( bindMatrixInverse * skinMatrix * bindMatrix );
+          live = abs( determinant( linear ) );
+          // Parts are scaled unevenly, so normals need the inverse transpose.
+          if ( live > 1e-12 ) objectNormal = transpose( inverse( linear ) ) * objectNormal;
+        #endif
+        #include <skinning_vertex>
+        vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+        vec4 clip = projectionMatrix * mvPosition;
+        #ifndef EDGE_MASK
+          vec3 viewNormal = normalize( normalMatrix * objectNormal );
+          vec2 screenDir = ( projectionMatrix * vec4( viewNormal, 0.0 ) ).xy * outlineResolution;
+          float len = length( screenDir );
+          if ( len > 1e-6 ) clip.xy += screenDir / len * ( 2.0 * outlinePx / outlineResolution ) * clip.w;
+        #endif
+        // A collapsed part, or an edge not drawn this frame, moves out of view.
+        if ( live <= 1e-12 || outlineShown < 0.5 ) clip = vec4( 2.0, 2.0, 2.0, 1.0 );
+        gl_Position = clip;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vInk;
+      void main() {
+        gl_FragColor = vec4( vInk, 1.0 );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  if (kind === 'mask') {
+    // Depth only, a hair behind the body's own front faces so the body still draws over it.
+    material.colorWrite = false;
+    material.polygonOffset = true;
+    material.polygonOffsetFactor = 1;
+    material.polygonOffsetUnits = 4;
+  }
+  return material;
+}
+
+const materials: Record<EdgeKind, THREE.ShaderMaterial> = {
+  ink: edgeMaterial('ink'),
+  mask: edgeMaterial('mask'),
+};
 
 /** The one shared hull material: every hull draws with the same program. */
 export function outlineMaterial(): THREE.ShaderMaterial {
-  return hullMaterial;
+  return materials.ink;
 }
 
 const bufferSize = new THREE.Vector2();
 
-/** A character's merged hull. Uniforms are set per draw, so one material serves every hull. */
-export class OutlineHull extends THREE.SkinnedMesh {
-  declare skeleton: OutlineSkeleton;
+/** A rig this faint is on its way out: nothing of its edge is drawn. */
+const FADED_OUT = 0.2;
 
-  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, private readonly fadeFrom: THREE.Material | null, private readonly fadeBase: number) {
-    super(geometry, hullMaterial);
-    this.name = 'outline-hull';
-    this.userData.outlineHull = true;
+/** How faded the rig is (1 is solid), read from the first part's material against what it was built with. */
+interface FadeSource {
+  readonly material: THREE.Material | null;
+  readonly base: number;
+  /** A rig that is see-through on purpose keeps its edge while faded. */
+  keepWhenFaded: boolean;
+}
+
+/** One mesh of a character's edge. Uniforms are set per draw, so one material serves every character. */
+class EdgeMesh extends THREE.SkinnedMesh {
+  declare skeleton: OutlineSkeleton;
+  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, private readonly kind: EdgeKind, readonly fade: FadeSource) {
+    super(geometry, materials[kind]);
     this.frustumCulled = false;
-    this.castShadow = true;
+    this.castShadow = false;
     this.receiveShadow = false;
     this.bind(skeleton, new THREE.Matrix4());
   }
@@ -378,11 +436,18 @@ export class OutlineHull extends THREE.SkinnedMesh {
     const target = renderer.getRenderTarget();
     if (target) bufferSize.set(target.width, target.height);
     else renderer.getDrawingBufferSize(bufferSize);
-    const uniforms = hullMaterial.uniforms;
+    const material = materials[this.kind];
+    const uniforms = material.uniforms;
     uniforms.outlineResolution!.value.copy(bufferSize);
     uniforms.outlinePx!.value = outlinePixels(bufferSize.y);
-    uniforms.outlineAlpha!.value = this.fadeFrom && this.fadeBase > 0 ? this.fadeFrom.opacity / this.fadeBase : 1;
-    hullMaterial.uniformsNeedUpdate = true;
+    const { material: from, base, keepWhenFaded } = this.fade;
+    const alpha = from && base > 0 ? from.opacity / base : 1;
+    const faded = alpha < 0.95;
+    const shown = this.kind === 'mask'
+      ? faded && alpha >= FADED_OUT
+      : faded ? keepWhenFaded && alpha >= FADED_OUT : true;
+    uniforms.outlineShown!.value = shown ? 1 : 0;
+    material.uniformsNeedUpdate = true;
   }
 
   /** Bounds follow the posed parts (the bone matrices are refreshed first). */
@@ -392,18 +457,38 @@ export class OutlineHull extends THREE.SkinnedMesh {
   }
 
   override raycast(): void {
-    // Ink is never picked.
+    // Edges are never picked.
+  }
+}
+
+/** A character's merged ink hull: the dark line, and the stand-in for the character in the shadow pass. */
+export class OutlineHull extends EdgeMesh {
+  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, fade: FadeSource) {
+    super(geometry, skeleton, 'ink', fade);
+    this.name = 'outline-hull';
+    this.userData.outlineHull = true;
+    this.castShadow = true;
+  }
+}
+
+/** Depth of the body itself while it is see-through, so the hull behind it stays hidden. */
+export class OutlineMask extends EdgeMesh {
+  constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, fade: FadeSource) {
+    super(geometry, skeleton, 'mask', fade);
+    this.name = 'outline-mask';
+    this.userData.outlineEdge = true;
   }
 }
 
 const geometryCache = new Map<string, { geometry: THREE.BufferGeometry; signature: string }>();
 
 /**
- * Adds an ink outline to a character or weapon and hands its shadow to the
- * hull: the parts stop casting (one shadow draw per character instead of one
- * per part) and never receive (no self-shadow speckle on rounded parts).
- * `cacheKey` names a model built the same way every time, so its merged
- * geometry is made once per session. Returns null when nothing qualifies.
+ * Adds an ink outline to a character or weapon and hands
+ * its shadow to the hull: the parts stop casting (one shadow draw per
+ * character instead of one per part) and never receive (no self-shadow
+ * speckle on rounded parts). `cacheKey` names a model built the same way
+ * every time, so its merged geometry is made once per session. Returns the
+ * ink hull, or null when nothing qualifies.
  */
 export function addOutline(root: THREE.Object3D, cacheKey?: string, skip: THREE.Object3D[] = []): OutlineHull | null {
   if (root.children.some((child) => child.userData.outlineHull)) return null;
@@ -436,9 +521,31 @@ export function addOutline(root: THREE.Object3D, cacheKey?: string, skip: THREE.
     if (cacheKey) geometryCache.set(cacheKey, { geometry, signature });
   }
   const fadeFrom = parts[0]!.mesh.material as THREE.Material;
-  const hull = new OutlineHull(geometry, new OutlineSkeleton(bones, boneInverses, owners, root), fadeFrom, fadeFrom.opacity);
+  const fade: FadeSource = { material: fadeFrom, base: fadeFrom.opacity, keepWhenFaded: false };
+  const skeleton = new OutlineSkeleton(bones, boneInverses, owners, root);
+  const hull = new OutlineHull(geometry, skeleton, fade);
   root.add(hull);
   // The bone texture is the only per-character GPU resource; it is made again if the root comes back.
   root.addEventListener('removed', () => hull.skeleton.dispose());
   return hull;
+}
+
+/**
+ * For a rig that is see-through on purpose at times (a ghost boss hovering):
+ * keeps its edge while it is faded, with a depth-only copy of the body that
+ * draws after the stage and before the edge, so the ink never shows through
+ * the body; the see-through body then blends over both. Returns false when
+ * the rig has no outline. A blinking fighter is left as it is: its edge goes
+ * while it blinks after a respawn.
+ */
+export function keepOutlineWhenFaded(root: THREE.Object3D): boolean {
+  const hull = root.children.find((child): child is OutlineHull => child instanceof OutlineHull);
+  if (!hull) return false;
+  if (hull.fade.keepWhenFaded) return true;
+  hull.fade.keepWhenFaded = true;
+  const mask = new OutlineMask(hull.geometry, hull.skeleton, hull.fade);
+  mask.renderOrder = 1;
+  root.add(mask);
+  hull.renderOrder = 2;
+  return true;
 }

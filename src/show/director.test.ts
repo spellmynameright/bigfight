@@ -117,6 +117,11 @@ class FakeElement {
   querySelector(): null {
     return null;
   }
+  /** A 2D canvas that draws nothing (the tired drops paint their picture on one). */
+  getContext(): unknown {
+    const context: object = new Proxy({}, { get: () => () => context, set: () => true });
+    return context;
+  }
 }
 
 const uiRoot = new FakeElement('div');
@@ -126,10 +131,12 @@ attack.box = { left: 1600, top: 760, right: 1800, bottom: 960, width: 200, heigh
 let touchButtons: FakeElement[] = [];
 /** HUD blocks and buttons the show must keep clear of. */
 let hudBlocks: FakeElement[] = [];
+/** The fighters' HUD cards, one per slot. */
+let hudCards: FakeElement[] = [];
 (globalThis as Record<string, unknown>).document = {
   createElement: (tag: string) => new FakeElement(tag),
   getElementById: (id: string) => (id === 'ui' ? uiRoot : null),
-  querySelectorAll: (sel: string) => (sel.includes('data-hud-block]') ? hudBlocks : []),
+  querySelectorAll: (sel: string) => (sel.includes('data-hud-block]') ? hudBlocks : sel.includes('data-hud-block="card"]') ? hudCards : []),
   querySelector: (sel: string) => (sel.includes('"attack"') ? touchButtons[0] ?? null : null),
 };
 
@@ -172,7 +179,7 @@ const STAGE = {
 /** Where the fight camera puts itself every frame in these tests. */
 const BASE = new THREE.Vector3(0, 3, 16);
 
-function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign' } = {}) {
+function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign'; characters?: string[] } = {}) {
   const settings: Settings = { ...DEFAULT_FX_SETTINGS, ...opts.settings };
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
@@ -180,10 +187,10 @@ function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ff
   const players = mode === 'ffa' ? [fighter(-4), fighter(4)] : [fighter(0)];
   const director = new ShowDirector({
     scene, camera, stage: STAGE, settings: () => settings, touch: opts.touch ?? false, localSlot: 0, mode,
-    level: null, fighters: players.map((_, slot) => ({ slot, characterId: 'volt', nickname: '', teamId: slot + 1 })),
+    level: null, fighters: players.map((_, slot) => ({ slot, characterId: opts.characters?.[slot] ?? 'volt', nickname: '', teamId: slot + 1 })),
     totalWaves: 3, endless: false, endBeat: 2.2, respawnOffsetX: () => 0, parent: uiRoot as unknown as HTMLElement,
     viewport: () => ({ width: 1920, height: 1080 }),
-  }, { fighterShot: () => 'f.png', bossShot: () => 'b.png', characterName: () => 'Volt' });
+  }, { fighterShot: () => 'f.png', bossShot: () => 'b.png', characterName: (id) => id.charAt(0).toUpperCase() + id.slice(1) });
   const feed = emptyFeed();
   feed.players = players as never;
   feed.slots = players.map(() => ({ eliminated: false, eliminationFrame: -1, respawnTimer: 0 }));
@@ -197,7 +204,7 @@ function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ff
   const sprites = () => uiRoot.children[uiRoot.children.length - 1]!.children;
   const visible = () => sprites().filter((s) => s.styles.get('visibility') === 'visible');
   const word = (cls: string) => sprites().find((s) => s.classes.has(cls))!;
-  return { director, feed, players, camera, burst, step, sprites, visible, word, settings };
+  return { director, feed, players, camera, burst, step, sprites, visible, word, settings, scene };
 }
 
 /** The last KO: slot 1 knocked out past the right edge, slot 0 wins, the end beat starts. */
@@ -1127,4 +1134,144 @@ test('on a phone, a button over the splash goes see-through while it is up, and 
   assert.equal(over.get(140), false, '"1" is full size');
   t.director.dispose();
   touchButtons = [];
+});
+
+/** Every visible word's lines, as drawn. */
+function shownWords(t: ReturnType<typeof setup>): { cls: string[]; lines: string[] }[] {
+  return t.visible().map((sprite) => ({
+    cls: [...sprite.classes],
+    lines: [sprite.textContent, ...sprite.children.filter((c) => !c.hidden).map((c) => c.textContent)].filter((line) => line !== ''),
+  }));
+}
+
+test('a lost life is one notice, in full words, by the lives display', () => {
+  const card = (left: number) => {
+    const el = new FakeElement('div');
+    el.box = { left, top: 900, right: left + 300, bottom: 1040, width: 300, height: 140 };
+    return el;
+  };
+  for (const [stocks, text] of [[2, '2 LIVES LEFT'], [1, 'LAST LIFE!']] as const) {
+    clearDom();
+    const t = setup();
+    hudCards = [card(200), card(1400)];
+    t.feed.frame = 400;
+    const lost = t.players[1]!;
+    lost.alive = false;
+    lost.stocks = stocks;
+    t.feed.slots = [t.feed.slots[0]!, { eliminated: false, eliminationFrame: -1, respawnTimer: 1 }];
+    for (let i = 0; i < 30; i += 1) t.step();
+    const words = shownWords(t);
+    hudCards = [];
+    const notices = words.filter((w) => w.lines.some((line) => line.includes('LEFT') || line.includes('LIFE')));
+    assert.equal(notices.length, 1, `one notice: ${JSON.stringify(notices)}`);
+    assert.deepEqual(notices[0]!.lines, [text]);
+    assert.ok(notices[0]!.cls.includes('sh-cardtag'), 'it sits by the lives display');
+    const arrow = words.find((w) => w.cls.includes('sh-life'));
+    assert.ok(arrow, 'the drop-in point is still marked');
+    assert.deepEqual(arrow.lines, [], 'with no words of its own');
+    t.director.dispose();
+  }
+});
+
+test('out while someone still fights: one line says who, and how to watch or leave', () => {
+  clearDom();
+  const t = setup({ characters: ['volt', 'kaze'] });
+  t.feed.frame = 400;
+  const out = () => shownWords(t).filter((w) => w.cls.includes('sh-out'));
+  for (let i = 0; i < 5; i += 1) t.step();
+  assert.equal(out().length, 0, 'nothing while the player still fights');
+  const me = t.players[0]!;
+  me.alive = false;
+  me.stocks = 0;
+  t.feed.slots = [{ eliminated: true, eliminationFrame: t.feed.frame, respawnTimer: 0 }, t.feed.slots[1]!];
+  for (let i = 0; i < 5; i += 1) t.step();
+  const shown = out();
+  assert.equal(shown.length, 1, 'the line is up');
+  assert.deepEqual(shown[0]!.lines, ["YOU'RE OUT!", 'KAZE IS STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.']);
+  t.feed.ended = true;
+  t.feed.endBeatLeft = 2.2;
+  t.step();
+  assert.equal(out().length, 0, 'gone when the fight ends');
+  t.director.dispose();
+});
+
+test('out in co-op (no lives left, never marked out) still gets the line', () => {
+  clearDom();
+  const t = setup();
+  t.feed.frame = 400;
+  const out = () => shownWords(t).filter((w) => w.cls.includes('sh-out'));
+  const me = t.players[0]!;
+  me.alive = false;
+  me.stocks = 1;
+  t.feed.slots = [{ eliminated: false, eliminationFrame: -1, respawnTimer: 1 }, t.feed.slots[1]!];
+  for (let i = 0; i < 5; i += 1) t.step();
+  assert.equal(out().length, 0, 'nothing while a life is left to come back with');
+  me.stocks = 0;
+  t.feed.slots = [{ eliminated: false, eliminationFrame: -1, respawnTimer: 0 }, t.feed.slots[1]!];
+  for (let i = 0; i < 5; i += 1) t.step();
+  const shown = out();
+  assert.equal(shown.length, 1, 'the line is up');
+  assert.deepEqual(shown[0]!.lines, ["YOU'RE OUT!", 'THE OTHER VOLT IS STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.'], 'a teammate with your own fighter is the other one');
+  t.director.dispose();
+});
+
+test('the first tired enemy of a fight gets its word once, over it', async () => {
+  clearDom();
+  const { addWearyMark } = await import('../render/WaveWearyMark');
+  const t = setup();
+  t.feed.frame = 400;
+  const tiredWord = () => shownWords(t).filter((w) => w.cls.includes('sh-tired'));
+  const enemy = new THREE.Group();
+  t.scene.add(enemy);
+  let tired = false;
+  const stop = addWearyMark(enemy, 1.8, () => (tired ? 0 : null));
+  for (let i = 0; i < 5; i += 1) t.step();
+  assert.equal(tiredWord().length, 0, 'nothing before an enemy is tired');
+  tired = true;
+  const firstFrame = t.feed.frame;
+  for (let i = 0; i < 10; i += 1) t.step();
+  assert.deepEqual(tiredWord()[0]?.lines, ['TIRED!', 'EASY TO LAUNCH']);
+  for (let i = 0; i < 3 * 60; i += 1) t.step();
+  assert.equal(tiredWord().length, 0, 'gone after its time');
+  tired = false;
+  t.step();
+  tired = true;
+  for (let i = 0; i < 10; i += 1) t.step();
+  assert.equal(tiredWord().length, 0, 'once per fight');
+  // A rollback to before the enemy tired: the word comes again when it does.
+  t.feed.frame = firstFrame - 2;
+  tired = false;
+  t.step();
+  tired = true;
+  for (let i = 0; i < 10; i += 1) t.step();
+  assert.equal(tiredWord().length, 1, 'the fight replayed from before it, so it shows again');
+  stop();
+  t.director.dispose();
+});
+
+test('the kind words keep clear of the wave enemies still walking about, where there is room', () => {
+  clearDom();
+  // A row of enemies across the middle, up where the words would sit.
+  const crowd = () => [-3, -1.5, 0, 1.5, 3].map((x) => {
+    const mob = fighter(x);
+    mob.body.pos.y = 6.6;
+    return mob;
+  });
+  const run = (withMobs: boolean) => {
+    const t = setup({ mode: 'campaign' });
+    while (t.feed.frame < 300) t.step();
+    const mobs = crowd();
+    if (withMobs) t.feed.mobs = mobs as never;
+    t.players[0]!.alive = false;
+    t.players[0]!.stocks = 0;
+    t.feed.ended = true;
+    t.feed.won = false;
+    runBeat(t, 60);
+    const plate = drawnBox(t.word('sh-plate'));
+    const hit = mobs.some((mob) => overlaps(plate, bodyBox(t.camera, mob as never)));
+    t.director.dispose();
+    return hit;
+  };
+  assert.equal(run(false), true, 'without the crowd in view the words would sit on it (the test can fail)');
+  assert.equal(run(true), false, 'with it, they find a clear spot');
 });

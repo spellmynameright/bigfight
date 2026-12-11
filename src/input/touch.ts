@@ -1,7 +1,7 @@
 import { controlSettings } from './controlSettings';
 import { lastDevice, onDeviceChange } from './device';
 import { STICK_CONFIG } from './stick';
-import { clampTouchScale, touchLayout } from './touchLayout';
+import { clampTouchScale, thumbZones, touchLayout } from './touchLayout';
 import { emptySnapshot, TouchPadModel, type TouchButtonId } from './touchPad';
 
 /**
@@ -38,6 +38,29 @@ export const TOUCH_COLORS: Readonly<Record<Exclude<TouchButtonId, 'pause'>, read
  * only; the hit area stays the same.
  */
 export const TOUCH_SEE_THROUGH = 'is-see-through';
+
+/** Class the fight puts on the overlay while the opening splash is up: the controls step aside so every panel shows whole. */
+export const TOUCH_QUIET = 'tc-quiet';
+
+let zonesFor = { w: 0, h: 0, scale: 0 };
+let zones: ReturnType<typeof thumbZones> | null = null;
+
+/**
+ * Where the thumbs and their controls sit on this screen now, as shares of
+ * it, for the camera to keep the player's fighter clear of; null while the
+ * last thing used was not the touch screen (the controls are dimmed then).
+ */
+export function touchThumbZones(): ReturnType<typeof thumbZones> | null {
+  if (typeof window === 'undefined' || lastDevice() !== 'touch') return null;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const scale = clampTouchScale(controlSettings().touchScale);
+  if (!zones || zonesFor.w !== w || zonesFor.h !== h || zonesFor.scale !== scale) {
+    zonesFor = { w, h, scale };
+    zones = thumbZones(touchLayout({ width: w, height: h, safe: { left: 0, top: 0, right: 0, bottom: 0 }, scale, statusBottom: 0 }), w, h);
+  }
+  return zones;
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS: Record<TouchButtonId, string> = {
@@ -360,14 +383,20 @@ const TOUCH_CSS = `
 .tc-stick { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none;
   border: 3px solid #ffffff; background: radial-gradient(circle, #0b122440 0 55%, #0b122466 100%);
   opacity: 0.95; transition: opacity 120ms ease; }
-.tc-stick:not(.is-active):not(.tc-fixed) { opacity: 0.32; background: none; border-width: 2px; }
-.tc-stick:not(.is-active):not(.tc-fixed) .tc-knob { opacity: 0.6; }
-.tc-stick.tc-fixed:not(.is-active) { opacity: 0.7; }
+/* Resting, the stick still shows where it lives: a ring with a dark rim that reads on light and dark stages, and its name. */
+.tc-stick:not(.is-active) { opacity: 0.75; border-width: 3px; background: radial-gradient(circle, #0b122414 0 55%, #0b122433 100%);
+  box-shadow: 0 0 0 2px #0b122480, inset 0 0 0 2px #0b122440; }
+.tc-stick:not(.is-active)::after { content: 'MOVE'; position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -3px);
+  font: italic 900 calc(13px * var(--tc-s)) 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; color: #fff;
+  -webkit-text-stroke: 3px #0b1224; paint-order: stroke fill; }
+.tc-stick:not(.is-active) .tc-knob { opacity: 0.8; }
 .tc-stick.is-active { transition: none; }
+/* See-through, so the fighter under the thumb still shows. */
 .tc-knob { position: absolute; left: 50%; top: 50%; border-radius: 50%;
-  background: radial-gradient(circle at 50% 35%, #ffffff, #c9d6ea); border: 3px solid #fff;
-  box-shadow: 0 4px 0 #0b122466, 0 6px 14px #0b122455; }
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.5), rgba(201, 214, 234, 0.35)); border: 3px solid #fff;
+  box-shadow: 0 0 0 2px #0b122466, 0 4px 10px #0b122433; }
 #touch.tc-dim .tc-btn, #touch.tc-dim .tc-stick { opacity: 0.3; }
+#touch.tc-quiet .tc-btn, #touch.tc-quiet .tc-stick { opacity: 0; }
 .tc-btn.is-see-through { background: radial-gradient(circle, #0b122400 0 58%, #0b122438 100%); box-shadow: 0 0 0 2px #0b122459; opacity: 0.9; }
 .tc-btn.is-see-through .tc-icon, .tc-btn.is-see-through .tc-label { opacity: 0.85; filter: drop-shadow(0 1px 1px #0b1224) drop-shadow(0 0 2px #0b1224); }
 .tc-btn.is-see-through .tc-sweep { opacity: 0.35; }

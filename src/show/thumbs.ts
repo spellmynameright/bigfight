@@ -1,10 +1,11 @@
 /**
  * Phone thumbs: a fighter standing behind the attack, jump or weapon button
- * is hidden by it. While any fighter's body is behind a button, that button
- * is drawn see-through (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back
- * when they leave. Drawing only: the buttons' hit areas never change.
+ * is hidden by it. While any fighter's body, or the ledge the player's own
+ * fighter stands on, is behind a button, that button is drawn see-through
+ * (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back when they leave.
+ * Drawing only: the buttons' hit areas never change.
  */
-import { TOUCH_SEE_THROUGH } from '../input/touch';
+import { TOUCH_QUIET, TOUCH_SEE_THROUGH } from '../input/touch';
 import type { Rect, RectList } from './layout';
 
 /** Buttons the fighters can hide behind (pause is small and in the corner). */
@@ -34,11 +35,12 @@ export function circleHitsRect(cx: number, cy: number, r: number, box: Rect): bo
 export class SeeThrough {
   private readonly buttons: Button[] = [];
   private age = READ_EVERY;
+  private quietOn = false;
   private w = 0;
   private h = 0;
 
-  /** `fighters` are the bodies on screen this frame, in CSS pixels. */
-  update(fighters: RectList, width: number, height: number): void {
+  /** `fighters` are the bodies on screen this frame and `ledge` the player's footing, in CSS pixels. */
+  update(fighters: RectList, width: number, height: number, ledge: Rect | null = null): void {
     this.age += 1;
     if (this.age >= READ_EVERY || width !== this.w || height !== this.h) this.read(width, height);
     for (let b = 0; b < this.buttons.length; b += 1) {
@@ -48,6 +50,7 @@ export class SeeThrough {
         for (let i = 0; i < fighters.count && !behind; i += 1) {
           behind = circleHitsRect(button.cx, button.cy, button.r - RIM, fighters.items[i]!);
         }
+        if (!behind && ledge) behind = circleHitsRect(button.cx, button.cy, button.r - RIM, ledge);
       }
       if (behind !== button.on) {
         button.on = behind;
@@ -56,7 +59,15 @@ export class SeeThrough {
     }
   }
 
+  /** While `on`, the whole overlay steps aside (the opening splash). Drawing only: touches still land. */
+  quiet(on: boolean): void {
+    if (on === this.quietOn) return;
+    this.quietOn = on;
+    if (typeof document !== 'undefined') document.getElementById('touch')?.classList.toggle(TOUCH_QUIET, on);
+  }
+
   dispose(): void {
+    this.quiet(false);
     for (const button of this.buttons) if (button.on) button.el.classList.remove(TOUCH_SEE_THROUGH);
     this.buttons.length = 0;
   }

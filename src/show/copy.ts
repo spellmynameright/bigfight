@@ -75,7 +75,8 @@ export function lossLine(out: WinnerLine, kind: LossKind, wavesBeaten: number): 
     case 'wild': out.text = 'GOOD TRY!'; break;
     case 'time': out.text = "TIME'S UP!"; break;
     case 'endless':
-      out.text = wavesBeaten === 1 ? 'YOU BEAT 1 WAVE!' : `YOU BEAT ${wavesBeaten} WAVES!`;
+      // No count to cheer before the first wave is beaten: kind words instead of a zero.
+      out.text = wavesBeaten <= 0 ? 'GOOD TRY!' : wavesBeaten === 1 ? 'YOU BEAT 1 WAVE!' : `YOU BEAT ${wavesBeaten} WAVES!`;
       break;
   }
   return out;

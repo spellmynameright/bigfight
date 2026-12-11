@@ -1,5 +1,6 @@
 import { simPhase } from '../../net/simPhase';
 import type { AttackDef, ProjectileDef } from '../../data/types';
+import { groundUnder, predictLanding, type LandingStage, type WarningList } from '../../render/warningMarks';
 import type { WorldCtx } from '../Entity';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 
@@ -93,6 +94,16 @@ const PHASE_IDS: Record<SkeletonPhase, number> = {
   recover: 8,
 };
 
+/** Where each hit lands, from the king's feet: shared by the hit and the warning drawn for it. */
+const SLAM_BOX = { reach: 1.25, lift: 0.36, w: 3.3, h: 2.65 } as const;
+const SWEEP_BOX = { reach: 1.2, lift: 0.34, w: 4.4, h: 1.45 } as const;
+const LANDING_BOX = { lift: 0.22, w: 3.4, h: 1.8 } as const;
+const JUMP_UP = 14.5;
+const JUMP_PULL = 1.35;
+const JUMP_MAX_X = 9;
+
+const SHOCKWAVE_LIFT = 0.32;
+
 const STALK_MIN = 0.85;
 const STALK_MAX = 2.2;
 const SLAM_TELEGRAPH = 0.7;
@@ -143,10 +154,10 @@ export class SkeletonKing extends Boss {
         this.submitBossHitbox(
           ctx,
           SLAM_ATTACK,
-          this.body.pos.x + this.facing * (this.body.halfW + 1.25),
-          this.body.pos.y + this.body.height * 0.36,
-          3.3,
-          2.65,
+          this.body.pos.x + this.facing * (this.body.halfW + SLAM_BOX.reach),
+          this.body.pos.y + this.body.height * SLAM_BOX.lift,
+          SLAM_BOX.w,
+          SLAM_BOX.h,
         );
         if (this.phaseTimer === 0) this.enterSweepTelegraph();
         break;
@@ -160,10 +171,10 @@ export class SkeletonKing extends Boss {
         this.submitBossHitbox(
           ctx,
           SWEEP_ATTACK,
-          this.body.pos.x + this.facing * (this.body.halfW + 1.2),
-          this.body.pos.y + this.body.height * 0.34,
-          4.4,
-          1.45,
+          this.body.pos.x + this.facing * (this.body.halfW + SWEEP_BOX.reach),
+          this.body.pos.y + this.body.height * SWEEP_BOX.lift,
+          SWEEP_BOX.w,
+          SWEEP_BOX.h,
         );
         if (this.phaseTimer === 0) {
           if (this.isBelowHp(0.5)) this.enterJumpTelegraph(this.nearestPlayerPos(ctx).x);
@@ -187,9 +198,9 @@ export class SkeletonKing extends Boss {
           ctx,
           LANDING_ATTACK,
           this.body.pos.x,
-          this.body.pos.y + this.body.height * 0.22,
-          3.4,
-          1.8,
+          this.body.pos.y + this.body.height * LANDING_BOX.lift,
+          LANDING_BOX.w,
+          LANDING_BOX.h,
         );
         if (this.phaseTimer === 0) this.enterRecover();
         break;
@@ -295,8 +306,8 @@ export class SkeletonKing extends Boss {
     this.phaseTimer = 1.4;
     this.jumpAge = 0;
     const dx = this.jumpTargetX - this.body.pos.x;
-    this.body.vel.x = clampNumber(dx * 1.35, -9, 9);
-    this.body.vel.y = 14.5;
+    this.body.vel.x = clampNumber(dx * JUMP_PULL, -JUMP_MAX_X, JUMP_MAX_X);
+    this.body.vel.y = JUMP_UP;
     this.body.grounded = false;
     this.state = 'jump';
     this.preserveVelocity();
@@ -315,7 +326,7 @@ export class SkeletonKing extends Boss {
   private fireShockwaves(ctx: WorldCtx): void {
     if (this.shockwavesFired) return;
     this.shockwavesFired = true;
-    const y = this.body.pos.y + 0.32;
+    const y = this.body.pos.y + SHOCKWAVE_LIFT;
     ctx.fireProjectile(SHOCKWAVE, SHOCKWAVE_ATTACK, this.body.pos.x - 0.55, y, -1, 'enemy', this.teamId, this.power);
     ctx.fireProjectile(SHOCKWAVE, SHOCKWAVE_ATTACK, this.body.pos.x + 0.55, y, 1, 'enemy', this.teamId, this.power);
   }
@@ -329,6 +340,57 @@ export class SkeletonKing extends Boss {
 
   private phaseProgress(): number {
     return 1 - this.phaseTimer / Math.max(0.0001, this.phaseDuration);
+  }
+
+  /**
+   * The slam and the sweep show the box they will hit, filling up until the
+   * hit (the sweep already shows while the slam lands, since it always comes
+   * next). The jump shows where the king will come down, and the two ground
+   * waves that run out from there.
+   */
+  protected override collectWarnings(list: WarningList, stage: LandingStage): void {
+    const b = this.body;
+    const box = (spec: { reach: number; lift: number; w: number; h: number }, progress: number) => list.add(
+      'zone', b.pos.x + this.facing * (b.halfW + spec.reach), b.pos.y + b.height * spec.lift, spec.w, spec.h, this.facing, progress,
+    );
+    switch (this.phase) {
+      case 'slamTelegraph':
+        box(SLAM_BOX, this.phaseProgress());
+        break;
+      case 'slamActive':
+        box(SLAM_BOX, 1);
+        box(SWEEP_BOX, 0);
+        break;
+      case 'sweepTelegraph':
+        box(SWEEP_BOX, this.phaseProgress());
+        break;
+      case 'sweepActive':
+        box(SWEEP_BOX, 1);
+        break;
+      case 'jumpTelegraph': {
+        const vx = clampNumber((this.jumpTargetX - b.pos.x) * JUMP_PULL, -JUMP_MAX_X, JUMP_MAX_X);
+        this.landingWarnings(list, stage, b.pos.x, b.pos.y, vx, JUMP_UP, this.phaseProgress() * 0.5);
+        break;
+      }
+      case 'jumpAir':
+        this.landingWarnings(list, stage, b.pos.x, b.pos.y, b.vel.x, b.vel.y, 0.5 + Math.min(0.5, this.jumpAge));
+        break;
+      case 'jumpLand':
+        list.add('zone', b.pos.x, b.pos.y + b.height * LANDING_BOX.lift, LANDING_BOX.w, LANDING_BOX.h, 0, 1);
+        break;
+    }
+  }
+
+  private landingWarnings(list: WarningList, stage: LandingStage, x: number, y: number, vx: number, vy: number, progress: number): void {
+    const land = predictLanding(x, y + 0.02, vx, vy, this.body.gravityScale, 0.02, stage, 2);
+    const at = land ?? { x: this.jumpTargetX, y: groundUnder(this.jumpTargetX, y, stage) ?? y };
+    list.add('zone', at.x, at.y + this.body.height * LANDING_BOX.lift, LANDING_BOX.w, LANDING_BOX.h, 0, progress);
+    // The ground waves: as tall as they are, as far as they run, each the way it goes.
+    const reach = SHOCKWAVE.speed * SHOCKWAVE.lifetime;
+    const mid = at.y + SHOCKWAVE_LIFT;
+    for (const dir of [-1, 1]) {
+      list.add('zone', at.x + dir * (0.55 + reach / 2), mid, reach, SHOCKWAVE.radius * 2, dir, progress * 0.6);
+    }
   }
 
   private telegraphDuration(base: number): number {

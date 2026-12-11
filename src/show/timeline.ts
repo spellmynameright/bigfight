@@ -180,6 +180,19 @@ export function pickupLook(out: Look, age: number, reduced: boolean): Look {
   return look(out, shown, landing);
 }
 
+/** The first tired enemy of a fight gets its word for this long, once. */
+export const TIRED_SECONDS = 3;
+export const TIRED_TEXT = 'TIRED!';
+export const TIRED_SUB = 'EASY TO LAUNCH';
+
+/** The tired word: pops in over the enemy, holds, fades. With reduced motion it only fades. */
+export function tiredLook(out: Look, age: number, reduced: boolean): Look {
+  if (age < 0 || age >= TIRED_SECONDS) return look(out, 0);
+  const shown = window01(age, 0, 0.12, TIRED_SECONDS - 0.4, TIRED_SECONDS);
+  if (reduced) return look(out, shown);
+  return look(out, shown, 1 + 0.3 * (1 - easeOutBack(Math.min(1, age / 0.2))));
+}
+
 // ---------------------------------------------------------------------------
 // The last KO and the winner's moment (inside the 2.2 s end beat)
 // ---------------------------------------------------------------------------
@@ -247,7 +260,26 @@ export function lossLook(out: Look, age: number, reduced: boolean): Look {
 // A stock is lost
 // ---------------------------------------------------------------------------
 
-/** "2 LEFT" while a fighter waits to come back and while they drop back in. */
+// ---------------------------------------------------------------------------
+// Out while others still fight
+// ---------------------------------------------------------------------------
+
+/**
+ * The line for a player who is out while the fight goes on: who is still
+ * fighting (by name, or how many), and how to keep watching or leave.
+ */
+export function outNoticeText(stillFighting: readonly string[]): { text: string; sub: string } {
+  // Two of the same name read as a count, never "VOLT AND VOLT".
+  const same = new Set(stillFighting).size < stillFighting.length;
+  const who = stillFighting.length === 1
+    ? `${stillFighting[0]} IS`
+    : stillFighting.length === 2 && !same
+      ? `${stillFighting[0]} AND ${stillFighting[1]} ARE`
+      : `${stillFighting.length} FIGHTERS ARE`;
+  return { text: "YOU'RE OUT!", sub: `${who} STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.` };
+}
+
+/** "2 LIVES LEFT" by the lives display while a fighter waits to come back and while they drop back in. */
 export function livesLeftText(stocks: number): string {
-  return stocks === 1 ? 'LAST LIFE!' : `${stocks} LEFT`;
+  return stocks === 1 ? 'LAST LIFE!' : `${stocks} LIVES LEFT`;
 }

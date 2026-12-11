@@ -41,6 +41,8 @@ const FLOOR_MIN = 0.02;
 const FLOOR_FACE = 0.7;
 /** A ledge this close to the action is pulled into frame so the drop reads. */
 const LEDGE_REACH = 4;
+/** How far past a thumb's corner (share of the view) the camera sets the fighter it moves out from under it. */
+const THUMB_PAD = 0.02;
 /** Mobs farther than this from every player are left to the edges of the screen. */
 const MOB_REACH = 10;
 const MAX_MOB_SUBJECTS = 3;
@@ -81,6 +83,21 @@ export interface CameraRigOptions {
   lesson?: boolean;
   /** Seeds the shake noise; the same seed always shakes the same way. */
   seed?: number;
+  /** On a phone, where the thumbs and their controls sit now (null when none are shown). */
+  thumbs?: () => ThumbZones | null;
+  /** Which of the followed players is the one holding this phone. */
+  localIndex?: number;
+}
+
+/**
+ * The two corners of the view a phone's controls cover, as shares of the view:
+ * x from the left edge, `top` up from the bottom edge.
+ */
+export interface ThumbZones {
+  /** The stick: the left corner up to `right` across and `top` up. */
+  left: { right: number; top: number };
+  /** The buttons: the right corner from `left` across and up to `top`. */
+  right: { left: number; top: number };
 }
 
 /** The world box the camera must show this frame. */
@@ -183,6 +200,8 @@ export class CameraRig {
   private readonly settings: () => FxSettings;
   private readonly touch: boolean;
   private readonly coachHeadroom: boolean;
+  private readonly thumbs: (() => ThumbZones | null) | null;
+  private readonly localIndex: number;
   private readonly shake: TraumaShake;
   private readonly offsets: ShakeOffsets = { roll: 0, pitch: 0, yaw: 0, x: 0, y: 0 };
 
@@ -217,6 +236,8 @@ export class CameraRig {
     this.settings = options.settings ?? (() => DEFAULT_FX_SETTINGS);
     this.touch = options.touch === true;
     this.coachHeadroom = options.lesson === true;
+    this.thumbs = this.touch ? options.thumbs ?? null : null;
+    this.localIndex = options.localIndex ?? 0;
     this.shake = new TraumaShake(options.seed ?? 0x5eed);
     camera.rotation.set(0, 0, 0);
     this.baseX = camera.position.x;
@@ -362,7 +383,46 @@ export class CameraRig {
       this.coachHeadroom ? LESSON_HEAD_MAX : HEAD_MAX,
     );
     if (this.coachHeadroom && this.touch) this.target.x += .85;
+    this.clearThumbs(players[this.localIndex]);
     this.hasTarget = true;
+  }
+
+  /**
+   * On a phone, slide the framing sideways so the player's own fighter is not
+   * under the stick or the buttons, when that keeps everyone in view and the
+   * stage's blast lines allow it. Nothing changes in the steady view.
+   */
+  private clearThumbs(local: CameraSubject | undefined): void {
+    if (!this.thumbs || !local?.alive) return;
+    const zones = this.thumbs();
+    if (!zones) return;
+    const t = this.target;
+    const aspect = this.camera.aspect || 1;
+    const h = viewHeight(t.dist, this.camera.fov);
+    const w = h * aspect;
+    const b = local.body;
+    const left = 0.5 + (b.pos.x - b.halfW - t.x) / w;
+    const right = 0.5 + (b.pos.x + b.halfW - t.x) / w;
+    const feet = 0.5 + (b.pos.y - t.y) / h;
+    let shift = 0;
+    if (right > zones.right.left && feet < zones.right.top) shift = (right - zones.right.left + THUMB_PAD) * w;
+    else if (left < zones.left.right && feet < zones.left.top) shift = -(zones.left.right - left + THUMB_PAD) * w;
+    if (shift === 0) return;
+    let x = t.x + shift;
+    const blast = this.stage?.blast;
+    if (blast) {
+      const lo = blast.left + w / 2;
+      const hi = blast.right - w / 2;
+      x = lo <= hi ? clamp(x, lo, hi) : t.x;
+    }
+    // As far as the other fighters still fit, in quarter steps back toward where it was.
+    for (let f = 1; f > 0.01; f -= 0.25) {
+      const tryX = t.x + (x - t.x) * f;
+      if (this.fits(tryX, t.y, t.dist, this.camera.fov, aspect)) {
+        t.x = tryX;
+        return;
+      }
+    }
   }
 
   /** Frame the pad before a launch, then give the moving bag room ahead. */

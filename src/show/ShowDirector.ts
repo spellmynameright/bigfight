@@ -41,7 +41,7 @@ import {
   type LossKind,
   type WinnerLine,
 } from './copy';
-import { free, held, holdBox, keep, placeBox, RectList, type Held, type Placement } from './layout';
+import { free, held, holdBox, keep, placeBox, RectList, type Held, type Placement, type Rect } from './layout';
 import { arrivalWeight, bossArrival, BOSS_ARRIVALS, BOSS_FLIES, showBow, showRaise, showReady, showVictory, RAISE_TIME } from './poses';
 import { Confetti, CONFETTI_SECONDS, type ConfettiState } from './confetti';
 import { Splash, splashSpec, type SplashBox } from './splash';
@@ -49,6 +49,7 @@ import { BURST_Z, ShowBurst, type BurstState } from './ShowBurst';
 import { blendToward, lookToward, subjectsFit, winnerShot, type CamPos, type ShotSubject } from './shots';
 import { Sprite } from './sprite';
 import { SeeThrough } from './thumbs';
+import { findWearyMark } from '../render/WaveWearyMark';
 import {
   bossLookWeight,
   bossPlateLook,
@@ -63,11 +64,16 @@ import {
   koLookWeight,
   livesLeftText,
   look,
+  outNoticeText,
   lossLook,
   lossPanelLook,
   pickupLook,
   pickupTravel,
   PICKUP_SECONDS,
+  tiredLook,
+  TIRED_SECONDS,
+  TIRED_SUB,
+  TIRED_TEXT,
   PLATE_AT,
   readyPoseTime,
   SPLASH_GONE,
@@ -125,12 +131,14 @@ export interface ShowFeed {
   wavesCleared: number;
   /** Crates still in play, read only while a pickup's name is up. */
   crates: { readonly visibleCrates: readonly { readonly x: number; readonly y: number }[] } | null;
+  /** Wave enemies, read only while a lost fight's kind words find a clear spot. */
+  mobs: readonly ShotSubject[];
 }
 
 export function emptyFeed(): ShowFeed {
   return {
     frame: 0, ended: false, won: false, endBeatLeft: 0, timeUp: false, placements: [], slots: [], players: [],
-    boss: null, bossDefeated: false, wavesCleared: 0, crates: null,
+    boss: null, bossDefeated: false, wavesCleared: 0, crates: null, mobs: [],
   };
 }
 
@@ -179,6 +187,10 @@ export interface ShowDeps {
 
 /** Sizes in units of the view (1 unit = 1 px at 1920x1080), for the page layer. */
 const COMPACT_HEIGHT = 540;
+/** The ledge kept clear of the phone buttons: this far each way from the feet, this deep, and only this far below them (world units). */
+const LEDGE_SPAN = 2.5;
+const LEDGE_FACE = 0.7;
+const LEDGE_DROP = 3;
 /** Gap kept between a word and anything it must not cover, in CSS pixels. */
 const GAP = 10;
 /** How finely a word's pop is cut back when it has no room to grow. */
@@ -257,6 +269,15 @@ export class ShowDirector {
   private readonly confettiState: ConfettiState = { age: -1, x: 0, y: 0, spread: 1, color: 0xffffff, moving: true };
   private readonly bossPlate: Word;
   private readonly pickup: Word;
+  /** "YOU'RE OUT!" while the player is out and the fight goes on, and who it was made for. */
+  private readonly outNotice: Word;
+  private outKey = '';
+  private readonly stillFighting: string[] = [];
+  /** "TIRED! EASY TO LAUNCH" over the fight's first tired enemy: when it first showed, and over whom. */
+  private readonly tired: Word;
+  private tiredFrame = -1;
+  private tiredRoot: THREE.Object3D | null = null;
+  private readonly tiredAt = new THREE.Vector3();
   private readonly lifeTags: Word[] = [];
   private readonly cardTags: Word[] = [];
 
@@ -272,6 +293,9 @@ export class ShowDirector {
   private localRect = -1;
   private readonly hudRects = new RectList();
   private readonly fighterRects = new RectList();
+  /** Wave enemies' boxes, made only while the kind words look for a spot. */
+  private readonly crowdRects = new RectList();
+  private readonly ledge: Rect = { l: 0, t: 0, r: 0, b: 0 };
   /** The opening splash is up this frame. */
   private splashUp = false;
   private readonly v = new THREE.Vector3();
@@ -332,6 +356,8 @@ export class ShowDirector {
     this.winPanel = this.buildWinPanel();
     this.bossPlate = this.makeWord('sh-boss');
     this.pickup = this.makeWord('sh-pick');
+    this.outNotice = this.makeWord('sh-out');
+    this.tired = this.makeWord('sh-tired');
     for (let i = 0; i < opts.fighters.length; i += 1) {
       const setup = opts.fighters[i]!;
       const color = opts.mode === 'teams' ? teamColor(setup.teamId) : slotColor(setup.slot);
@@ -383,6 +409,7 @@ export class ShowDirector {
     const lossAge = feed.won ? -1 : endAge;
     this.trackWaves(feed);
     this.trackPickup(feed);
+    this.trackTired(frame);
 
     // Camera first, so everything placed on the page matches this frame's view.
     this.shoot(feed, frame, bossAge, winAge, cameraMoves);
@@ -390,7 +417,8 @@ export class ShowDirector {
     this.poses(feed, frame, winAge, lossAge, bossAge);
 
     const anyUp = frame < SPLASH_GONE + 90 || plateAge >= 0 && plateAge < BOSS_PLATE_SECONDS || endAge >= 0
-      || this.waveFrame >= 0 || this.pickupNow !== null || this.anyLifeTag(feed, frame);
+      || this.waveFrame >= 0 || this.pickupNow !== null || this.anyLifeTag(feed, frame) || this.isOut(feed)
+      || this.tiredFrame >= 0 && (frame - this.tiredFrame) * FRAME < TIRED_SECONDS;
     this.hudAge += 1;
     if (anyUp && this.hudAge > 20) this.readHud();
 
@@ -401,6 +429,8 @@ export class ShowDirector {
     this.drawPlate(feed, winAge, lossAge, reduced);
     this.drawPickup(feed, frame, reduced);
     this.drawLives(feed, frame);
+    this.drawOut(feed);
+    this.drawTired(frame, reduced);
     this.drawBurst(feed, winAge, reduced, settings.flashes);
     this.drawConfetti(feed, winAge, reduced);
     // A button over the splash goes see-through too, so the splash reads whole on a phone.
@@ -408,7 +438,8 @@ export class ShowDirector {
       const b = this.splashBox;
       this.fighterRects.push(b.l, b.t, b.r, b.b);
     }
-    this.seeThrough?.update(this.fighterRects, this.width, this.height);
+    this.seeThrough?.update(this.fighterRects, this.width, this.height, this.localLedge(feed));
+    this.seeThrough?.quiet(this.splashUp);
     this.cues(frame, bossAge, winAge, lossAge);
   }
 
@@ -825,7 +856,9 @@ export class ShowDirector {
     }
     plate.sprite.color(this.line.color);
     this.setWord(plate, this.line.text, this.line.sub, lossAge >= 0 ? 'is-wait' : '');
-    this.drawCentred(plate, lk.opacity, lk.scale, this.height * 0.2, 0, reduced);
+    // The kind words keep clear of the wave enemies still walking about, where there is room.
+    const crowd = lossAge >= 0 && this.projectCrowd(feed);
+    this.drawCentred(plate, lk.opacity, lk.scale, this.height * 0.2, 0, reduced, false, true, crowd);
 
     const plk = winAge >= 0 ? winnerPanelLook(this.look, winAge, reduced) : lossPanelLook(this.look, lossAge, reduced);
     if (plk.opacity <= 0 || !this.showCards(feed, winAge >= 0)) {
@@ -1007,6 +1040,94 @@ export class ShowDirector {
     if (lk.opacity > 0) this.claim(x, y, (tag.w + GAP) * scale, (tag.h + GAP) * scale);
   }
 
+  /** The first frame an enemy is tired, once per fight (a rollback to before it forgets it). */
+  private trackTired(frame: number): void {
+    if (frame < this.tiredFrame) {
+      this.tiredFrame = -1;
+      this.tiredRoot = null;
+    }
+    if (this.tiredFrame >= 0) return;
+    const root = findWearyMark(this.opts.scene, this.tiredAt);
+    if (!root) return;
+    this.tiredFrame = frame;
+    this.tiredRoot = root;
+  }
+
+  /** The tired word, over that enemy while it stays tired and in view. */
+  private drawTired(frame: number, reduced: boolean): void {
+    const word = this.tired;
+    const age = this.tiredFrame < 0 ? -1 : (frame - this.tiredFrame) * FRAME;
+    const lk = tiredLook(this.look, age, reduced);
+    const root = lk.opacity > 0 ? findWearyMark(this.opts.scene, this.tiredAt, this.tiredRoot) : null;
+    if (!root || root !== this.tiredRoot) {
+      hide(word);
+      return;
+    }
+    this.setWord(word, TIRED_TEXT, TIRED_SUB, '');
+    if (word.dirty) this.measure(word);
+    this.project(this.tiredAt.x, this.tiredAt.y + 0.35);
+    // Above the drops, stepped clear of the HUD and the other words.
+    this.avoidFor(false);
+    placeBox(this.place, this.v.x, word.w + GAP, word.h + GAP, this.v.y - word.h * 0.5, this.top, this.bottom, this.avoid, GAP, this.width - GAP);
+    const scale = this.place.scale * lk.scale;
+    word.sprite.place(lk.opacity, this.place.x, this.place.y, scale);
+    this.claim(this.place.x, this.place.y, (word.w + GAP) * scale, (word.h + GAP) * scale);
+  }
+
+  /**
+   * A fighter is out when the rules marked it out, or when it is down with no lives left (co-op never
+   * marks anyone out: the fight goes on while one of the team still has lives).
+   */
+  private slotOut(feed: ShowFeed, slot: number): boolean {
+    const s = feed.slots[slot];
+    const p = feed.players[slot];
+    return !!s?.eliminated || (!!p && !p.alive && p.stocks <= 0);
+  }
+
+  /** The player is out of lives and someone else still fights: a teammate, or the others in a free for all. */
+  private isOut(feed: ShowFeed): boolean {
+    if (feed.ended || !this.slotOut(feed, this.opts.localSlot)) return false;
+    for (let i = 0; i < feed.slots.length; i += 1) if (i !== this.opts.localSlot && !this.slotOut(feed, i)) return true;
+    return false;
+  }
+
+  /** One line while the player is out: who still fights and how to watch or leave. Read from the fight's state every frame. */
+  private drawOut(feed: ShowFeed): void {
+    const word = this.outNotice;
+    if (!this.isOut(feed)) {
+      hide(word);
+      return;
+    }
+    // Teammates first; with none left on the player's side, everyone still in.
+    const local = this.opts.fighters.find((f) => f.slot === this.opts.localSlot);
+    const nameOf = (f: { nickname?: string; characterId: string }) => (f.nickname || this.deps.characterName(f.characterId)).toUpperCase();
+    const own = local ? nameOf(local) : '';
+    const names = this.stillFighting;
+    for (const mates of [true, false]) {
+      names.length = 0;
+      for (const f of this.opts.fighters) {
+        if (f.slot === this.opts.localSlot || !feed.slots[f.slot] || this.slotOut(feed, f.slot)) continue;
+        if (mates && f.teamId !== local?.teamId) continue;
+        // A fighter with the player's own name is "THE OTHER VOLT", never just "VOLT".
+        const name = nameOf(f);
+        names.push(name === own ? `THE OTHER ${name}` : name);
+      }
+      if (names.length > 0) break;
+    }
+    const key = names.join('|');
+    if (key !== this.outKey) {
+      this.outKey = key;
+      const line = outNoticeText(names);
+      this.setWord(word, line.text, line.sub, '');
+    }
+    if (word.dirty) this.measure(word);
+    // Up top, clear of the HUD and the fighters, holding its place while it can.
+    this.avoidFor(true);
+    holdBox(this.place, word.held, this.width / 2, word.w + GAP, word.h + GAP, this.height * 0.2, this.top, this.bottom, this.avoid, false, GAP, this.width - GAP);
+    word.sprite.place(1, this.place.x, this.place.y, this.place.scale);
+    this.claim(this.place.x, this.place.y, (word.w + GAP) * this.place.scale, (word.h + GAP) * this.place.scale);
+  }
+
   private drawLives(feed: ShowFeed, frame: number): void {
     const respawn = this.opts.stage.respawnPoint;
     for (let i = 0; i < this.lifeTags.length; i += 1) {
@@ -1020,18 +1141,27 @@ export class ShowDirector {
         continue;
       }
       const text = livesLeftText(p.stocks);
-      this.setWord(life, text, '', state === 1 ? 'is-wait' : '');
-      this.setWord(cardTag, text, '', '');
-      if (life.dirty) this.measure(life);
-      if (cardTag.dirty) this.measure(cardTag);
-      if (state === 1) {
-        // Where they will drop back in.
-        this.project(respawn.x + this.opts.respawnOffsetX(i), respawn.y - 0.4);
-      } else {
-        const b = p.body;
-        this.project(b.pos.x, b.pos.y + b.height + 0.25);
-      }
       const fade = state === 2 ? Math.min(1, (1.6 - (frame - this.backFrame[i]!) * FRAME) / 0.3) : 1;
+      // One notice, in full words, beside the fighter's HUD card: above it on the desktop, below it on phones.
+      const card = this.cardRect(i);
+      if (card) {
+        this.setWord(cardTag, text, '', '');
+        if (cardTag.dirty) this.measure(cardTag);
+        const y = this.compact ? card.b + cardTag.h * 0.5 + 4 : card.t - cardTag.h * 0.5 - 6;
+        const x = this.compact ? (card.l + card.r) / 2 : card.r - cardTag.w * 0.5 - 4;
+        cardTag.sprite.place(fade, x, y, 1);
+      } else {
+        cardTag.sprite.place(0, 0, 0, 1);
+      }
+      // Dropping back in: the fighter is in view again, and the card says the rest.
+      if (state === 2) {
+        life.sprite.place(0, 0, 0, 1);
+        continue;
+      }
+      // Waiting: where they will drop back in, an arrow in their colour, with the words only when there is no card to carry them.
+      this.setWord(life, card ? '' : text, '', 'is-wait');
+      if (life.dirty) this.measure(life);
+      this.project(respawn.x + this.opts.respawnOffsetX(i), respawn.y - 0.4);
       // The drop-in point is often above the view: the tag waits at the edge, pointing down.
       const edge = GAP + 40 * this.su;
       const lx = Math.min(this.width - edge - life.w / 2, Math.max(edge + life.w / 2, this.v.x));
@@ -1039,18 +1169,9 @@ export class ShowDirector {
       // Never under the HUD or a button: step down (or up) to the nearest clear height.
       this.avoidFor(false);
       placeBox(this.place, lx, life.w + GAP, life.h + GAP, ly - life.h * 0.5, this.top, this.bottom, this.avoid);
-      life.sprite.place(fade, lx, this.place.y, this.place.scale);
+      life.sprite.place(1, lx, this.place.y, this.place.scale);
       // A second tag waiting at the same drop-in point steps clear of this one.
       this.claim(lx, this.place.y, (life.w + GAP) * this.place.scale, (life.h + GAP) * this.place.scale);
-      // Beside the fighter's HUD card: above it on the desktop, below it on phones.
-      const card = this.cardRect(i);
-      if (card) {
-        const y = this.compact ? card.b + cardTag.h * 0.5 + 4 : card.t - cardTag.h * 0.5 - 6;
-        const x = this.compact ? (card.l + card.r) / 2 : card.r - cardTag.w * 0.5 - 4;
-        cardTag.sprite.place(fade, x, y, 1);
-      } else {
-        cardTag.sprite.place(0, 0, 0, 1);
-      }
     }
   }
 
@@ -1097,12 +1218,22 @@ export class ShowDirector {
    * its pop in and out never moves it. `splash`: the opening splash is up, and a word on it jumps
    * off rather than slide across it. Words drawn after it keep clear of its box unless `claim` is false.
    */
-  private drawCentred(word: Word, opacity: number, scale: number, preferY: number, lift: number, reduced: boolean, splash = false, claim = true): void {
+  private drawCentred(word: Word, opacity: number, scale: number, preferY: number, lift: number, reduced: boolean, splash = false, claim = true, crowd = false): void {
     if (word.dirty) this.measure(word);
     const fit = word.fit;
     const w = (word.w + GAP) * fit;
     const h = (word.h + GAP) * fit;
     this.avoidFor(true);
+    if (crowd) {
+      // Clear of the wave enemies too, when such a spot exists; else as any other word.
+      const crowded = this.avoid.count;
+      for (let i = 0; i < this.crowdRects.count; i += 1) {
+        const r = this.crowdRects.items[i]!;
+        this.avoid.push(r.l, r.t, r.r, r.b);
+      }
+      placeBox(this.place, this.width / 2, w, h, preferY, this.top, this.bottom, this.avoid, GAP, this.width - GAP);
+      if (!this.place.clear) this.avoid.count = crowded;
+    }
     let snap = reduced;
     if (splash) {
       // Words never slide across each other: off the splash in one step.
@@ -1202,7 +1333,48 @@ export class ShowDirector {
     }
   }
 
+  /**
+   * The edge of the ground under the player's own fighter, in CSS pixels: the
+   * top of the platform within `LEDGE_SPAN` of their feet each way, and its
+   * front face. Null while they are not standing near a platform.
+   */
+  private localLedge(feed: ShowFeed): Rect | null {
+    const p = feed.players[this.opts.localSlot];
+    if (!p?.alive) return null;
+    const b = p.body;
+    let floor: { l: number; r: number; y: number } | null = null;
+    for (const q of this.opts.stage.platforms) {
+      const l = q.x - q.w / 2;
+      const r = q.x + q.w / 2;
+      if (b.pos.x < l - 0.3 || b.pos.x > r + 0.3 || q.y > b.pos.y + 0.1 || b.pos.y - q.y > LEDGE_DROP) continue;
+      if (!floor || q.y > floor.y) floor = { l, r, y: q.y };
+    }
+    if (!floor) return null;
+    this.project(Math.max(floor.l, b.pos.x - LEDGE_SPAN), floor.y);
+    const l = this.v.x;
+    const t = this.v.y;
+    this.project(Math.min(floor.r, b.pos.x + LEDGE_SPAN), floor.y - LEDGE_FACE);
+    const ledge = this.ledge;
+    ledge.l = Math.min(l, this.v.x);
+    ledge.r = Math.max(l, this.v.x);
+    ledge.t = Math.min(t, this.v.y);
+    ledge.b = Math.max(t, this.v.y);
+    return ledge;
+  }
+
+  /** Boxes of the wave enemies in view, into `crowdRects`; false when there are none. */
+  private projectCrowd(feed: ShowFeed): boolean {
+    const rects = this.crowdRects;
+    rects.clear();
+    for (let i = 0; i < feed.mobs.length; i += 1) this.pushBox(feed.mobs[i]!, rects);
+    return rects.count > 0;
+  }
+
   private pushFighter(s: ShotSubject): void {
+    this.pushBox(s, this.fighterRects);
+  }
+
+  private pushBox(s: ShotSubject, rects: RectList): void {
     if (!s.alive) return;
     const b = s.body;
     // The body box plus what a fighter holds up and out: raised weapons, ears, hats.
@@ -1212,7 +1384,7 @@ export class ShowDirector {
     const bottom = this.v.y;
     this.project(b.pos.x + b.halfW + reach, b.pos.y + b.height + reach);
     const pad = 8;
-    this.fighterRects.push(Math.min(l, this.v.x) - pad, Math.min(bottom, this.v.y) - pad, Math.max(l, this.v.x) + pad, Math.max(bottom, this.v.y) + pad);
+    rects.push(Math.min(l, this.v.x) - pad, Math.min(bottom, this.v.y) - pad, Math.max(l, this.v.x) + pad, Math.max(bottom, this.v.y) + pad);
   }
 
   /** World point (z = 0) to CSS pixels, into `this.v`. */
@@ -1222,7 +1394,7 @@ export class ShowDirector {
     v.y = (1 - v.y) * 0.5 * this.height;
   }
 
-  /** The HUD's blocks and the touch buttons, read from the page now and then while a moment is up. */
+  /** The HUD's blocks, the touch buttons and the stick, read from the page now and then while a moment is up. */
   private readHud(): void {
     this.hudAge = 0;
     const rects = this.hudRects;
@@ -1230,7 +1402,7 @@ export class ShowDirector {
     this.top = 0;
     this.bottom = this.height;
     if (typeof document === 'undefined') return;
-    const blocks = document.querySelectorAll('[data-hud-block], #touch .tc-btn');
+    const blocks = document.querySelectorAll('[data-hud-block], #touch .tc-btn, #touch .tc-stick');
     for (let i = 0; i < blocks.length; i += 1) {
       const r = (blocks[i] as HTMLElement).getBoundingClientRect();
       if (r.width > 0 && r.height > 0) rects.push(r.left, r.top, r.right, r.bottom);

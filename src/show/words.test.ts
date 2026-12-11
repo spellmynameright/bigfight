@@ -24,6 +24,7 @@ test('a lost fight is kind and says the loot is kept', () => {
   }
   assert.equal(lossLine(line(), 'endless', 7).text, 'YOU BEAT 7 WAVES!');
   assert.equal(lossLine(line(), 'endless', 1).text, 'YOU BEAT 1 WAVE!');
+  assert.equal(lossLine(line(), 'endless', 0).text, 'GOOD TRY!', 'never a zero to read');
   assert.notEqual(lossLine(line(), 'campaign', 0).text, lossLine(line(), 'wild', 0).text);
 });
 

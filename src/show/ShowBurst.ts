@@ -1,6 +1,6 @@
 /**
  * The last KO's burst: rays and a ring behind the fighters at the place the
- * match was won. One quad and one shader, built with the fight so it is
+ * match was won, open in the middle so the fighter it is for shows through. One quad and one shader, built with the fight so it is
  * compiled before the countdown ends. Everything it draws is a function of
  * the burst's age, size, colour and strength, set as uniforms each frame;
  * when no burst is due it is moved far below the stage, where the camera
@@ -33,12 +33,14 @@ void main() {
   float a = atan(vUv.y, vUv.x) + uSpin * uAge;
   float grow = mix(1.0, 0.35 + 0.65 * (1.0 - pow(1.0 - min(uAge * 3.2, 1.0), 3.0)), uGrow);
   float reach = r / max(grow, 0.001);
-  float rays = pow(abs(cos(a * 6.0)), 10.0) * smoothstep(1.0, 0.25, reach) * step(reach, 1.0);
+  // Hollow in the middle, where the fighter it was for is: the burst frames them, never covers them.
+  float hollow = smoothstep(0.3, 0.46, reach);
+  float rays = pow(abs(cos(a * 6.0)), 10.0) * smoothstep(1.0, 0.25, reach) * step(reach, 1.0) * hollow;
   // The ring wears the same dark outline as the show's words, so it reads on a bright sky.
   float d = abs(reach - 0.82);
   float ring = smoothstep(0.11, 0.08, d);
   float ringFill = smoothstep(0.07, 0.045, d);
-  float core = smoothstep(0.45, 0.0, reach) * 0.55;
+  float core = smoothstep(0.62, 0.46, reach) * hollow * 0.45;
   float fade = 1.0 - smoothstep(0.55, 1.0, uAge);
   float alpha = clamp((rays * 0.9 + ring + core) * fade * uStrength, 0.0, 1.0);
   vec3 color = mix(uColor, vec3(1.0), clamp(core + rays * 0.35, 0.0, 1.0));

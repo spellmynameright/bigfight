@@ -1,14 +1,10 @@
-import * as THREE from 'three';
 import { hypot, sin } from '../../core/simmath';
-import { simPhase } from '../../net/simPhase';
 import type { AttackDef, ProjectileDef } from '../../data/types';
-import { makeToonMaterial } from '../../render/toon';
+import type { LandingStage, WarningList } from '../../render/warningMarks';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 import type { WorldCtx } from '../Entity';
 
 type GhostPhase = 'hover' | 'volley' | 'beamWarn' | 'beamFire' | 'descend' | 'vulnerable' | 'rise';
-
-const WARNING_BOX = new THREE.BoxGeometry(1, 1, 1);
 
 const ORB_ATTACK: AttackDef = {
   id: 'giantGhostLaserOrb',
@@ -75,6 +71,10 @@ const BEAM_WARN = 0.8;
 const BEAM_FIRE_TIME = 0.16;
 const TRANSITION_TIME = 0.72;
 const VULNERABLE_TIME = 4;
+/** The first orb of a volley leaves this soon after the volley starts. */
+const FIRST_SHOT = 0.05;
+/** How long before a volley its charge ring shows (the end of the hover). */
+const VOLLEY_CHARGE = 0.55;
 
 export class GiantGhost extends Boss {
   private phase: GhostPhase = 'hover';
@@ -87,8 +87,6 @@ export class GiantGhost extends Boss {
   private shotTimer = 0;
   private beamLaneY = 3;
   private beamDir: 1 | -1 = 1;
-  private readonly warningMaterial = makeToonMaterial(0xff3048);
-  private readonly warningLine = new THREE.Mesh(WARNING_BOX, this.warningMaterial);
 
   constructor(
     drops: BossDropCallback,
@@ -98,24 +96,11 @@ export class GiantGhost extends Boss {
     super('giantGhost', drops, requestMinion, defeated);
     this.body.gravityScale = 0;
     this.body.noclip = true;
-    this.warningMaterial.transparent = true;
-    this.warningMaterial.opacity = 0.34;
-    this.warningMaterial.depthWrite = false;
-    this.warningLine.visible = false;
-    this.warningLine.renderOrder = 8;
-    this.group.add(this.warningLine);
-  }
-
-  override dispose(): void {
-    this.warningLine.removeFromParent();
-    this.warningMaterial.dispose();
-    super.dispose();
   }
 
   protected override pattern(ctx: WorldCtx, dt: number): void {
     this.hoverTime += dt;
     this.phaseTimer = Math.max(0, this.phaseTimer - dt);
-    if (!simPhase.resimulating) this.warningLine.visible = false;
 
     switch (this.phase) {
       case 'hover':
@@ -128,7 +113,6 @@ export class GiantGhost extends Boss {
         break;
       case 'beamWarn':
         this.updateHover(ctx, dt);
-        this.updateWarningLine(ctx);
         this.requestAttackPose('cast', this.phaseProgress());
         if (this.phaseTimer === 0) this.enterBeamFire(ctx);
         break;
@@ -221,12 +205,27 @@ export class GiantGhost extends Boss {
     this.requestPose('landing');
   }
 
-  private updateWarningLine(ctx: WorldCtx): void {
-    if (simPhase.resimulating) return;
-    const width = ctx.stage.blast.right - ctx.stage.blast.left + 12;
-    this.warningLine.visible = true;
-    this.warningLine.position.set(0, this.beamLaneY - this.body.pos.y, 0.44);
-    this.warningLine.scale.set(width, 0.12, 0.08);
+  /**
+   * A ring closes in on the ghost before every orb it throws, so the first
+   * orb of a volley is never a surprise; the beam shows its whole lane, the
+   * way it will sweep, filling up until it fires.
+   */
+  protected override collectWarnings(list: WarningList, stage: LandingStage): void {
+    const b = this.body;
+    const cx = b.pos.x;
+    const cy = b.pos.y + b.height * 0.56;
+    const size = b.height * 1.5;
+    if (this.phase === 'hover' && this.phaseTimer < VOLLEY_CHARGE) {
+      list.add('charge', cx, cy, size, size, 0, 1 - this.phaseTimer / VOLLEY_CHARGE);
+    } else if (this.phase === 'volley' && this.volleyIndex < this.volleyCount) {
+      const gap = this.volleyIndex === 0 ? FIRST_SHOT : VOLLEY_GAP;
+      list.add('charge', cx, cy, size * 0.75, size * 0.75, 0, 1 - this.shotTimer / gap);
+    }
+    if (this.phase === 'beamWarn' || this.phase === 'beamFire') {
+      const left = stage.blast.left;
+      const right = stage.blast.right;
+      list.add('zone', (left + right) / 2, this.beamLaneY, right - left, BEAM.radius * 2, this.beamDir, this.phase === 'beamFire' ? 1 : this.phaseProgress());
+    }
   }
 
   private enterHover(): void {
@@ -243,7 +242,7 @@ export class GiantGhost extends Boss {
     this.volleyCount = this.isBelowHp(0.5) ? 6 : 3 + (this.volleyCycle % 3);
     this.volleyIndex = 0;
     this.volleyCycle += 1;
-    this.shotTimer = 0.05;
+    this.shotTimer = FIRST_SHOT;
     this.telegraphFlash(0x7adfff, 0.18);
   }
 

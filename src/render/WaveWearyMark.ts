@@ -31,6 +31,16 @@ export function addWearyMark(root: THREE.Group, height: number, phase: Entry['ph
   };
 }
 
+/**
+ * Where a tired enemy's drops are drawn now, into `out`: `keep` first while it
+ * is still tired and in view, else the first one. Returns that enemy's root,
+ * or null when no enemy in `scene` is tired. View only.
+ */
+export function findWearyMark(scene: THREE.Object3D, out: THREE.Vector3, keep: THREE.Object3D | null = null): THREE.Object3D | null {
+  const batch = marks.get(scene);
+  return batch ? batch.find(out, keep) : null;
+}
+
 class WearyMarks {
   private readonly entries: Entry[] = [];
   private readonly locations = new THREE.BufferAttribute(new Float32Array(CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -99,6 +109,21 @@ class WearyMarks {
     this.geometry.dispose();
     this.material.dispose();
     this.texture.dispose();
+  }
+
+  find(out: THREE.Vector3, keep: THREE.Object3D | null): THREE.Object3D | null {
+    let found: Entry | null = null;
+    for (const entry of this.entries) {
+      if (!entry.root.visible || entry.phase() === null) continue;
+      if (entry.root === keep) {
+        found = entry;
+        break;
+      }
+      found ??= entry;
+    }
+    if (!found) return null;
+    out.copy(found.anchor).multiplyScalar(found.root.scale.x).add(found.root.position);
+    return found.root;
   }
 
   private drawMarks(): void {

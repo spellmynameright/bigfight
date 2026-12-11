@@ -13,6 +13,7 @@ import {
   FRAME,
   koLookWeight,
   livesLeftText,
+  outNoticeText,
   lossLook,
   lossPanelLook,
   pickupLook,
@@ -139,6 +140,13 @@ test('with reduced motion every moment only fades: no growing, shrinking or drif
 
 test('a lost stock reads in plain words', () => {
   assert.equal(livesLeftText(1), 'LAST LIFE!');
-  assert.equal(livesLeftText(2), '2 LEFT');
-  assert.equal(livesLeftText(5), '5 LEFT');
+  assert.equal(livesLeftText(2), '2 LIVES LEFT');
+  assert.equal(livesLeftText(5), '5 LIVES LEFT');
+});
+
+test('the out line names who still fights, in words a seven year old can read', () => {
+  assert.deepEqual(outNoticeText(['KAZE']), { text: "YOU'RE OUT!", sub: 'KAZE IS STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.' });
+  assert.equal(outNoticeText(['KAZE', 'BLAZE']).sub, 'KAZE AND BLAZE ARE STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.');
+  assert.equal(outNoticeText(['A', 'B', 'C']).sub, '3 FIGHTERS ARE STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.');
+  assert.equal(outNoticeText(['KAZE', 'KAZE']).sub, '2 FIGHTERS ARE STILL FIGHTING. WATCH, OR PAUSE TO LEAVE.', 'never "KAZE AND KAZE"');
 });

@@ -353,7 +353,27 @@
   padding: 0 0.1em;
 }
 
-/* ---- "2 LEFT" ---- */
+/* ---- "TIRED! EASY TO LAUNCH" over the first tired enemy ---- */
+.sh-tired {
+  padding: max(3px, calc(6 * var(--su))) max(10px, calc(18 * var(--su)));
+  border-radius: max(5px, calc(10 * var(--su)));
+  background: #0b1224e0;
+  border: max(2px, calc(4 * var(--su))) solid #7cc8ff;
+}
+.sh-tired .sh-text { font-size: max(18px, calc(44 * var(--su))); color: #7cc8ff; }
+.sh-tired .sh-sub { font-size: max(12px, calc(26 * var(--su))); color: #ffffff; margin-top: max(1px, calc(3 * var(--su))); }
+
+/* ---- "YOU'RE OUT!" while the fight goes on ---- */
+.sh-out {
+  padding: max(4px, calc(10 * var(--su))) max(12px, calc(26 * var(--su)));
+  border-radius: max(6px, calc(14 * var(--su)));
+  background: #0b1224e6;
+  border: max(2px, calc(4 * var(--su))) solid #ffc93e;
+}
+.sh-out .sh-text { font-size: max(22px, calc(58 * var(--su))); color: #ffc93e; }
+.sh-out .sh-sub { font-size: max(13px, calc(28 * var(--su))); color: #ffffff; margin-top: max(2px, calc(6 * var(--su))); max-width: max(260px, calc(900 * var(--su))); white-space: normal; text-wrap: balance; }
+
+/* ---- "2 LIVES LEFT" by the HUD card, and the drop-in arrow ---- */
 .sh-life, .sh-cardtag {
   --sc: #ffffff;
   padding: max(2px, calc(5 * var(--su))) max(8px, calc(16 * var(--su)));
@@ -376,3 +396,11 @@
   border-top-color: var(--sc);
 }
 .sh-cardtag .sh-text { font-size: max(14px, calc(30 * var(--su))); }
+/* With no words, the drop-in tag is a ring in the fighter's colour over its arrow. */
+.sh-life.is-wait:has(.sh-text:empty) {
+  padding: 0;
+  width: max(18px, calc(34 * var(--su)));
+  height: max(18px, calc(34 * var(--su)));
+  border-radius: 50%;
+  box-shadow: 0 0 0 max(2px, calc(3 * var(--su))) #0b1224;
+}

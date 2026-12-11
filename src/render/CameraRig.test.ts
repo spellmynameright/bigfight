@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CAM_FOV } from '../config';
 import { STAGES } from '../data/stages';
 import type { SaveSettings } from '../data/types';
+import { thumbZones, touchLayout } from '../input/touchLayout';
 import { CAM_FAR, CAM_NEAR, CameraRig, viewHeight, type CameraSubject } from './CameraRig';
 import { DEFAULT_FX_SETTINGS, type FxSettings } from './fx/viewSettings';
 
@@ -59,6 +60,28 @@ test('touch keeps feet above the bottom quarter, clear of the thumbs', () => {
   const r = rig(cam, {}, true);
   run(r, [fighter(-0.7), fighter(0.7)], 1);
   assert.ok(screen(cam, 0, 0).y >= 0.235, `feet at ${screen(cam, 0, 0).y}`);
+});
+
+test('on a phone the camera moves the player out from under the buttons, keeping everyone in view', () => {
+  const zones = thumbZones(touchLayout({ width: 844, height: 390, safe: { left: 47, top: 0, right: 47, bottom: 21 }, scale: 1, statusBottom: 0 }), 844, 390);
+  // The buttons cover the right corner from about two thirds across, up to about three fifths of the height.
+  assert.ok(zones.right.left > 0.6 && zones.right.left < 0.75 && zones.right.top > 0.5 && zones.right.top < 0.7, JSON.stringify(zones));
+  assert.ok(zones.left.right > 0.2 && zones.left.right < 0.35 && zones.left.top > 0.4 && zones.left.top < 0.6, JSON.stringify(zones));
+  const frame = (withThumbs: boolean, steady = false) => {
+    const cam = camera(844 / 390);
+    const live: FxSettings = { ...DEFAULT_FX_SETTINGS, camera: steady ? 'steady' : DEFAULT_FX_SETTINGS.camera };
+    const r = new CameraRig(cam, { settings: () => live, touch: true, seed: 7, ...(withThumbs ? { thumbs: () => zones, localIndex: 1 } : {}) });
+    r.setStage(rooftop);
+    const players = [fighter(-3), fighter(5)];
+    run(r, players, 240);
+    return { right: screen(cam, 5.42, 0).x, feet: screen(cam, 5, 0).y, other: screen(cam, -3.42, 0).x, x: cam.position.x };
+  };
+  const plain = frame(false);
+  assert.ok(plain.right > zones.right.left && plain.feet < zones.right.top, `without it the player stands under the buttons: ${JSON.stringify(plain)}`);
+  const moved = frame(true);
+  assert.ok(moved.right <= zones.right.left - 0.015, `the player is clear of the buttons: ${JSON.stringify(moved)}`);
+  assert.ok(moved.other >= 0, 'the other fighter is still in view');
+  assert.equal(frame(true, true).x, frame(false, true).x, 'the steady camera never moves for the thumbs');
 });
 
 test('spread-out fighters are all kept in frame, and the dolly never passes the far limit', () => {

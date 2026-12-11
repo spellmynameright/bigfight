@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { subjectById } from '../mockup/styles/catalog';
+import { WEAPONS } from '../data/weapons';
+import { SUBJECTS, subjectById } from '../mockup/styles/catalog';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
-import { INK_FLOOR, addOutline, hullSegments, isOutlinePart, outlineInk, outlinePixels, outlineSource, type OutlineHull } from './outline';
+import { buildWeaponModel } from '../rigs/weaponBuilders';
+import {
+  INK_FLOOR, INK_MAX_LUMINANCE, OutlineMask, addOutline, hullSegments, isOutlinePart, keepOutlineWhenFaded, outlineInk,
+  outlinePixels, outlineSource, relativeLuminance,
+  type OutlineHull,
+} from './outline';
 
-test('outline width is 2 px at 1080 rows, scales with resolution, and is thinner on a phone', () => {
-  assert.equal(outlinePixels(1080), 2);
-  assert.equal(outlinePixels(2160), 4);
-  assert.equal(outlinePixels(1440), 2 * 1440 / 1080);
-  // 844x390 at the phone tier's 1.5 pixel ratio is 585 rows.
-  const phone = outlinePixels(585);
-  assert.ok(phone >= 1.5 && phone < outlinePixels(1080), `phone width ${phone}`);
-  assert.equal(outlinePixels(4320), 4, 'never thicker than 4 px');
+test('the ink is 2.5 px at 1080 rows, scaling with resolution', () => {
+  assert.equal(outlinePixels(1080), 2.5);
+  assert.equal(outlinePixels(1440), 2.5 * 1440 / 1080);
+  assert.equal(outlinePixels(2160), 5);
+  assert.equal(outlinePixels(4320), 5, 'never thicker than 5 px');
+  // 844x390 at the phone tier's 1.5 pixel ratio is 585 rows: still a 2 px ink.
+  assert.equal(outlinePixels(585), 2);
 });
 
 test('ink is a dark tone of the part colour, never black', () => {
@@ -150,4 +155,72 @@ test('hull detail follows a part\'s size: small parts coarse, big ones keep thei
   const big = new THREE.Mesh(new THREE.SphereGeometry(2, 20, 14), new THREE.MeshStandardMaterial());
   assert.ok(outlineSource(small).getAttribute('position').count < 100);
   assert.equal(outlineSource(big), big.geometry, 'a big sphere already at its detail is outlined as it is');
+});
+
+/** WCAG contrast between two relative luminances. */
+function contrast(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/** The darkest background a line at INK_MAX_LUMINANCE still meets 3:1 against. */
+const LINE_BAR = 3;
+const LIGHTEST_INK_FLOOR = LINE_BAR * (INK_MAX_LUMINANCE + 0.05) - 0.05;
+
+test('ink is dark enough on every colour, white parts too, for a 3:1 line on any mid-tone or lighter background', () => {
+  for (const hex of [0xff3048, 0x2f7bff, 0xffd84a, 0xfff6e0, 0xffffff, 0x101010, 0x7adfff, 0x39ff88, 0x8a2be2]) {
+    const ink = relativeLuminance(outlineInk(new THREE.Color(hex)));
+    const name = hex.toString(16);
+    assert.ok(ink <= INK_MAX_LUMINANCE + 1e-6, `${name}: ink luminance ${ink}`);
+    assert.ok(contrast(ink, LIGHTEST_INK_FLOOR) >= LINE_BAR - 1e-6, `${name}: ${contrast(ink, LIGHTEST_INK_FLOOR).toFixed(2)}:1`);
+  }
+  assert.ok(LIGHTEST_INK_FLOOR < 0.15, `a 3:1 line from a background luminance of ${LIGHTEST_INK_FLOOR.toFixed(3)} up`);
+});
+
+test(`every fighter, enemy, boss, sidekick and weapon has one ink edge, at ${LINE_BAR}:1 on any mid-tone or lighter background`, () => {
+  // Some weapons paint a glow on a 2D canvas; the test runner has no DOM.
+  const fakeContext: object = new Proxy({}, { get: () => () => fakeContext, set: () => true });
+  (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => fakeContext }) };
+  const models: [string, THREE.Object3D][] = [
+    ...SUBJECTS.map((subject): [string, THREE.Object3D] => [subject.id, buildApprovedRig(subject, 1.8).root]),
+    ...WEAPONS.map((weapon): [string, THREE.Object3D] => [`weapon ${weapon.id}`, buildWeaponModel(weapon)]),
+  ];
+  let inks = 0;
+  for (const [name, root] of models) {
+    const hulls: OutlineHull[] = [];
+    const skins: THREE.SkinnedMesh[] = [];
+    root.traverse((node) => {
+      if (node.userData.outlineHull) hulls.push(node as OutlineHull);
+      else if (node.name.startsWith('outline-')) skins.push(node as THREE.SkinnedMesh);
+    });
+    assert.equal(hulls.length, 1, `${name}: one hull`);
+    assert.equal(skins.length, 0, `${name}: no second edge mesh, so one extra draw for the whole model`);
+    const colors = hulls[0]!.geometry.getAttribute('outlineColor');
+    const seen = new Set<string>();
+    for (let i = 0; i < colors.count; i += 1) {
+      const ink = new THREE.Color(colors.getX(i), colors.getY(i), colors.getZ(i));
+      if (seen.has(ink.getHexString())) continue;
+      seen.add(ink.getHexString());
+      const ratio = contrast(relativeLuminance(ink), LIGHTEST_INK_FLOOR);
+      assert.ok(ratio >= LINE_BAR - 1e-6, `${name}: ink ${ink.getHexString()} reads at only ${ratio.toFixed(2)}:1`);
+      inks += 1;
+    }
+  }
+  assert.ok(models.length > 30 && inks > 100, `${models.length} models, ${inks} ink colours`);
+});
+
+test('a see-through boss keeps its edge, behind a depth copy of its body, and the call is safe twice', () => {
+  const rig = buildApprovedRig(subjectById('giantGhost'), 1.8);
+  const hull = hullOf(rig.root);
+  assert.equal(hull.fade.keepWhenFaded, false, 'a rig fades its edge by default');
+  assert.equal(keepOutlineWhenFaded(rig.root), true);
+  assert.equal(keepOutlineWhenFaded(rig.root), true);
+  const masks: OutlineMask[] = [];
+  rig.root.traverse((node) => { if (node instanceof OutlineMask) masks.push(node); });
+  assert.equal(masks.length, 1, 'one depth copy');
+  const mask = masks[0]!;
+  assert.equal(hull.fade.keepWhenFaded, true);
+  assert.equal(mask.geometry, hull.geometry);
+  assert.ok(mask.material instanceof THREE.ShaderMaterial && mask.material.colorWrite === false, 'the copy draws depth only');
+  assert.ok(mask.renderOrder < hull.renderOrder, 'the copy draws before the edge');
+  assert.equal(keepOutlineWhenFaded(new THREE.Group()), false, 'nothing to keep on a model with no edge');
 });
