@@ -681,7 +681,11 @@ export class GameplayScreen implements Screen {
       this.hud?.setPlayer(slot, player.damage, player.stocks, this.matchState.slots[slot]!.eliminated);
     }
     this.hud?.setBoss(this.boss?.alive ? this.boss.bossDef.name : null, this.boss?.hpFrac ?? 0);
-    if (this.waveSpawner) this.hud?.setWaves(this.waveSpawner.currentWaveNumber, this.waveSpawner.totalWaves);
+    // A fight with one wave (a boss leg, a single rush) has nothing to count.
+    const waves = this.waveSpawner;
+    if (waves && (this.match.rules?.endless || waves.totalWaves > 1)) {
+      this.hud?.setWaves(waves.currentWaveNumber, waves.totalWaves);
+    }
     this.hud?.setReadout(this.modeReadout());
     if (DEBUG) this.updateDebug(dt);
     // Navigation/persist callbacks never fire mid-resim; the 2.2s end beat
