@@ -220,7 +220,9 @@ async function studio() {
      * inside the part with and without the bloom, its width and how far the bloom spreads past it. For every
      * small mesh (eyes, mouths, gems, at most 2% of the subject): its contrast with what surrounds it.
      */
-    function measureGlow(entry, glowScale = 1) {
+    // size: 'hero' fills the frame; 'fight' draws one world unit 61 px tall, as the fight camera does at 1920x1080,
+    // so each subject keeps its own size against the others.
+    function measureGlow(entry, glowScale = 1, size = 'hero') {
       const scene = makeScene(0x4b4fc4, false);
       const made = build(entry);
       const holder = new THREE.Group();
@@ -236,7 +238,9 @@ async function studio() {
       const center = box.getCenter(new THREE.Vector3());
       const span = box.getSize(new THREE.Vector3());
       const camera = new THREE.PerspectiveCamera(26, 1920 / 1080, 0.1, 200);
-      camera.position.set(center.x, center.y, center.z + Math.max(span.y / 0.78, span.x * 1080 / 1920 / 0.7) / (2 * Math.tan(13 * Math.PI / 180)));
+      const distance = size === 'fight' ? 1080 / (61 * 2 * Math.tan(13 * Math.PI / 180))
+        : Math.max(span.y / 0.78, span.x * 1080 / 1920 / 0.7) / (2 * Math.tan(13 * Math.PI / 180));
+      camera.position.set(center.x, center.y, center.z + distance);
       camera.lookAt(center);
       const W = 1920, H = 1080;
       const gl = renderer.getContext();
@@ -258,6 +262,11 @@ async function studio() {
       const frame = (on) => { glowing(on); chain.render(); return grab(); };
       const A = frame(false);
       const B = frame(true);
+      // Every pixel of the frame the glow brightens by more than 8 levels.
+      let brightened = 0;
+      for (let i = 0; i < W * H; i += 1) {
+        if (Math.max(B[i * 4] - A[i * 4], B[i * 4 + 1] - A[i * 4 + 1], B[i * 4 + 2] - A[i * 4 + 2]) > 8) brightened += 1;
+      }
 
       // Id pass: every mesh flat in a colour of its own, the ink in one more, the background black.
       const meshes = [];
@@ -298,6 +307,12 @@ async function studio() {
       const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
       const lab = (px, i) => {
         const r = lin(px[i * 4]), g = lin(px[i * 4 + 1]), b = lin(px[i * 4 + 2]);
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+      };
+      const labLinear = ([r, g, b]) => {
         const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
         const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
         const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -360,21 +375,31 @@ async function studio() {
         }
         const lone = [frame(false), frame(true)];
         for (const [m, value] of others) m.emissiveIntensity = value;
-        let halo = 0;
-        for (let ring = 1; ring <= 60; ring += 1) {
-          let n = 0, lit = 0;
-          for (let k = 0; k < outside.length; k += 1) {
-            if (outside[k] <= ring - 1 || outside[k] > ring) continue;
-            const i = at(k);
-            if (idAt[i] < 0 || lampIds.has(idAt[i])) continue;
-            n += 1;
-            const [a0, b0] = lone;
-            if (Math.max(b0[i * 4] - a0[i * 4], b0[i * 4 + 1] - a0[i * 4 + 1], b0[i * 4 + 2] - a0[i * 4 + 2]) > 8) lit += 1;
+        // The same over the cast's own paint only: how far its colour spills on the faces around it.
+        const reach = (paintOnly) => {
+          let widest = 0;
+          for (let ring = 1; ring <= 120; ring += 1) {
+            let n = 0, lit = 0;
+            for (let k = 0; k < outside.length; k += 1) {
+              if (outside[k] <= ring - 1 || outside[k] > ring) continue;
+              const i = at(k);
+              if (idAt[i] < 0 || lampIds.has(idAt[i]) || (paintOnly && idAt[i] < 2)) continue;
+              n += 1;
+              const [a0, b0] = lone;
+              if (Math.max(b0[i * 4] - a0[i * 4], b0[i * 4 + 1] - a0[i * 4 + 1], b0[i * 4 + 2] - a0[i * 4 + 2]) > 8) lit += 1;
+            }
+            if (n === 0) continue;
+            if (lit / n < 0.5) break;
+            widest = ring;
           }
-          if (n === 0 || lit / n < 0.5) break;
-          halo = ring;
-        }
-        lights.push({ part, pixels: count, width: 2 * deepest, halo, hueTurn: hueGap(hueOf(a), hueOf(b)), chromaRatio: chromaOf(a) > 0.02 ? chromaOf(b) / chromaOf(a) : 1,
+          return widest;
+        };
+        const halo = reach(false);
+        const spill = reach(true);
+        // Its hue as drawn, against its own colour as the screen shows it untouched.
+        const own = labLinear(window.__finish.ownDisplay(meshes[[...set][0] - 2].material));
+        const tintTurn = chromaOf(own) > 0.03 ? hueGap(hueOf(own), hueOf(a)) : 0;
+        lights.push({ part, pixels: count, width: 2 * deepest, halo, spill, tintTurn, own: [own[0], chromaOf(own), hueOf(own)], hueTurn: hueGap(hueOf(a), hueOf(b)), chromaRatio: chromaOf(a) > 0.02 ? chromaOf(b) / chromaOf(a) : 1,
           a: [a[0], chromaOf(a), hueOf(a)], b: [b[0], chromaOf(b), hueOf(b)] });
       }
 
@@ -410,11 +435,19 @@ async function studio() {
       };
       chain.dispose();
       made.dispose();
-      return { drawn, lights, features, imageA: crop(A), imageB: crop(B) };
+      return { size, drawn, brightened, lights, features, imageA: crop(A), imageB: crop(B) };
     }
 
-    const glowOnPaint = (await import(`${root}/render/castFinish.ts`).catch(() => ({}))).GLOW_ON_PAINT;
-    window.__finish = { THREE, renderer, looks, shoot, makeScene, build, hero: !!hero, presentation, Bloom, buildApprovedRig, subjectById, poseIdle, canvas, measureGlow, glowOnPaint };
+    const castModule = await import(`${root}/render/castFinish.ts`).catch(() => ({}));
+    const glowOnPaint = castModule.GLOW_ON_PAINT;
+    // A light's own colour as the screen shows it untouched: builder colour plus emission, brightest channel 1.
+    const ownDisplay = (m) => {
+      const e = m.emissiveIntensity;
+      const own = [m.color.r + m.emissive.r * e, m.color.g + m.emissive.g * e, m.color.b + m.emissive.b * e];
+      const top = Math.max(1, ...own);
+      return castModule.displayOf ? castModule.displayOf(own.map((v) => v / top)) : own.map((v) => Math.min(1, v / top));
+    };
+    window.__finish = { THREE, renderer, looks, shoot, makeScene, build, hero: !!hero, presentation, Bloom, buildApprovedRig, subjectById, poseIdle, canvas, measureGlow, glowOnPaint, ownDisplay };
   }, [light, wash]);
 
   if (parts.includes('cast')) {
@@ -475,12 +508,14 @@ async function studio() {
     mkdirSync(dir, { recursive: true });
     const rows = [];
     for (const subject of subjects) {
-      const result = await page.evaluate(([index, scale]) => window.__finish.measureGlow(window.__finish.looks[index], scale), [subject.index, glowScale]);
-      for (const [key, file] of [['imageA', 'no-bloom'], ['imageB', 'bloom']]) {
-        writeFileSync(join(dir, `${subject.name}-${file}.png`), Buffer.from(result[key].split(',')[1], 'base64'));
-        delete result[key];
+      for (const size of ['hero', 'fight']) {
+        const result = await page.evaluate(([index, scale, size]) => window.__finish.measureGlow(window.__finish.looks[index], scale, size), [subject.index, glowScale, size]);
+        for (const [key, file] of [['imageA', 'no-bloom'], ['imageB', 'bloom']]) {
+          writeFileSync(join(dir, `${subject.name}-${size}-${file}.png`), Buffer.from(result[key].split(',')[1], 'base64'));
+          delete result[key];
+        }
+        rows.push({ name: subject.name, ...result });
       }
-      rows.push({ name: subject.name, ...result });
     }
     writeFileSync(join(dir, 'glow.json'), JSON.stringify(rows, null, 1));
     const lines = judgeGlow(rows);
@@ -1172,22 +1207,30 @@ function hueTurn(a, b) { let d = (b - a) % 360; if (d > 180) d -= 360; if (d <= 
  * cool tone (hue 220 to 320) no darker than 0.72.
  */
 /** Glow rules: a light keeps its hue (10 degrees) and 0.8 of its chroma under the bloom, spreads no wider than a quarter of its width, and no small feature loses more than a fifth of its contrast. */
+// A light's hue turns at most 3 degrees, its colour keeps 80% of its chroma, and its colour spills on the cast's
+// own faces only within about a third of its size (its halo over the world may reach further).
 function judgeGlow(rows) {
   const lights = rows.flatMap((row) => row.lights.map((light) => {
     const faults = [];
-    if (light.hueTurn > 10) faults.push(`hue turned ${light.hueTurn.toFixed(1)} deg`);
+    const spill = light.spill ?? light.halo;
+    if (light.hueTurn > 3) faults.push(`hue turned ${light.hueTurn.toFixed(1)} deg by the glow`);
+    if ((light.tintTurn ?? 0) > 3) faults.push(`hue ${light.tintTurn.toFixed(1)} deg off its own colour`);
     if (light.chromaRatio < 0.8) faults.push(`chroma x${light.chromaRatio.toFixed(2)}`);
-    if (light.halo > light.width / 4) faults.push(`halo ${light.halo} px over a quarter of ${light.width.toFixed(1)} px`);
-    return { name: row.name, ...light, faults, score: Math.max(light.hueTurn / 10, (1 - light.chromaRatio) / 0.2, light.halo / Math.max(1, light.width / 4)) };
+    if (spill > Math.max(2, light.width / 3)) faults.push(`spill ${spill} px over a third of ${light.width.toFixed(1)} px`);
+    return { name: `${row.name} ${row.size ?? 'hero'}`, ...light, faults, score: Math.max(light.hueTurn / 3, (light.tintTurn ?? 0) / 3, (1 - light.chromaRatio) / 0.2, spill / Math.max(2, light.width / 3)) };
   })).sort((p, q) => q.score - p.score);
-  const features = rows.flatMap((row) => row.features.map((feature) => ({ name: row.name, ...feature, faults: feature.loss > 0.2 ? [`lost ${(feature.loss * 100).toFixed(0)}% contrast`] : [] })))
+  // The bound is on the dark features within and around a light (eyes, seams, faces): a light part's own edge against
+  // the paint its glow lands on is listed but not judged.
+  const features = rows.flatMap((row) => row.features.map((feature) => ({ name: `${row.name} ${row.size ?? 'hero'}`, ...feature, faults: !feature.lamp && feature.loss > 0.2 ? [`lost ${(feature.loss * 100).toFixed(0)}% contrast`] : [] })))
     .sort((p, q) => q.loss - p.loss);
   const bad = lights.filter((l) => l.faults.length).length + features.filter((f) => f.faults.length).length;
   if (bad) failed = true;
   return [
     `glow: ${lights.filter((l) => l.faults.length).length} of ${lights.length} lights and ${features.filter((f) => f.faults.length).length} of ${features.length} small features out of bounds`,
+    '  pixels the glow brightens by more than 8 levels:',
+    ...rows.map((row) => `  ${row.name} ${row.size ?? 'hero'}: ${row.brightened ?? '-'}`),
     '  lights, worst first: subject, part, pixels, width, halo, without -> with bloom (L C h), hue turn, chroma ratio',
-    ...lights.map((l) => `  ${l.name} ${l.part}: ${l.pixels} px, width ${l.width.toFixed(1)}, halo ${l.halo}, ${l.a.map((v, i) => v.toFixed(i === 2 ? 0 : 3)).join(' ')} -> ${l.b.map((v, i) => v.toFixed(i === 2 ? 0 : 3)).join(' ')}, turn ${l.hueTurn.toFixed(1)}, x${l.chromaRatio.toFixed(2)}${l.faults.length ? `  OUT: ${l.faults.join(', ')}` : ''}`),
+    ...lights.map((l) => `  ${l.name} ${l.part}: ${l.pixels} px, width ${l.width.toFixed(1)}, halo ${l.halo}, spill ${l.spill ?? '-'}, own ${l.own ? l.own.map((v, i) => v.toFixed(i === 2 ? 0 : 3)).join(' ') : '-'} (off ${(l.tintTurn ?? 0).toFixed(1)}), ${l.a.map((v, i) => v.toFixed(i === 2 ? 0 : 3)).join(' ')} -> ${l.b.map((v, i) => v.toFixed(i === 2 ? 0 : 3)).join(' ')}, turn ${l.hueTurn.toFixed(1)}, x${l.chromaRatio.toFixed(2)}${l.faults.length ? `  OUT: ${l.faults.join(', ')}` : ''}`),
     '  small features, worst first: subject, part, face, light, pixels, contrast without -> with bloom, loss',
     ...features.map((f) => `  ${f.name} ${f.part}${f.face ? ' face' : ''}${f.lamp ? ' light' : ''}: ${f.pixels} px, ${f.before.toFixed(3)} -> ${f.after.toFixed(3)}, loss ${(f.loss * 100).toFixed(0)}%${f.faults.length ? `  OUT: ${f.faults.join(', ')}` : ''}`),
   ];

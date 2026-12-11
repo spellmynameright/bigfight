@@ -13,13 +13,16 @@
  * hard highlight band (sharp and tinted on metal, broad and soft on cloth,
  * none on rough paint) and a light rim on the edges turned away from the
  * key, reaching a set width in from the silhouette (`RIM_WIDTH`, never under
- * `RIM_MIN_PIXELS`), so a fighter at fight size keeps its shadow side. Parts the builders made emissive are lights: they draw flat and bright
- * in their own colour, never lifted past white. On the high tier each opaque
+ * `RIM_MIN_PIXELS`), so a fighter at fight size keeps its shadow side. Parts the builders made emissive are lights: they draw flat in a
+ * lighter tint of their own colour, brighter than any paint (up to
+ * `LAMP_PEAK`), never washed to white, as strong as their role says
+ * (`LIGHT_ROLES`). On the high tier each opaque
  * cast surface marks itself in the scene target's alpha (see `CAST_GLOW_MASK`):
- * a light's glow spreads over the world around it, lands only faintly on the
- * cast's own paint and ink, and not at all on the lights themselves, so a
- * glowing body never covers its own eyes and mouth. Ordinary paint never
- * passes a luminance of 1.0, so the bloom never takes it.
+ * a light's glow (a tight one and a wide halo) spreads over the world around
+ * it, lands only faintly on the cast's own paint and ink, and barely at all
+ * on the lights themselves, so a glowing body never covers its own eyes and
+ * mouth. Ordinary paint never passes a luminance of 1.0, and lights keep out
+ * of the bloom (`Bloom`), so the bloom never takes either.
  *
  * `castWash` chooses the lit colour: 1 (the game) is the family's colour, 0 is
  * the builder's number itself, the bolder look the Character Lab offers.
@@ -161,14 +164,71 @@ export const GLOW_RATIO: readonly [number, number] = [0.12, 0.3];
 export const GAMUT_STEPS = 8;
 /** Brightest luminance ordinary paint may reach: bloom takes only what is brighter than this. */
 export const PAINT_CAP = 1;
-/** A light draws in its own colour with its brightest channel at most this, so it never washes to white. */
+/** A light's own colour is taken with its brightest channel at this (scene light), before it is lifted into a tint. */
 export const LAMP_TOP = 1;
-/** How strongly a light's colour feeds its glow on the high tier (see `Bloom`). */
+/**
+ * A light shows as a lighter tint of its own colour: its OKLab lightness this
+ * far toward white, hue and chroma kept as the screen allows, at full strength
+ * (`LIGHT_ROLES`). So it reads brighter than any paint, and never washes to
+ * white or turns toward yellow.
+ */
+export const LAMP_TINT = 0.42;
+/**
+ * The tint rises only as far as the screen can still show this share of the
+ * light's own chroma: a saturated light stays saturated and brightens less,
+ * rather than turning pale.
+ */
+export const LAMP_CHROMA_KEEP = 0.9;
+/**
+ * A boss's signature light may give a little more chroma for lightness, so it is
+ * the brightest warm thing in the frame even where the screen cannot show a
+ * lighter orange at `LAMP_CHROMA_KEEP` (the share moves to this from a
+ * fighter's strength up to a boss's).
+ */
+export const LAMP_BOSS_CHROMA_KEEP = 0.78;
+
+/** The share of its chroma a light of this strength keeps as it lightens. */
+export function lampChromaKeep(gain: number): number {
+  return LAMP_CHROMA_KEEP + (LAMP_BOSS_CHROMA_KEEP - LAMP_CHROMA_KEEP) * smoothstep(LIGHT_FIGHTER, LIGHT_BOSS, gain);
+}
+/** The brightest a light may be, as a multiple of `PAINT_CAP`, in scene-linear luminance. */
+export const LAMP_PEAK = 1.6;
+/** How far a light's colour may come back from the screen and back again before it counts as clipped. */
+const LAMP_ROUND_TRIP = 0.004;
+/** Halvings in the search for the lightest tint that still fits. */
+const LAMP_STEPS = 6;
+/**
+ * How strong a light is by whose it is: its tint and its glow (halo and spill)
+ * both scale by this. A boss's signature light is the strongest in the frame,
+ * a fighter's reads clearly at fight size, a weapon's next, and an enemy's
+ * stays quiet. Set once when a model is dressed (`setLightRole`).
+ */
+export const LIGHT_ROLES = { boss: 1, fighter: 0.72, companion: 0.6, weapon: 0.6, enemy: 0.28 } as const;
+const LIGHT_BOSS = LIGHT_ROLES.boss;
+const LIGHT_FIGHTER = LIGHT_ROLES.fighter;
+export type LightRole = keyof typeof LIGHT_ROLES;
+/** Whose paint is kept clear of other lights' wide halos: the players' fighters and their sidekicks. */
+export const LIGHT_SHIELDED: Readonly<Record<LightRole, boolean>> = { boss: false, fighter: true, companion: true, weapon: false, enemy: false };
+/** How strongly a light's colour feeds its tight glow on the high tier (see `Bloom`). */
 export const GLOW_GAIN = 0.6;
-/** Spread of a light's glow: the blur's standard deviation in pixels of the half-size glow target. */
+/** Spread of a light's tight glow: the blur's standard deviation in pixels of the half-size glow target. */
 export const GLOW_SPREAD = 4;
+/**
+ * The wide halo: the tight glow spread again at quarter size, this many pixels
+ * of that target, and added at this gain. A blur keeps a light's total glow,
+ * so a big light (a golem's chest) throws a wide halo and a small one (a
+ * slime's eye) barely any: the halo follows the light's size on screen.
+ */
+export const HALO_SPREAD = 7;
+export const HALO_GAIN = 2.6;
 /** How much of a light's glow lands on the cast's own paint and ink; the world around gets all of it, a light none. */
 export const GLOW_ON_PAINT = 0.06;
+/**
+ * Added to the mark of a fighter's or sidekick's paint (`LIGHT_SHIELDED`): the glow chain reads it as "keep the
+ * wide halo off", so a boss's halo spills on its own rock and the floor but never lies over a player's face.
+ * The chain takes the extra back off the tight glow, so shielded paint takes the same `GLOW_ON_PAINT` of it.
+ */
+export const SHIELD_MARK = 0.03;
 
 /** The presentation's tone mapping exposure (ACES filmic); `configurePresentationRenderer` sets the renderer to it. */
 export const PRESENTATION_EXPOSURE = 1.08;
@@ -198,6 +258,10 @@ export interface CastSurface {
 }
 
 type CastUniforms = {
+  /** How strong this material's light is (`LIGHT_ROLES`); 1 until a role is set. */
+  castLampGain: THREE.IUniform<number>;
+  /** 1 when no other light's wide halo may lie on this paint (`LIGHT_SHIELDED`). */
+  castShield: THREE.IUniform<number>;
   castGloss: THREE.IUniform<number>;
   castShine: THREE.IUniform<number>;
   castRim: THREE.IUniform<number>;
@@ -274,6 +338,7 @@ export function finishCast(material: THREE.MeshStandardMaterial | THREE.MeshToon
   let uniforms = finished.get(material);
   if (!uniforms) {
     uniforms = {
+      castLampGain: { value: 1 }, castShield: { value: 0 },
       castGloss: { value: 0 }, castShine: { value: 0 }, castRim: { value: 0 }, castMetal: { value: 0 }, castFacet: { value: 0 },
     };
     finished.set(material, uniforms);
@@ -286,7 +351,7 @@ export function finishCast(material: THREE.MeshStandardMaterial | THREE.MeshToon
       Object.assign(shader.uniforms, castLight, own);
       shader.fragmentShader = castFragment(shader.fragmentShader);
     };
-    material.customProgramCacheKey = () => `${baseKey}:cast-finish-v2`;
+    material.customProgramCacheKey = () => `${baseKey}:cast-finish-v3`;
     material.needsUpdate = true;
   }
   uniforms.castGloss.value = surface.gloss;
@@ -294,6 +359,23 @@ export function finishCast(material: THREE.MeshStandardMaterial | THREE.MeshToon
   uniforms.castRim.value = surface.rim;
   uniforms.castMetal.value = surface.metal;
   uniforms.castFacet.value = surface.facet;
+}
+
+/**
+ * Sets how strong the lights of a dressed model are, by whose model it is
+ * (`LIGHT_ROLES`). Works on any finished material, whatever the model is made
+ * of: block parts, or one smooth mesh whose emissive colour or map marks its lights.
+ */
+export function setLightRole(root: THREE.Object3D, role: LightRole): void {
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      const uniforms = finished.get(material);
+      if (!uniforms) continue;
+      uniforms.castLampGain.value = LIGHT_ROLES[role];
+      uniforms.castShield.value = LIGHT_SHIELDED[role] ? 1 : 0;
+    }
+  });
 }
 
 const glsl = (value: number): string => {
@@ -321,6 +403,8 @@ uniform float castShine;
 uniform float castRim;
 uniform float castMetal;
 uniform float castFacet;
+uniform float castLampGain;
+uniform float castShield;
 
 vec3 castOklab( vec3 c ) {
   c = max( c, vec3( 0.0 ) );
@@ -389,6 +473,17 @@ vec3 castSceneRaw( vec3 y ) {
 
 vec3 castScene( vec3 y ) {
   return max( castSceneRaw( y ), 0.0 );
+}
+
+/** Whether a light's OKLab colour shows as itself (no clipping on the way there and back) and stays under LAMP_PEAK. */
+bool castLampFits( vec3 lab ) {
+  vec3 rgb = castRgb( lab );
+  if ( ! castInside( rgb ) ) return false;
+  vec3 scene = castSceneRaw( rgb );
+  if ( min( scene.r, min( scene.g, scene.b ) ) < -1e-4 ) return false;
+  vec3 back = castDisplay( scene );
+  return max( abs( back.r - rgb.r ), max( abs( back.g - rgb.g ), abs( back.b - rgb.b ) ) ) < ${glsl(LAMP_ROUND_TRIP)}
+    && luminance( scene ) <= ${glsl(LAMP_PEAK * PAINT_CAP)};
 }
 
 /**
@@ -531,13 +626,33 @@ float ${GLOW_MASK} = 0.0;
     }
   #endif
 
-  // Emissive parts are lights: flat and bright in their own colour, never washed past it. On the high
-  // tier they mark themselves as glow sources (the alpha written after opaque_fragment).
+  // Emissive parts are lights: flat, in a lighter tint of their own colour as the screen shows it (lightness
+  // raised in OKLab, hue kept), brighter than any paint up to LAMP_PEAK, never washed to white. A tint is taken
+  // only as far as the screen can still show it with LAMP_CHROMA_KEEP of its chroma and the light stays under
+  // LAMP_PEAK, so a stronger role is never paler and a vivid blue never turns. On the high tier lights mark
+  // themselves as glow sources (the alpha written after opaque_fragment).
   vec3 castE = totalEmissiveRadiance;
   float castRatio = max( castE.r, max( castE.g, castE.b ) ) / max( max( castC.r, max( castC.g, castC.b ) ), 0.05 );
   float castGlow = smoothstep( ${glsl(GLOW_RATIO[0])}, ${glsl(GLOW_RATIO[1])}, castRatio );
   vec3 castLamp = castC + castE;
   castLamp *= ${glsl(LAMP_TOP)} / max( ${glsl(LAMP_TOP)}, max( castLamp.r, max( castLamp.g, castLamp.b ) ) );
+  if ( castGlow > 0.0 ) {
+    vec3 castLampLab = castOklab( castDisplay( castLamp ) );
+    vec2 castLampAb = castLampLab.yz * mix( ${glsl(LAMP_CHROMA_KEEP)}, ${glsl(LAMP_BOSS_CHROMA_KEEP)}, smoothstep( ${glsl(LIGHT_FIGHTER)}, ${glsl(LIGHT_BOSS)}, castLampGain ) );
+    float castLampTop = mix( castLampLab.x, 1.0, ${glsl(LAMP_TINT)} * castLampGain );
+    float castLampL = castLampLab.x;
+    if ( castLampFits( vec3( castLampTop, castLampAb ) ) ) castLampL = castLampTop;
+    else {
+      float castLampOver = castLampTop;
+      for ( int castI = 0; castI < ${LAMP_STEPS}; castI ++ ) {
+        float castTry = 0.5 * ( castLampL + castLampOver );
+        if ( castLampFits( vec3( castTry, castLampAb ) ) ) castLampL = castTry; else castLampOver = castTry;
+      }
+    }
+    if ( castLampFits( vec3( castLampL, castLampLab.yz ) ) ) castLampAb = castLampLab.yz;
+    castLamp = castScene( castLinear( vec3( castLampL, castLampAb ) ) );
+    castLamp *= min( 1.0, ${glsl(LAMP_PEAK * PAINT_CAP)} / max( luminance( castLamp ), 1e-4 ) );
+  }
   castLamp *= mix( 0.85, 1.0, castAwake );
   ${GLOW_MASK} = castGlow;
   vec3 castPaint = castTone3 + castE;
@@ -563,7 +678,7 @@ float ${GLOW_MASK} = 0.0;
  */
 export const CAST_GLOW_MASK = /* glsl */ `
 #ifdef OPAQUE
-  if ( castHdr > 0.5 ) gl_FragColor.a = ${glsl(GLOW_ON_PAINT)} * ( 1.0 - ${GLOW_MASK} );
+  if ( castHdr > 0.5 ) gl_FragColor.a = ${glsl(GLOW_ON_PAINT)} * ( 1.0 - ${GLOW_MASK} * castLampGain ) + ${glsl(SHIELD_MARK)} * castShield * ( 1.0 - ${GLOW_MASK} );
 #endif
 `;
 
@@ -736,6 +851,47 @@ export function castTones(color: THREE.Color, surface: WashSurface = { roughness
     mid: sceneOf(tone(lab, CAST_TONES.mid)),
     shadow: sceneOf(tone(lab, core)),
   };
+}
+
+const luminanceOf = (rgb: readonly number[]): number => 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+
+/** As `castLampFits`: the colour shows as itself and stays under `LAMP_PEAK`. */
+function lampFits(lab: Lab): boolean {
+  const rgb = rgbOf(lab);
+  if (!inside(rgb)) return false;
+  const scene = sceneOf(rgb, false);
+  if (Math.min(...scene) < -1e-4) return false;
+  const back = displayOf(scene);
+  return Math.max(...back.map((v, i) => Math.abs(v - rgb[i]!))) < LAMP_ROUND_TRIP && luminanceOf(scene) <= LAMP_PEAK * PAINT_CAP;
+}
+
+/**
+ * A light as the shader draws it, on the CPU for tests: its own colour (builder
+ * colour plus emission, brightest channel `LAMP_TOP`) lifted into a lighter
+ * tint as far as `LAMP_CHROMA_KEEP` of its chroma still shows as itself under
+ * `LAMP_PEAK`, at its whole chroma where that shows too. `gain` is its role's
+ * strength. Scene-linear light, lit side.
+ */
+export function lampOf(color: readonly number[], emissive: readonly number[], gain = 1): [number, number, number] {
+  const own = color.map((c, i) => c + emissive[i]!);
+  const top = Math.max(LAMP_TOP, ...own);
+  const lab = toOklab(displayOf(own.map((c) => c * LAMP_TOP / top)));
+  const keep = lampChromaKeep(gain);
+  let ab: [number, number] = [lab[1] * keep, lab[2] * keep];
+  const highest = lab[0] + (1 - lab[0]) * LAMP_TINT * gain;
+  let lightness = lab[0];
+  if (lampFits([highest, ab[0], ab[1]])) lightness = highest;
+  else {
+    let over = highest;
+    for (let i = 0; i < LAMP_STEPS; i++) {
+      const half = 0.5 * (lightness + over);
+      if (lampFits([half, ab[0], ab[1]])) lightness = half; else over = half;
+    }
+  }
+  if (lampFits([lightness, lab[1], lab[2]])) ab = [lab[1], lab[2]];
+  const scene = sceneOf(fromOklab([lightness, ab[0], ab[1]]));
+  const scale = Math.min(1, LAMP_PEAK * PAINT_CAP / Math.max(luminanceOf(scene), 1e-4));
+  return scene.map((c) => c * scale) as [number, number, number];
 }
 
 /** OKLab lightness, chroma and hue (degrees) of a linear sRGB colour. */

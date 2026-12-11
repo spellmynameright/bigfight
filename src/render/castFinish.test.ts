@@ -10,10 +10,12 @@ import { SUBJECTS, subjectById } from '../mockup/styles/catalog';
 import type { ConceptSubject } from '../mockup/styles/types';
 import { ApprovedRig, buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
-import { BLOOM_LUMINANCE, Bloom, GLOW_SOURCE, type ChainRenderer } from './Bloom';
+import { BLOOM_HIGH_PASS, BLOOM_LUMINANCE, Bloom, GLOW_ADD, GLOW_SOURCE, LATE_LAYER, type ChainRenderer } from './Bloom';
+import { addOverlay, OVERLAY_LAYER, removeOverlay } from './overlay';
 import {
   CAST_BODY, CAST_GLOW_MASK, CAST_TONES, FAMILY_WASH, GLOW_ON_PAINT, PAINT_CAP, RIM_MIN_PIXELS, RIM_WIDTH, castLight, castTones,
-  castUniformsOf, displayOf, familyLit, GLOW_RATIO, hasCastFinish, lightnessChroma, washSurfaceOf,
+  castUniformsOf, displayOf, familyLit, GLOW_RATIO, hasCastFinish, lampOf, LAMP_CHROMA_KEEP, LAMP_PEAK, LAMP_TINT,
+  lampChromaKeep, LAMP_BOSS_CHROMA_KEEP, setLightRole, lightnessChroma, LIGHT_ROLES, LIGHT_SHIELDED, SHIELD_MARK, washSurfaceOf,
 } from './castFinish';
 import { applyToonPresentation } from './presentation';
 import { makeToonMaterial } from './toon';
@@ -261,10 +263,21 @@ test('every cast material compiles to the one shared program, with bands, highli
 test('glow lights, it does not erase: lights mark themselves, take none of the glow, and paint takes a little', () => {
   assert.ok(PAINT_CAP <= BLOOM_LUMINANCE, 'paint never reaches the bloom threshold');
   // On the high tier an opaque cast surface writes the share of glow it takes: a light none, paint GLOW_ON_PAINT.
-  assert.ok(CAST_GLOW_MASK.includes(`if ( castHdr > 0.5 ) gl_FragColor.a = ${GLOW_ON_PAINT} * ( 1.0 - castGlowMask );`));
+  // A light marks itself by how strong its role makes it: a boss's fully, an enemy's faintly (LIGHT_ROLES).
+  assert.ok(CAST_GLOW_MASK.includes(`if ( castHdr > 0.5 ) gl_FragColor.a = ${GLOW_ON_PAINT} * ( 1.0 - castGlowMask * castLampGain )`));
+  // Lights keep out of the bloom's white bright pass: only what is marked paint or world passes it.
+  assert.ok(BLOOM_HIGH_PASS.includes(`* step( ${(GLOW_ON_PAINT * 0.9).toFixed(4)}, texel.a )`));
   assert.ok(GLOW_ON_PAINT > 0 && GLOW_ON_PAINT <= 0.1, 'the cast\'s own paint takes only a trace of a glow');
   // The source is only what marks itself as a light (an alpha under GLOW_ON_PAINT).
   assert.ok(GLOW_SOURCE.includes(`clamp( 1.0 - texel.a / ${GLOW_ON_PAINT.toFixed(4)}, 0.0, 1.0 )`));
+  // The wide halo is for the world round a light: where the mark says cast it is left out, so it never lies on a face.
+  assert.ok(GLOW_SOURCE.includes('* glowGain, texel.a );'), 'the source carries the mark on');
+  // Players' paint carries SHIELD_MARK more, which keeps the halo off and takes the tight glow back to GLOW_ON_PAINT.
+  assert.ok(CAST_GLOW_MASK.includes(`+ ${SHIELD_MARK} * castShield * ( 1.0 - castGlowMask );`));
+  assert.ok(GLOW_ADD.includes(`float shield = smoothstep( ${(GLOW_ON_PAINT + SHIELD_MARK * 0.4).toFixed(4)}, ${(GLOW_ON_PAINT + SHIELD_MARK * 0.8).toFixed(4)}, tight.a )`));
+  assert.ok(GLOW_ADD.includes(`mix( 1.0, ${(GLOW_ON_PAINT / (GLOW_ON_PAINT + SHIELD_MARK)).toFixed(4)}, shield )`));
+  assert.ok(GLOW_ADD.includes('texture2D( tHalo, vUv ).rgb * haloGain * ( 1.0 - shield )'));
+  assert.ok(GLOW_ON_PAINT + SHIELD_MARK < 0.2 && GLOW_ON_PAINT + SHIELD_MARK * 0.4 > GLOW_ON_PAINT * 1.1, 'the shield sits clear of paint and of the world');
 
   const calls: string[] = [];
   let target: THREE.WebGLRenderTarget | null = null;
@@ -289,7 +302,8 @@ test('glow lights, it does not erase: lights mark themselves, take none of the g
   bloom.bloomPass.render = () => { calls.push('bloom'); };
   bloom.render();
   assert.deepEqual(calls, [
-    'scene->hdr', 'CastGlowSource->half', 'bloom', 'CastGlowBlur->half', 'CastGlowBlur->half', 'CastGlowAdd->hdr kept', 'FinalGrade->canvas',
+    'scene->hdr', 'CastGlowSource->half', 'bloom', 'CastGlowBlur->half', 'CastGlowBlur->half',
+    'CastGlowCopy->half', 'CastGlowBlur->half', 'CastGlowBlur->half', 'CastGlowAdd->hdr kept', 'FinalGrade->canvas',
   ]);
   assert.deepEqual(hdrSeen, [1], 'the scene draws with the marks on');
   assert.equal(castLight.castHdr.value, 0, 'and the phone tier, which draws without the chain, never sees them');
@@ -306,6 +320,74 @@ test('glow lights, it does not erase: lights mark themselves, take none of the g
   bloom.dispose();
 });
 
+test('the fight presentation\'s see-through marks draw after the glow, so no light\'s glow lights them', () => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const mark = (name: string, material: THREE.Material, parent: THREE.Object3D = scene): THREE.Mesh => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+    mesh.name = name;
+    parent.add(mesh);
+    return mesh;
+  };
+  const see = (uniforms: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial => new THREE.ShaderMaterial({ uniforms, transparent: true });
+  // A burst painting a shown colour, a warning's fill and ink, a fighter's ring: after the glow.
+  const burst = mark('burst', see({ uShownHigh: { value: 1 } }));
+  burst.renderOrder = 30;
+  const warnings = new THREE.Group();
+  scene.add(warnings);
+  addOverlay(warnings, 10);
+  const fill = mark('fill', see(), warnings);
+  fill.renderOrder = 20;
+  const ink = mark('ink', see(), warnings);
+  ink.layers.set(OVERLAY_LAYER);
+  const rings = new THREE.Group();
+  rings.name = 'fighter-rings';
+  scene.add(rings);
+  const ring = mark('ring', see(), rings);
+  // The stage's own see-through art, a lit glass part and a hidden mark: in the scene as before.
+  const water = mark('water', see());
+  const glass = mark('glass', new THREE.MeshStandardMaterial({ transparent: true }));
+  const hidden = mark('hidden', see({ uShownHigh: { value: 1 } }));
+  hidden.visible = false;
+  // A root drawn in another scene is left alone.
+  const elsewhere = new THREE.Group();
+  addOverlay(elsewhere, 5);
+  mark('menu', see(), elsewhere);
+
+  const calls: string[] = [];
+  const inScene: Record<string, number> = {};
+  const renderer = {
+    toneMappingExposure: 1.08,
+    autoClear: true,
+    getDrawingBufferSize: (out: THREE.Vector2) => out.set(1920, 1080),
+    setRenderTarget: () => {},
+    render(object: THREE.Object3D, viewer: THREE.Camera) {
+      if (object === scene) {
+        for (const node of [burst, fill, ink, ring, water, glass, hidden]) inScene[node.name] = node.layers.test(viewer.layers) ? 1 : 0;
+        calls.push('scene');
+      } else if (object instanceof THREE.Mesh && object.parent) {
+        assert.equal(viewer.layers.mask, 1 << LATE_LAYER, 'drawn on the late layer only');
+        assert.equal(renderer.autoClear, false, 'over the scene as it is');
+        calls.push(`late ${object.name}`);
+      } else calls.push(((object as THREE.Mesh).material as THREE.Material | undefined)?.name || 'final');
+    },
+  } as unknown as ChainRenderer;
+  const bloom = new Bloom(renderer, scene, camera);
+  bloom.bloomPass.render = () => { calls.push('bloom'); };
+  const before = camera.layers.mask;
+  bloom.render();
+  // (A hidden mark is not drawn at all, so it is left as it is.)
+  assert.deepEqual(inScene, { burst: 0, fill: 0, ink: 0, ring: 0, water: 1, glass: 1, hidden: 1 });
+  assert.deepEqual(calls.slice(calls.indexOf('CastGlowAdd')), ['CastGlowAdd', 'late ring', 'late fill', 'late burst', 'FinalGrade'], 'in their order, after the add');
+  for (const node of [burst, fill, ring, water, glass, hidden]) assert.equal(node.layers.mask, 1, `${node.name} keeps its layers after the frame`);
+  assert.equal(ink.layers.mask, 1 << OVERLAY_LAYER, 'the ink stays in the overlay pass');
+  assert.equal(camera.layers.mask, before);
+  assert.equal(renderer.autoClear, true);
+  removeOverlay(warnings);
+  removeOverlay(elsewhere);
+  bloom.dispose();
+});
+
 test('the rim reaches a set thickness in from the silhouette, never under RIM_MIN_PIXELS, so a small fighter keeps its shadow', () => {
   assert.ok(RIM_MIN_PIXELS >= 1.5, 'at least 1.5 px where the surface turns');
   // A fighter is 1.8 units tall: at hero size (about 500 px) the rim is several pixels, at fight size (about 100) a
@@ -315,4 +397,76 @@ test('the rim reaches a set thickness in from the silhouette, never under RIM_MI
   assert.match(CAST_BODY, /\* max\( 1\.0 - smoothstep\( castRimPixels - 0\.5, castRimPixels \+ 0\.5, castToEdge \), castStep\( castEdgeOn, castFresnel \) \)/);
   // A small fighter's flat faces take the rim from RIM_EDGE, a large one's only once nearly edge on.
   assert.match(CAST_BODY, /float castEdgeOn = mix\( [\d.]+, [\d.]+, smoothstep\( 1\.0, 3\.0, castRimWorld \) \);/);
+});
+
+test('a light is a lighter tint of its own colour: hue kept, chroma kept, up to LAMP_PEAK times the paint cap', () => {
+  const luminance = (rgb: readonly number[]): number => 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+  const turn = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
+  let lights = 0;
+  for (const { name, material } of castMaterials()) {
+    const own = [material.color.r, material.color.g, material.color.b];
+    const emissive = [material.emissive.r, material.emissive.g, material.emissive.b].map((c) => c * material.emissiveIntensity);
+    const ratio = Math.max(...emissive) / Math.max(Math.max(...own), 0.05);
+    if (ratio < GLOW_RATIO[1]) continue;
+    lights += 1;
+    const sum = own.map((c, i) => c + emissive[i]!);
+    const top = Math.max(1, ...sum);
+    const before = lightnessChroma(displayOf(sum.map((c) => c / top)));
+    for (const gain of Object.values(LIGHT_ROLES)) {
+      const lamp = lampOf(own, emissive, gain);
+      const after = lightnessChroma(displayOf(lamp));
+      const label = `${name} ${material.color.getHexString()} e${material.emissive.getHexString()} at ${gain}`;
+      assert.ok(luminance(lamp) <= LAMP_PEAK * PAINT_CAP + 1e-6, `${label}: no brighter than LAMP_PEAK`);
+      assert.ok(after.lightness >= before.lightness - 1e-6, `${label}: never darker than its own colour`);
+      if (before.chroma < 0.03) continue; // a white or grey light has no hue to keep
+      assert.ok(turn(after.hue, before.hue) <= 3, `${label}: hue turns ${turn(after.hue, before.hue).toFixed(2)} degrees`);
+      assert.ok(after.chroma >= before.chroma * lampChromaKeep(gain) * 0.97, `${label}: chroma ${after.chroma.toFixed(3)} of ${before.chroma.toFixed(3)}`);
+    }
+  }
+  assert.ok(lights >= 20, `the cast's lights were found (${lights})`);
+  // The shader makes the same lamp: tint by role, chroma kept, peak capped.
+  const material = makeToonMaterial(0xff6020);
+  applyToonPresentation(material, 'pickup');
+  const shader = compile(material).fragmentShader;
+  assert.ok(shader.includes(CAST_BODY), 'the lamp below is the one the cast draws');
+  assert.ok(CAST_BODY.includes(`float castLampTop = mix( castLampLab.x, 1.0, ${LAMP_TINT} * castLampGain );`));
+  assert.ok(CAST_BODY.includes(`vec2 castLampAb = castLampLab.yz * mix( ${LAMP_CHROMA_KEEP}, ${LAMP_BOSS_CHROMA_KEEP}, smoothstep( ${LIGHT_ROLES.fighter}, ${LIGHT_ROLES.boss.toFixed(1)}, castLampGain ) );`));
+  // Fighters and everything quieter keep LAMP_CHROMA_KEEP; only a boss's light gives a little more for lightness.
+  for (const role of ['enemy', 'weapon', 'companion', 'fighter'] as const) assert.equal(lampChromaKeep(LIGHT_ROLES[role]), LAMP_CHROMA_KEEP);
+  assert.equal(lampChromaKeep(LIGHT_ROLES.boss), LAMP_BOSS_CHROMA_KEEP);
+  assert.ok(LAMP_BOSS_CHROMA_KEEP >= 0.75, 'a boss light stays a saturated colour');
+  assert.ok(CAST_BODY.includes('if ( castLampFits( vec3( castTry, castLampAb ) ) ) castLampL = castTry; else castLampOver = castTry;'));
+  assert.ok(CAST_BODY.includes(`castLamp *= min( 1.0, ${(LAMP_PEAK * PAINT_CAP).toString().includes('.') ? LAMP_PEAK * PAINT_CAP : `${LAMP_PEAK * PAINT_CAP}.0`} / max( luminance( castLamp ), 1e-4 ) );`));
+  assert.ok(shader.includes(`&& luminance( scene ) <= ${LAMP_PEAK * PAINT_CAP};`), 'the tint stops under the peak');
+});
+
+test('a light is as strong as its owner: the boss strongest, then fighters, then weapons, and a small enemy quiet', () => {
+  assert.ok(LIGHT_ROLES.boss > LIGHT_ROLES.fighter && LIGHT_ROLES.fighter > LIGHT_ROLES.weapon && LIGHT_ROLES.weapon > LIGHT_ROLES.enemy);
+  const gains = (root: THREE.Object3D): Set<number> => new Set(paint(root).map(({ material }) => castUniformsOf(material)!.castLampGain.value));
+  const shields = (root: THREE.Object3D): Set<number> => new Set(paint(root).map(({ material }) => castUniformsOf(material)!.castShield.value));
+  // Only the players' side keeps other lights' halos off its paint.
+  assert.deepEqual(Object.entries(LIGHT_SHIELDED).filter(([, on]) => on).map(([role]) => role).sort(), ['companion', 'fighter']);
+  // A role sets both on every finished part (each rig is given its family's role as it is built).
+  const golem = buildApprovedRig(subjectById('lavaGolem'), 3).root;
+  for (const role of Object.keys(LIGHT_ROLES) as (keyof typeof LIGHT_ROLES)[]) {
+    setLightRole(golem, role);
+    assert.deepEqual([...gains(golem)], [LIGHT_ROLES[role]], role);
+    assert.deepEqual([...shields(golem)], [LIGHT_SHIELDED[role] ? 1 : 0], role);
+  }
+  assert.deepEqual([...gains(buildWeaponModel(WEAPONS.find((weapon) => weapon.id === 'magmaCannon')!))], [LIGHT_ROLES.weapon]);
+  // A stronger role draws the same light lighter, and never paler: every cast light, every role in turn.
+  const roles = (['enemy', 'weapon', 'fighter', 'boss'] as const).map((role) => LIGHT_ROLES[role]);
+  const lightnessAt = (own: number[], glow: number[], gain: number): number => lightnessChroma(displayOf(lampOf(own, glow, gain))).lightness;
+  const ember = lightnessAt([0.3, 0.06, 0.01], [0.3, 0.08, 0.01], 0);
+  const order = roles.map((gain) => lightnessAt([0.3, 0.06, 0.01], [0.3, 0.08, 0.01], gain));
+  assert.ok(order[0]! > ember + 0.01, `even a quiet light is a tint lighter than its own colour (${ember.toFixed(3)} to ${order[0]!.toFixed(3)})`);
+  for (let i = 1; i < order.length; i += 1) assert.ok(order[i]! > order[i - 1]! + 0.002, `a dim ember is lighter for a stronger role: ${order.join(', ')}`);
+  for (const { name, material } of castMaterials()) {
+    const own = [material.color.r, material.color.g, material.color.b];
+    const emissive = [material.emissive.r, material.emissive.g, material.emissive.b].map((c) => c * material.emissiveIntensity);
+    if (Math.max(...emissive) / Math.max(Math.max(...own), 0.05) < GLOW_RATIO[1]) continue;
+    const each = roles.map((gain) => lightnessAt(own, emissive, gain));
+    // Where the screen stops a tint, every stronger role reaches the same edge (within the halving's last step).
+    for (let i = 1; i < each.length; i += 1) assert.ok(each[i]! >= each[i - 1]! - 0.005, `${name} ${material.color.getHexString()}: ${each.join(', ')}`);
+  }
 });

@@ -67,8 +67,9 @@ test('high tier: scene to HDR, bloom on scene-linear light above 1.0, then one t
     calls.push(read === bloom.sceneTarget ? 'bloom(hdr)' : 'bloom(other)');
   };
   bloom.render();
-  // Between the scene and the final pass: the glow's source, its two blurs and its add (see castFinish.test.ts).
-  assert.deepEqual(calls, ['scene->hdr', 'final->hdr', 'bloom(hdr)', 'final->hdr', 'final->hdr', 'final->hdr', 'final->canvas']);
+  // Between the scene and the final pass: the glow's source, its two blurs, the wide halo's copy and two blurs, and
+  // the add (see castFinish.test.ts).
+  assert.deepEqual(calls, ['scene->hdr', 'final->hdr', 'bloom(hdr)', 'final->hdr', 'final->hdr', 'final->hdr', 'final->hdr', 'final->hdr', 'final->hdr', 'final->canvas']);
   assert.equal(BLOOM_LUMINANCE, 1);
   assert.equal(bloom.bloomPass.threshold, 1);
   assert.equal(bloom.sceneTarget.texture.type, THREE.HalfFloatType);
