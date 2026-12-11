@@ -12,7 +12,7 @@ import { MenuStage } from '../ui/menuStage';
 import { ROAD_PLACES } from '../ui/modePages';
 import { MOTION } from '../ui/motion';
 import { bossFootprint, fighterFootprint, heartRow } from '../ui/pageScene';
-import { bossShot, fighterShot, photoInto, SHOW_SIZE } from '../ui/portraits';
+import { bossShot, fighterShot, photoNow, SHOW_SIZE } from '../ui/portraits';
 import type { Screen } from './Screen';
 import '../ui/pages.css';
 
@@ -71,8 +71,9 @@ export class LegBreakScreen implements Screen {
     const youId = info.previous.characterId;
     const hero = el('div', 'bf-break-hero', body);
     hero.setAttribute('aria-hidden', 'true');
-    const stage = this.stage = new MenuStage(hero, { calm, span: 1.2 });
-    stage.fighter(youId, { pose: 'idle', fidget: true, ring: true, turn: -0.6, skin: game.save.skins[youId] });
+    const stage = this.stage = new MenuStage(hero, { calm, span: 1.2, drawsPast: true });
+    // A smaller plinth than the menus': the camera is close here, and the whole plinth shows under the fighter.
+    stage.fighter(youId, { pose: 'idle', fidget: true, ring: true, plinth: 0.72, turn: -0.6, skin: game.save.skins[youId] });
     const lives = el('div', 'bf-scene-badge bf-break-lives', body);
     heartRow(lives, info.stocks);
     el('span', 'bf-scene-badge-value', lives).textContent = `Start with ${info.stocks} ${info.stocks === 1 ? 'life' : 'lives'}`;
@@ -88,7 +89,8 @@ export class LegBreakScreen implements Screen {
       const foe = el('img', `bf-break-foe${boss ? '' : ' bf-break-unknown'}`, foes);
       foe.alt = boss ? bossById(boss).name : 'A fighter you have not met yet';
       foe.draggable = false;
-      photoInto(foe, () => boss ? bossShot(boss, SHOW_SIZE) : fighterShot('grim'));
+      // In the first frame: the foe rises in its turn with the rest, never late.
+      photoNow(foe, () => boss ? bossShot(boss, SHOW_SIZE) : fighterShot('grim'));
       if (!boss) el('b', 'bf-setup-cpu-mark bf-break-mark', foes).textContent = '?';
     }
     // Sized from where the stage stands your fighter: one world unit is the

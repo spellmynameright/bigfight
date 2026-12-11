@@ -15,7 +15,7 @@ import { MenuStage } from '../ui/menuStage';
 import { MOTION } from '../ui/motion';
 import { showPrizes, type Prize, type PrizeShow } from '../ui/prize';
 import { bestsOf, noteBests, seenBest } from '../ui/prizeMemory';
-import { launchMetres, ROAD_PLACES, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
+import { launchField, launchMetres, ROAD_PLACES, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
 import { pictureSvg, WILD_PICTURES } from '../ui/pagePictures';
 import {
   bossFootprint, changeWorld, fighterFootprint, heartRow, pictureCard, sceneBadge, standing, warmPictures, worldUrls,
@@ -88,6 +88,8 @@ export class ModeSetupScreen implements Screen {
   /** The photograph standing in for the live fighter until the stage has drawn them. */
   private still: HTMLImageElement | null = null;
   private liveSince = 0;
+  /** An empty box over the live fighter that a prize's ribbon keeps clear of. */
+  private fighterBox: HTMLElement | null = null;
   private show: PrizeShow | null = null;
   private timers: number[] = [];
   private placeFlags: (() => void) | undefined;
@@ -206,13 +208,17 @@ export class ModeSetupScreen implements Screen {
    */
   private liveHero(host: HTMLElement, game: Game, fighterId: string): void {
     const skin = game.save.skins[fighterId];
-    const stage = this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4 });
+    const stage = this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4, drawsPast: true });
     stage.fighter(fighterId, { x: HERO_X, turn: 0.55, pose: 'stance', ring: true, skin });
     stage.measure();
     const still = el('img', 'bf-setup-still', host);
     still.alt = '';
     still.decoding = 'sync';
     still.src = fighterShot(fighterId, skin);
+    const box = this.fighterBox = el('div', 'bf-setup-keep-clear', host);
+    box.dataset.keepClear = '';
+    box.setAttribute('aria-hidden', 'true');
+    this.placeFighterBox();
     if (!this.placeStill(still)) { still.remove(); return; }
     this.still = still;
     this.liveSince = 0;
@@ -232,6 +238,22 @@ export class ModeSetupScreen implements Screen {
     still.style.left = `${(feet.x - size / 2).toFixed(1)}px`;
     still.style.top = `${((feet.y + head.y) / 2 - size / 2).toFixed(1)}px`;
     return true;
+  }
+
+  /** Keeps the empty box over the live fighter, head to feet. */
+  private placeFighterBox(): void {
+    const box = this.fighterBox;
+    const feet = this.stage?.project(HERO_X, 0);
+    const head = this.stage?.project(HERO_X, HERO_TALL);
+    if (!box || !feet || !head || feet.y <= head.y) return;
+    const tall = feet.y - head.y;
+    const left = `${(feet.x - tall * 0.3).toFixed(0)}px`;
+    const top = `${head.y.toFixed(0)}px`;
+    if (box.style.left === left && box.style.top === top) return;
+    box.style.left = left;
+    box.style.top = top;
+    box.style.width = `${(tall * 0.6).toFixed(0)}px`;
+    box.style.height = `${tall.toFixed(0)}px`;
   }
 
   /** A stage that is not open yet is never the pick. */
@@ -380,9 +402,9 @@ export class ModeSetupScreen implements Screen {
     const lineup = [...bosses, bosses[bosses.length - 1]!];
     const prints = [fighterFootprint(fighterId), ...lineup.map(({ id }) => bossFootprint(id))];
     const tallest = Math.max(...prints.map(({ height }) => height));
-    // Each spot gives back a fifth of a unit on each side, so the figures stand close.
-    const across = prints.reduce((sum, { side }) => sum + side - 0.4, 0);
-    line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / ${across.toFixed(3)}))`);
+    // Each spot gives back part of a unit on each side (--boss-give, a fifth, more on a tall window), so the figures stand close.
+    const sides = prints.reduce((sum, { side }) => sum + side, 0);
+    line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / (${sides.toFixed(3)} - ${prints.length * 2} * var(--boss-give))))`);
     const you = el('li', 'bf-boss-spot bf-boss-you', line);
     standing(you, () => fighterShot(fighterId), fighterFootprint(fighterId), 'var(--unit)');
     el('span', 'bf-boss-plaque', you).textContent = 'You';
@@ -474,14 +496,13 @@ export class ModeSetupScreen implements Screen {
     const badge = sceneBadge(badges, 'jump', 'Best throw', best ? `${launchMetres(best.distance)} · ${best.fighter.name}` : 'None yet');
     const field = el('div', 'bf-launch-field', world);
     field.dataset.scene = '';
-    const far = Math.max(300, Math.ceil(((best?.distance ?? 0) * 1.12) / 100) * 100);
+    // The field ends a little past the best throw, so the throw fills the page however short it is.
+    const { far, step } = launchField(best?.distance);
     const ground = el('div', 'bf-launch-ground', field);
-    // At most six marks along the ground, every 10, 20 or more metres.
-    const step = Math.ceil(far / 10 / 5 / 10) * 10;
-    for (let metres = 0; metres <= far / 10; metres += step) {
+    for (let tenths = 0; tenths <= far; tenths += step) {
       const tick = el('span', 'bf-launch-tick', ground);
-      tick.style.left = `${(metres * 10 * 100) / far}%`;
-      tick.textContent = `${metres} m`;
+      tick.style.left = `${(tenths * 100) / far}%`;
+      tick.textContent = `${tenths / 10} m`;
     }
     const bag = el('img', 'bf-launch-bag', field);
     bag.alt = '';
@@ -566,6 +587,7 @@ export class ModeSetupScreen implements Screen {
 
   render(game: Game): void {
     this.stage?.render();
+    this.placeFighterBox();
     const still = this.still;
     if (!still) return;
     this.placeStill(still);

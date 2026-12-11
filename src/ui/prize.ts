@@ -46,6 +46,12 @@ export interface Prize {
   fill?: { node: HTMLElement; to: number; after: number };
   /** Words that flip to new words as the prize opens, like a level badge. */
   flips?: readonly { node: HTMLElement; to: string }[];
+  /**
+   * Things the page put in for its after state (in `open`) that arrive in
+   * turn after the spot opens, each flipping in. Their place is kept while
+   * they wait, so nothing round them moves.
+   */
+  arrive?: () => readonly HTMLElement[];
 }
 
 export interface PrizeShow {
@@ -65,6 +71,9 @@ const SOUNDS = {
 
 /** Coins that fly from a chest to the counter. */
 const COINS = 6;
+
+/** Ms between two things starting to arrive: never on the same frame, at least 3 frames apart (a timer can run a frame late). */
+const APART = 90;
 
 /** Ms the spot takes to get ready before the prize opens. */
 function leadFor(look: PrizeLook): number {
@@ -118,6 +127,19 @@ export function showPrizes(prizes: readonly Prize[]): PrizeShow {
     events.emit('ui', { kind: 'move' });
     skip();
   });
+  // One line for the whole show: each thing that arrives takes the next
+  // place in it, `APART` after the one before, whichever prize it is from.
+  let cued = -Infinity;
+  // Pieces and words still waiting their turn: an early end shows them at once.
+  const waiting = new Set<HTMLElement>();
+  const newWords = new Map<HTMLElement, string>();
+  const cue = (run: () => void) => {
+    const now = performance.now();
+    const when = Math.max(now, cued + APART);
+    cued = when;
+    if (when <= now) run();
+    else timers.push(window.setTimeout(() => { if (!ended) run(); }, when - now));
+  };
   const words = el('div', 'bf-cer-said', layer);
   words.setAttribute('role', 'status');
   words.textContent = prizes.map((prize) => [prize.title, ...(prize.facts ?? [])].filter(Boolean).join('. ')).join('. ');
@@ -133,44 +155,93 @@ export function showPrizes(prizes: readonly Prize[]): PrizeShow {
     }, ms));
   };
 
-  /** Shows a prize opened: the page's after state, the sound, its numbers and its ribbon. */
+  /**
+   * Shows a prize opened: the page's after state, the sound, its numbers and
+   * its ribbon. The spot pops at once; what arrives with it (the flipping
+   * words, the bar, the page's new pieces, the burst, the ribbon, the coins)
+   * starts one after another, each `APART` after the one before.
+   */
   const open = (prize: Prize, still: boolean, sound: boolean) => {
     if (opened.has(prize)) return;
     opened.add(prize);
     prize.open?.();
+    const pieces = prize.arrive?.() ?? [];
     if (sound) events.emit('ui', { kind: SOUNDS[prize.look] });
     prize.spot.classList.remove('bf-cer-lead');
     prize.spot.classList.add('bf-cer-open');
+    const next = (run: () => void) => {
+      if (still) run();
+      else cue(run);
+    };
     for (const flip of prize.flips ?? []) {
-      flip.node.textContent = flip.to;
-      if (!still) restart(flip.node, 'bf-cer-flip');
+      // The new words go in as they flip; a show ended early puts them in at once.
+      if (still) {
+        flip.node.textContent = flip.to;
+        continue;
+      }
+      newWords.set(flip.node, flip.to);
+      next(() => {
+        newWords.delete(flip.node);
+        flip.node.textContent = flip.to;
+        restart(flip.node, 'bf-cer-flip');
+      });
     }
     if (prize.fill) {
       const { node, after } = prize.fill;
       node.style.transition = 'none';
       node.style.width = still ? `${after}%` : '0%';
+      // Fills again from empty, a little past where it stops, then settles back.
+      // A bar that stops too near full to run past swells as it lands instead.
       if (!still) {
-        void node.offsetWidth;
-        node.style.transition = `width ${MOTION.enter * 2}ms ${MOTION.curves.out}`;
-        node.style.width = `${after}%`;
+        next(() => {
+          node.style.width = `${after}%`;
+          const room = after * 1.1 <= 100;
+          node.animate([
+            { width: '0%' },
+            { width: `${room ? after * 1.1 : after}%`, offset: 0.65 },
+            { width: `${after}%` },
+          ], { duration: MOTION.enter * 2, easing: MOTION.curves.out });
+          if (!room) {
+            node.parentElement?.animate([
+              { transform: 'none' },
+              { transform: 'none', offset: 0.45 },
+              { transform: 'scale(1.1)', offset: 0.7 },
+              { transform: 'none' },
+            ], { duration: MOTION.enter * 2, easing: MOTION.curves.out });
+          }
+        });
       }
+    }
+    for (const piece of pieces) {
+      if (still) continue;
+      piece.style.visibility = 'hidden';
+      waiting.add(piece);
+      next(() => {
+        waiting.delete(piece);
+        piece.style.visibility = '';
+        restart(piece, 'bf-cer-flip');
+      });
     }
     if (prize.count) {
       const { node, from, to, format } = prize.count;
       if (still) countUp(node, to, { from: to, ms: 0, format });
       else timers.push(window.setTimeout(() => countUp(node, to, { from, format }), prize.coinsTo ? MOTION.enter : 0));
     }
-    if (!still) {
-      burst(layer, prize);
-      if (prize.coinsTo) coins(layer, prize.spot, prize.coinsTo);
+    if (!still) next(() => burst(layer, prize));
+    if (prize.title) next(() => ribbons.push(ribbon(layer, prize, still)));
+    if (!still && prize.coinsTo) {
+      const to = prize.coinsTo;
+      next(() => coins(layer, prize.spot, to));
     }
-    if (prize.title) ribbons.push(ribbon(layer, prize, still));
   };
 
   const settle = () => {
     for (const prize of prizes) {
       prize.spot.classList.remove('bf-cer-spot', `bf-cer-${prize.look}`, 'bf-cer-lead', 'bf-cer-open');
-      if (prize.fill) prize.fill.node.style.transition = '';
+      if (!prize.fill) continue;
+      // A show ended before its bar filled again leaves the bar where it stops.
+      if (opened.has(prize)) prize.fill.node.style.width = `${prize.fill.after}%`;
+      prize.fill.node.style.transition = '';
     }
   };
 
@@ -178,6 +249,10 @@ export function showPrizes(prizes: readonly Prize[]): PrizeShow {
     if (ended) return;
     ended = true;
     for (const timer of timers) window.clearTimeout(timer);
+    for (const piece of waiting) piece.style.visibility = '';
+    waiting.clear();
+    for (const [node, to] of newWords) node.textContent = to;
+    newWords.clear();
     settle();
     layer.remove();
     const lost = document.activeElement === null || document.activeElement === document.body;
@@ -217,7 +292,7 @@ export function showPrizes(prizes: readonly Prize[]): PrizeShow {
       prize.fill.node.style.width = `${prize.fill.to}%`;
     }
   }
-  prizes.forEach((prize, index) => at(lead + index * MOTION.enter, () => open(prize, false, true)));
+  prizes.forEach((prize, index) => at(lead + index * MOTION.enter, () => cue(() => open(prize, false, true))));
   const read = lead + prizes.length * MOTION.enter + MOTION.say;
   at(read, () => {
     for (const each of ribbons) each.classList.add('bf-cer-going');
@@ -287,39 +362,80 @@ function ribbon(layer: HTMLElement, prize: Prize, still: boolean): HTMLElement {
   const node = el('div', `bf-cer-ribbon bf-cer-ribbon-${prize.look}${many}${still ? ' bf-cer-still' : ''}`, layer);
   el('b', 'bf-cer-title', node).textContent = prize.title;
   for (const fact of prize.facts ?? []) el('span', 'bf-cer-fact', node).textContent = fact;
-  place(node, prize.spot, prize.look === 'best');
+  place(node, prize.spot, prize.look === 'best', (prize.flips ?? []).map(({ node: words }) => words));
   return node;
 }
 
 /**
- * Stands the ribbon under the spot when there is room, else over it, kept on
- * the screen. A best's badge sits in a row above the fighter: its ribbon
- * stands beside the badge instead, when that covers no other badge.
+ * Stands the ribbon next to its spot where it covers no words, no other
+ * badge and none of the prize's own flipping words: under the spot, then over
+ * it (tucked a little over its edge, then clear of it), then to its right,
+ * then its left (a best's badge sits in a row above the fighter, so its ribbon
+ * tries the side first). Where every place covers something, it takes the one
+ * covering least.
  */
-function place(node: HTMLElement, spot: HTMLElement, beside = false): void {
+function place(node: HTMLElement, spot: HTMLElement, beside: boolean, flipping: readonly HTMLElement[]): void {
   const box = spot.getBoundingClientRect();
   const own = node.getBoundingClientRect();
   const margin = 8;
-  if (beside) {
-    // Clear of the badge as it rises, and of the ribbon's own tail (1.1em past its edge).
-    const tail = parseFloat(getComputedStyle(node).fontSize) * 1.3;
-    const left = box.right + box.width * 0.04 + tail + margin;
-    const top = Math.max(margin, box.top + box.height / 2 - own.height / 2);
-    const covers = [...document.querySelectorAll<HTMLElement>('.bf-scene-badge')].some((badge) => {
-      if (badge === spot) return false;
-      const other = badge.getBoundingClientRect();
-      return other.width > 0 && other.left < left + own.width && other.right > left && other.top < top + own.height && other.bottom > top;
-    });
-    if (!covers && left + own.width <= innerWidth - margin) {
-      node.style.left = `${left}px`;
-      node.style.top = `${top}px`;
-      return;
-    }
+  // Clear of the spot as it pops, and of the ribbon's own tail (1.1em past its edge).
+  const tail = parseFloat(getComputedStyle(node).fontSize) * 1.3;
+  const middleX = box.left + box.width / 2 - own.width / 2;
+  const middleY = box.top + box.height / 2 - own.height / 2;
+  const below = { x: middleX, y: box.bottom - box.height * 0.12 };
+  const above = { x: middleX, y: box.top + box.height * 0.12 - own.height };
+  const clearAbove = { x: middleX, y: box.top - margin - own.height };
+  const right = { x: box.right + box.width * 0.04 + tail + margin, y: middleY };
+  const left = { x: box.left - box.width * 0.04 - tail - margin - own.width, y: middleY };
+  const tries = (beside ? [right, below, above, clearAbove, left] : [below, above, clearAbove, right, left]).map(({ x, y }) => ({
+    x: Math.min(Math.max(x, margin), innerWidth - own.width - margin),
+    y: Math.min(Math.max(y, margin), innerHeight - own.height - margin),
+  }));
+  const blocks = coverable(node, spot);
+  // Words that flip as the prize opens are part of the spot, but must be seen flipping.
+  for (const words of flipping) {
+    const rect = words.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) blocks.push(rect);
   }
-  const x = Math.min(Math.max(box.left + box.width / 2 - own.width / 2, margin), innerWidth - own.width - margin);
-  const below = box.bottom - box.height * 0.12;
-  const above = box.top + box.height * 0.12 - own.height;
-  const y = below + own.height <= innerHeight - margin ? below : Math.max(margin, above);
-  node.style.left = `${x}px`;
-  node.style.top = `${y}px`;
+  let best = tries[0]!;
+  let least = Infinity;
+  for (const at of tries) {
+    let covered = 0;
+    for (const block of blocks) {
+      const w = Math.min(at.x + own.width, block.right) - Math.max(at.x, block.left);
+      const h = Math.min(at.y + own.height, block.bottom) - Math.max(at.y, block.top);
+      if (w > 0 && h > 0) covered += w * h;
+    }
+    if (covered < least) {
+      least = covered;
+      best = at;
+    }
+    if (covered === 0) break;
+  }
+  node.style.left = `${best.x}px`;
+  node.style.top = `${best.y}px`;
+}
+
+/** What a ribbon must not cover: its own spot, the words on the page, the other badges and a page's live fighter (`data-keep-clear`). */
+function coverable(node: HTMLElement, spot: HTMLElement): DOMRect[] {
+  const ui = document.getElementById('ui');
+  if (!ui) return [];
+  const own = (element: Element | null) => !!element && (node.contains(element) || spot.contains(element) || !!element.closest('.bf-cer-layer'));
+  // The spot itself, where its number counts up (the ribbon may tuck under its edge, as a banner does).
+  const at = spot.getBoundingClientRect();
+  const out: DOMRect[] = [new DOMRect(at.left, at.top + at.height * 0.15, at.width, at.height * 0.7)];
+  for (const badge of ui.querySelectorAll('.bf-scene-badge, [data-keep-clear]')) {
+    if (own(badge)) continue;
+    const rect = badge.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) out.push(rect);
+  }
+  const walker = document.createTreeWalker(ui, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!text.textContent?.trim() || own(text.parentElement)) continue;
+    range.selectNodeContents(text);
+    const rect = range.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) out.push(rect);
+  }
+  return out;
 }

@@ -2312,7 +2312,7 @@ async function trophyCountFlow(page) {
   if (paid !== 75) throw new Error(`A row prize pays 75 gold, paid ${paid}`);
   if (!(await page.evaluate(() => window.__bf.game.save.claimed.includes('row:story')))) throw new Error('A claimed row prize must be saved');
   const claimed = page.locator('.bf-trophy-row[data-row="story"] .bf-shelf-prize.bf-prize-claimed');
-  if (await claimed.count() !== 1 || !(await claimed.innerText()).includes('Got 75 gold')) throw new Error('A claimed prize must look claimed');
+  if (await claimed.count() !== 1 || !(await claimed.innerText()).includes('OPENED!')) throw new Error('A claimed prize must look claimed');
   if (await page.locator('[data-prize="story"]').count() !== 0) throw new Error('A claimed prize must not be pressable again');
   await claimed.click();
   if ((await gold()) !== before + 75) throw new Error('A row prize must pay only once');
@@ -3640,6 +3640,506 @@ async function momentWalk(page, walk) {
       await pause(3000);
     }
   };
+}
+
+/**
+ * A picked card on a page (raised, ringed, on top of its neighbours) covers
+ * no words outside itself (a tab's label, a heading, a neighbour's name) and
+ * no other button's face. Each line of words near a picked card is tested at
+ * points across it, down to its last pixel; any point under the card's drawn
+ * box (its lift and growth included) is a fault, and so is any button it
+ * overlaps by more than 1 px each way.
+ */
+async function pickedClear(page) {
+  return page.evaluate(() => {
+    const faults = [];
+    for (const card of document.querySelectorAll('#ui .bf-pic-picked')) {
+      const box = card.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) continue;
+      const walker = document.createTreeWalker(document.getElementById('ui'), NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const holder = text.parentElement;
+        if (!text.textContent.trim() || !holder || card.contains(holder) || holder.closest('.bf-sr, [aria-hidden="true"]')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        for (const line of range.getClientRects()) {
+          if (line.width < 1 || line.right < box.left || line.left > box.right || line.bottom < box.top || line.top > box.bottom) continue;
+          const shown = getComputedStyle(holder);
+          if (shown.visibility === 'hidden' || Number(shown.opacity) < 0.05) continue;
+          let under = 0;
+          for (let i = 0; i < 12; i += 1) for (let j = 0; j < 8; j += 1) {
+            const x = line.left + ((i + 0.5) / 12) * line.width;
+            const y = line.top + (j / 7) * (line.height - 1);
+            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) under += 1;
+          }
+          if (under > 0) faults.push(`the picked ${card.className.split(' ')[0]} covers "${text.textContent.trim().slice(0, 24)}" (${Math.round((under / 96) * 100)}% of its line)`);
+        }
+      }
+      for (const other of document.querySelectorAll('#ui button')) {
+        if (card.contains(other) || other.contains(card)) continue;
+        const face = other.getBoundingClientRect();
+        const wide = Math.min(face.right, box.right) - Math.max(face.left, box.left);
+        const tall = Math.min(face.bottom, box.bottom) - Math.max(face.top, box.top);
+        if (face.width > 0 && wide > 1 && tall > 1) faults.push(`the picked ${card.className.split(' ')[0]} covers the "${(other.getAttribute('aria-label') || other.textContent).trim().slice(0, 24)}" button by ${tall.toFixed(1)} px`);
+      }
+    }
+    return faults;
+  });
+}
+
+/**
+ * A break's call, once it has slammed in and moved up out of the way, covers
+ * nothing of the fight to come: no part of the foe's picture and no part of
+ * your fighter or the plinth. Points on a grid over the call's words are
+ * tested against the foe pictures' own pixels and the stage's drawing; more
+ * than 1 in 50 on a drawing is a fault.
+ */
+async function breakRest(page) {
+  await page.waitForFunction(() => !!document.querySelector('.bf-break-words-rest'), null, { timeout: 6000 }).catch(() => {});
+  // The move up is a quarter-second transition.
+  await page.waitForTimeout(600);
+  return page.evaluate(() => {
+    const words = document.querySelector('.bf-break-words-rest');
+    if (!words) return ['the call never moved out of the way'];
+    const boxes = [...words.children].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
+    const points = [];
+    for (const box of boxes) {
+      for (let i = 0; i < 24; i += 1) for (let j = 0; j < 6; j += 1) points.push([box.left + ((i + 0.5) / 24) * box.width, box.top + ((j + 0.5) / 6) * box.height]);
+    }
+    const faults = [];
+    const share = (hits) => hits / points.length;
+    // The foe pictures, read at their drawn size.
+    for (const foe of document.querySelectorAll('.bf-break-foe')) {
+      const box = foe.getBoundingClientRect();
+      if (!foe.complete || box.width < 2 || box.height < 2) continue;
+      const copy = document.createElement('canvas');
+      copy.width = Math.round(box.width);
+      copy.height = Math.round(box.height);
+      const context = copy.getContext('2d');
+      context.drawImage(foe, 0, 0, copy.width, copy.height);
+      const { data } = context.getImageData(0, 0, copy.width, copy.height);
+      const hits = points.filter(([x, y]) => {
+        const px = Math.round(x - box.left);
+        const py = Math.round(y - box.top);
+        return px >= 0 && py >= 0 && px < copy.width && py < copy.height && data[(py * copy.width + px) * 4 + 3] > 40;
+      }).length;
+      if (share(hits) > 0.02) faults.push(`the call at rest covers the foe (${Math.round(share(hits) * 100)}% of its words)`);
+    }
+    // The stage's drawing: your fighter and the plinth.
+    const stage = window.__bf.game.screens.top?.stage;
+    const canvas = stage?.host?.querySelector('canvas.bf-stage-canvas');
+    if (canvas) {
+      stage.moved = true;
+      stage.render();
+      const copy = document.createElement('canvas');
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      const context = copy.getContext('2d');
+      context.drawImage(canvas, 0, 0);
+      const { data } = context.getImageData(0, 0, copy.width, copy.height);
+      const rect = canvas.getBoundingClientRect();
+      const hits = points.filter(([x, y]) => {
+        const px = Math.round(((x - rect.left) * copy.width) / rect.width);
+        const py = Math.round(((y - rect.top) * copy.height) / rect.height);
+        return px >= 0 && py >= 0 && px < copy.width && py < copy.height && data[(py * copy.width + px) * 4 + 3] > 40;
+      }).length;
+      if (share(hits) > 0.02) faults.push(`the call at rest covers your fighter (${Math.round(share(hits) * 100)}% of its words)`);
+    }
+    return faults;
+  });
+}
+
+/**
+ * How a page's moments move, judged frame by frame while one plays (a chest
+ * opened, the board's look, a level gained, a look lit up, a break arriving):
+ *   - nothing arrives in one frame: it takes at least 8 frames, moves or grows
+ *     on its way (never only fades) and overshoots 1.05 to 1.15 before it settles
+ *     (past its place, larger than its size, or for a thing that slams down
+ *     from big, smaller than its size by that much);
+ *   - nothing that has settled moves or resizes by more than 1 px in a frame
+ *     unless it is animating itself (something else arriving never shoves it);
+ *   - two things never start arriving within 3 frames of each other.
+ * Every element under #ui is read on every drawn frame: its box, its opacity
+ * (with its parents'), its words, and whether it or a parent is animating.
+ * Times are the frames' own, counted in sixtieths of a second (`FRAME_MS`).
+ *
+ * What is judged is the page's own moment. A prize's moment starts when its
+ * show does (the page has arrived by then); a break's is the page arriving.
+ * The screen change itself (the old screen leaving, the top bar every screen
+ * shares) is the shell's and is not judged here. A thing that arrives inside
+ * another moving thing moves with it and is judged as part of it; a box that
+ * arrives standing still round moving pieces is judged by its pieces. A row
+ * drawn again in the same place with the same words is the same thing, not
+ * a new one.
+ */
+
+async function motionFlow(page, walk, found) {
+  const act = await momentWalk(page, walk);
+  await page.evaluate(() => {
+    const ui = document.getElementById('ui');
+    const ids = new WeakMap();
+    const record = { on: true, frames: [], names: [], parents: [], shared: [], paints: [] };
+    window.__motion = record;
+    const label = (node) => {
+      const words = (node.getAttribute('aria-label') || node.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+      const kind = typeof node.className === 'string' ? node.className.split(' ').find((name) => name.startsWith('bf-')) ?? node.tagName.toLowerCase() : node.tagName.toLowerCase();
+      return words ? `${kind} "${words}"` : kind;
+    };
+    const idOf = (node) => {
+      let id = ids.get(node);
+      if (id === undefined) {
+        id = record.names.length;
+        ids.set(node, id);
+        record.names.push(label(node));
+        record.parents.push(-1);
+        // The shell's: a screen's root and the top bar every screen shares.
+        record.shared.push(node.parentElement === ui || !!node.closest('.bf-topbar') ? 1 : 0);
+        // Whether the box draws anything of its own (a fill, a border, a shadow, a picture), or only holds pieces.
+        const style = getComputedStyle(node);
+        const fill = style.backgroundColor.match(/[\d.]+/g);
+        record.paints.push(/^(IMG|CANVAS|SVG|svg|VIDEO)$/.test(node.tagName) || style.backgroundImage !== 'none' || style.boxShadow !== 'none'
+          || parseFloat(style.borderTopWidth) + parseFloat(style.borderLeftWidth) > 0 || (fill && fill.length === 4 && Number(fill[3]) > 0) || (fill && fill.length === 3) ? 1 : 0);
+      }
+      // Where it stands now: a stage's canvas moves on from screen to screen.
+      if (node.parentElement && node.parentElement !== ui) record.parents[id] = idOf(node.parentElement);
+      return id;
+    };
+    const ownWords = (node) => {
+      let words = '';
+      for (const child of node.childNodes) if (child.nodeType === 3) words += child.textContent;
+      return words.trim();
+    };
+    const tick = (time) => {
+      if (!record.on) return;
+      // Styles first, so a piece added since the last frame has its animations.
+      void document.body.offsetWidth;
+      const moving = new Set();
+      for (const animation of document.getAnimations()) {
+        // A loop that never ends (a breath) is not the piece moving into place.
+        if (animation.playState === 'running' && animation.effect?.target && animation.effect.getComputedTiming().endTime !== Infinity) moving.add(animation.effect.target);
+      }
+      const seen = new Map([[ui, 1]]);
+      const animated = new Map([[ui, false]]);
+      // The part of the window each box's children are seen through (boxes that clip cut it down).
+      const view = new Map([[ui, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }]]);
+      const rows = [];
+      for (const node of ui.querySelectorAll('*')) {
+        // The old screen leaving, a reader-only line and the see-through catcher are never seen arriving.
+        if (node.ownerSVGElement || node.closest('.bf-leaving-host, .bf-leaving, .bf-cer-said, .bf-cer-catch')) continue;
+        const style = getComputedStyle(node);
+        const shown = (seen.get(node.parentElement) ?? 1) * Number(style.opacity) * (style.visibility === 'hidden' ? 0 : 1);
+        seen.set(node, shown);
+        const runs = moving.has(node) || (animated.get(node.parentElement) ?? false);
+        animated.set(node, runs);
+        const seenThrough = view.get(node.parentElement) ?? view.get(ui);
+        const whole = node.getBoundingClientRect();
+        const clips = /(hidden|clip|auto|scroll)/.test(style.overflowX + style.overflowY);
+        view.set(node, clips ? {
+          left: Math.max(seenThrough.left, whole.left), top: Math.max(seenThrough.top, whole.top),
+          right: Math.min(seenThrough.right, whole.right), bottom: Math.min(seenThrough.bottom, whole.bottom),
+        } : seenThrough);
+        if (shown < 0.02) continue;
+        // Only the part that shows.
+        const left = Math.max(whole.left, seenThrough.left);
+        const top = Math.max(whole.top, seenThrough.top);
+        const box = { left, top, width: Math.min(whole.right, seenThrough.right) - left, height: Math.min(whole.bottom, seenThrough.bottom) - top };
+        if (box.width < 1 || box.height < 1) continue;
+        rows.push([idOf(node), Math.round(box.left * 10) / 10, Math.round(box.top * 10) / 10, Math.round(box.width * 10) / 10,
+          Math.round(box.height * 10) / 10, Math.round(shown * 100) / 100, moving.has(node) ? 2 : runs ? 1 : 0, ownWords(node),
+          // The whole box too: how far a thing overshoots is read on its whole shape, not the part a clip shows.
+          Math.round(whole.left * 10) / 10, Math.round(whole.top * 10) / 10, Math.round(whole.width * 10) / 10, Math.round(whole.height * 10) / 10]);
+      }
+      record.frames.push({ time, rows, show: !!ui.querySelector('.bf-cer-layer') });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await act();
+  const record = await page.evaluate(() => {
+    window.__motion.on = false;
+    const { frames, names, parents, shared, paints } = window.__motion;
+    delete window.__motion;
+    return { frames, names, parents, shared, paints };
+  });
+  const judged = judgeMotion(record, walk === 'break' ? 'page' : 'show');
+  // Kept beside the pictures, to read a fault's frames back.
+  writeFileSync(join(out, `motion-${walk}-${page.viewportSize().width}x${page.viewportSize().height}.json`), JSON.stringify(record));
+  for (const fault of judged.faults) found.push(fault);
+  if (judged.arrivals.length === 0) found.push(`nothing arrived in the ${walk} moment: the walk did not play it`);
+  return { frames: record.frames.length, seconds: +((record.frames.at(-1).time - record.frames[0].time) / 1000).toFixed(2), arrivals: judged.arrivals };
+}
+
+/**
+ * The three rules above over one recording. `from` is when the moment starts:
+ * `show`, the first frame a prize's show is up; `page`, the first frame.
+ */
+function judgeMotion({ frames, names, parents, shared, paints = [] }, from) {
+  const FRAME_MS = 1000 / 60;
+  const faults = [];
+  const series = new Map();
+  frames.forEach(({ rows }, index) => {
+    for (const [id, x, y, w, h, shown, runs, words, ...whole] of rows) {
+      if (!series.has(id)) series.set(id, new Map());
+      const [wx = x, wy = y, ww = w, wh = h] = whole;
+      series.get(id).set(index, { x, y, w, h, shown, runs, words, whole: { x: wx, y: wy, w: ww, h: wh } });
+    }
+  });
+  const begin = from === 'show' ? Math.max(1, frames.findIndex(({ show }) => show)) : 1;
+  if (from === 'show' && !frames.some(({ show }) => show)) return { faults: ['no prize show played'], arrivals: [] };
+  const at = (index) => frames[index].time;
+  const near = (a, b, px = 1) => Math.abs(a.x - b.x) <= px && Math.abs(a.y - b.y) <= px && Math.abs(a.w - b.w) <= px && Math.abs(a.h - b.h) <= px;
+  const present = (row) => row && row.shown >= 0.05;
+  const ancestors = (id) => {
+    const out = [];
+    for (let up = parents[id]; up !== undefined && up >= 0; up = parents[up]) out.push(up);
+    return out;
+  };
+  // What was on the frame before, by kind: a row drawn again in its place is
+  // not new (its words may have changed since its name was taken).
+  const kind = (id) => names[id].split(' "')[0];
+  const shownAt = (index) => {
+    const out = new Map();
+    for (const [id, rows] of series) {
+      const row = rows.get(index);
+      if (!present(row)) continue;
+      if (!out.has(kind(id))) out.set(kind(id), []);
+      out.get(kind(id)).push({ id, row });
+    }
+    return out;
+  };
+
+  // Arrivals: absent on one frame, present on the next, then settled.
+  const arrivals = [];
+  for (const [id, rows] of series) {
+    if (shared[id]) continue;
+    for (let index = begin; index < frames.length; index += 1) {
+      const first = rows.get(index);
+      if (!present(first) || present(rows.get(index - 1))) continue;
+      const was = shownAt(index - 1).get(kind(id)) ?? [];
+      if (was.some(({ id: other, row }) => other !== id && near(row, first, 2) && !present(series.get(other).get(index)))) continue;
+      let settled = -1;
+      for (let end = index; end < frames.length && settled < 0; end += 1) {
+        const last = rows.get(end);
+        if (!present(last)) break;
+        // Settled: its own animation is over, and it holds still for 8 frames of time (the
+        // recorder takes several rows a frame, so a pause at the top of an overshoot is not a rest).
+        const until = at(end) + 8 * FRAME_MS;
+        if (at(frames.length - 1) < until) break;
+        let still = last.runs !== 2;
+        for (let k = end + 1; k < frames.length && at(k) <= until && still; k += 1) {
+          const row = rows.get(k);
+          still = !!row && near(row, last) && Math.abs(row.shown - last.shown) <= 0.03;
+        }
+        if (still) settled = end;
+      }
+      if (settled < 0) continue;
+      arrivals.push({ id, start: index, settled, moving: first.runs === 2 });
+    }
+  }
+  // A thing that comes into view inside a moving thing while that one is
+  // arriving is carried in by it, and is part of it. A box that arrives
+  // standing still and draws nothing of its own (it only holds pieces) is
+  // judged by the moving pieces that arrive in it.
+  const carrying = (outer, arrival) => at(arrival.start) >= at(outer.start) - FRAME_MS && arrival.start <= outer.settled;
+  const judged = arrivals.filter((arrival) => {
+    const outer = arrivals.filter((other) => other !== arrival && ancestors(arrival.id).includes(other.id) && carrying(other, arrival));
+    if (outer.some((other) => other.moving)) return false;
+    if (!arrival.moving && outer.length > 0) return false;
+    const holds = arrivals.some((other) => other !== arrival && other.moving && ancestors(other.id).includes(arrival.id));
+    if (!arrival.moving && holds && !paints[arrival.id]) return false;
+    return true;
+  });
+  for (const { id, start, settled } of judged) {
+    const rows = series.get(id);
+    const frameCount = Math.round((at(settled) - at(start - 1)) / FRAME_MS);
+    const name = names[id];
+    if (frameCount < 8) {
+      faults.push(`${name} arrives in ${frameCount} frame${frameCount === 1 ? '' : 's'}, under 8`);
+      continue;
+    }
+    // Read on whole boxes: a thing sliding in from behind a clip is not growing.
+    const shape = (k) => rows.get(k)?.whole;
+    const top = shape(settled);
+    const begun = shape(start);
+    let travelled = 0;
+    let grow = 1;
+    let past = 0;
+    let sized = false;
+    // A thing that slams down from big overshoots by going under its size.
+    const shrinks = top.w > 4 && top.h > 4 && begun.w > top.w * 1.02 && begun.h > top.h * 1.02;
+    // Travel is the centre's: a thing growing from its middle does not travel.
+    const mid = (box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+    const end = mid(top);
+    const dx = end.x - mid(begun).x;
+    const dy = end.y - mid(begun).y;
+    const span = Math.hypot(dx, dy);
+    for (let k = start; k <= settled; k += 1) {
+      const box = shape(k);
+      if (!box) continue;
+      travelled = Math.max(travelled, Math.abs(box.x - top.x), Math.abs(box.y - top.y), Math.abs(box.w - top.w), Math.abs(box.h - top.h));
+      if (shrinks) grow = Math.max(grow, Math.min(top.w / box.w, top.h / box.h));
+      else if (top.w > 4 && top.h > 4) grow = Math.max(grow, box.w / top.w, box.h / top.h);
+      if (span > 2) past = Math.max(past, ((mid(box).x - end.x) * dx + (mid(box).y - end.y) * dy) / span / span);
+      sized ||= top.w > 4 && top.h > 4 && Math.max(Math.abs(box.w / top.w - 1), Math.abs(box.h / top.h - 1)) > 0.03;
+    }
+    if (travelled < 1.5) {
+      faults.push(`${name} only fades in`);
+      continue;
+    }
+    // Overshoot is read in what moves it: its size when it grows or shrinks on
+    // the way (a scale about any point also carries its middle along), else
+    // its travel. Sampled frames can fall either side of the peak: 0.01 of
+    // slack each way.
+    const overshoot = sized ? grow : 1 + past;
+    if (overshoot < 1.04 || overshoot > 1.16) faults.push(`${name} overshoots ${overshoot.toFixed(2)} before it settles, not 1.05 to 1.15`);
+  }
+  // Starts at least 3 frames apart.
+  const starts = [...judged].sort((a, b) => at(a.start) - at(b.start));
+  for (let k = 1; k < starts.length; k += 1) {
+    const gap = (at(starts[k].start) - at(starts[k - 1].start)) / FRAME_MS;
+    if (gap < 2.5) faults.push(`${names[starts[k - 1].id]} and ${names[starts[k].id]} start ${Math.round(gap)} frame${Math.round(gap) === 1 ? '' : 's'} apart, under 3`);
+  }
+  // Settled things stay put. A box whose own contents change (new words, a
+  // piece flipping in it) is redrawn, not shoved: what sits beside it is judged.
+  const busy = frames.map((_, index) => {
+    const out = new Set();
+    for (const [id, rows] of series) {
+      const now = rows.get(index);
+      const before = rows.get(index - 1);
+      if (!now || !(now.runs === 2 || (before && before.words !== now.words) || (!before && present(now)))) continue;
+      for (const up of ancestors(id)) out.add(up);
+    }
+    return out;
+  });
+  const shoved = new Map();
+  for (const [id, rows] of series) {
+    if (shared[id]) continue;
+    for (let index = Math.max(7, begin); index < frames.length; index += 1) {
+      const now = rows.get(index);
+      const before = rows.get(index - 1);
+      if (!present(now) || !present(before) || now.runs || before.runs || now.words !== before.words || near(now, before) || busy[index].has(id)) continue;
+      let settled = true;
+      for (let k = index - 6; k < index - 1 && settled; k += 1) {
+        const a = rows.get(k);
+        const b = rows.get(k + 1);
+        settled = present(a) && present(b) && near(a, b, 0.5);
+      }
+      if (!settled) continue;
+      const by = Math.max(Math.abs(now.x - before.x), Math.abs(now.y - before.y), Math.abs(now.w - before.w), Math.abs(now.h - before.h));
+      shoved.set(id, Math.max(shoved.get(id) ?? 0, by));
+    }
+  }
+  // A box whose parent was shoved moved with it: name the parent only.
+  for (const [id, by] of shoved) {
+    if (ancestors(id).some((up) => shoved.has(up))) continue;
+    faults.push(`${names[id]} jumps ${by.toFixed(1)} px in one frame after it settled`);
+  }
+  return { faults, arrivals: judged.map(({ id, start, settled }) => `${names[id]} ${Math.round((at(start) - frames[0].time) / FRAME_MS)}+${Math.round((at(settled) - at(start - 1)) / FRAME_MS)}`) };
+}
+
+/**
+ * A fighter on the page answers a press within 6 frames and blends into the
+ * move: pressing the fighter on the fighter page (their three hits), then a
+ * TRY button (the look). Each frame the stage draws, the fighter's shape is
+ * read: every part's place against the middle of all of them, so the body
+ * bobbing as it breathes does not count. The first drawn frame whose shape
+ * moves past twice the breathing's largest change is the answer, and the
+ * first frame's change must be under half the change of the move's first
+ * 12 frames (a snap does it all at once). A player always
+ * arrives here by pressing, so the page gets one real press first (on its
+ * Looks tab, already chosen): the sound starting up on a first press is not
+ * the fighter's answer. The fighter's own idle cheer is held off while it is
+ * measured, and a cheer already playing is let finish: the breathing is the
+ * still picture the answer is read against. How long each press's own
+ * handler took is kept.
+ */
+async function reactFlow(page, found) {
+  const FRAME_MS = 1000 / 60;
+  await page.evaluate(async () => {
+    const { game } = window.__bf;
+    const { FighterPageScreen } = await import('/bigfight/src/screens/FighterPageScreen.ts');
+    game.screens.replace(new FighterPageScreen('volt', () => {}));
+  });
+  await page.waitForTimeout(2500);
+  await page.locator('.bf-fighter-tabs .bf-page-picked').click();
+  await page.waitForTimeout(600);
+  const answers = {};
+  for (const [press, selector] of [['fighter', '.bf-fighter-poke'], ['TRY', '.bf-fighter-page .bf-look-try']]) {
+    const read = await page.evaluate(async (selector) => {
+      const stage = window.__bf.game.screens.top.stage;
+      for (const fighter of stage.fighters) fighter.fidgetIn = 1e9;
+      for (let wait = 0; wait < 60 && stage.fighters.some((fighter) => fighter.act); wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const canvas = stage.host.querySelector('canvas');
+      const small = document.createElement('canvas');
+      small.width = 240;
+      small.height = Math.max(1, Math.round((240 * canvas.height) / canvas.width));
+      const context = small.getContext('2d', { willReadFrequently: true });
+      const shots = [];
+      let lastShape = null;
+      const render = stage.render;
+      stage.render = function (...args) {
+        const out = render.apply(this, args);
+        context.clearRect(0, 0, small.width, small.height);
+        context.drawImage(canvas, 0, 0, small.width, small.height);
+        const { data } = context.getImageData(0, 0, small.width, small.height);
+        // A call that drew nothing new reads back empty: only drawn frames count.
+        let drawn = false;
+        for (let i = 3; i < data.length && !drawn; i += 4) drawn = data[i] > 0;
+        if (!drawn) return out;
+        // The change is the fighter's shape, not the picture: every part's
+        // place against the middle of all of them, so the stance's bounce (the
+        // whole body moving together) reads still and an arm swinging does not.
+        const rig = stage.fighters[0]?.rig;
+        const parts = [];
+        if (rig) {
+          rig.root.updateMatrixWorld(true);
+          const at = new rig.root.position.constructor();
+          rig.root.traverse((node) => { if (node.isMesh) parts.push(node.getWorldPosition(at.clone())); });
+        }
+        const middle = parts.reduce((sum, p) => sum.add(p), parts[0]?.clone().multiplyScalar(0) ?? null);
+        if (middle) middle.multiplyScalar(1 / parts.length);
+        const shape = parts.map((p) => p.sub(middle));
+        if (lastShape && lastShape.length === shape.length) {
+          let moved = 0;
+          for (let i = 0; i < shape.length; i += 1) moved += shape[i].distanceTo(lastShape[i]);
+          shots.push({ time: performance.now(), change: +(moved / shape.length * 1000).toFixed(2) });
+        }
+        lastShape = shape;
+        return out;
+      };
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // A TRY in a look the fighter is not wearing: the second one shown.
+      const shown = [...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length > 0);
+      const button = shown[1] ?? shown[0];
+      if (!button) { stage.render = render; return null; }
+      const pressed = performance.now();
+      button.click();
+      const handled = performance.now() - pressed;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      stage.render = render;
+      return { pressed, shots, handled };
+    }, selector);
+    if (!read) {
+      found.push(`no ${press} button to press on the fighter page`);
+      continue;
+    }
+    const calm = read.shots.filter(({ time }) => time < read.pressed);
+    const floor = Math.max(...calm.map(({ change }) => change), 0) * 2 + 0.5;
+    const after = read.shots.filter(({ time }) => time >= read.pressed);
+    const first = after.findIndex(({ change }) => change > floor);
+    if (first < 0) {
+      found.push(`the fighter does not answer the ${press} press (breathing moves its parts ${Math.max(...calm.map(({ change }) => change), 0)} a frame, the most after it ${Math.max(...after.map(({ change }) => change), 0)}, in thousandths of a unit)`);
+      continue;
+    }
+    const frames = Math.round((after[first].time - read.pressed) / FRAME_MS);
+    const move = after.slice(first, first + 12).reduce((sum, { change }) => sum + change, 0);
+    const share = after[first].change / move;
+    answers[press] = { frames, firstShare: +share.toFixed(2), handlerMs: +read.handled.toFixed(1), breathing: Math.max(...calm.map(({ change }) => change), 0), firstMove: after[first].change };
+    if (frames > 6) found.push(`the fighter answers the ${press} press after ${frames} frames, over 6`);
+    if (share >= 0.5) found.push(`the fighter snaps on the ${press} press: its first frame is ${Math.round(share * 100)}% of the move's first 12`);
+  }
+  return answers;
 }
 
 /**

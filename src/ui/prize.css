@@ -21,9 +21,10 @@
   75% { transform: rotate(4deg) translateY(-3%); }
 }
 .bf-cer-chest.bf-cer-open, .bf-cer-star.bf-cer-open, .bf-cer-best.bf-cer-open {
-  animation: bf-cer-pop var(--m-enter) var(--m-pop) both; transform-origin: 50% 90%;
+  animation: bf-cer-pop var(--m-enter) var(--m-out) both; transform-origin: 50% 90%;
 }
-@keyframes bf-cer-pop { 0% { transform: scale(0.8); } 100% { transform: none; } }
+/* Every arrival overshoots to about 1.1 and settles, over at least eight frames. */
+@keyframes bf-cer-pop { 0% { transform: scale(0.8); } 60% { transform: scale(1.1); } 100% { transform: none; } }
 .bf-cer-star.bf-cer-lead, .bf-cer-best.bf-cer-lead { animation: bf-cer-rise var(--m-enter) var(--m-out) both; }
 @keyframes bf-cer-rise { to { transform: translateY(-4%) scale(1.04); } }
 
@@ -44,11 +45,13 @@
 @keyframes bf-cer-shine { from { translate: -60% 0; } to { translate: 60% 0; } }
 
 /* Words flipping to their new value, like a level badge. */
-.bf-cer-flip { display: inline-block; animation: bf-cer-flip var(--m-enter) var(--m-pop) both; }
-@keyframes bf-cer-flip { 0% { transform: perspective(200px) rotateX(90deg); } 100% { transform: none; } }
+.bf-cer-flip { display: inline-block; animation: bf-cer-flip calc(var(--m-enter) * 1.25) var(--m-out) both; }
+/* The depth is in the words' own size, so big words swing no wider than small ones (past 1.1 they would overshoot). */
+@keyframes bf-cer-flip { 0% { transform: perspective(10em) rotateX(90deg); } 60% { transform: perspective(10em) rotateX(0deg) scale(1.1); } 100% { transform: none; } }
 
 /* Rays and sparks, sized to the spot. */
-.bf-cer-burst { position: absolute; translate: -50% -50%; pointer-events: none; }
+.bf-cer-burst { position: absolute; translate: -50% -50%; pointer-events: none; animation: bf-cer-burst-in calc(var(--m-enter) * 1.25) var(--m-out) both; }
+@keyframes bf-cer-burst-in { 0% { scale: 0.4; } 60% { scale: 1.1; } 100% { scale: 1; } }
 .bf-cer-burst svg { width: 100%; height: 100%; overflow: visible; }
 .bf-cer-rays { fill: #ffe066; opacity: 0; transform-origin: 0 0; animation: bf-cer-rays calc(var(--m-enter) * 3) var(--m-out) both; }
 .bf-cer-sparks { fill: #ffffff; stroke: #1d1236; stroke-width: 2; opacity: 0; transform-origin: 0 0; animation: bf-cer-sparks calc(var(--m-enter) * 3) var(--m-out) both; }
@@ -68,7 +71,7 @@
   box-shadow: 0 0.3em 0 #1d1236;
   color: #ffffff; text-align: center; pointer-events: none;
   clip-path: inset(0 50% 0 50%);
-  animation: bf-cer-unroll var(--m-enter) var(--m-out) both;
+  animation: bf-cer-unroll calc(var(--m-enter) * 1.3) var(--m-out) both;
 }
 .bf-cer-ribbon::before, .bf-cer-ribbon::after {
   content: ''; position: absolute; top: 18%; bottom: 18%; width: 1.1em; background: #e89a12;
@@ -76,7 +79,8 @@
 }
 .bf-cer-ribbon::before { left: calc(-1.1em - var(--bw)); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 40% 50%); }
 .bf-cer-ribbon::after { right: calc(-1.1em - var(--bw)); clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%); }
-@keyframes bf-cer-unroll { to { clip-path: inset(0 -2em 0 -2em); } }
+/* Unrolls from its middle, swelling a little past its size before it settles. */
+@keyframes bf-cer-unroll { 0% { scale: 0.85; } 60% { scale: 1.1; clip-path: inset(0 -2em 0 -2em); } 100% { scale: 1; clip-path: inset(0 -2em 0 -2em); } }
 .bf-cer-still { animation: none; clip-path: none; }
 .bf-cer-going { animation: bf-cer-go var(--m-leave) var(--m-in) both; }
 @keyframes bf-cer-go { from { clip-path: inset(0 -2em 0 -2em); opacity: 1; } to { clip-path: inset(0 -2em 0 -2em); opacity: 0; translate: 0 -20%; } }

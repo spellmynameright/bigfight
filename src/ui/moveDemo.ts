@@ -20,7 +20,11 @@ import { buildWeaponModel } from '../rigs/weaponBuilders';
  * drawing surface however many cards it has. Each card has its own fighter
  * (a fighter's springs and turns carry from frame to frame, so one cannot
  * be shared between cards without its moves bleeding into each other).
- * Cards scrolled out of sight are not drawn. Everything is freed on close.
+ * Cards scrolled out of sight are not drawn. Each card is drawn on every
+ * other frame, half the cards on one frame and half on the next, each
+ * clearing only its own box, so a frame draws half the fighters; the whole
+ * canvas is drawn again when the board resizes or a card moves on it.
+ * Everything is freed on close.
  */
 
 /** The moves a card can show. */
@@ -258,6 +262,10 @@ export class MoveDemos {
   private width = 0;
   private height = 0;
   private disposed = false;
+  /** Counts drawn frames: a card draws when its place in the list matches the count's half. */
+  private frame = 0;
+  /** Where each card was last drawn, to know when the whole canvas must be drawn again. */
+  private lastBoxes = '';
 
   /**
    * `over` is the box the canvas lies over (it must not scroll itself);
@@ -270,7 +278,8 @@ export class MoveDemos {
     private readonly weaponId: string | null,
     private readonly calm: () => boolean,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' });
+    // The drawing is kept between frames: a frame draws only half the cards.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power', preserveDrawingBuffer: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.autoClear = false;
     configurePresentationRenderer(this.renderer);
@@ -318,7 +327,11 @@ export class MoveDemos {
     for (const card of this.cards) card.update(dt, still);
   }
 
-  /** Draws each card's fighter into its card's box; cards out of sight are skipped. */
+  /**
+   * Draws half the cards' fighters into their cards' boxes, the other half
+   * on the next frame; cards out of sight are skipped. Draws them all, on a
+   * cleared canvas, when the board resizes or any card moves or shows or hides.
+   */
   render(): void {
     if (this.disposed || !this.over.isConnected) return;
     const renderer = this.renderer;
@@ -326,28 +339,44 @@ export class MoveDemos {
     const area = this.over.getBoundingClientRect();
     const w = Math.max(1, Math.round(area.width));
     const h = Math.max(1, Math.round(area.height));
+    let all = false;
     if (w !== this.width || h !== this.height) {
       this.width = w;
       this.height = h;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
       renderer.setSize(w, h, false);
+      all = true;
     }
-    renderer.setScissorTest(false);
-    renderer.clear();
-    renderer.setScissorTest(true);
-    for (const card of this.cards) {
+    const shown: { card: Card; index: number; left: number; top: number; width: number; height: number }[] = [];
+    this.cards.forEach((card, index) => {
       const box = card.box.getBoundingClientRect();
       const left = box.left - area.left;
       const top = box.top - area.top;
-      if (box.width < 2 || box.height < 2 || left + box.width <= 0 || top + box.height <= 0 || left >= w || top >= h) continue;
-      if (!card.box.checkVisibility?.()) continue;
+      if (box.width < 2 || box.height < 2 || left + box.width <= 0 || top + box.height <= 0 || left >= w || top >= h) return;
+      if (!card.box.checkVisibility?.()) return;
+      shown.push({ card, index, left, top, width: box.width, height: box.height });
+    });
+    const boxes = shown.map(({ index, left, top, width, height }) => `${index}:${left.toFixed(1)},${top.toFixed(1)},${width.toFixed(1)},${height.toFixed(1)}`).join(' ');
+    if (boxes !== this.lastBoxes) all = true;
+    this.lastBoxes = boxes;
+    const half = this.frame % 2;
+    this.frame += 1;
+    if (all) {
+      renderer.setScissorTest(false);
+      renderer.clear();
+    }
+    renderer.setScissorTest(true);
+    for (const { card, index, left, top, width, height } of shown) {
+      if (!all && index % 2 !== half) continue;
       // Only this card's fighter (and its ledge) is drawn into its box.
       for (const other of this.cards) other.holder.visible = other === card;
       for (const prop of this.props) prop.mesh.visible = prop.card === card;
-      card.aim(box.width / box.height);
-      const y = h - top - box.height;
-      renderer.setViewport(left, y, box.width, box.height);
-      renderer.setScissor(Math.max(0, left), Math.max(0, y), box.width, box.height);
+      card.aim(width / height);
+      const y = h - top - height;
+      renderer.setViewport(left, y, width, height);
+      renderer.setScissor(Math.max(0, left), Math.max(0, y), width, height);
+      // The box's last drawing goes; the rest of the canvas keeps its own.
+      if (!all) renderer.clear();
       renderer.render(this.scene, card.camera);
     }
     renderer.setScissorTest(false);

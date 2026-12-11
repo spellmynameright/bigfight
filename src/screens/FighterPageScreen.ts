@@ -47,7 +47,7 @@ export class FighterPageScreen implements Screen {
     const hero = el('div', 'bf-fighter-page-hero', body);
     hero.dataset.scene = '';
     hero.dataset.content = '';
-    const stage = this.stage = new MenuStage(hero, { calm: calmMotion(game), span: 2.2 });
+    const stage = this.stage = new MenuStage(hero, { calm: calmMotion(game), span: 2.2, drawsPast: true });
     let trying: number | null = null;
     let tryCount = 0;
     const showLook = () => {

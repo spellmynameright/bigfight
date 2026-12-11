@@ -92,6 +92,29 @@ export function launchMetres(tenths: number): string {
   return `${(tenths / 10).toFixed(1)} m`;
 }
 
+/** Round lengths for the launch field: each at most 1.5 times the one before, times ten as needed. */
+const FIELD_LENGTHS = [1, 1.5, 2, 3, 4, 5, 6, 8];
+/** Ground marks every 1, 2 or 5, times ten as needed. */
+const MARK_STEPS = [1, 2, 5];
+
+/**
+ * The Big Launch field's length and the gap between its ground marks, both
+ * in tenths of a metre, for a best throw (also in tenths). The field ends a
+ * little past the best throw on a round length, so the throw lands 59 to 89%
+ * of the way across however short or long it is (a 0.1 m throw, half way, on a
+ * 0.2 m field); at most six marks. With no throw yet the field is 30 m.
+ */
+export function launchField(best: number | undefined): { far: number; step: number } {
+  let far = 300;
+  if (best && best > 0) {
+    far = 0;
+    for (let scale = 1; far === 0; scale *= 10) far = Math.ceil((FIELD_LENGTHS.find((length) => Math.ceil(length * scale) >= best * 1.12) ?? 0) * scale);
+  }
+  let step = 0;
+  for (let scale = 1; step === 0; scale *= 10) step = (MARK_STEPS.find((each) => far / (each * scale) <= 5) ?? 0) * scale;
+  return { far, step };
+}
+
 export function winsInARow(count: number): string {
   return `${count} ${count === 1 ? 'win' : 'wins'} in a row`;
 }

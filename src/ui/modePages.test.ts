@@ -7,7 +7,7 @@ import { STAGES } from '../data/stages';
 import { bossRushLegs, planWild } from '../match/modePlans';
 import { isModeUnlocked } from '../progression';
 import { HUB_MODES } from './hubModes';
-import { modeAccess, modeResultsHeader, stageChoices, wildChoices, type OfflineMode } from './modePages';
+import { launchField, modeAccess, modeResultsHeader, stageChoices, wildChoices, type OfflineMode } from './modePages';
 import { wildFightName } from './resultBeats';
 
 test('hub and Wild Fight result names come from the mode tables', () => {
@@ -88,4 +88,18 @@ test('Quick Battle shows both the current streak and saved best', () => {
   assert.equal(header.summary?.score, '2 wins in a row');
   assert.equal(header.summary?.best, 'Best: 3 wins in a row');
   assert.equal(header.summary?.newBest, false);
+});
+
+test('the launch field fills the page for any best throw, with two to six round ground marks', () => {
+  assert.deepEqual(launchField(undefined), { far: 300, step: 100 });
+  for (let best = 1; best <= 40000; best += best < 300 ? 1 : 37) {
+    const { far, step } = launchField(best);
+    const land = best / far;
+    assert.ok(land >= (best === 1 ? 0.5 : 1 / (1.12 * 1.5) - 1e-9) && land <= 1 / 1.12 + 1e-9, `a ${best} throw lands ${(land * 100).toFixed(0)}% across a ${far} field`);
+    assert.ok(Number.isInteger(far) && Number.isInteger(step), `${far} and ${step} are whole tenths`);
+    const marks = Math.floor(far / step) + 1;
+    assert.ok(marks >= 2 && marks <= 6, `${marks} marks every ${step} on a ${far} field`);
+  }
+  // The short first throw that left a third of the page empty: 12.3 m on a 15 m field.
+  assert.deepEqual(launchField(123), { far: 150, step: 50 });
 });

@@ -132,8 +132,8 @@ export class TrophyBoardScreen implements Screen {
         head.textContent = `${row.titleName} · ${done} of ${tiles.length}`;
         // What the row is for, beside its name: the chest at its end.
         const opened = save.claimed.includes(rowClaimId(row.id));
-        el('span', 'bf-shelf-goal', head).textContent = opened ? 'Chest opened!'
-          : ready.includes(row.id) ? 'Open the chest!' : `Get all ${tiles.length} to open the chest!`;
+        const goal = el('span', 'bf-shelf-goal', head);
+        goal.textContent = opened ? 'Chest opened!' : ready.includes(row.id) ? 'Open the chest!' : `Get all ${tiles.length} to open the chest!`;
         const pieces = el('ul', 'bf-shelf-pieces', shelf);
         pieces.dataset.scene = '';
         pieces.insertAdjacentHTML('beforeend', PLANK);
@@ -155,10 +155,12 @@ export class TrophyBoardScreen implements Screen {
           : `${state === 'ready' ? 'Get prize. ' : ''}Prize: ${ROW_CLAIM_GOLD} gold + the ${row.titleName} name.`);
         el('span', 'bf-prize-art', prize).innerHTML = chestSvg(state);
         const words = el('span', 'bf-trophy-words bf-prize-words', prize);
-        if (state === 'ready') el('b', 'bf-prize-call', words).textContent = 'GET PRIZE';
+        // A ready chest calls to be pressed; an opened one says so in the same place, so nothing moves as it opens.
+        const call = state === 'waiting' ? null : el('b', 'bf-prize-call', words);
+        if (call) call.textContent = claimed ? 'OPENED!' : 'GET PRIZE';
         const gold = el('span', 'bf-prize-gold', words);
         icon('gold', 'bf-prize-gold-icon', gold);
-        el('span', '', gold).textContent = `${claimed ? 'Got ' : ''}${ROW_CLAIM_GOLD} gold`;
+        el('span', '', gold).textContent = `${ROW_CLAIM_GOLD} gold`;
         el('span', 'bf-prize-ribbon', words).textContent = row.titleName;
         if (prize instanceof HTMLButtonElement) {
           prize.type = 'button';
@@ -179,9 +181,10 @@ export class TrophyBoardScreen implements Screen {
               open: () => {
                 art.innerHTML = chestSvg('claimed');
                 prizeItem.classList.replace('bf-prize-ready', 'bf-prize-claimed');
-                prize.querySelector('.bf-prize-call')?.remove();
+                prize.setAttribute('aria-label', `Got ${ROW_CLAIM_GOLD} gold and the ${row.titleName} name.`);
                 goldChip.setAttribute('aria-label', `Gold: ${formatCount(save.gold)}`);
               },
+              flips: [{ node: call!, to: 'OPENED!' }, { node: goal, to: 'Chest opened!' }],
               count: { node: value, from: goldBefore, to: save.gold, format: formatCount },
               coinsTo: goldChip,
             }), () => draw(row.id));
@@ -197,6 +200,8 @@ export class TrophyBoardScreen implements Screen {
       const wearer = [...fighters].sort((a, b) => (save.mastery[b.id] ?? 0) - (save.mastery[a.id] ?? 0))[0] ?? fighters[0]!;
       const stage = el('div', 'bf-star-stage', star);
       stage.dataset.scene = '';
+      // A chest's ribbon stands clear of the Super Star's wearer.
+      stage.dataset.keepClear = '';
       const boardClaimed = save.claimed.includes(BOARD_CLAIM_ID);
       const photo = el('img', 'bf-star-photo', stage);
       photo.alt = `${wearer.name} in the ${look.name} look`;
@@ -217,8 +222,16 @@ export class TrophyBoardScreen implements Screen {
       const starWords = el('div', 'bf-star-words', star);
       el('h2', 'bf-star-name', starWords).textContent = look.name;
       const allRows = TROPHY_ROWS.every(({ id }) => save.claimed.includes(rowClaimId(id)));
-      if (boardClaimed) el('p', 'bf-star-line', starWords).textContent = 'New look earned for every fighter!';
+      // The button and the line after it share one place, as tall as the button, so the name never moves.
+      const slot = el('div', 'bf-star-slot', starWords);
+      const earnedLine = () => {
+        const line = el('p', 'bf-star-line', slot);
+        line.textContent = 'New look earned for every fighter!';
+        return line;
+      };
+      if (boardClaimed) earnedLine();
       else if (allRows) {
+        let line: HTMLElement | null = null;
         const claim = menuButton('GET NEW LOOK', () => {
           if (this.show || !claimBoard(save).length) return;
           game.persist();
@@ -233,12 +246,13 @@ export class TrophyBoardScreen implements Screen {
               stage.classList.remove('bf-star-waiting');
               live();
               claim.remove();
-              el('p', 'bf-star-line', starWords).textContent = 'New look earned for every fighter!';
+              line = earnedLine();
             },
+            arrive: () => (line ? [line] : []),
           }), () => (next.disabled ? previous : next).focus());
-        }, { tone: 'sun', size: 'lg', parent: starWords });
+        }, { tone: 'sun', size: 'lg', parent: slot });
         claim.dataset.prize = 'board';
-      } else el('p', 'bf-star-line', starWords).textContent = 'Collect every row prize to get this look for all fighters.';
+      } else el('p', 'bf-star-line', slot).textContent = 'Collect every row prize to get this look for all fighters.';
 
       show();
       if (popped) {
