@@ -147,6 +147,8 @@ export class ResultsScreen implements Screen {
   private row: HTMLElement | null = null;
   private actions: HTMLElement | null = null;
   private skipHint: HTMLElement | null = null;
+  /** The stage's size the hint was last stood for. */
+  private hintAt = '';
   private stage: MenuStage | null = null;
   private stageHost: HTMLElement | null = null;
   private wipe: Wipe | null = null;
@@ -241,7 +243,8 @@ export class ResultsScreen implements Screen {
     this.row.setAttribute('aria-live', 'polite');
     this.buildChips(totalGold);
     this.spot = el('div', 'bf-rs-spot', side);
-    this.skipHint = el('p', 'bf-results-skip', this.spot);
+    // On the front of the plinth, where no beat reaches (see placeHint).
+    this.skipHint = el('p', 'bf-results-skip', fighterBox);
     this.skipHint.textContent = 'Tap to skip';
 
     // The buttons are there, in their place, from the first frame: a press on
@@ -350,7 +353,22 @@ export class ResultsScreen implements Screen {
     this.clock.update(dt);
     this.wipe?.draw(this.clock.now);
     this.stage?.update(dt);
+    this.placeHint();
     this.advance();
+  }
+
+  /** Stands the hint to skip on the front of the plinth, once per size of the stage. */
+  private placeHint(): void {
+    const hint = this.skipHint;
+    const host = this.stageHost;
+    if (!hint || !host || !this.stage) return;
+    const size = `${host.clientWidth}x${host.clientHeight}`;
+    if (size === this.hintAt) return;
+    const front = this.stage.plinthFront();
+    if (!front) return;
+    this.hintAt = size;
+    hint.style.setProperty('--x', `${host.offsetLeft + front.x}px`);
+    hint.style.setProperty('--y', `${host.offsetTop + front.y}px`);
   }
 
   render(): void {

@@ -242,7 +242,8 @@
 .bf-rs .bf-results-tip { max-width: min(100%, 30em); }
 .bf-rs .bf-results-tip-text { font-size: var(--rs-text); }
 
-.bf-rs .bf-results-skip { position: absolute; right: 0; bottom: 0; z-index: 2; }
+/* On the front of the plinth, like a name on a stand: no beat ever reaches it. */
+.bf-rs .bf-results-skip { position: absolute; left: var(--x, 50%); top: var(--y, 90%); translate: -50% -50%; z-index: 2; white-space: nowrap; pointer-events: none; }
 
 /* The fight's last picture, wiped away by a band in the fighter's colour. */
 .bf-rs-wipe { position: absolute; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }

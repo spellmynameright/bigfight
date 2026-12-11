@@ -584,6 +584,14 @@ export class MenuStage {
     return { x: ((point.x + 1) / 2) * (this.width + l + r) - l, y: ((1 - point.y) / 2) * (this.height + t + b) - t };
   }
 
+  /** The middle of the first fighter's plinth's front, in CSS px from the stage's box, or null before the first frame. */
+  plinthFront(): { x: number; y: number } | null {
+    const fighter = this.fighters[0];
+    if (!fighter) return null;
+    const s = fighter.base;
+    return this.project(fighter.holder.position.x, -0.2 * s, 1.08 * s * fighter.plinthSize);
+  }
+
   /** The lowest point of the fighters' plinths, in CSS px from the top of the stage's box, or null before the first frame. */
   standBottom(): number | null {
     let low: number | null = null;
