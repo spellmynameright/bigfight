@@ -28,7 +28,7 @@ import { Coach } from '../ui/coach';
 import { LaunchReadout } from '../ui/launchReadout';
 import { fightOutcome, type FightOutcome } from '../match/outcome';
 import { buildIntentSources } from '../match/sources';
-import { endlessLaunchBonus, endlessPrewarm, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
+import { endlessLaunchBonus, endlessPrewarm, endlessRosterThreat, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { powerupById } from '../data/powerups';
 import { formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
@@ -932,7 +932,8 @@ export class GameplayScreen implements Screen {
     mob.koReset(pos);
     if (this.match.rules?.endless) {
       const wave = this.waveSpawner!.currentWaveNumber;
-      mob.setEndlessWave(wave, endlessLaunchBonus(wave, this.level!.stageId));
+      const enemies = this.match.level?.endlessEnemies;
+      mob.setEndlessWave(wave, endlessLaunchBonus(wave, this.level!.stageId, enemies), endlessRosterThreat(wave, enemies));
     }
     const target = ctx.nearestAlivePlayer(pos.x, pos.y);
     if (target) {
