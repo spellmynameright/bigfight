@@ -1,5 +1,5 @@
 import type { Game } from './Game';
-import { MODE_TUNING, type FightMode } from './data/modes';
+import { MODE_TUNING, WILD_FIGHTS, type FightMode } from './data/modes';
 import type { MatchConfig } from './match/MatchConfig';
 import {
   advanceBossRush, advanceRoad, beginBossRush, beginRoad, bossRushLegs, planBossRushLeg, planEndless,
@@ -50,6 +50,7 @@ export function bankOutcome(game: Game, outcome: FightOutcome): Payout[] {
 
 async function play(
   game: Game, match: MatchConfig, mode: FightMode, hooks: ModeHooks, readout?: ModeReadoutItem[], elapsedFrames?: number,
+  title?: string,
 ) {
   const previous = game.screens.top;
   await preloadStage(match.level?.stageId ?? match.stageId!);
@@ -57,7 +58,7 @@ async function play(
   return new Promise<{ outcome: FightOutcome; stocksLeft: number }>((resolve) => {
     const player = match.players[0]!;
     const screen = new GameplayScreen({
-      match, characterId: player.characterId, fightMode: mode, readout, elapsedFrames,
+      match, characterId: player.characterId, fightMode: mode, readout, elapsedFrames, title,
       onPause: hooks.onPause ? () => hooks.onPause?.(screen) : undefined,
       onOutcome: (outcome) => resolve({ outcome, stocksLeft: screen.localStocksLeft }),
     });
@@ -131,7 +132,9 @@ export async function startEndless(game: Game, request: EndlessRequest, hooks: M
 }
 
 export async function startWild(game: Game, request: WildRequest, hooks: ModeHooks): Promise<void> {
-  const { outcome } = await play(game, planWild(request), 'wild', hooks);
+  // The opening names the wild fight itself, not the mode.
+  const title = WILD_FIGHTS.find(({ id }) => id === request.wildId)?.name;
+  const { outcome } = await play(game, planWild(request), 'wild', hooks, undefined, undefined, title);
   hooks.onFinish({ ...outcome, wildId: request.wildId });
 }
 
