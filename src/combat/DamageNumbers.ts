@@ -19,6 +19,7 @@ const GLYPH_ASPECT = CELL_W / CELL_H;
 /** Advance between digits as a share of the glyph width (the italic digits overlap a little). */
 const ADVANCE = 0.78;
 const LIFE = 0.8;
+const STACK_WINDOW = .2;
 /** Number height as a share of the view height, by hit tier. */
 export const NUMBER_SCREEN_SHARE = [0.05, 0.06, 0.075, 0.09] as const;
 /** How much bigger a number starts than it settles. */
@@ -188,6 +189,27 @@ export class DamageNumbers {
     const hex = n.onLocalPlayer ? COLOR_ON_YOU : n.tier === 3 ? COLOR_RINGOUT : COLOR_PLAIN;
     this.tmp.setHex(hex, THREE.SRGBColorSpace);
     const drift = n.dirX > 0.2 ? 1 : n.dirX < -0.2 ? -1 : 0;
+    const nearX = n.viewHeight * .10;
+    const nearY = n.viewHeight * .17;
+    let x = n.x;
+    let y = n.y;
+    // Recent numbers near the same hit already occupy their original position.
+    // Try alternating sides so a swing and its projectile can be read together.
+    for (let lane = 0; lane < 5; lane++) {
+      x = n.x + Math.ceil(lane / 2) * (lane % 2 === 1 ? -nearX : nearX);
+      y = n.y + Math.ceil(lane / 2) * height * .55;
+      let occupied = false;
+      for (let i = 0; i < this.pos.length; i += 4) {
+        const age = now - this.pos[i + 2]!;
+        if (age >= 0 && age < STACK_WINDOW
+          && Math.abs(this.pos[i]! - x) < nearX * .97
+          && Math.abs(this.pos[i + 1]! - y) < nearY) {
+          occupied = true;
+          break;
+        }
+      }
+      if (!occupied) break;
+    }
     let value = amount;
     for (let k = 0; k < digits; k += 1) {
       const i = this.next;
@@ -195,8 +217,8 @@ export class DamageNumbers {
       const digit = value % 10;
       value = Math.floor(value / 10);
       const o = i * 4;
-      this.pos[o] = n.x;
-      this.pos[o + 1] = n.y;
+      this.pos[o] = x;
+      this.pos[o + 1] = y;
       this.pos[o + 2] = now;
       this.pos[o + 3] = height;
       this.glyph[o] = digit;

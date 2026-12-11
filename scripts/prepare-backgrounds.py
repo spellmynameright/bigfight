@@ -1,12 +1,22 @@
 """Normalize generated scenery; remove keyed backing offline, never during gameplay.
 Requires Pillow and NumPy. Sources/prompts live in art/backgrounds; runtime WebP in public.
 """
+from argparse import ArgumentParser
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-for directory in sorted((ROOT / 'art/backgrounds').iterdir()):
+sources = ROOT / 'art/backgrounds'
+parser = ArgumentParser(description=__doc__)
+parser.add_argument('themes', nargs='*', metavar='THEME', help='background folders to prepare (default: all)')
+themes = parser.parse_args().themes
+for theme in themes:
+    if Path(theme).name != theme or not (sources / theme).is_dir():
+        parser.error(f'unknown theme: {theme}')
+for directory in sorted(sources.iterdir()):
+    if themes and directory.name not in themes:
+        continue
     if not directory.is_dir():
         continue
     destination = ROOT / 'public/backgrounds' / directory.name
@@ -25,15 +35,27 @@ for directory in sorted((ROOT / 'art/backgrounds').iterdir()):
                 # remove darkened key color trapped in gaps between objects.
                 spill = np.minimum(data[:, :, 0], data[:, :, 2]) - data[:, :, 1]
                 backing |= spill > 25
+            if directory.name == 'launch':
+                # The sky above the stands includes darker pink between the flags.
+                # Keep the painted seats, including purple, below the roof.
+                roof = int(data.shape[0] * .78)
+                red, green, blue = np.moveaxis(data[:roof, :, :3], 2, 0)
+                backing[:roof] |= (blue > red * .56) & (blue - green > 40) & (red - green > 52)
             alpha = np.where(backing, 0, 255).astype('uint8')
             # Remove two source edge pixels, then downsample for clean antialiasing.
-            mask = Image.fromarray(alpha).filter(ImageFilter.MinFilter(5))
+            if directory.name == 'launch':
+                # The flag ropes and lamp posts are only a few pixels wide.
+                mask = Image.fromarray(alpha).filter(ImageFilter.MinFilter(3))
+                interior = mask.filter(ImageFilter.MinFilter(3))
+            else:
+                mask = Image.fromarray(alpha).filter(ImageFilter.MinFilter(5))
+                interior = mask.filter(ImageFilter.MinFilter(13))
             data[:, :, 3] = np.minimum(data[:, :, 3], np.array(mask))
             # Reconstruct the narrow edge band from adjacent interior colors.
             # This removes pink light baked into antialiasing without suppressing
             # purple surfaces elsewhere in the image or adding a gray fringe.
             occupied = data[:, :, 3] > 0
-            known = np.array(mask.filter(ImageFilter.MinFilter(13))) > 0
+            known = np.array(interior) > 0
             rgb = data[:, :, :3].copy()
             for _ in range(12):
                 totals = np.zeros_like(rgb)

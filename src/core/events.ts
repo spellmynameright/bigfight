@@ -41,7 +41,7 @@ export interface GameEvents {
   bossDefeated: { name: string };
   bossHp: { frac: number };
   /** UI blips. */
-  ui: { kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' | 'reward' | 'medal' | 'levelUp' };
+  ui: { kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' | 'reward' | 'medal' | 'levelUp' | 'launchCheer' };
   /** Music mood change request. Battle provides the stage and local perspective. */
   music: {
     mood: 'menu' | 'battle' | 'boss' | 'victory' | 'defeat' | 'results' | 'off';
