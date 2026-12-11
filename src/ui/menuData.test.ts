@@ -5,6 +5,7 @@ import { BOSSES, ENEMIES } from '../data/enemies';
 import { freshSave } from '../core/save';
 import { isModeUnlocked, modeUnlockHint } from '../progression';
 import type { GameModeId } from '../progress/types';
+import { HUB_SCENES } from './hubScenes';
 import { HUB_MODES } from './hubModes';
 import { hasIcon, MATERIAL_IDS, MATERIAL_NAMES } from './icons';
 
@@ -33,10 +34,14 @@ test('the hub has one card for every mode, campaign first', () => {
   assert.equal(HUB_MODES.find((mode) => mode.id === 'online')?.name, 'ONLINE', 'the online test finds the card by the word ONLINE');
 });
 
-test('every hub picture names a real fighter, boss or creature', () => {
+test('every hub picture names a real fighter, boss or creature, or its own mode\'s scene', () => {
   for (const mode of HUB_MODES) {
     assert.ok(mode.art.length > 0, `${mode.id} has no picture`);
     for (const piece of mode.art) {
+      if (piece.kind === 'scene') {
+        assert.ok((HUB_SCENES as readonly string[]).includes(piece.id) && piece.id === mode.id, `${mode.id} pictures a missing scene ${piece.id}`);
+        continue;
+      }
       const table = piece.kind === 'fighter' ? CHARACTERS : piece.kind === 'boss' ? BOSSES : ENEMIES;
       assert.ok(table.some((entry) => entry.id === piece.id), `${mode.id} pictures a missing ${piece.kind} ${piece.id}`);
     }

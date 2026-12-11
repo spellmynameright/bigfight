@@ -13,7 +13,8 @@ import { icon } from '../ui/icons';
 import { formatClock, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { launchMetres, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
 import { pageBadge, pageHeading, pageImage, pagePanel, pageText } from '../ui/pageCards';
-import { bossShot, characterPortrait, enemyShot, fighterShot, photoInto } from '../ui/portraits';
+import type { HubSceneId } from '../ui/hubScenes';
+import { bossShot, characterPortrait, enemyShot, fighterShot, hubScene, photoInto } from '../ui/portraits';
 import type { Screen } from './Screen';
 import '../ui/pages.css';
 
@@ -94,7 +95,8 @@ export class ModeSetupScreen implements Screen {
 
     if (mode !== 'launch') {
       const piece = art.art[0]!;
-      const photo = () => piece.kind === 'fighter' ? fighterShot(piece.id)
+      const photo = () => piece.kind === 'scene' ? hubScene(piece.id as HubSceneId)
+        : piece.kind === 'fighter' ? fighterShot(piece.id)
         : piece.kind === 'boss' ? bossShot(bossById(piece.id).id) : enemyShot(piece.id);
       pageImage(side, art.theme, photo).classList.add('bf-setup-mode-art');
     }

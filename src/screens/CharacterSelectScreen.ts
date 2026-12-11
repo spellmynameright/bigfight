@@ -90,7 +90,7 @@ export class CharacterSelectScreen implements Screen {
     return {
       id: def.id,
       name: def.name,
-      portrait: characterPortrait(def.id),
+      portrait: characterPortrait(def.id, game.save.skins[def.id]),
       color: characterCssColor(def),
       locked,
       lockHint: def.unlock.type === 'level' ? `Beat level ${def.unlock.level}` : 'Unlock it in the Market',

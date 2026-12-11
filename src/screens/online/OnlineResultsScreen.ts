@@ -39,7 +39,7 @@ export class OnlineResultsScreen implements Screen {
       host.setAttribute('aria-hidden', 'true');
       host.dataset.content = '';
       this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.2 });
-      this.stage.fighter(you.characterId, { pose: won ? 'dance' : 'stance', weaponId: you.weaponId, turn: -0.3, scale: 1.15 });
+      this.stage.fighter(you.characterId, { pose: won ? 'win' : 'goodSport', weaponId: you.weaponId, skin: you.skin, turn: -0.3, scale: 1.15 });
     }
     const panel = el('div', 'bf-panel', this.root);
     panel.dataset.content = '';

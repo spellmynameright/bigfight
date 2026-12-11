@@ -163,6 +163,7 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
       game.screens.replace(new ResultsScreen({
         header: modeResultsHeader(mode, outcome, { records: game.save.records, payouts, oldQuickBest }),
         payouts,
+        outcome,
         onRetry: retry,
         onMap: hub,
         onMarket: () => game.screens.replace(new MarketScreen(hub)),

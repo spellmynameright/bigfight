@@ -8,9 +8,10 @@ import { plateUrl } from '../stages/plates';
 import { el } from '../ui/dom';
 import { HUB_MODES, type HubMode } from '../ui/hubModes';
 import { icon } from '../ui/icons';
-import { counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { counter, counterWords, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { modeRoute } from '../ui/modeRoutes';
-import { bossShot, enemyShot, fighterShot, photoInto } from '../ui/portraits';
+import type { HubSceneId } from '../ui/hubScenes';
+import { bossShot, enemyShot, fighterShot, hubScene, photoInto } from '../ui/portraits';
 import type { Screen } from './Screen';
 
 /**
@@ -51,6 +52,7 @@ export class ModeSelectScreen implements Screen {
         open();
       }, { tone: 'plain', iconName: name, parent: counters, className: 'bf-hub-counter' });
       button.setAttribute('aria-label', count === label ? label : `${label} ${count}`);
+      if (count !== label) counterWords(button, label);
     };
     link('star', 'Stars', `${stars.earned}/${stars.possible}`, this.callbacks.onStars);
     link('trophy', 'Trophies', `${trophies}/${TROPHIES.length}`, this.callbacks.onTrophies);
@@ -90,10 +92,11 @@ export class ModeSelectScreen implements Screen {
     plate.src = plateUrl(mode.theme, 'far');
     const heroes = el('span', `bf-mode-heroes bf-mode-heroes-${mode.art.length}`, art);
     for (const piece of mode.art) {
-      const image = el('img', 'bf-mode-hero', heroes);
+      const image = el('img', piece.kind === 'scene' ? 'bf-mode-hero bf-mode-scene' : 'bf-mode-hero', heroes);
       image.alt = '';
       image.draggable = false;
       photoInto(image, () => {
+        if (piece.kind === 'scene') return hubScene(piece.id as HubSceneId);
         if (piece.kind === 'boss') return bossShot(piece.id as BossId);
         if (piece.kind === 'enemy') return enemyShot(piece.id);
         return fighterShot(piece.id);

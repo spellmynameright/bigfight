@@ -10,7 +10,8 @@ import type { GameModeId } from '../progress/types';
  * the painted stage behind it.
  */
 export interface HubArt {
-  kind: 'fighter' | 'boss' | 'enemy';
+  /** One model standing on the card, or ('scene') a whole moment of the fight, named by the mode's id. */
+  kind: 'fighter' | 'boss' | 'enemy' | 'scene';
   id: string;
 }
 
@@ -40,7 +41,7 @@ const HUB_ART: readonly Omit<HubMode, 'name' | 'line'>[] = [
     players: '2-4 PLAYERS',
     color: '#2f7bff',
     theme: 'peak',
-    art: [{ kind: 'fighter', id: 'kaze' }, { kind: 'fighter', id: 'grim' }],
+    art: [{ kind: 'scene', id: 'online' }],
   },
   {
     id: 'quick',
@@ -54,35 +55,35 @@ const HUB_ART: readonly Omit<HubMode, 'name' | 'line'>[] = [
     players: '1 PLAYER',
     color: '#ff8a2b',
     theme: 'rooftop',
-    art: [{ kind: 'fighter', id: 'kaze' }],
+    art: [{ kind: 'scene', id: 'road' }],
   },
   {
     id: 'endless',
     players: '1 PLAYER',
     color: '#8b5cf6',
     theme: 'graveyard',
-    art: [{ kind: 'enemy', id: 'skeleton' }, { kind: 'enemy', id: 'slime' }],
+    art: [{ kind: 'scene', id: 'endless' }],
   },
   {
     id: 'bossRush',
     players: '1 PLAYER',
     color: '#e8473a',
     theme: 'volcano',
-    art: [{ kind: 'boss', id: 'skeletonKing' }],
+    art: [{ kind: 'scene', id: 'bossRush' }],
   },
   {
     id: 'launch',
     players: '1 PLAYER',
     color: '#f2b51c',
     theme: 'peak',
-    art: [{ kind: 'fighter', id: 'volt' }],
+    art: [{ kind: 'scene', id: 'launch' }],
   },
   {
     id: 'wild',
     players: '1 PLAYER',
     color: '#16b3b8',
     theme: 'ghostship',
-    art: [{ kind: 'enemy', id: 'ghost' }],
+    art: [{ kind: 'scene', id: 'wild' }],
   },
 ];
 

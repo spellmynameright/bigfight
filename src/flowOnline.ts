@@ -1,8 +1,8 @@
-import { LOOT_PARTS, type CompletedCoop, type CoopResultSummary, type MatchResultSummary, type VersusResultSummary } from '../shared/protocol';
-import { events } from './core/events';
+import type { CompletedCoop, CoopResultSummary, MatchResultSummary, VersusResultSummary } from '../shared/protocol';
 import { bankCoopFight } from './core/save';
 import type { Game } from './Game';
 import { LEVELS } from './data/levels';
+import { stageById } from './data/stages';
 import { versusGoldFor } from './match/rules';
 import { withOnlineSkins } from './net/onlineSkins';
 import { applyFight } from './progress/apply';
@@ -15,12 +15,11 @@ import {
 } from './online/OnlineSession';
 import type { LevelEndResult, VersusEndResult } from './screens/GameplayScreen';
 import { NetMatchScreen } from './screens/NetMatchScreen';
+import { CoopResultsScreen } from './screens/online/CoopResultsScreen';
 import { OnlineLobbyScreen } from './screens/online/OnlineLobbyScreen';
 import { OnlineResultsScreen } from './screens/online/OnlineResultsScreen';
 import type { Screen } from './screens/Screen';
 import { preloadStage, stageDecoded } from './stages/plates';
-import { button, el, uiRoot } from './ui/dom';
-import { icon, MATERIAL_NAMES } from './ui/icons';
 
 /**
  * Owns one OnlineSession across browser, loadout, waiting room, match, results,
@@ -243,6 +242,9 @@ class OnlineFlow {
         title: stopped ? 'FIGHT STOPPED' : summary?.won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
         won: summary?.won === true,
         levelName: level.name,
+        theme: stageById(level.stageId).theme,
+        players: match.players,
+        localPlayerId: player.playerId,
         gold: summary?.gold ?? 0,
         parts: summary?.parts ?? {},
         note: stopped ? 'The fight ended early. You keep your loot.'
@@ -333,65 +335,4 @@ function resultFromSummary(summary: VersusResultSummary, winnerTeam?: number): V
     goldBySlot,
     ...(winnerTeam === undefined ? {} : { winnerTeam }),
   };
-}
-
-class CoopResultsScreen implements Screen {
-  private root: HTMLElement | null = null;
-  private roomButton: HTMLButtonElement | null = null;
-
-  constructor(private readonly result: {
-    title: string;
-    won: boolean;
-    levelName: string;
-    gold: number;
-    parts: CoopResultSummary['parts'];
-    note: string;
-    onRoom: () => void;
-    onExit: () => void;
-  }) {}
-
-  enter(game: Game): void {
-    game.input.setGameplayControlsActive(false);
-    this.root = uiRoot('bf-modal-backdrop bf-results bf-online-results');
-    const panel = el('div', 'bf-panel', this.root);
-    el('h1', this.result.won ? 'bf-title bf-title-win' : 'bf-title', panel).textContent = this.result.title;
-    el('p', 'bf-hint', panel).textContent = this.result.levelName;
-    const loot = el('div', 'bf-loot', panel);
-    this.lootRow(loot, 'gold', 'Gold earned', this.result.gold);
-    for (const part of LOOT_PARTS) {
-      const count = this.result.parts[part] ?? 0;
-      if (count) this.lootRow(loot, part, MATERIAL_NAMES[part], count);
-    }
-    el('p', '', panel).textContent = this.result.note;
-    const actions = el('div', 'bf-button-col', panel);
-    this.roomButton = button('BACK TO SAME ROOM', this.result.onRoom, 'bf-button bf-button-green', actions);
-    button('EXIT ONLINE', this.result.onExit, 'bf-button', actions);
-    events.emit('music', { mood: 'results' });
-    if (this.result.gold > 0 || LOOT_PARTS.some((part) => (this.result.parts[part] ?? 0) > 0)) {
-      events.emit('ui', { kind: 'reward' });
-    }
-  }
-
-  private lootRow(loot: HTMLElement, id: string, name: string, count: number): void {
-    const row = el('div', 'bf-loot-row', loot);
-    const badge = icon(id, 'bf-loot-icon', row);
-    badge.style.width = '1.25em';
-    badge.style.height = '1.25em';
-    el('span', 'bf-loot-label', row).textContent = name;
-    el('span', 'bf-loot-value', row).textContent = String(count);
-  }
-
-  waitForHost(): void {
-    if (!this.roomButton) return;
-    this.roomButton.disabled = true;
-    this.roomButton.textContent = 'WAITING FOR HOST';
-  }
-
-  exit(): void {
-    this.root?.remove();
-    this.root = null;
-    this.roomButton = null;
-  }
-
-  update(): void {}
 }

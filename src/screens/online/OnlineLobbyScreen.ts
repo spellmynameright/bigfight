@@ -291,7 +291,7 @@ export class OnlineLobbyScreen implements Screen {
       slots: CHARACTERS.map((character) => ({
         id: character.id,
         name: character.name,
-        portrait: characterPortrait(character.id),
+        portrait: characterPortrait(character.id, save.skins[character.id]),
         color: characterCssColor(character),
         locked: !isCharacterUnlocked(character, save),
         lockHint: character.unlock.type === 'level'
