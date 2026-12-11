@@ -587,6 +587,10 @@ export class Fighter extends Entity {
     this.rig.dispose();
   }
 
+  protected endLaunchTrail(): void {
+    this.trail?.setActive(false);
+  }
+
   private updateGrounded(ctx: WorldCtx, dt: number): void {
     this.stateTime += dt;
     this.body.fastFalling = false;
