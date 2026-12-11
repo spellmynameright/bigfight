@@ -2,6 +2,7 @@ import { events } from '../core/events';
 import type { Game } from '../Game';
 import { button, el } from '../ui/dom';
 import { MenuStage } from '../ui/menuStage';
+import { swallowPressClick } from '../ui/pressClick';
 import { calmMotion, menuButton, menuRoot } from '../ui/menuKit';
 import { applyUpdate, updateAvailable } from '../updates';
 import type { Screen } from './Screen';
@@ -48,7 +49,12 @@ export class TitleScreen implements Screen {
     };
     const play = menuButton('PLAY', start, { tone: 'hot', size: 'xl', className: 'bf-title-play', parent: root });
     play.setAttribute('aria-label', 'Play');
-    root.addEventListener('pointerdown', start);
+    root.addEventListener('pointerdown', () => {
+      if (this.started) return;
+      // The press is still down when the next page appears: its click must not pick a card there.
+      swallowPressClick();
+      start();
+    });
     events.emit('music', { mood: 'menu' });
 
     // Quiet update check: a one-tap refresh beats force-quitting the webapp
