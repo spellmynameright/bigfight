@@ -2252,8 +2252,10 @@ async function resultsFlow(page, found) {
     g.save = save;
     const beats = payoutBeats(payouts, (mode) => Boolean(modeRoute(mode)));
     const want = beats.flatMap((beat) => (beat.type === 'stars' ? beat.kinds.map(() => 'medal') : [beatSound(beat)].filter(Boolean)));
+    // The sounds beats make as they land; a count-up's ticks and other menu sounds are not beats.
+    const beatKinds = ['reward', 'medal', 'trophy', 'levelUp', 'unlock'];
     const heard = [];
-    const off = events.on('ui', (event) => heard.push(event.kind));
+    const off = events.on('ui', (event) => { if (beatKinds.includes(event.kind)) heard.push(event.kind); });
     let navs = 0;
     const done = new Promise((resolve) => {
       g.screens.replace(new ResultsScreen({
@@ -2283,7 +2285,7 @@ async function resultsFlow(page, found) {
     return {
       beats: beats.map((beat) => beat.type),
       want,
-      heard: heard.filter((kind) => ['reward', 'medal', 'levelUp', 'unlock'].includes(kind)),
+      heard,
       heardBeforeSkip: window.__skipHeardBefore ?? null,
       elapsed,
       feed: document.querySelectorAll('.bf-results-feed > .bf-beat').length,
