@@ -358,7 +358,7 @@ async function checkDrop(host, guest, code, before) {
   const stopped = await saveBalance(guest.page);
   assert(stopped.gold > before.gold && stopped.parts.slimeGoo > (before.parts.slimeGoo ?? 0), 'a stopped fight lost confirmed drops');
   await picture(guest.page, 'drop-guest');
-  await buttonText(guest.page, 'BACK TO SAME ROOM').click();
+  await pressMoving(buttonText(guest.page, 'BACK TO SAME ROOM'));
   await guest.page.locator('.bf-online-room-tag').filter({ hasText: code }).waitFor();
   await guest.context.close();
   console.log('PASS  co-op host disconnect shows grace, banks the remaining player’s loot and hands them the same room');
@@ -480,7 +480,7 @@ async function checkCoopResults(players, title, level, code, before) {
 }
 
 async function sameRoom(host, guest, code) {
-  await buttonText(host.page, 'BACK TO SAME ROOM').click();
+  await pressMoving(buttonText(host.page, 'BACK TO SAME ROOM'));
   for (const [{ page }, names] of [[host, ['YOU', 'GUEST']], [guest, ['HOST', 'YOU']]]) {
     await page.locator('.bf-online-room-tag').filter({ hasText: code }).waitFor();
     for (const [slot, name] of names.entries()) {
@@ -502,6 +502,15 @@ async function saveBalance(page) {
 
 function buttonText(page, name) {
   return page.getByRole('button', { name, exact: true });
+}
+
+/**
+ * Presses a button that never holds still (the big green button breathes):
+ * a real click at its middle once it shows, without waiting for it to stop.
+ */
+async function pressMoving(button) {
+  await button.waitFor();
+  await button.click({ force: true });
 }
 
 function roomSetting(page, name) {
