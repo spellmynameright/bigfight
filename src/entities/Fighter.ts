@@ -893,6 +893,8 @@ export class Fighter extends Entity {
     const pose = this.selectPose(this.stateTime);
     const blend = this.poseBlend(pose, 1 - Math.exp(-rate * dt)); // det-ok: view-only pose blending
     this.syncGroupToBody();
+    // View only: the fight draws its bodies turned toward the camera.
+    this.rig.useFightStance?.();
     this.rig.setFacing(this.facing);
     this.rig.setGhostOpacity(this.isInvulnerable ? 0.62 : 1);
     this.rig.setPose(pose, blend);
