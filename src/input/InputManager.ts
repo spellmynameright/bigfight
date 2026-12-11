@@ -6,6 +6,7 @@ import { KeyboardInput } from './keyboard';
 import { menuBack, menuConfirm, menuMove } from './menuKeys';
 import { MouseInput } from './mouse';
 import { TouchInput } from './touch';
+import type { TouchFightState } from './touchLayout';
 
 /**
  * Pointer this close to your own fighter (normalized device x, about 10px on
@@ -157,6 +158,11 @@ export class InputManager implements IInput {
     this.touch.setVisible(this.isTouch && active);
     this.mouse.setArmed(active);
     if (!active) this.aimAnchorNdcX = null;
+  }
+
+  /** Where the player is in the fight, for which touch controls show. */
+  setTouchFightState(state: TouchFightState): void {
+    this.touch.setFightState(state);
   }
 
   /** Where the local fighter is on screen, for pointer aim. */

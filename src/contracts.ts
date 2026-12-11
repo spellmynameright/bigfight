@@ -7,6 +7,7 @@
  */
 import type * as THREE from 'three';
 import type { SaveSettings, StageTheme } from './data/types';
+import type { TouchFightState } from './input/touchLayout';
 
 // ---------------------------------------------------------------------------
 // Input
@@ -64,6 +65,11 @@ export interface IInput {
    * compares the pointer against it.
    */
   setAimAnchor(ndcX: number | null): void;
+  /**
+   * Where the player is in the fight: fighting (every touch control), out
+   * (only pause) or past the end (none). Inputs with no touch controls skip it.
+   */
+  setTouchFightState?(state: TouchFightState): void;
   /** True when running on a touch device. */
   readonly isTouch: boolean;
   /** Set the weapon-button cooldown ring fill, 0 (ready) – 1 (just used). */

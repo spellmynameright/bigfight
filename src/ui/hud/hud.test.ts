@@ -243,3 +243,12 @@ test('the wave is shown once: the mode readout drops its wave count when the wav
   assert.ok(log.some((line) => line.includes('text "Wave"')), 'with no wave chip the readout keeps its count');
   noChip.dispose();
 });
+
+test('each card\'s picture wears the look its fighter fights in', () => {
+  const asked: string[] = [];
+  new HudView(
+    { slot: 0, fighters: [{ ...FIGHTERS[0]!, skin: 'gold' }, FIGHTERS[1]!], settings: () => ({ reducedMotion: false, haptics: false }) },
+    { portrait: (id, skin) => { asked.push(`${id}:${skin ?? ''}`); return ''; }, characterName: () => 'Brawler' },
+  );
+  assert.deepEqual(asked, ['brawler:gold', 'brawler:']);
+});

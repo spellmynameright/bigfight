@@ -10,7 +10,7 @@ export type { HudFighter, HudOptions, ModeReadoutItem } from './hud/HudView';
 export class Hud extends HudView {
   constructor(opts: HudOptions) {
     super(opts, {
-      portrait: characterPortrait,
+      portrait: (id, skin) => characterPortrait(id, skin),
       characterName: (id) => characterById(id).name,
     });
   }

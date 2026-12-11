@@ -15,7 +15,7 @@ import { getMobAttackTokens, resetMobAttackTokens, setMobAttackTokens } from '..
 import { isThinkingSource, type SimView, type ThinkingIntentSource } from '../ai/SimView';
 import type { IIntentSource } from '../contracts';
 import { createSimRngSet, type SimRng, type SimRngSet } from '../core/rng';
-import { ALL_POWERUP_IDS, assertMatchConfig, isVersus, type MatchConfig } from '../match/MatchConfig';
+import { ALL_POWERUP_IDS, assertMatchConfig, isVersus, type MatchConfig, type PlayerSetup } from '../match/MatchConfig';
 import { createMatchState, digestMatchState, fightStats, syncMatchState, type FightStats, type MatchState } from '../match/MatchState';
 import { computePlacements, evaluateFfaEnd, evaluateTeamsEnd, timedPlacements, versusGoldFor } from '../match/rules';
 import { HitStats } from '../match/HitStats';
@@ -60,6 +60,10 @@ import { FxDirector } from '../render/fx/FxDirector';
 import { Particles } from '../render/Particles';
 import { Trails } from '../render/Trails';
 import { ThreatMarks } from '../render/threatMarks';
+import { MotionFx } from '../render/fx/motionFx';
+import { FighterRings } from '../render/fighterRings';
+import { fighterColor } from '../ui/hud/readouts';
+import { touchFightState } from '../input/touchLayout';
 import { Boss } from '../entities/Boss';
 import { GiantEagle } from '../entities/bosses/GiantEagle';
 import { GiantGhost } from '../entities/bosses/GiantGhost';
@@ -184,6 +188,9 @@ export class GameplayScreen implements Screen {
   private projectileManager: ProjectileManager | null = null;
   /** View only: a ring on every enemy shot in flight. */
   private threatMarks: ThreatMarks | null = null;
+  private motionFx: MotionFx | null = null;
+  private fighterRings: FighterRings | null = null;
+  private fighterLooks: readonly PlayerSetup[] = [];
   private powerupSpawner: PowerupSpawner | null = null;
   private boss: Boss | null = null;
   private initialBossState: StateIO | null = null;
@@ -311,7 +318,9 @@ export class GameplayScreen implements Screen {
       settings: () => game.save.settings,
       localSlot: this.localSlot,
       seed: viewSeed,
+      teamColor: (teamId) => this.players.find((p) => p.teamId === teamId)?.def.palette.glow,
     });
+    this.motionFx = new MotionFx(this.fx);
     this.hitResolver = new HitResolver();
     this.hitResolver.onPlayerHitPlayer = (victimSlot, attackerSlot) => {
       const slot = this.matchState.slots[victimSlot];
@@ -381,13 +390,23 @@ export class GameplayScreen implements Screen {
     }
 
     bindControlSettings(() => game.save.settings);
+    // Every picture of a fighter in the fight (HUD card, opening, winner card) wears the look it fights in.
+    this.fighterLooks = match.players.map((setup) => ({
+      ...setup,
+      skin: setup.skin ?? (this.isSynthSolo ? game.save.skins[characterById(setup.characterId).id] : undefined),
+    }));
     this.hud = new Hud({
       slot: this.localSlot,
-      fighters: match.players,
+      fighters: this.fighterLooks,
       teams: match.mode === 'teams',
       touch: game.input.isTouch,
       settings: () => game.save.settings,
     });
+    // A ring under every fighter in its HUD card's colour; the player's own is the bold one.
+    this.fighterRings = new FighterRings(game.renderer.scene, match.players.map((p, i) => ({
+      color: fighterColor(match.mode === 'teams', i, p.teamId),
+      you: i === this.localSlot,
+    })));
 
     const players = this.players;
     this.ctx = {
@@ -505,7 +524,7 @@ export class GameplayScreen implements Screen {
       fightMode: this.opts.fightMode,
       title: this.opts.title,
       level: this.level,
-      fighters: match.players,
+      fighters: this.fighterLooks,
       totalWaves: rules?.endless ? 0 : this.waveSpawner?.totalWaves ?? 0,
       endless: rules?.endless === true,
       endBeat: CLEAR_BEAT_SECONDS,
@@ -515,6 +534,7 @@ export class GameplayScreen implements Screen {
     game.renderer.setStageTheme(stageDef.theme);
     void game.renderer.warmUp(this.matchState.practice !== undefined);
     game.input.setGameplayControlsActive(true);
+    game.input.setTouchFightState?.('fighting');
     game.events.emit('music', {
       mood: 'battle',
       theme: stageDef.theme,
@@ -563,6 +583,9 @@ export class GameplayScreen implements Screen {
     this.projectileManager = null;
     this.threatMarks?.dispose();
     this.threatMarks = null;
+    this.motionFx = null;
+    this.fighterRings?.dispose();
+    this.fighterRings = null;
     this.powerupSpawner?.dispose();
     this.powerupSpawner = null;
     this.pickupManager?.dispose();
@@ -573,6 +596,7 @@ export class GameplayScreen implements Screen {
     this.cameraRig?.dispose();
     this.destroyDebug();
     game.input.setGameplayControlsActive(false);
+    game.input.setTouchFightState?.('fighting');
     game.input.setAimAnchor(null);
     this.stage = null;
     this.enterGame = null;
@@ -797,14 +821,23 @@ export class GameplayScreen implements Screen {
     }
   }
 
-  /** View only: where the boss's coming hit lands, and a ring on every enemy shot in flight. */
+  /**
+   * View only: where the boss's coming hit lands, the ring under each fighter, a
+   * ring on every enemy shot in flight, and the effects read from motion (skid
+   * dust, shot trails and end marks).
+   */
   private drawDangerMarks(game: Game, dt: number): void {
     const stage = this.ctx?.stage;
     if (!stage) return;
     const motion = !game.save.settings.reducedMotion;
     if (this.boss && this.bossSpawned) this.boss.drawWarnings(stage, dt, motion);
     else this.boss?.hideWarnings();
-    if (this.projectileManager) this.threatMarks?.draw(this.projectileManager.threats, stage, dt, motion);
+    // Once the fight is over the rings go: the end beat's close shot is the fighters' own.
+    this.fighterRings?.update(this.levelEnding ? NO_FIGHTERS : this.players, stage);
+    if (!this.projectileManager) return;
+    const shots = this.projectileManager.threats;
+    this.threatMarks?.draw(shots, stage, dt, motion);
+    this.motionFx?.update(this.players, shots, dt);
   }
 
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
@@ -816,12 +849,16 @@ export class GameplayScreen implements Screen {
     this.stage?.update(dt, game.save.settings);
     this.particles?.update(dt);
     this.trails?.update(dt);
+    let localOut = false;
     for (let slot = 0; slot < this.players.length; slot += 1) {
       const player = this.players[slot]!;
       // Co-op never marks a fighter out, so a fighter down with no lives left shows OUT too.
       const out = this.matchState.slots[slot]!.eliminated || (!player.alive && player.stocks <= 0);
       this.hud?.setPlayer(slot, player.damage, player.stocks, out);
+      if (slot === this.localSlot) localOut = out;
     }
+    // Out, only pause stays (to leave); once the fight is over, no touch controls at all.
+    game.input.setTouchFightState?.(touchFightState(localOut, this.levelEnding));
     this.hud?.setBoss(this.boss?.alive ? this.boss.bossDef.name : null, this.boss?.hpFrac ?? 0);
     // A fight with one wave (a boss leg, a single rush) has nothing to count.
     const waves = this.waveSpawner;
@@ -1854,6 +1891,8 @@ function disposeParticles(particles: Particles, scene: THREE.Scene): void {
   points.geometry.dispose();
   disposeMaterial(points.material);
 }
+
+const NO_FIGHTERS: readonly Player[] = [];
 
 function disposeTrails(trails: Trails, scene: THREE.Scene): void {
   const pool = (trails as unknown as TrailInternals).pool;

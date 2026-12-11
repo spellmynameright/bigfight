@@ -20,6 +20,8 @@ export interface HudFighter {
   teamId: number;
   /** Set for a computer fighter. */
   cpuLevel?: number;
+  /** The look the fighter wears; the card's picture wears it too. */
+  skin?: string;
 }
 
 /** One entry of a mode's readout (clock, wave, leg, bosses left). */
@@ -41,7 +43,7 @@ export interface HudOptions {
 }
 
 export interface HudDeps {
-  portrait: (characterId: string) => string;
+  portrait: (characterId: string, skin?: string) => string;
   characterName: (characterId: string) => string;
 }
 
@@ -305,7 +307,7 @@ export class HudView {
     root.style.setProperty('--fc', fighterColor(!!this.opts.teams, fighter.slot, fighter.teamId));
     const portrait = el('div', 'fh-portrait', root);
     const image = el('img', '', portrait);
-    image.src = this.deps.portrait(fighter.characterId);
+    image.src = this.deps.portrait(fighter.characterId, fighter.skin);
     image.alt = '';
     const tag = fighter.cpuLevel ? 'CPU' : `P${fighter.slot + 1}`;
     el('span', 'fh-tag', portrait).textContent = tag;
