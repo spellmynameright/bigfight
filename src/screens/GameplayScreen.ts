@@ -5,6 +5,7 @@ import {
   COLOR_NEON_GREEN,
   COLOR_NEON_PINK,
   DEBUG,
+  GRAVITY,
   MATCH_COUNTDOWN_FRAMES,
   PLAYER_STOCKS,
   RESPAWN_DELAY,
@@ -18,6 +19,13 @@ import { ALL_POWERUP_IDS, assertMatchConfig, isVersus, type MatchConfig } from '
 import { createMatchState, digestMatchState, fightStats, syncMatchState, type FightStats, type MatchState } from '../match/MatchState';
 import { computePlacements, evaluateFfaEnd, evaluateTeamsEnd, timedPlacements, versusGoldFor } from '../match/rules';
 import { HitStats } from '../match/HitStats';
+import { PracticeBag } from '../match/PracticeBag';
+import {
+  advanceLesson, bounceOnField, createPractice, keepBagOnPad, launchDistanceAt, launchFinish,
+  practiceKnockback, practiceLaunchAngle, POST_SPACING, WINDUP_FRAMES,
+} from '../match/practice';
+import { Coach } from '../ui/coach';
+import { LaunchReadout } from '../ui/launchReadout';
 import { fightOutcome, type FightOutcome } from '../match/outcome';
 import { buildIntentSources } from '../match/sources';
 import { endlessPrewarm, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
@@ -30,6 +38,7 @@ import { SimRegistry, StateIO } from '../net/snapshots';
 import { WaveSpawner } from '../ai/WaveSpawner';
 import type { ActiveHitbox, FighterLike, Rect } from '../combat/types';
 import { HitResolver } from '../combat/HitResolver';
+import { resolveAngleDeg } from '../combat/knockback';
 import { characterById } from '../data/characters';
 import { bossById } from '../data/enemies';
 import { levelById } from '../data/levels';
@@ -119,6 +128,7 @@ export type GameplayScreenOptions = {
   elapsedFrames?: number;
   onOutcome?: (outcome: FightOutcome) => void;
   onPause?: () => void;
+  onPracticeExit?: () => void;
 };
 
 const DEBUG_HITBOX_SLOTS = 8;
@@ -132,6 +142,17 @@ export class GameplayScreen implements Screen {
   private readonly matchState: MatchState;
   private readonly hitStats: HitStats;
   private readonly gravityBefore: number[] = [];
+  private launchReadout: LaunchReadout | null = null;
+  private practiceBag: PracticeBag | null = null;
+  private practiceTargets: readonly Fighter[] = [];
+  private practiceMeleeHit = false;
+  private practiceLaunchHit = false;
+  private coach: Coach | null = null;
+  private launchBestX10 = 0;
+  private launchPost = 0;
+  private launchScoreShown = false;
+  private practiceResultWait = CLEAR_BEAT_SECONDS;
+  private practiceResultSent = false;
   /** null for versus matches (no waves/boss/level bounty). */
   private readonly level: LevelDef | null;
   /** True when the config was synthesized from legacy solo options. */
@@ -221,6 +242,12 @@ export class GameplayScreen implements Screen {
     this.level = isVersus(this.match.mode) ? null : this.match.level ?? levelById(this.match.levelId ?? opts.levelId ?? 1);
     this.matchState = createMatchState(this.match.players.length, this.match.stocks, this.match.rules?.timeLimitFrames);
     this.hitStats = new HitStats(this.matchState);
+    if (this.match.rules?.launch) {
+      this.matchState.practice = createPractice('launch');
+      this.matchState.launchDistance = 0;
+    } else if (this.match.rules?.lesson) {
+      this.matchState.practice = createPractice('lesson');
+    }
     this.localSlot = opts.localSlot ?? 0;
     if (this.localSlot < 0 || this.localSlot >= this.match.players.length) {
       throw new Error(`localSlot ${this.localSlot} is outside this ${this.match.players.length}-player match`);
@@ -262,6 +289,7 @@ export class GameplayScreen implements Screen {
     this.cameraRig = new CameraRig(game.renderer.camera, {
       settings: () => game.save.settings,
       touch: game.input.isTouch,
+      lesson: rules?.lesson,
       seed: viewSeed,
     });
     this.cameraRig.setStage(stageDef);
@@ -383,7 +411,9 @@ export class GameplayScreen implements Screen {
       },
     };
 
-    if (this.level) {
+    if (this.matchState.practice) this.mountPractice(game, stageDef);
+
+    if (this.level && !this.matchState.practice) {
       this.waveSpawner = new WaveSpawner(
         this.level,
         stageDef.enemySpawns,
@@ -416,6 +446,11 @@ export class GameplayScreen implements Screen {
       };
     }
 
+    if (this.matchState.practice?.kind === 'launch') {
+      this.launchReadout = new LaunchReadout();
+      this.launchReadout.update(this.modeReadout());
+    }
+
     this.simView = {
       frame: 0,
       dt: TIMESTEP,
@@ -423,7 +458,7 @@ export class GameplayScreen implements Screen {
       mode: match.mode,
       stage: stageDef,
       players: this.players,
-      mobs: this.mobs,
+      mobs: this.practiceBag ? this.practiceTargets : this.mobs,
       boss: null,
       projectiles: projectileManager,
       crates: this.powerupSpawner,
@@ -439,18 +474,22 @@ export class GameplayScreen implements Screen {
       this.registry.register(mob.id, mob);
       this.hitStats.watchVictim(mob);
     }
+    if (this.practiceBag) {
+      this.registry.register(this.practiceBag.id, this.practiceBag);
+      this.hitStats.watchVictim(this.practiceBag);
+    }
     projectileManager.registerNetIds(this.registry);
 
     if (DEBUG) this.createDebug(game);
     // Everything the fight starts with is in the scene: grade, fit shadows, compile under the countdown.
     game.renderer.setStageTheme(stageDef.theme);
-    void game.renderer.warmUp();
+    void game.renderer.warmUp(this.matchState.practice !== undefined);
     game.input.setGameplayControlsActive(true);
     game.events.emit('music', {
       mood: 'battle',
       theme: stageDef.theme,
       localSlot: this.localSlot,
-      panExtent: Math.max(-stageDef.blast.left, stageDef.blast.right) * 0.72,
+      panExtent: rules?.launch ? 14 : Math.max(-stageDef.blast.left, stageDef.blast.right) * 0.72,
     });
   }
 
@@ -464,6 +503,14 @@ export class GameplayScreen implements Screen {
   }
 
   exit(game: Game): void {
+    this.opts.onPracticeExit?.();
+    this.coach?.dispose();
+    this.coach = null;
+    this.practiceBag?.dispose();
+    this.practiceBag = null;
+    this.practiceTargets = [];
+    this.launchReadout?.dispose();
+    this.launchReadout = null;
     this.hud?.dispose();
     this.hud = null;
     this.fx?.dispose();
@@ -531,8 +578,14 @@ export class GameplayScreen implements Screen {
       return;
     }
 
-    if (!this.levelEnding && game.input.state.pausePressed && this.opts.onPause) {
+    if ((!this.levelEnding || (this.matchState.practice && !this.practiceResultSent)) && game.input.state.pausePressed && this.opts.onPause) {
       this.opts.onPause();
+      return;
+    }
+
+    const practice = this.matchState.practice;
+    if (practice && this.levelEnding) {
+      if (!simPhase.resimulating) this.updateViewTail(game, dt);
       return;
     }
 
@@ -566,6 +619,15 @@ export class GameplayScreen implements Screen {
         player.body.gravityScale *= gravity;
       }
     }
+    const bag = this.practiceBag;
+    const local = practice ? this.localPlayer : null;
+    const priorX = local?.body.pos.x ?? 0;
+    const priorJumps = local?.jumpsUsed ?? 0;
+    const wasGrounded = local?.body.grounded === true;
+    const priorCooldown = local?.weaponCooldown ?? 0;
+    const priorDamage = bag?.damage ?? 0;
+    this.practiceMeleeHit = false;
+    this.practiceLaunchHit = false;
     this.runThinkers(dt);
     if (gravity !== undefined) {
       for (const [index, player] of this.players.entries()) player.body.gravityScale = this.gravityBefore[index]!;
@@ -584,12 +646,14 @@ export class GameplayScreen implements Screen {
       if (mob.alive) mob.update(ctx, dt);
     }
     if (this.boss?.alive) this.boss.update(ctx, dt);
+    bag?.update(ctx, dt);
 
     this.physicsBodies.length = 0;
     this.liveFighters.length = 0;
     for (let i = 0; i < this.players.length; i += 1) this.collectLiveFighter(this.players[i]!);
     for (let i = 0; i < this.mobs.length; i += 1) this.collectLiveFighter(this.mobs[i]!);
     if (this.boss) this.collectLiveFighter(this.boss);
+    if (bag) this.collectLiveFighter(bag);
     if (!this.levelEnding) {
       for (let i = 0; i < this.sidekicks.length; i += 1) this.sidekicks[i]?.update(ctx, dt);
     }
@@ -602,18 +666,23 @@ export class GameplayScreen implements Screen {
         fighter.body.gravityScale *= gravity;
       }
     }
+    const bagFallSpeed = bag && bag.hitstopTimer <= 0
+      ? Math.max(0, -(bag.body.vel.y + GRAVITY * bag.body.gravityScale * dt)) : 0;
     physics.step(this.physicsBodies, stage.colliders, dt);
     this.separateFighters(dt);
+    if (bag && practice?.kind === 'launch' && !practice.launched) keepBagOnPad(bag.body);
     for (let i = 0; i < this.liveFighters.length; i += 1) {
       this.liveFighters[i]!.afterPhysics(ctx);
     }
+
+    if (bag && practice?.kind === 'launch') bounceOnField(practice, bag.body, bagFallSpeed);
 
     projectileManager.submitHitboxes(ctx);
     this.combatTargets.length = 0;
     for (let i = 0; i < this.liveFighters.length; i += 1) this.combatTargets.push(this.liveFighters[i]!);
     projectileManager.collectDestructibleTargets(this.combatTargets);
     this.hitStats.clearContact();
-    hitResolver.resolve(this.combatTargets, stage.def.blast);
+    hitResolver.resolve(this.combatTargets, practice ? null : stage.def.blast);
     this.hitStats.clearContact();
     if (gravity !== undefined) {
       for (const [index, fighter] of this.liveFighters.entries()) fighter.body.gravityScale = this.gravityBefore[index]!;
@@ -623,6 +692,9 @@ export class GameplayScreen implements Screen {
     if (!this.levelEnding) powerupSpawner.update(ctx, dt, this.players);
     game.input.setWeaponCooldown(this.localPlayer?.weaponCooldownFrac ?? 0);
 
+    if (practice && bag && local) {
+      this.stepPractice(game, bag, local, { priorX, priorJumps, wasGrounded, priorCooldown, priorDamage });
+    }
     for (let i = 0; i < this.players.length; i += 1) this.checkPlayerBlast(game, i);
     this.evaluateVersusEnd(game);
     for (let i = 0; i < this.mobs.length; i += 1) this.checkMobBlast(game, this.mobs[i]!);
@@ -663,7 +735,7 @@ export class GameplayScreen implements Screen {
     if (!view || this.thinkers.length === 0) return;
     view.frame = this.matchState.frame;
     view.dt = dt;
-    view.mobs = this.mobs;
+    view.mobs = this.practiceBag ? this.practiceTargets : this.mobs;
     view.boss = this.boss?.alive ? this.boss : null;
     for (let i = 0; i < this.thinkers.length; i += 1) {
       const thinker = this.thinkers[i]!;
@@ -674,6 +746,7 @@ export class GameplayScreen implements Screen {
 
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
   private updateViewTail(game: Game, dt: number): void {
+    if (this.practiceBag) this.practiceBag.reconcileView();
     this.updateCamera();
     this.cameraRig?.update(dt);
     this.fx?.update(dt);
@@ -691,7 +764,10 @@ export class GameplayScreen implements Screen {
     if (waves && (this.match.rules?.endless || waves.totalWaves > 1)) {
       this.hud?.setWaves(waves.currentWaveNumber, waves.totalWaves);
     }
-    this.hud?.setReadout(this.modeReadout());
+    // Big Launch draws its own large distance counter; every other fight uses the HUD's readout.
+    if (this.launchReadout) this.launchReadout.update(this.modeReadout());
+    else this.hud?.setReadout(this.modeReadout());
+    if (this.practiceBag) this.updatePracticeView(game, dt);
     if (DEBUG) this.updateDebug(dt);
     // Navigation/persist callbacks never fire mid-resim; the 2.2s end beat
     // vastly exceeds the rollback window, so the deferral can't diverge.
@@ -699,7 +775,7 @@ export class GameplayScreen implements Screen {
   }
 
   private updateCountdownView(game: Game): void {
-    if (this.countStage >= 4) return;
+    if (this.matchState.practice || this.countStage >= 4) return;
     const stages: { at: number; text: string; voice: 'ann_3' | 'ann_2' | 'ann_1' | 'ann_go' }[] = [
       { at: 6, text: '3', voice: 'ann_3' },
       { at: 60, text: '2', voice: 'ann_2' },
@@ -752,6 +828,7 @@ export class GameplayScreen implements Screen {
     for (let i = 0; i < this.players.length; i += 1) this.players[i]!.syncState(io, registry);
     for (let i = 0; i < this.sidekicks.length; i += 1) this.sidekicks[i]?.syncState(io);
     for (let i = 0; i < this.mobs.length; i += 1) this.mobs[i]!.syncState(io, registry);
+    this.practiceBag?.syncState(io, registry);
     if (io.reading && this.bossSpawned && !this.boss && this.enterGame) {
       this.ensureBoss(this.enterGame);
     }
@@ -771,6 +848,13 @@ export class GameplayScreen implements Screen {
   reconcileView(): void {
     for (let i = 0; i < this.players.length; i += 1) this.players[i]!.reconcileView();
     for (let i = 0; i < this.mobs.length; i += 1) this.mobs[i]!.reconcileView();
+    this.practiceBag?.reconcileView();
+    this.launchPost = Math.floor((this.matchState.launchDistance ?? 0) / POST_SPACING);
+    if (this.matchState.practice && !this.levelEnding) {
+      this.practiceResultWait = CLEAR_BEAT_SECONDS;
+      this.practiceResultSent = false;
+      this.launchScoreShown = false;
+    }
     if (this.boss && this.bossSpawned) this.boss.reconcileView();
     else if (this.boss) this.boss.group.visible = false;
     this.projectileManager?.reconcileView();
@@ -828,8 +912,14 @@ export class GameplayScreen implements Screen {
         const push = Math.min(overlapX, maxPush);
         const dir = a.body.pos.x <= b.body.pos.x ? -1 : 1;
         const total = a.weight + b.weight;
-        a.body.pos.x += dir * push * (b.weight / total);
-        b.body.pos.x -= dir * push * (a.weight / total);
+        if (b === this.practiceBag) {
+          a.body.pos.x += dir * push;
+        } else if (a === this.practiceBag) {
+          b.body.pos.x -= dir * push;
+        } else {
+          a.body.pos.x += dir * push * (b.weight / total);
+          b.body.pos.x -= dir * push * (a.weight / total);
+        }
       }
     }
   }
@@ -981,7 +1071,15 @@ export class GameplayScreen implements Screen {
     const x = fighter.body.pos.x;
     const y = fighter.body.pos.y + fighter.body.height * 0.5;
     const blast = stage.def.blast;
-    if (x >= blast.left && x <= blast.right && y >= blast.bottom && y <= blast.top) return;
+    const practice = this.matchState.practice;
+    const padOnly = practice?.kind === 'launch' && !practice.launched;
+    if (x >= blast.left && x <= (padOnly ? 12 : blast.right) && y >= blast.bottom && y <= blast.top) return;
+
+    if (this.matchState.practice && this.ctx) {
+      fighter.koReset(stage.def.playerSpawn);
+      game.events.emit('respawn', { slot: index, pos: stage.def.playerSpawn, color: fighter.def.palette.glow });
+      return;
+    }
 
     const pos = { x, y };
     game.events.emit('ko', {
@@ -1134,12 +1232,20 @@ export class GameplayScreen implements Screen {
   }
 
   private updateLevelEnd(game: Game, dt: number): void {
-    if (!this.levelEnding || this.levelEndSent) return;
-    if (this.levelEndTimer > 0) {
-      this.levelEndTimer = Math.max(0, this.levelEndTimer - dt);
-      if (this.levelEndTimer > 0) return;
+    if (!this.levelEnding) return;
+    if (this.matchState.practice) {
+      if (this.practiceResultSent) return;
+      this.practiceResultWait -= dt;
+      if (this.practiceResultWait > 0) return;
+      this.practiceResultSent = true;
+    } else {
+      if (this.levelEndSent) return;
+      if (this.levelEndTimer > 0) {
+        this.levelEndTimer = Math.max(0, this.levelEndTimer - dt);
+        if (this.levelEndTimer > 0) return;
+      }
+      this.levelEndSent = true;
     }
-    this.levelEndSent = true;
 
     if (isVersus(this.match.mode)) {
       this.finishVersusMatch();
@@ -1160,9 +1266,17 @@ export class GameplayScreen implements Screen {
       stats: fightStats(this.matchState),
     };
     if (this.opts.onOutcome) {
-      this.opts.onOutcome(fightOutcome(this.opts.fightMode ?? 'campaign', this.match.players[this.localSlot]!, result));
+      const practice = this.matchState.practice;
+      const mode = practice?.kind === 'launch' ? 'launch' : this.opts.fightMode ?? 'campaign';
+      const outcome = fightOutcome(mode, this.match.players[this.localSlot]!, result);
+      if (practice?.kind === 'launch') outcome.distanceX10 = Math.round((result.stats.launchDistance ?? 0) * 10);
+      if (practice?.kind === 'lesson') {
+        delete outcome.levelId;
+        outcome.lesson = true;
+      }
+      this.opts.onOutcome(outcome);
     }
-    if (this.opts.onLevelEnd || this.opts.onOutcome) {
+    if (this.opts.onLevelEnd || this.opts.onOutcome || this.matchState.practice) {
       this.opts.onLevelEnd?.(result);
       return;
     }
@@ -1200,6 +1314,24 @@ export class GameplayScreen implements Screen {
   }
 
   modeReadout(): ModeReadoutItem[] {
+    const { practice, launchDistance } = this.matchState;
+    if (practice?.kind === 'launch') {
+      const frames = this.matchState.fightFrames;
+      const best = this.launchBestX10;
+      const distanceX10 = Math.round((launchDistance ?? 0) * 10);
+      const distance = (distanceX10 / 10).toFixed(1);
+      if (practice.finish) {
+        return [{ label: distanceX10 > best ? 'NEW BEST!' : 'Distance', value: distance },
+          { label: 'Best', value: (Math.max(distanceX10, best) / 10).toFixed(1) }];
+      }
+      if (frames <= WINDUP_FRAMES) {
+        const ready = this.matchState.frame >= MATCH_COUNTDOWN_FRAMES;
+        return [{ label: ready ? 'Hit the bag!' : 'Get ready!', value: formatFightTime(Math.max(1, WINDUP_FRAMES - frames), true) },
+          { label: 'Bag damage', value: `${Math.floor(this.practiceBag?.damage ?? 0)}%` }];
+      }
+      if (!practice.launched) return [{ label: 'GO BIG!', value: 'Send it flying!' }];
+      return [{ label: frames <= WINDUP_FRAMES + 35 ? 'GO BIG!' : 'Distance', value: distance }];
+    }
     const items = [...(this.opts.readout ?? [])];
     const { timeLeft, fightFrames } = this.matchState;
     if (timeLeft >= 0) items.push({ label: 'Time left', value: formatFightTime(timeLeft, true) });
@@ -1215,7 +1347,114 @@ export class GameplayScreen implements Screen {
   }
 
   private updateCamera(): void {
-    this.cameraRig?.follow(this.players, this.boss, this.mobs);
+    const bag = this.practiceBag;
+    const practice = this.matchState.practice;
+    const player = this.localPlayer;
+    if (bag && practice?.kind === 'launch' && player) {
+      const { x, y } = bag.body.vel;
+      this.cameraRig?.followLaunch(player, bag, practice.launched, x, y);
+    } else {
+      this.cameraRig?.follow(this.players, bag ?? this.boss, this.mobs);
+    }
+  }
+
+  private mountPractice(game: Game, stage: ReturnType<typeof stageById>): void {
+    const state = this.matchState.practice!;
+    const bag = new PracticeBag();
+    bag.koReset(state.kind === 'launch' ? stage.enemySpawns[0]! : { x: -1.9, y: 0 });
+    game.renderer.scene.add(bag.group);
+    this.practiceBag = bag;
+    this.practiceTargets = [bag];
+    if (state.kind === 'lesson') this.coach = new Coach(game.input);
+
+    this.hitResolver!.tuneImpact = (victim, hitbox, base) => {
+      if (victim !== bag) return undefined;
+      const player = this.localPlayer;
+      const melee = player && hitbox.attacker === player && player.state === 'attack';
+      if (melee) this.practiceMeleeHit = true;
+      const frame = this.matchState.fightFrames;
+      const showcase = state.kind === 'launch' && frame > WINDUP_FRAMES && !state.launched && !this.practiceLaunchHit;
+      if (showcase) this.practiceLaunchHit = true;
+      const knockback = state.kind === 'lesson' && !melee ? base * 0.25 : practiceKnockback(state, frame, base);
+      return {
+        knockback,
+        angle: state.kind === 'launch' ? practiceLaunchAngle(resolveAngleDeg(hitbox.def, base)) : undefined,
+        showcase,
+      };
+    };
+  }
+
+  private stepPractice(
+    game: Game, bag: PracticeBag, player: Player,
+    before: { priorX: number; priorJumps: number; wasGrounded: boolean; priorCooldown: number; priorDamage: number },
+  ): void {
+    const { priorX, priorJumps, wasGrounded, priorCooldown, priorDamage } = before;
+    const state = this.matchState.practice!;
+    const frame = this.matchState.fightFrames;
+    const hit = bag.damage > priorDamage;
+    if (state.kind === 'launch') {
+      if (frame > WINDUP_FRAMES && hit) state.launched = true;
+      if (state.launched) {
+        // The bumper catches backwards shots before the service road.
+        if (bag.body.pos.x < -10) {
+          bag.body.pos.x = -10;
+          bag.body.vel.x = Math.max(0, bag.body.vel.x);
+        }
+        this.matchState.launchDistance = Math.max(
+          this.matchState.launchDistance ?? 0, launchDistanceAt(bag.body),
+        );
+      }
+      state.finish = launchFinish(state, frame, bag.body);
+      if (!state.finish) return;
+      bag.body.vel.x = 0;
+      bag.body.vel.y = 0;
+    } else {
+      if (state.lessonStep < 5 && (bag.body.pos.y < -9 || Math.abs(bag.body.pos.x) > 22)) {
+        const damage = bag.damage;
+        bag.koReset({ x: -1.9, y: 0 });
+        bag.damage = damage;
+      }
+      if (state.lessonStep === 1) {
+        if (wasGrounded && player.jumpsUsed === 1) state.lessonFirstJump = true;
+        if (player.body.grounded) state.lessonFirstJump = false;
+      }
+      advanceLesson(state, frame, {
+        moved: Math.abs(player.body.pos.x - priorX) >= 0.03,
+        doubleJumped: state.lessonFirstJump && priorJumps === 1 && player.jumpsUsed >= 2,
+        attackedBag: this.practiceMeleeHit,
+        usedWeapon: player.weaponCooldown > priorCooldown,
+        launchedBag: this.practiceMeleeHit && hit && bag.state === 'launched',
+      });
+      if (state.lessonStep < 5 || frame - state.lessonSince < 40) return;
+    }
+    this.levelEnding = true;
+    this.matchState.ended = true;
+    this.levelWon = true;
+    game.events.emit('ui', { kind: 'reward' });
+  }
+
+  private updatePracticeView(game: Game, dt: number): void {
+    const bag = this.practiceBag!;
+    const { practice, fightFrames, launchDistance } = this.matchState;
+    const state = practice!;
+    const velocity = bag.body.vel.x;
+    const flying = !state.finish && !bag.body.grounded && (state.launched || bag.state === 'launched');
+    const dizzy = state.landed || (state.finish === 1 && state.launched);
+    bag.bagRig.react(dizzy ? 'dizzy' : flying ? 'flying' : bag.damage >= 18 ? 'worried' : 'calm', velocity);
+    if (this.levelEnding) bag.bagRig.update(dt);
+    this.coach?.update(state, fightFrames, state.lessonFirstJump && this.localPlayer?.jumpsUsed === 1);
+    const post = Math.floor((launchDistance ?? 0) / POST_SPACING);
+    if (post > this.launchPost) {
+      this.launchPost = post;
+      game.events.emit('ui', { kind: 'move' });
+    }
+    if (state.finish && !this.launchScoreShown) {
+      this.launchScoreShown = true;
+      this.launchBestX10 = game.save.records.launch[this.match.players[this.localSlot]!.characterId] ?? 0;
+      if (Math.round((launchDistance ?? 0) * 10) > this.launchBestX10) {
+        game.events.emit('announce', { id: 'ann_new-record' });
+      }
+    }
   }
 
   private countAliveMobs(): number {
@@ -1246,6 +1485,7 @@ export class GameplayScreen implements Screen {
       const mob = this.mobs[i]!;
       push(`mob${i}:${mob.enemyDef.id}`, (out) => mob.digestInto(out));
     }
+    if (this.practiceBag) push('trainingBag', (out) => this.practiceBag!.digestInto(out));
     if (this.boss && this.bossSpawned) push(`boss:${this.boss.bossId}`, (out) => this.boss!.digestInto(out));
     push('projectiles', (out) => this.projectileManager?.digestInto(out));
     push('pickups', (out) => this.pickupManager?.digestInto(out));

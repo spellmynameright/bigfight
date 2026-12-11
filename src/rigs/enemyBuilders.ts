@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp } from '../core/math';
-import type { EnemyDef } from '../data/types';
+import type { CharacterDef, EnemyDef } from '../data/types';
 import { makeToonMaterial } from '../render/toon';
 import { ARENA_PRESENTATION, applyPresentation } from '../render/presentation';
 import { buildApprovedRig } from './ApprovedRig';
 import { subjectById } from '../mockup/styles/catalog';
-import { FighterRig } from './FighterRig';
+import { dressCharacter } from '../render/dress';
+import { FlashGate } from '../render/fx/flashGate';
+import { motionReduced, fxSettings } from '../render/fx/viewSettings';
+import { FighterRig, type Rig } from './FighterRig';
 import type { JointName, Pose } from './poses';
 
 export interface MobRig {
@@ -468,4 +471,199 @@ function addBall(
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
+}
+
+export type BagFace = 'calm' | 'worried' | 'flying' | 'dizzy';
+const BAG_FACES: readonly BagFace[] = ['calm', 'worried', 'flying', 'dizzy'];
+const BAG_BODY = new THREE.CapsuleGeometry(0.71, 0.88, 8, 30);
+const BAG_FACE = new THREE.PlaneGeometry(1.14, 1.14);
+
+/** Pads, piping and a front-facing stitched face, all rooted at the bag's feet. */
+export class TrainingBagRig extends CustomMobRig implements Rig {
+  readonly joints = Object.fromEntries(
+    (['hips', 'torso', 'head', 'armL', 'armR', 'foreArmL', 'foreArmR', 'legL', 'legR', 'shinL', 'shinR', 'root'] as const)
+      .map((name) => [name, new THREE.Object3D()]),
+  ) as Rig['joints'];
+  readonly weaponSocket = new THREE.Group();
+
+  private readonly faceAtlas = bagFaces();
+  private readonly faceMaterial = new THREE.MeshBasicMaterial({
+    map: this.faceAtlas, transparent: true, depthWrite: false,
+  });
+  private readonly skin: THREE.MeshToonMaterial;
+  private readonly skinColor: THREE.Color;
+  private readonly hitTint = new THREE.Color(0xffcf7f);
+  private readonly flashGate = new FlashGate();
+  private face: BagFace = 'calm';
+  private wobble = 0;
+  private tint = 0;
+  private roll = 0;
+
+  constructor(def: Pick<CharacterDef, 'palette'>) {
+    super(0.85, 0.58, 0.42, 0, 1);
+    this.root.name = 'training-bag';
+    this.shadow.name = 'approved-ground-shadow';
+    this.root.add(this.weaponSocket);
+    this.skin = this.makeToon(def.palette.core);
+    this.skinColor = this.skin.color.clone();
+    const seam = this.makeToon(0xbd3740);
+    const trim = this.makeToon(def.palette.glow);
+    const strap = this.makeToon(def.palette.accent);
+
+    const capsule = new THREE.Mesh(BAG_BODY, this.skin);
+    capsule.position.y = 1.16;
+    capsule.scale.z = 0.93;
+    this.bodyRoot.add(capsule);
+    const boot = new THREE.Mesh(CYLINDER, trim);
+    boot.scale.set(0.52, 0.18, 0.49);
+    boot.position.y = 0.12;
+    this.bodyRoot.add(boot);
+    for (const sign of [-1, 1]) {
+      const panel = addBall(this.bodyRoot, seam, 0.14, 0.77, 0.28, sign * 0.58, 1.12, 0.1);
+      panel.rotation.z = sign * 0.06;
+      addBall(this.bodyRoot, strap, 0.09, 0.17, 0.055, sign * 0.46, 1.89, 0.39);
+    }
+    const handle = new THREE.Mesh(CAPSULE, trim);
+    handle.scale.set(0.098, 0.18, 0.1);
+    handle.rotation.z = Math.PI / 2;
+    handle.position.set(0, 2.29, 0);
+    this.bodyRoot.add(handle);
+    const face = new THREE.Mesh(BAG_FACE, this.faceMaterial);
+    face.position.set(0, 1.38, 0.675);
+    this.bodyRoot.add(face);
+    dressCharacter(this.root);
+  }
+
+  override setPose(): void {}
+  override setFacing(): void {}
+  override setGhostOpacity(): void {}
+
+  react(face: BagFace, velocityX: number): void {
+    if (face !== this.face) {
+      this.face = face;
+      this.faceAtlas.offset.x = BAG_FACES.indexOf(face) / BAG_FACES.length;
+    }
+    this.roll = face === 'flying' ? clamp(-velocityX * 0.012, -0.52, 0.52) : 0;
+  }
+
+  override flashColor(): void {
+    this.tint = this.flashGate.admit();
+    this.wobble = 1;
+  }
+
+  override update(dt: number): void {
+    super.update(dt);
+    const reduced = motionReduced(fxSettings());
+    this.wobble = Math.max(0, this.wobble - dt * 4);
+    this.tint = Math.max(0, this.tint - dt * 13);
+    this.skin.color.copy(this.skinColor).lerp(this.hitTint, this.tint * 0.42);
+    const rock = reduced ? 0 : Math.sin(this.wobble * 15) * this.wobble * 0.22;
+    this.bodyRoot.rotation.z = damp(this.bodyRoot.rotation.z, reduced ? 0 : this.roll + rock, 15, dt);
+    this.bodyRoot.scale.set(1 + Math.abs(rock) * 0.42, 1 - Math.abs(rock) * 0.55, 1);
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.faceMaterial.dispose();
+    this.faceAtlas.dispose();
+    this.root.traverse((object) => {
+      if (!(object instanceof THREE.SkinnedMesh) || !object.userData.outlineHull) return;
+      object.geometry.dispose();
+      if (object.material instanceof THREE.Material) object.material.dispose();
+      object.skeleton.dispose();
+    });
+  }
+}
+
+function bagFaces(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const paint = canvas.getContext('2d')!;
+  paint.lineCap = 'round';
+  paint.lineJoin = 'round';
+
+  function ellipse(x: number, y: number, w: number, h: number, color: string): void {
+    paint.fillStyle = color;
+    paint.beginPath();
+    paint.ellipse(x, y, w, h, 0, 0, 2 * Math.PI);
+    paint.fill();
+  }
+
+  BAG_FACES.forEach((face, index) => {
+    paint.save();
+    paint.translate(index * 256, 0);
+    const ink = '#382039';
+    const open = face === 'flying';
+    const worried = face === 'worried';
+    for (const side of [-1, 1]) {
+      const eye = 128 + side * 47;
+      ellipse(128 + side * 79, 141, 19, 10, '#ffac83');
+      if (face === 'dizzy') {
+        paint.strokeStyle = ink;
+        paint.lineWidth = 9;
+        paint.beginPath();
+        for (let turn = 0; turn <= 28; turn++) {
+          const angle = (turn / 28) * Math.PI * 3.5;
+          const radius = 2 + turn * 0.68;
+          const x = eye + Math.cos(angle) * radius;
+          const y = 102 + Math.sin(angle) * radius;
+          if (turn === 0) paint.moveTo(x, y);
+          else paint.lineTo(x, y);
+        }
+        paint.stroke();
+      } else {
+        ellipse(eye, 101, open ? 35 : 26, open ? 47 : 35, '#fff7df');
+        ellipse(eye + (open ? 8 : 3), 106, open ? 13 : 15, open ? 21 : 23, ink);
+        ellipse(eye + (open ? 3 : -2), 97, 5, 7, '#ffffff');
+        paint.strokeStyle = ink;
+        paint.lineWidth = 7;
+        paint.beginPath();
+        paint.moveTo(eye - 21, 54 - (worried ? side * 6 : 0));
+        paint.quadraticCurveTo(eye, open ? 32 : 45, eye + 21, 54 + (worried ? side * 6 : 0));
+        paint.stroke();
+      }
+    }
+
+    paint.strokeStyle = ink;
+    paint.lineWidth = 9;
+    if (worried) {
+      paint.fillStyle = '#a8ecf4';
+      paint.beginPath();
+      paint.moveTo(216, 65);
+      paint.bezierCurveTo(204, 83, 199, 94, 216, 97);
+      paint.bezierCurveTo(231, 96, 229, 83, 216, 65);
+      paint.fill();
+    }
+    if (face === 'dizzy') {
+      for (const [x, y] of [[59, 44], [128, 37], [198, 48]] as const) {
+        paint.fillStyle = '#ffdf67';
+        paint.strokeStyle = '#a64d3a';
+        paint.lineWidth = 3;
+        paint.beginPath();
+        paint.moveTo(x, y - 13);
+        paint.quadraticCurveTo(x + 3, y - 2, x + 13, y);
+        paint.quadraticCurveTo(x + 2, y + 2, x, y + 13);
+        paint.quadraticCurveTo(x - 2, y + 2, x - 13, y);
+        paint.quadraticCurveTo(x - 3, y - 2, x, y - 13);
+        paint.fill();
+        paint.stroke();
+      }
+    }
+    if (open || face === 'dizzy') {
+      ellipse(128, 169, open ? 27 : 16, open ? 31 : 12, ink);
+      if (open) ellipse(128, 185, 14, 8, '#ff937d');
+    } else {
+      paint.beginPath();
+      paint.moveTo(100, worried ? 169 : 153);
+      paint.quadraticCurveTo(128, worried ? 139 : 194, 156, worried ? 169 : 153);
+      paint.stroke();
+    }
+    paint.restore();
+  });
+
+  const atlas = new THREE.CanvasTexture(canvas);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.repeat.x = 1 / BAG_FACES.length;
+  return atlas;
 }

@@ -253,8 +253,30 @@ export const STAGES: readonly StageDef[] = [
 ];
 
 /** Look up a stage by id; throws on unknown id. */
+export const LAUNCH_PAD_EDGE = 6;
+export const LAUNCH_FIELD_Y = -1.5;
+export const LAUNCH_LIMIT = 136;
+
+export const LAUNCHPAD: StageDef = {
+  id: 'launchpad',
+  name: 'Launch Field',
+  theme: 'peak',
+  enclosed: false,
+  platforms: [
+    { x: 0, y: 0, w: 2 * LAUNCH_PAD_EDGE, oneWay: false },
+    { x: (LAUNCH_LIMIT + 4) / 2, y: LAUNCH_FIELD_Y, w: LAUNCH_LIMIT + 28, oneWay: false },
+  ],
+  blast: { left: -15, right: LAUNCH_LIMIT, top: 90, bottom: -11 },
+  playerSpawn: { x: -3.4, y: 0.03 },
+  enemySpawns: [{ x: 0, y: 0 }],
+  respawnPoint: { x: -3.4, y: 0.03 },
+  unlockedAtStart: false,
+  skyColor: 0xa4e7ec,
+  glowColor: 0xffb14e,
+};
+
 export function stageById(id: string): StageDef {
-  const def = STAGES.find((s) => s.id === id);
+  const def = id === LAUNCHPAD.id ? LAUNCHPAD : STAGES.find((s) => s.id === id);
   if (!def) throw new Error(`Unknown stage id: ${id}`);
   return def;
 }

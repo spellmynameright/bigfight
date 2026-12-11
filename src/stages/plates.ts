@@ -1,4 +1,4 @@
-import { STAGES, stageById } from '../data/stages';
+import { LAUNCHPAD, STAGES, stageById } from '../data/stages';
 import type { StageTheme } from '../data/types';
 
 /** Painted backdrop layers per theme, far to near. Eagle Peak has three. */
@@ -70,11 +70,13 @@ export function decodedPlates(theme: StageTheme): readonly PlateImage[] | null {
  * the stage is unknown or a plate cannot load.
  */
 export function preloadStage(stageId: string): Promise<void> {
+  if (stageId === LAUNCHPAD.id) return Promise.resolve();
   return Promise.resolve().then(() => loadThemePlates(stageById(stageId).theme)).then(() => undefined);
 }
 
 /** Whether a stage's backdrop is decoded, so a fight can start on it at once. */
 export function stageDecoded(stageId: string): boolean {
+  if (stageId === LAUNCHPAD.id) return true;
   const stage = STAGES.find((entry) => entry.id === stageId);
   return Boolean(stage && decoded.has(stage.theme));
 }

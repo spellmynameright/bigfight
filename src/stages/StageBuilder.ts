@@ -10,6 +10,8 @@ import { buildPlatformArt, type BucketName } from './platformArt';
 import { buildScenery } from './Scenery';
 import { faceTexture, topTexture } from './surfaces';
 import { THEME_KITS } from './themes';
+import { LAUNCHPAD } from '../data/stages';
+import { buildLaunchField, launchKit, paintLaunchSky } from './launchField';
 
 /** Stage visuals drawn over the exact collision definitions. */
 export interface BuiltStage {
@@ -28,7 +30,7 @@ const systemReducedMotion = typeof window !== 'undefined' && typeof window.match
   : null;
 
 export function buildStage(def: StageDef, scene: THREE.Scene): BuiltStage {
-  return ARENA_PRESENTATION ? buildArenaStage(def, scene) : buildClassicStage(def, scene);
+  return ARENA_PRESENTATION || def.id === LAUNCHPAD.id ? buildArenaStage(def, scene) : buildClassicStage(def, scene);
 }
 
 /**
@@ -37,7 +39,8 @@ export function buildStage(def: StageDef, scene: THREE.Scene): BuiltStage {
  * outline pass leaves it alone.
  */
 function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
-  const kit = THEME_KITS[def.theme];
+  const launch = def.id === LAUNCHPAD.id;
+  const kit = launch ? launchKit : THEME_KITS[def.theme];
   const group = new THREE.Group();
   group.name = 'stage';
   const colliders = buildColliders(def);
@@ -78,7 +81,8 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
 
   const motes = new Motes(kit.motes, def.blast);
   group.add(motes.points);
-  const scenery = buildScenery(def.theme, kit, group);
+  const scenery = buildScenery(def.theme, kit, group, launch ? paintLaunchSky : undefined);
+  const disposeLaunchField = launch ? buildLaunchField(group) : undefined;
   const overlay = DEBUG ? colliderOverlay(colliders) : null;
   if (overlay) group.add(overlay);
 
@@ -95,6 +99,7 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     },
     dispose(): void {
       scenery.dispose();
+      disposeLaunchField?.();
       motes.dispose();
       scene.remove(group);
       for (const material of Object.values(materials)) material.dispose();

@@ -1,0 +1,97 @@
+#ui > .bf-coach {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--safe-t, 0px) + clamp(1.1rem, 4vh, 2.25rem));
+  left: 50%;
+  width: max-content;
+  max-width: min(90vw, 29rem);
+  box-sizing: border-box;
+  padding: .68rem clamp(.85rem, 3vw, 1.55rem) .83rem;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: .43rem;
+  color: #fff8e4;
+  background: #152539f5;
+  border: 1px solid #f7d48d8c;
+  border-radius: 1rem;
+  box-shadow: 0 .4rem 1.4rem #0d1a2c55, inset 0 3px #f7d48d;
+  font-family: system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.bf-coach-steps {
+  display: flex;
+  gap: .28rem;
+}
+
+.bf-coach-steps span {
+  background: #36485b;
+  border-radius: 2rem;
+  width: clamp(.8rem, 3vw, 1.4rem);
+  height: .28rem;
+}
+
+.bf-coach-steps span[data-state="now"] { background: #ffd66b; }
+.bf-coach-steps span[data-state="done"] { background: #8be7b4; }
+
+.bf-coach-text {
+  font-weight: 950;
+  line-height: 1.08;
+  font-size: clamp(1.22rem, 4.3vmin, 2.45rem);
+  text-align: center;
+}
+
+.bf-coach-reminder .bf-coach-text { font-size: clamp(1.38rem, 5vmin, 2.85rem); }
+.bf-coach-cheer .bf-coach-text { color: #a2ffd6; }
+
+.bf-coach-controls {
+  display: flex;
+  gap: .35rem;
+  align-items: center;
+  min-height: 1.8rem;
+}
+.bf-coach-controls:empty { min-height: 0; }
+
+.bf-coach-controls .bf-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .17rem .35rem;
+  min-width: 1.45rem;
+  border: 1px solid #ffd994;
+  border-radius: .34rem;
+  background: #294155;
+  color: #fff2cf;
+}
+
+.bf-coach-controls .bf-mouse-glyph { width: .8rem; height: 1.1rem; }
+.bf-coach-controls .bf-mouse-body { fill: none; stroke: currentColor; }
+.bf-coach-controls .bf-mouse-hot { fill: #ffd66b; }
+
+.bf-coach-stick,
+.bf-coach-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  color: #94edff;
+  box-shadow: 0 0 .65rem #8ad9ff61;
+  font-size: .62rem;
+  font-weight: 900;
+}
+.bf-coach-stick { font-size: .92rem; }
+.bf-coach-button svg { width: .9rem; height: .9rem; }
+.bf-coach-attack { color: #ff9ccc; }
+.bf-coach-weapon { color: #ffe092; }
+.bf-coach-target { outline: 3px solid #fff1b2; outline-offset: 5px; }
+
+@media (max-height: 520px) {
+  #ui > .bf-coach {
+    top: calc(var(--safe-t, 0px) + .5rem);
+    padding-block: .46rem .49rem;
+    gap: .29rem;
+  }
+}

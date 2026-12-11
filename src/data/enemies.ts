@@ -5,7 +5,22 @@
  * `brain.telegraphTime` before the AttackDef windup plays.
  */
 
-import type { BossDef, EnemyDef } from './types';
+import type { AttackDef, BossDef, CharacterDef, EnemyDef } from './types';
+
+const BAG_IDLE: AttackDef = {
+  id: 'bagIdle', damage: 0, baseKb: 0, kbGrowth: 0, angleDeg: 0,
+  windup: 0, active: 0, recover: 0, hitbox: { x: 0, y: 0, w: 0, h: 0 },
+  sfx: 'hitLight', poseId: 'poke',
+};
+
+/** The practice target has no input source or AI. */
+export const TRAINING_BAG: CharacterDef = {
+  id: 'trainingBag', name: 'Training Bag', tagline: 'Ready to roll!',
+  archetype: 'monster', speed: 0, power: 0, weight: 100, jumpVel: 0, jumps: 0,
+  palette: { core: 0xff634d, glow: 0x263d53, accent: 0xffd879 },
+  proportions: { height: 2.32, bulk: 1.72, headSize: 1 },
+  combo: [BAG_IDLE, BAG_IDLE, BAG_IDLE], unlock: { type: 'starter' },
+};
 
 export const ENEMIES: readonly EnemyDef[] = [
   {

@@ -1,6 +1,6 @@
 // Run against Vite with --base http://127.0.0.1:4326/bigfight/.
 import { parseArgs } from 'node:util';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -25,6 +25,7 @@ async function baseline() {
       onLevelEnd: (result) => { end = result; }, onMatchEnd: (result) => { end = result; },
     });
     const positions = [];
+    const camera = [];
     screen.enter(game);
     try {
       for (let frame = 1; frame <= 7200 && !end; frame++) {
@@ -40,12 +41,15 @@ async function baseline() {
         if (screen.mobs.some((mob) => mob.alive && mob.isReturningToWave)) {
           throw new Error(`The wave guard fired in baseline fight ${levelId}`);
         }
-        if (frame % 60 === 0 || end) positions.push([frame, ...screen.players.map(({ body, damage, stocks }) =>
-          [body.pos.x, body.pos.y, damage, stocks])]);
+        if (frame % 60 === 0 || end) {
+          positions.push([frame, ...screen.players.map(({ body, damage, stocks }) =>
+            [body.pos.x, body.pos.y, damage, stocks])]);
+          camera.push([frame, ...game.renderer.camera.position.toArray(), ...game.renderer.camera.rotation.toArray()]);
+        }
       }
       if (!end) throw new Error(`Baseline fight ${levelId} did not end`);
       const { won, goldEarned, materialsEarned, goldBySlot, placements } = end;
-      return { levelId, seed, positions, result: { won, goldEarned, materialsEarned, goldBySlot, placements } };
+      return { levelId, seed, positions, ...(window.launchCameraBaseline ? { camera } : {}), result: { won, goldEarned, materialsEarned, goldBySlot, placements } };
     } finally {
       screen.exit(game);
     }
@@ -129,8 +133,398 @@ async function prepare({ phone, selected }) {
     }
   }
 
+  const practice = await import('./src/match/practice.ts');
+  const { LAUNCH_LIMIT, LAUNCH_PAD_EDGE } = await import('./src/data/stages.ts');
+  const { freshSave } = await import('./src/core/save.ts');
+  const { reportFromOutcome } = await import('./src/progress/report.ts');
+  const { applyFight } = await import('./src/progress/apply.ts');
+  const { assertOnlineConfig } = await import('./src/match/MatchConfig.ts');
+
+  function driveLaunch(screen, input, strategy = 0) {
+    const frame = screen.matchState.fightFrames + 1;
+    const me = screen.players[0];
+    const bag = screen.practiceBag;
+    const dx = bag.body.pos.x - me.body.pos.x;
+    const dy = bag.body.pos.y - me.body.pos.y;
+    const offset = strategy === 2 ? 2.35 : 1.14;
+    input.moveX = Math.max(-1, Math.min(1, (dx - offset) * 2.2));
+    input.aimX = Math.sign(dx);
+    input.jumpPressed = input.jumpHeld = frame > practice.WINDUP_FRAMES && Math.abs(dx) < 7 && dy > 1.8 && frame % 13 === 0;
+    const close = dx > 0 && dx < 1.95 && Math.abs(dy) < 1.6;
+    input.attackPressed = input.attackHeld = frame % 4 === 1 && close
+      && (strategy === 1 || frame < practice.WINDUP_FRAMES - 20 || frame > practice.WINDUP_FRAMES + 30);
+    input.weaponPressed = input.weaponHeld = strategy !== 1 && frame % 6 === 3 &&
+      (strategy === 2 ? dx > 0 && dx < 6 && Math.abs(dy) < 1.2 : close)
+      && (frame < practice.WINDUP_FRAMES - 110 || frame > practice.WINDUP_FRAMES);
+  }
+
+  function practiceFight(kind, overrides = {}, bot) {
+    const match = (kind === 'launch' ? flow.planLaunch : flow.planLesson)({ ...request, ...overrides });
+    return open(match, { bot, mode: kind === 'launch' ? 'launch' : 'campaign' });
+  }
+
+  function driveLesson(screen, input) {
+    const me = screen.players[0];
+    const bag = screen.practiceBag;
+    const stage = screen.matchState.practice;
+    const ready = screen.matchState.fightFrames - stage.lessonSince >= 28;
+    const dx = bag.body.pos.x - me.body.pos.x;
+    Object.assign(input, bare().state);
+    input.aimX = Math.sign(dx);
+    if (!ready && stage.lessonStep !== 0) return;
+    switch (stage.lessonStep) {
+      case 0: input.moveX = 1; break;
+      case 1:
+        input.jumpPressed = me.body.grounded || (me.jumpsUsed === 1 && me.body.vel.y < 5);
+        break;
+      case 2:
+      case 3:
+      case 4:
+        input.moveX = Math.max(-1, Math.min(1, (dx - Math.sign(dx) * 1.25) * 2.2));
+        if (Math.abs(dx) < 1.92 && me.body.grounded) {
+          input.attackPressed = stage.lessonStep !== 3 && screen.matchState.fightFrames % 4 === 0;
+          input.weaponPressed = stage.lessonStep === 3 && screen.matchState.fightFrames % 4 === 0;
+        }
+        break;
+    }
+  }
+
+  async function practiceRepeat(kind) {
+    const { screen, row, sources } = practiceFight(kind, { weaponId: 'thunderHammer' });
+    const input = sources[0].state;
+    const checkpoints = kind === 'launch' ? [261, 601] : [42, 110];
+    const snapshots = [];
+    const steps = [];
+    const stepRun = () => {
+      if (kind === 'launch') driveLaunch(screen, input);
+      else driveLesson(screen, input);
+      step(screen);
+      const { fightFrames, practice: state } = screen.matchState;
+      if (steps[steps.length - 1]?.step !== state.lessonStep) steps.push({ frame: fightFrames, step: state.lessonStep });
+    };
+    const saveCheckpoint = (phase) => {
+      const snapshot = new StateIO();
+      screen.writeSnapshot(snapshot);
+      snapshots.push({ phase, frame: screen.matchState.fightFrames, snapshot });
+    };
+    try {
+      step(screen, countdown);
+      for (let i = 0; i < 2200 && !row.outcome; i++) {
+        stepRun();
+        const { fightFrames, practice: state } = screen.matchState;
+        if (checkpoints.includes(fightFrames) && !snapshots.some(({ frame }) => frame === fightFrames)) {
+          saveCheckpoint(fightFrames === 601 ? 'go' : kind === 'lesson' ? 'lesson' : 'wind-up');
+        }
+        if (kind === 'launch' && state.launched && screen.matchState.launchDistance > 1 && !snapshots.some(({ phase }) => phase === 'flight')) {
+          saveCheckpoint('flight');
+        }
+      }
+      const outcome = row.outcome;
+      const original = screen.stateDigest();
+      const ending = { bag: screen.practiceBag.body.pos, player: screen.players[0].body.pos,
+        bagState: screen.practiceBag.state, playerState: screen.players[0].state,
+        damage: screen.practiceBag.damage, sim: { ...screen.matchState.practice } };
+      const last = structuredClone(ending);
+      const replayed = [];
+      for (const { phase, frame, snapshot } of snapshots) {
+        screen.readSnapshot(snapshot);
+        screen.reconcileView();
+        simPhase.resimulating = true;
+        game.events.setSuppressed(true);
+        try {
+          for (let i = 0; i < 1900 && !screen.matchState.ended; i++) stepRun();
+        } finally {
+          simPhase.resimulating = false;
+          game.events.setSuppressed(false);
+        }
+        replayed.push({ phase, frame, digest: screen.stateDigest() });
+      }
+      return { outcome, digest: original, steps, last, snapshots: replayed,
+        pass: !!outcome && replayed.every(({ digest }) => digest === original)
+          && (kind === 'launch' ? replayed.length === 3 : steps.some(({ step }) => step === 5)) };
+    } finally { screen.exit(game); }
+  }
+
+  function measureLaunch(weaponId, characterId, strategy, seed, bot) {
+    const { screen, sources } = practiceFight('launch', { weaponId, characterId, seed }, bot);
+    try {
+      step(screen, countdown);
+      let windDamage;
+      let first;
+      let postHits = 0;
+      let previousDamage = 0;
+      let furthest = 0;
+      for (let i = 0; i <= 1800 && !screen.matchState.ended; i++) {
+        if (!bot) driveLaunch(screen, sources[0].state, strategy);
+        step(screen);
+        const bag = screen.practiceBag;
+        const { fightFrames, launchDistance, practice: phase } = screen.matchState;
+        furthest = Math.max(furthest, screen.players[0].body.pos.x);
+        if (fightFrames === 600) windDamage = bag.damage;
+        if (fightFrames > 600 && bag.damage > previousDamage) postHits++;
+        if (phase.launched && !first) first = [fightFrames, bag.damage, bag.body.vel.x, bag.body.vel.y];
+        previousDamage = bag.damage;
+      }
+      const { launchDistance: distance, fightFrames: frames, practice: phase } = screen.matchState;
+      return { distance, windDamage, first, postHits, frames, cause: phase.finish, furthest, pass: !!phase.finish };
+    } finally { screen.exit(game); }
+  }
+
   const compare = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const suites = {
+    async launchRepeat() {
+      const rows = [];
+      for (const kind of ['launch', 'lesson']) {
+        const a = await practiceRepeat(kind);
+        const b = await practiceRepeat(kind);
+        rows.push({ kind, a, b, pass: a.pass && b.pass && compare(a, b) });
+      }
+      return rows;
+    },
+    async launchFairness(samples) {
+      const classes = selected ?? ['gun', 'melee', 'bomb', 'magic'];
+      const weapons = data.WEAPONS.filter(({ id, category }) => classes.includes(id) || classes.includes(category));
+      const rows = [];
+      const warmUp = game.renderer.warmUp;
+      game.renderer.warmUp = () => Promise.resolve();
+      simPhase.resimulating = true;
+      game.events.setSuppressed(true);
+      try {
+        for (const { id: weaponId, category: type } of weapons) for (const { id: characterId } of data.CHARACTERS) {
+          const script = Array.from({ length: Math.min(samples, 3) }, (_, strategy) =>
+            measureLaunch(weaponId, characterId, strategy, request.seed));
+          const bots = [3, 6, 9].map((bot) => ({
+            bot, ...measureLaunch(weaponId, characterId, 0, request.seed, bot),
+          }));
+          const distance = Math.max(...script.map((outcome) => outcome.distance), ...bots.map((outcome) => outcome.distance));
+          rows.push({ type, weaponId, characterId, distance, script, bots, pass: [...script, ...bots].every((outcome) => outcome.pass) });
+        }
+        const classBests = new Map();
+        for (const row of rows) {
+          row.weaponTop = Math.max(...rows.filter((other) => other.weaponId === row.weaponId).map((other) => other.distance));
+          row.weaponShare = row.weaponTop ? row.distance / row.weaponTop : 0;
+          row.pass &&= row.weaponShare >= 0.6;
+          const key = `${row.type}/${row.characterId}`;
+          const best = classBests.get(key);
+          if (!best || row.distance > best.distance) classBests.set(key, row);
+        }
+        for (const row of classBests.values()) {
+          row.classTop = Math.max(...rows.filter((other) => other.type === row.type).map((other) => other.distance));
+          row.share = row.classTop ? row.distance / row.classTop : 0;
+          row.pass &&= row.share >= 0.6;
+        }
+        return rows;
+      } finally {
+        simPhase.resimulating = false;
+        game.events.setSuppressed(false);
+        game.renderer.warmUp = warmUp;
+      }
+    },
+    async launchSettings() {
+      const rows = [];
+      for (const camera of ['dynamic', 'steady']) {
+        game.save.settings.camera = camera;
+        let frame = await window.modesLab.practiceScene('launch', true);
+        let maxRotation = 0;
+        let misses = 0;
+        let flashOff = true;
+        for (let i = 0; i < 1800 && !frame.state.finish; i++) {
+          frame = window.modesLab.practiceFrame('launch', 1, false);
+          maxRotation = Math.max(maxRotation, ...game.renderer.camera.rotation.toArray().slice(0, 3).map(Math.abs));
+          if (frame.ndc.some(([x, y]) => Math.abs(x) > 1 || Math.abs(y) > 1)) misses++;
+          flashOff &&= !game.save.settings.flashes;
+        }
+        rows.push({ camera, maxRotation, misses, flashOff, finish: frame.state.finish, readout: frame.readout,
+          pass: !!frame.state.finish && frame.readout[0]?.label === 'NEW BEST!' && maxRotation === 0 && misses === 0 && flashOff });
+      }
+      window.modesLab.closeScene();
+      return rows;
+    },
+    async launchRules() {
+      const rows = [];
+      const impact = (frame) => {
+        const { screen, sources } = practiceFight('launch');
+        try {
+          step(screen, countdown + frame);
+          const bag = screen.practiceBag;
+          const player = screen.players[0];
+          player.body.pos.x = -1.2;
+          player.body.grounded = true;
+          let seen;
+          const off = game.events.on('hit', (hit) => { if (hit.attackerSlot === 0) seen = hit; });
+          try {
+            sources[0].state.attackPressed = true;
+            step(screen);
+            sources[0].state.attackPressed = false;
+            for (let i = 0; i < 30 && !seen; i++) step(screen);
+            return { ...seen, damage: bag.damage, velocity: [bag.body.vel.x, bag.body.vel.y],
+              state: screen.matchState.practice.launched, frame: screen.matchState.fightFrames };
+          } finally { off(); }
+        } finally { screen.exit(game); }
+      };
+      const warm = impact(300);
+      const launch = impact(600);
+      rows.push({ name: 'quarter-knockback', warm, launch, pass: warm.damage === launch.damage && warm.damage > 0 &&
+        warm.kb * 4 === launch.kb && !warm.state && launch.state && launch.tier === 3 && launch.stopFrames > warm.stopFrames });
+      for (const cause of ['rest', 'limit', 'time']) {
+        const { screen, row, sources } = practiceFight('launch', { weaponId: 'thunderHammer' });
+        try {
+          step(screen, countdown);
+          const player = screen.players[0];
+          const bag = screen.practiceBag;
+          player.body.pos.y = -12;
+          step(screen);
+          const reset = { x: player.body.pos.x, y: player.body.pos.y, stocks: player.stocks };
+          // The bag constrains its whole body with or without a hit that frame.
+          bag.body.pos.x = LAUNCH_PAD_EDGE - bag.body.halfW - 0.02;
+          bag.body.vel.x = 20;
+          step(screen);
+          const wall = bag.body.maxX;
+          const wind = screen.matchState.launchDistance;
+          bag.koReset({ x: 0, y: 0 });
+          if (cause === 'limit') {
+            while (!screen.matchState.practice.launched && screen.matchState.fightFrames < 720) {
+              driveLaunch(screen, sources[0].state);
+              step(screen);
+            }
+            bag.body.pos.x = LAUNCH_LIMIT + 0.1;
+          }
+          for (let i = 0; i < 2050 && !row.outcome; i++) {
+            if (cause === 'rest') driveLaunch(screen, sources[0].state);
+            if (cause === 'time') player.body.pos.x = LAUNCH_LIMIT - 2;
+            step(screen);
+          }
+          const finish = screen.matchState.practice.finish;
+          const expected = { rest: 1, limit: 2, time: 3 }[cause];
+          const { outcome } = row;
+          const score = outcome?.distanceX10;
+          const save = freshSave();
+          const report = outcome && reportFromOutcome(outcome);
+          const payouts = report ? applyFight(save, report) : [];
+          const banked = save.records.launch.volt ?? 0;
+          rows.push({ name: cause, wall, wind, reset, finish, score, banked, payouts, outcome,
+            pass: wall <= LAUNCH_PAD_EDGE && wind === 0 && reset.x === -3.4 && reset.stocks === 1
+              && finish === expected && outcome?.stats.stocksLost === 0 && banked === score
+              && (cause === 'time' ? score === 0 && outcome.stats.frames === 1800
+                : cause === 'limit' ? score === (LAUNCH_LIMIT - LAUNCH_PAD_EDGE) * 10 : score > 0) });
+        } finally { screen.exit(game); }
+      }
+      let refused = false;
+      try {
+        assertOnlineConfig({ ...quick(), rules: { launch: true } });
+      } catch { refused = true; }
+      rows.push({ name: 'online', pass: refused });
+      return rows;
+    },
+    async launchFlow() {
+      const rows = [];
+      for (const quit of [true, false]) {
+        let outcome;
+        const initial = JSON.stringify(game.save);
+        const waiting = flow.startLaunch(game, { ...request, weaponId: 'thunderHammer' }, {
+          onFinish: (value) => { outcome = value; },
+        });
+        for (let i = 0; i < 10 && !(game.screens.top instanceof GameplayScreen); i++) await Promise.resolve();
+        const screen = game.screens.top;
+        if (!(screen instanceof GameplayScreen)) throw new Error('Launch did not start');
+        const input = game.input.state;
+        step(screen, countdown);
+        for (let i = 0; i < (quit ? 400 : 1200) && !screen.practiceResultSent; i++) {
+          driveLaunch(screen, input);
+          step(screen);
+        }
+        if (quit) {
+          input.pausePressed = true;
+          step(screen);
+          const button = [...document.querySelectorAll('button')].find((visible) => visible.textContent.includes('QUIT'));
+          if (!button) throw new Error('Pause has no Quit control');
+          button.click();
+        } else if (!screen.practiceResultSent) {
+          game.screens.pop();
+        }
+        Object.assign(input, bare().state);
+        await waiting;
+        const untouched = JSON.stringify(game.save) === initial;
+        const payouts = outcome ? flow.bankOutcome(game, outcome) : [];
+        const record = game.save.records.launch.volt ?? 0;
+        rows.push({ quit, outcome, untouched, record, payouts, pass: untouched && (quit
+          ? !outcome && record === 0 : outcome?.mode === 'launch' && outcome.distanceX10 === record && record > 0
+            && payouts.some((item) => item.kind === 'record' && item.name === 'launch' && item.value === record)) });
+        if (game.screens.top instanceof GameplayScreen) game.screens.pop();
+      }
+      return rows;
+    },
+    async lessonFlow() {
+      const rows = [];
+      const openingSave = JSON.stringify(game.save);
+      for (const quit of [true, false]) {
+        const origin = game.screens.top;
+        let outcome;
+        let persistence = 0;
+        const priorPersist = game.persist;
+        game.persist = () => { persistence++; };
+        const ready = flow.startLesson(game, request, { onFinish: (value) => { outcome = value; } });
+        try {
+          for (let i = 0; i < 120 && game.screens.top === origin; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+          const screen = game.screens.top;
+          if (!(screen instanceof GameplayScreen)) throw new Error('Lesson did not start');
+          const input = game.input.state;
+          step(screen, countdown + 490);
+          const hint = document.querySelector('.bf-coach')?.classList.contains('bf-coach-reminder');
+          const falsePositives = [];
+          const jumpFailures = [];
+          for (let i = 0; i < 1100 && !outcome && !quit; i++) {
+            const number = screen.matchState.practice.lessonStep;
+            if (number < 5 && !falsePositives.some(({ number: n }) => number === n)
+              && screen.matchState.fightFrames - screen.matchState.practice.lessonSince >= 24) {
+              Object.assign(input, bare().state);
+              const player = screen.players[0];
+              const previous = player.hitstopTimer;
+              player.hitstopTimer = 2;
+              input.moveX = 1;
+              input.jumpPressed = input.attackPressed = input.weaponPressed = true;
+              step(screen);
+              player.hitstopTimer = previous;
+              const after = screen.matchState.practice.lessonStep;
+              falsePositives.push({ number, after });
+            }
+            driveLesson(screen, input);
+            const first = screen.players[0].jumpsUsed;
+            step(screen);
+            if (number === 1 && first === 0 && screen.players[0].jumpsUsed === 1) {
+              jumpFailures.push(screen.matchState.practice.lessonStep === 1);
+            }
+            await Promise.resolve();
+          }
+          if (quit) {
+            input.pausePressed = true;
+            step(screen);
+            const quitButton = [...document.querySelectorAll('button')].find((button) => button.textContent.includes('QUIT'));
+            if (!quitButton) throw new Error('Pause has no Quit control');
+            quitButton.click();
+            Object.assign(input, bare().state);
+          } else if (!outcome) {
+            game.screens.pop();
+          }
+          await ready;
+          const beforeBank = game.save.lessonDone;
+          if (outcome) {
+            flow.bankOutcome(game, outcome);
+            flow.bankOutcome(game, outcome);
+          }
+          rows.push({ quit, hint, outcome, falsePositives, jumpFailures, persistence,
+            done: game.save.lessonDone,
+            pass: hint && !beforeBank && (quit ? !outcome && !game.save.lessonDone && persistence === 0 &&
+              JSON.stringify(game.save) === openingSave : outcome?.lesson === true && game.save.lessonDone === true
+              && falsePositives.length === 5 && falsePositives.every(({ number, after }) => number === after)
+              && jumpFailures.length >= 1 && jumpFailures.every(Boolean) && persistence === 1) });
+        } finally {
+          if (game.screens.top instanceof GameplayScreen) game.screens.pop();
+          game.persist = priorPersist;
+        }
+      }
+      return rows;
+    },
     async quick(samples) {
       const rows = [];
       for (const stageId of access.unlockedStageIds) {
@@ -789,6 +1183,54 @@ async function prepare({ phone, selected }) {
     hammer: [plans.planWild({ ...request, wildId: 'hammerTime' }), 'wild', [], 420],
   };
   let media;
+  let capture;
+  let observed = [];
+  let currentHitFrame = -1;
+  let stopCaptureEvents = () => {};
+  function captureData() {
+    const camera = game.renderer.camera;
+    camera.updateMatrixWorld();
+    const bag = media.practiceBag;
+    const { body } = bag;
+    const probe = camera.position.clone();
+    const ndc = [];
+    for (const x of [body.minX, body.maxX]) {
+      for (const y of [body.minY, body.maxY]) ndc.push(probe.set(x, y, 0).project(camera).toArray());
+    }
+    const rect = document.querySelector('.bf-mode-readout-launch, .bf-coach')?.getBoundingClientRect();
+    const overlap = rect && [...document.querySelectorAll('#touch button, [data-touch-block], .bf-hud-corner')]
+      .map((element) => element.getBoundingClientRect())
+      .some((other) => other.width > 0 && other.height > 0
+        && rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top);
+    const fighter = media.players[0].body;
+    const corners = [[fighter.minX, fighter.maxY], [fighter.maxX, fighter.minY]]
+      .map(([x, y]) => probe.set(x, y, 0).project(camera).toArray());
+    const coach = document.querySelector('.bf-coach')?.getBoundingClientRect();
+    const coachOverlap = Boolean(coach && coach.left < (1 + corners[1][0]) * innerWidth / 2
+      && coach.right > (1 + corners[0][0]) * innerWidth / 2 && coach.top < (1 - corners[1][1]) * innerHeight / 2
+      && coach.bottom > (1 - corners[0][1]) * innerHeight / 2);
+    return { frame: media.matchState.fightFrames, state: { ...media.matchState.practice },
+      camera: camera.position.toArray(), bag: structuredClone(body.pos), damage: bag.damage,
+      face: bag.bagRig.face, hit: currentHitFrame, distance: media.matchState.launchDistance,
+      readout: media.modeReadout(), ndc, overlap: Boolean(overlap), coachOverlap,
+      clip: !!rect && (rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight),
+      tier: game.renderer.tier, touch: game.input.isTouch,
+      draws: game.renderer.renderer?.info?.render?.calls, triangles: game.renderer.renderer?.info?.render?.triangles };
+  }
+  function renderMedia() {
+    media.render(game, 1);
+    const info = game.renderer.renderer?.info;
+    if (info) {
+      info.autoReset = false;
+      info.reset();
+    }
+    game.renderer.render(1 / 60);
+  }
+  function closeMedia() {
+    stopCaptureEvents();
+    media?.exit(game);
+    media = undefined;
+  }
   window.modesLab = {
     async run(name, samples) { return suites[name](samples); },
     async scene(name) {
@@ -837,17 +1279,60 @@ async function prepare({ phone, selected }) {
       return { wave, enemies: media.mobs.filter((mob) => mob.alive).map((mob) => [mob.enemyDef.id, mob.endlessWave]),
         banner: media.hud.bannerEl.textContent };
     },
-    frame() { step(media); media.render(game, 1); game.renderer.render(1 / 60); },
-    closeScene() { media?.exit(game); media = undefined; },
+    frame() { step(media); renderMedia(); },
+    closeScene: closeMedia,
+    async practiceScene(kind, reducedMotion = false) {
+      closeMedia();
+      game.save.settings.reducedMotion = reducedMotion;
+      game.save.settings.flashes = !reducedMotion;
+      if (kind === 'lesson') await preloadStage('rooftop');
+      capture = practiceFight(kind, { weaponId: 'thunderHammer' });
+      media = capture.screen;
+      if (kind === 'lesson') await media.stage.ready;
+      currentHitFrame = -1;
+      observed = [];
+      const offHit = game.events.on('hit', (hit) => {
+        if (hit.tier === 3 && hit.attackerSlot === 0) currentHitFrame = media.matchState.fightFrames;
+      });
+      const offLand = game.events.on('land', (land) => {
+        if (!land.isPlayer) observed.push({ frame: media.matchState.fightFrames, speed: land.speed, hard: land.hard });
+      });
+      stopCaptureEvents = () => { offHit(); offLand(); };
+      step(media, countdown);
+      renderMedia();
+      return captureData();
+    },
+    practiceFrame(kind, count, render = true) {
+      for (let i = 0; i < count; i++) {
+        const input = capture.sources[0].state;
+        if (kind === 'lesson') driveLesson(media, input);
+        else driveLaunch(media, input);
+        step(media);
+      }
+      if (render) renderMedia();
+      return captureData();
+    },
+    practiceCloseUp() {
+      const camera = game.renderer.camera;
+      const { x, y } = media.practiceBag.body.pos;
+      const saved = camera.position.clone();
+      const rotation = camera.rotation.clone();
+      camera.rotation.set(0, 0, 0);
+      camera.position.set(x, y + 1.15, 5.05);
+      renderMedia();
+      return () => { camera.position.copy(saved); camera.rotation.copy(rotation); };
+    },
+    practiceRender: renderMedia,
+    practiceObserved: () => observed,
   };
 }
 
 const { values } = parseArgs({ options: {
   base: { type: 'string' }, suite: { type: 'string' }, samples: { type: 'string' }, expected: { type: 'string' },
-  out: { type: 'string' }, size: { type: 'string' }, film: { type: 'boolean' }, case: { type: 'string' },
+  out: { type: 'string' }, size: { type: 'string' }, device: { type: 'string' }, film: { type: 'boolean' }, case: { type: 'string' },
 } });
 const suite = values.suite ?? 'baseline';
-const samples = Number(values.samples ?? (suite === 'boss' ? 10 : 20));
+const samples = Number(values.samples ?? (suite === 'boss' ? 10 : suite === 'launchFairness' ? 3 : 20));
 if (!values.base || !Number.isInteger(samples) || samples < 1) throw new Error('Expected --base and positive --samples');
 const url = new URL(values.base);
 url.searchParams.set('trailer', '');
@@ -857,13 +1342,23 @@ const pageErrors = [];
 try {
   const viewport = values.size === 'phone' ? { width: 844, height: 390 } : { width: 1920, height: 1080 };
   const phone = values.size === 'phone';
-  const page = await browser.newPage({ viewport, hasTouch: phone });
-  if (phone) await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+  const touch = values.device ? values.device === 'touch' : phone;
+  const page = await browser.newPage({ viewport, hasTouch: touch });
+  if (touch) await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+  await page.addInitScript(() => {
+    // The lab uses an isolated context and cannot write a saved game.
+    Storage.prototype.setItem = () => {};
+    Storage.prototype.removeItem = () => {};
+  });
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto(url.href);
   await page.waitForFunction(() => window.__bf?.game?.renderer);
-  if (suite === 'baseline') {
-    await page.evaluate(() => { window.__bf.game.stop(); window.__bf.game.persist = () => {}; });
+  if (suite === 'baseline' || suite === 'cameraBaseline') {
+    await page.evaluate((camera) => {
+      window.__bf.game.stop();
+      window.__bf.game.persist = () => {};
+      window.launchCameraBaseline = camera;
+    }, suite === 'cameraBaseline');
     const rows = await page.evaluate(baseline);
     console.log(JSON.stringify(rows, null, 2));
     if (values.expected && JSON.stringify(rows) !== JSON.stringify(JSON.parse(await readFile(values.expected, 'utf8')))) {
@@ -890,6 +1385,89 @@ try {
         }
       }
       await page.evaluate(() => window.modesLab.closeScene());
+    } else if (suite === 'launchMedia') {
+      if (!values.out) throw new Error('Expected --out for media');
+      await mkdir(values.out, { recursive: true });
+      rows = [];
+      const prefix = [phone ? 'phone' : 'desk', values.device].filter(Boolean).join('-');
+      const shot = async (name, snapshot, closeUp = false) => {
+        if (closeUp) await page.evaluate(() => { window.restorePracticeCamera = modesLab.practiceCloseUp(); });
+        await page.screenshot({ path: join(values.out, `${prefix}-${name}.png`) });
+        if (closeUp) await page.evaluate(() => window.restorePracticeCamera());
+        rows.push({ name, ...snapshot, pass: !snapshot.clip && !snapshot.overlap && !snapshot.coachOverlap
+          && snapshot.ndc.every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1) });
+      };
+      const advance = (kind, count = 1, render = true) => page.evaluate(
+        ([kind, count, render]) => modesLab.practiceFrame(kind, count, render), [kind, count, render],
+      );
+      let snapshot;
+      if (!values.device) {
+        snapshot = await page.evaluate(() => modesLab.practiceScene('launch'));
+        await shot('pad', snapshot);
+        await shot('face-calm', snapshot, true);
+        snapshot = await advance('launch', 300);
+        await shot('wind-up', snapshot);
+        await shot('face-worried', snapshot, true);
+        snapshot = await advance('launch', 301);
+        await shot('go-big', snapshot);
+        let landing = false;
+        let midFlight = false;
+        let impact = false;
+        for (let i = 0; i < 1200 && !snapshot.state.finish; i++) {
+          snapshot = await advance('launch', 1, false);
+          let name;
+          if (!impact && snapshot.hit === snapshot.frame) { impact = true; name = 'impact'; }
+          if (!midFlight && snapshot.distance >= 18 && !snapshot.state.landed) { midFlight = true; name = 'flight'; }
+          if (!landing && snapshot.state.landed) { landing = true; name = 'landing'; }
+          if (snapshot.state.finish) name = 'new-best';
+          if (name) {
+            await page.evaluate(() => modesLab.practiceRender());
+            await shot(name, snapshot);
+            if (name === 'flight') await shot('face-flying', snapshot, true);
+            if (name === 'landing') await shot('face-dizzy', snapshot, true);
+          }
+        }
+        const looks = rows.map(({ name }) => name);
+        const faces = rows.filter(({ name }) => name.startsWith('face-'));
+        rows.push({ name: 'all four faces', pass: faces.length === 4 && faces.every(({ name, face }) => name === `face-${face}`) });
+        if (!['impact', 'flight', 'landing', 'new-best'].every((name) => looks.includes(name))) {
+          rows.push({ name: 'all launch beats appear', pass: false });
+        }
+        if (values.film) {
+          const folder = join(values.out, `${prefix}-frames`);
+          await mkdir(folder, { recursive: true });
+          snapshot = await page.evaluate(() => modesLab.practiceScene('launch'));
+          const cdp = await page.context().newCDPSession(page);
+          // Drive at 60 sim steps per second and take each frame, including the result hold.
+          const cameraMisses = [];
+          let frameCount = 0;
+          for (let i = 0; i < 1900; i++) {
+            if (i) snapshot = await advance('launch');
+            if (snapshot.ndc.some(([x, y]) => Math.abs(x) > 1 || Math.abs(y) > 1)) cameraMisses.push(snapshot.frame);
+            frameCount += 1;
+            const frame = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, optimizeForSpeed: true });
+            await writeFile(join(folder, `${String(i).padStart(4, '0')}.jpg`), Buffer.from(frame.data, 'base64'));
+            if (snapshot.state.finish && i - snapshot.frame >= 65) break;
+          }
+          await cdp.detach();
+          rows.push({ name: 'film camera', cameraMisses, frames: frameCount, pass: cameraMisses.length === 0 });
+        }
+      }
+      snapshot = await page.evaluate(() => modesLab.practiceScene('lesson'));
+      await shot('lesson-1', snapshot);
+      let next = 1;
+      const coachMisses = [];
+      for (let i = 0; i < 1200 && !snapshot.state.finish && next <= 5; i++) {
+        snapshot = await advance('lesson', 1, false);
+        if (snapshot.coachOverlap) coachMisses.push(snapshot.frame);
+        if (next === 5 && snapshot.state.lessonStep === 5) break;
+        if (snapshot.state.lessonStep !== next || snapshot.frame - snapshot.state.lessonSince !== 23) continue;
+        await page.evaluate(() => modesLab.practiceRender());
+        await shot(`lesson-${next + 1}`, snapshot);
+        next += 1;
+      }
+      rows.push({ name: 'all five lesson steps appear', coachMisses, pass: next === 5 && coachMisses.length === 0 });
+      await page.evaluate(() => modesLab.closeScene());
     } else if (suite === 'media') {
       if (!values.out) throw new Error('Expected --out for media');
       await mkdir(values.out, { recursive: true });

@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three';
 import { clamp, damp, degToRad, smoothstep } from '../core/math';
+import { LAUNCH_PAD_EDGE } from '../data/stages';
 import type { PlatformDef, BlastZone, Vec2 } from '../data/types';
 import { TraumaShake, type ShakeOffsets } from './fx/shake';
 import { DEFAULT_FX_SETTINGS, motionReduced, shakeStrength, type FxSettings } from './fx/viewSettings';
@@ -32,6 +33,7 @@ const FEET_MIN_DESK = 0.19;
 const FEET_MIN_TOUCH = 0.24;
 /** Highest head may sit no higher than this share of the view height. */
 const HEAD_MAX = 0.84;
+const LESSON_HEAD_MAX = 0.70;
 /** The front of the platform under the action stays above this share of the view height. */
 const FLOOR_MIN = 0.02;
 /** How far below a platform top its front face reads (world units). */
@@ -74,6 +76,8 @@ export interface CameraRigOptions {
   settings?: () => FxSettings;
   /** Touch devices keep feet above the bottom quarter, clear of the controls. */
   touch?: boolean;
+  /** Extra room above a jumping fighter when the coach is shown. */
+  lesson?: boolean;
   /** Seeds the shake noise; the same seed always shakes the same way. */
   seed?: number;
 }
@@ -121,6 +125,7 @@ export function frameTarget(
   blast: BlastZone | null,
   near = CAM_NEAR,
   far = CAM_FAR,
+  headMax = HEAD_MAX,
 ): FrameTarget {
   const k = 2 * Math.tan(degToRad(fovDeg) / 2);
   const feetMin = touch ? FEET_MIN_TOUCH : FEET_MIN_DESK;
@@ -128,8 +133,8 @@ export function frameTarget(
 
   let h = near * k;
   h = Math.max(h, (box.maxX - box.minX) / (1 - 2 * PAD_X) / aspect);
-  h = Math.max(h, (box.topY - box.feetY) / (HEAD_MAX - feetMin));
-  if (floorFront !== null) h = Math.max(h, (box.topY - floorFront) / (HEAD_MAX - FLOOR_MIN));
+  h = Math.max(h, (box.topY - box.feetY) / (headMax - feetMin));
+  if (floorFront !== null) h = Math.max(h, (box.topY - floorFront) / (headMax - FLOOR_MIN));
   const dist = clamp(h / k, near, far);
   h = dist * k;
   const w = h * aspect;
@@ -138,7 +143,7 @@ export function frameTarget(
   // lowest that still shows the top head.
   const feetBottom = box.feetY - feetMin * h;
   let bottom = floorFront === null ? feetBottom : Math.min(feetBottom, floorFront - FLOOR_MIN * h);
-  const headBottom = box.topY - HEAD_MAX * h;
+  const headBottom = box.topY - headMax * h;
   if (bottom < headBottom) {
     // Too tall to fit even at the far limit: give up the floor first, then split the difference.
     bottom = feetBottom >= headBottom ? feetBottom : (feetBottom + headBottom) / 2;
@@ -176,6 +181,7 @@ export class CameraRig {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly settings: () => FxSettings;
   private readonly touch: boolean;
+  private readonly coachHeadroom: boolean;
   private readonly shake: TraumaShake;
   private readonly offsets: ShakeOffsets = { roll: 0, pitch: 0, yaw: 0, x: 0, y: 0 };
 
@@ -184,6 +190,7 @@ export class CameraRig {
   private target: FrameTarget = { x: 0, y: 4, dist: CAM_FAR };
   private hasTarget = false;
   private snapNext = true;
+  private launchView = false;
 
   // Smoothed framed position (shake and punch-in are layered on afterwards).
   private baseX: number;
@@ -207,6 +214,7 @@ export class CameraRig {
     this.camera = camera;
     this.settings = options.settings ?? (() => DEFAULT_FX_SETTINGS);
     this.touch = options.touch === true;
+    this.coachHeadroom = options.lesson === true;
     this.shake = new TraumaShake(options.seed ?? 0x5eed);
     camera.rotation.set(0, 0, 0);
     this.baseX = camera.position.x;
@@ -347,14 +355,51 @@ export class CameraRig {
       this.camera.aspect || 1,
       this.touch,
       stage?.blast ?? null,
+      CAM_NEAR,
+      CAM_FAR,
+      this.coachHeadroom ? LESSON_HEAD_MAX : HEAD_MAX,
     );
+    this.hasTarget = true;
+  }
+
+  /** Frame the pad before a launch, then give the moving bag room ahead. */
+  followLaunch(player: CameraSubject, bag: CameraSubject, airborne: boolean, vx: number, vy: number): void {
+    this.launchView = true;
+    const box = this.box;
+    const body = bag.body;
+    const settings = this.settings();
+    const calm = settings.camera === 'steady' || motionReduced(settings);
+    this.keep.length = 0;
+    this.keep.push(bag);
+    box.minX = body.pos.x - body.halfW;
+    box.maxX = body.pos.x + body.halfW;
+    box.feetY = body.pos.y;
+    box.topY = body.pos.y + body.height;
+    if (!airborne || Math.abs(body.pos.x - player.body.pos.x) < 7) {
+      this.keep.push(player);
+      addSubject(box, player);
+    }
+    if (!airborne) {
+      const openingLeft = -LAUNCH_PAD_EDGE - 0.4 + Math.max(0, body.pos.x - 1.2) * 1.5;
+      box.minX = Math.min(box.minX, openingLeft);
+      box.maxX = Math.max(box.maxX, LAUNCH_PAD_EDGE + 0.4);
+    } else if (!calm) {
+      box.minX += Math.min(0, vx * 0.11);
+      box.maxX += Math.max(0, vx * 0.11);
+      box.topY += Math.max(0, vy * 0.09);
+    }
+    box.floorY = this.stage ? floorUnder(this.stage.platforms, body.pos.x, body.pos.y)?.y ?? null : null;
+    const speed = Math.abs(vx) + Math.abs(vy) * 0.28;
+    const near = calm ? CAM_NEAR + 3 : CAM_NEAR + Math.min(7, speed * 0.10);
+    const flightFar = airborne ? CAM_FAR + 7 : CAM_FAR;
+    this.target = frameTarget(box, this.camera.fov, this.camera.aspect || 1, this.touch, null, near, flightFar);
     this.hasTarget = true;
   }
 
   /** Advance smoothing, shake and punch-in by dt seconds and place the camera. */
   update(dt: number): void {
     const settings = this.settings();
-    const steady = settings.camera === 'steady' && this.stage !== null;
+    const steady = settings.camera === 'steady' && this.stage !== null && !this.launchView;
     const fov = this.camera.fov;
     const aspect = this.camera.aspect || 1;
 
@@ -378,9 +423,9 @@ export class CameraRig {
         this.baseZ = target.dist;
         this.snapNext = false;
       } else {
-        const zRate = target.dist > this.baseZ ? RATE_OUT : RATE_IN;
+        const zRate = target.dist > this.baseZ ? (this.launchView ? 10 : RATE_OUT) : RATE_IN;
         this.baseZ = damp(this.baseZ, target.dist, zRate, dt);
-        const panRate = this.nearEdge(fov, aspect) ? RATE_PAN_EDGE : RATE_PAN;
+        const panRate = this.nearEdge(fov, aspect) ? RATE_PAN_EDGE : this.launchView ? 9 : RATE_PAN;
         this.baseX = damp(this.baseX, target.x, panRate, dt);
         this.baseY = damp(this.baseY, target.y, panRate, dt);
         this.keepInFrame(fov, aspect);
@@ -396,7 +441,7 @@ export class CameraRig {
       else if (age < this.punchHold) punch = 1;
       else punch = 1 - smoothstep((age - this.punchHold) / PUNCH_OUT_TIME);
     }
-    if (motionReduced(settings)) punch = 0;
+    if (motionReduced(settings) || (this.launchView && settings.camera === 'steady')) punch = 0;
     this.punchFactor = punch;
     let px = this.baseX;
     let py = this.baseY;
@@ -413,7 +458,9 @@ export class CameraRig {
       }
     }
 
-    const o = this.shake.update(dt, shakeStrength(settings), this.offsets);
+    const o = this.shake.update(dt,
+      this.launchView && (settings.camera === 'steady' || motionReduced(settings)) ? 0 : shakeStrength(settings),
+      this.offsets);
     this.place(px, py, pz, o.x, o.y, o.roll, o.pitch, o.yaw);
   }
 
@@ -470,8 +517,9 @@ export class CameraRig {
     }
     const k = 2 * Math.tan(degToRad(fov) / 2);
     const scale = 1 - 2 * HARD_MARGIN;
-    const needH = Math.max((maxY - minY) / scale, (maxX - minX) / scale / aspect);
-    if (needH > this.baseZ * k) this.baseZ = Math.min(CAM_FAR, needH / k);
+    const coachScale = this.coachHeadroom ? LESSON_HEAD_MAX - HARD_MARGIN : scale;
+    const needH = Math.max((maxY - minY) / coachScale, (maxX - minX) / scale / aspect);
+    if (needH > this.baseZ * k) this.baseZ = Math.min(this.launchView ? CAM_FAR + 7 : CAM_FAR, needH / k);
     const h = (this.baseZ * k) / 2;
     const w = h * aspect;
     const mx = 2 * w * HARD_MARGIN;
@@ -480,9 +528,10 @@ export class CameraRig {
       if (minX < this.baseX - w + mx) this.baseX = minX + w - mx;
       if (maxX > this.baseX + w - mx) this.baseX = maxX - w + mx;
     }
-    if (maxY - minY <= 2 * (h - my)) {
+    const topMargin = this.coachHeadroom ? 2 * h * (1 - LESSON_HEAD_MAX) : my;
+    if (maxY - minY <= (this.coachHeadroom ? 2 * h - my - topMargin : 2 * (h - my))) {
       if (minY < this.baseY - h + my) this.baseY = minY + h - my;
-      if (maxY > this.baseY + h - my) this.baseY = maxY - h + my;
+      if (maxY > this.baseY + h - topMargin) this.baseY = maxY - h + topMargin;
     }
   }
 

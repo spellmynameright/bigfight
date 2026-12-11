@@ -7,6 +7,7 @@ export const MODES = {
   road: { name: 'Rumble Road', description: 'Take your fighter through six battles.', opensAfter: 3 },
   endless: { name: 'Endless Waves', description: 'See how many waves you can beat.', opensAfter: 2 },
   bossRush: { name: 'Boss Rush', description: 'Fight the bosses you beat and race the clock.', opensAfter: 8 },
+  launch: { name: 'Big Launch', description: 'Hit the bag and see how far it flies.', opensAfter: 0 },
   wild: { name: 'Wild Fights', description: 'Try a fight with a silly rule.', opensAfter: 0 },
   online: { name: 'Online', description: 'Join a fight with friends.', opensAfter: 0 },
 } as const;

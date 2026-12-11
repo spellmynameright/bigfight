@@ -11,9 +11,12 @@ import { applyFight } from './progress/apply';
 import { reportFromOutcome } from './progress/report';
 import type { Payout } from './progress/types';
 import { GameplayScreen } from './screens/GameplayScreen';
+import { PauseOverlay } from './screens/PauseOverlay';
+import { planLaunch, planLesson } from './match/practicePlans';
 import { preloadStage } from './stages/plates';
 import type { ModeReadoutItem } from './ui/modeReadout';
 
+export { planLaunch, planLesson } from './match/practicePlans';
 export type { EndlessRequest, ModeAccess, ModeRequest, QuickRequest, RoadRequest, WildRequest } from './match/modePlans';
 
 export interface LegInfo {
@@ -39,6 +42,7 @@ export interface ModeHooks {
  * `onFinish`; what it returns is what the results screen shows.
  */
 export function bankOutcome(game: Game, outcome: FightOutcome): Payout[] {
+  if (outcome.lesson && game.save.lessonDone) return [];
   const payouts = applyFight(game.save, reportFromOutcome(outcome));
   game.persist();
   return payouts;
@@ -65,6 +69,55 @@ function between(hooks: ModeHooks, info: LegInfo): Promise<void> {
   return new Promise((proceed) => {
     if (hooks.betweenLegs) hooks.betweenLegs(info, proceed);
     else proceed();
+  });
+}
+
+export async function startLaunch(game: Game, request: ModeRequest, hooks: ModeHooks): Promise<void> {
+  const outcome = await playPractice(game, planLaunch(request), 'launch', hooks);
+  if (outcome) hooks.onFinish(outcome);
+}
+
+export async function startLesson(game: Game, request: ModeRequest, hooks: ModeHooks): Promise<void> {
+  const outcome = await playPractice(game, planLesson(request), 'campaign', hooks);
+  if (outcome) hooks.onFinish(outcome);
+}
+
+async function playPractice(game: Game, match: MatchConfig, fightMode: FightMode, hooks: ModeHooks) {
+  const from = game.screens.top;
+  await preloadStage(match.level!.stageId);
+  if (game.screens.top !== from) return undefined;
+
+  return new Promise<FightOutcome | undefined>((resolve) => {
+    let restarting = false;
+    const characterId = match.players[0]!.characterId;
+    const open = () => {
+      const screen = new GameplayScreen({
+        match, characterId, fightMode,
+        onOutcome: resolve,
+        onPracticeExit: () => { if (!restarting) resolve(undefined); },
+        onPause: () => {
+          if (hooks.onPause) {
+            hooks.onPause(screen);
+            return;
+          }
+          game.screens.push(new PauseOverlay({
+            onRestart: () => {
+              restarting = true;
+              try { open(); } finally { restarting = false; }
+            },
+            onQuit: () => {
+              if (from) game.screens.replace(from);
+              else {
+                game.screens.pop();
+                game.screens.pop();
+              }
+            },
+          }));
+        },
+      });
+      game.screens.replace(screen);
+    };
+    open();
   });
 }
 

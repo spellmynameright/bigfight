@@ -1,5 +1,5 @@
 import { ENEMIES, BOSSES } from '../data/enemies';
-import { STAGES } from '../data/stages';
+import { LAUNCHPAD, STAGES } from '../data/stages';
 import type { WaveEnemy } from './waves';
 import type { LevelDef, PowerupId } from '../data/types';
 
@@ -27,6 +27,8 @@ export interface PlayerSetup {
 }
 
 export interface MatchRules {
+  launch?: boolean;
+  lesson?: boolean;
   /** Damage at the start of each match fighter stock. */
   startDamage?: number;
   /** Optional stock handicap in slot order. */
@@ -103,7 +105,7 @@ export function assertMatchConfig(config: MatchConfig): void {
   const { level, rules } = config;
   if (level !== undefined) {
     if (!level || config.levelId !== 0 || level.id !== 0 || isVersus(config.mode)
-      || !STAGES.some((stage) => stage.id === level.stageId)
+      || (level.stageId !== LAUNCHPAD.id && !STAGES.some((stage) => stage.id === level.stageId))
       || typeof level.name !== 'string' || !Number.isSafeInteger(level.goldReward) || level.goldReward < 0
       || (level.bossId !== undefined && !BOSSES.some((boss) => boss.id === level.bossId))
       || !Array.isArray(level.waves) || level.waves.some((wave) => !wave || !Number.isFinite(wave.delay)
@@ -134,11 +136,26 @@ export function assertMatchConfig(config: MatchConfig): void {
     }
     if (rules.endless !== undefined && (typeof rules.endless !== 'boolean'
       || (rules.endless && (!level || level.bossId)))) throw new Error('Invalid endless rules');
+    if (rules.launch !== undefined && typeof rules.launch !== 'boolean') throw new Error('Invalid launch rules');
+    if (rules.lesson !== undefined && typeof rules.lesson !== 'boolean') throw new Error('Invalid lesson rules');
+    if (rules.launch || rules.lesson) {
+      const practiceRule = rules.launch ? 'launch' : 'lesson';
+      if (Object.keys(rules).some((key) => key !== practiceRule)
+        || config.mode !== 'campaign' || config.players.length !== 1
+        || config.players[0]!.teamId === 0 || config.players[0]!.sidekickId !== null || config.crates
+        || config.stageId !== undefined || !level || level.bossId || level.waves.length || level.goldReward !== 0
+        || level.stageId !== (rules.launch ? LAUNCHPAD.id : 'rooftop')) {
+        throw new Error('Practice needs one fighter, a bag, and a safe stage');
+      }
+    }
     const pool = level?.endlessEnemies;
     if (pool !== undefined && (!Array.isArray(pool) || !pool.some((entry) => entry?.cost === 1)
       || new Set(pool.map((entry) => entry?.enemyId)).size !== pool.length || pool.some((entry) => !entry
         || !Number.isInteger(entry.cost) || entry.cost < 1 || entry.cost > 4
         || !ENEMIES.some((enemy) => enemy.id === entry.enemyId)))) throw new Error('Invalid endless enemy pool');
+  }
+  if ((config.stageId === LAUNCHPAD.id || level?.stageId === LAUNCHPAD.id) && !rules?.launch) {
+    throw new Error('Launch Field requires local launch rules');
   }
   if (isVersus(config.mode) && !config.stageId) {
     throw new Error(`MatchConfig ${config.mode} mode requires a stageId`);
@@ -154,7 +171,7 @@ function assertRange(name: string, value: number | undefined, min: number, max: 
 }
 
 export function assertOnlineConfig(config: MatchConfig): void {
-  if (config.rules !== undefined || config.level !== undefined
+  if (config.rules !== undefined || config.level !== undefined || config.stageId === LAUNCHPAD.id
     || config.players.some(({ cpuLevel, skin }) => cpuLevel !== undefined || skin !== undefined)) {
     throw new Error('Online matches cannot use local match settings');
   }

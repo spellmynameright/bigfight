@@ -1,4 +1,5 @@
 import type { StateIO } from '../net/snapshots';
+import { syncPractice, type PracticeState } from './practice';
 
 /**
  * ALL multiplayer sim state, as plain scalars — snapshot/rollback-friendly by
@@ -20,6 +21,7 @@ export interface FightStats {
   frames: number;
   wavesCleared: number;
   bossDefeated: boolean;
+  launchDistance?: number;
 }
 
 export interface SlotState extends SlotStats {
@@ -41,7 +43,9 @@ export interface MatchState {
   fightFrames: number;
   wavesCleared: number;
   bossDefeated: boolean;
+  launchDistance?: number;
   timeLeft: number;
+  practice?: PracticeState;
   slots: SlotState[];
   ended: boolean;
   /** Slot ids best-to-worst, filled when the match ends. */
@@ -76,6 +80,8 @@ export function syncMatchState(state: MatchState, io: StateIO): void {
   state.wavesCleared = io.i32(state.wavesCleared);
   state.bossDefeated = io.bool(state.bossDefeated);
   state.timeLeft = io.i32(state.timeLeft);
+  if (state.launchDistance !== undefined) state.launchDistance = io.f64(state.launchDistance);
+  if (state.practice) syncPractice(state.practice, io);
   state.ended = io.bool(state.ended);
   if (io.reading) {
     const count = io.i32(0);
@@ -105,6 +111,9 @@ export function syncMatchState(state: MatchState, io: StateIO): void {
 export function digestMatchState(state: MatchState, out: number[]): void {
   out.push(state.frame, state.fightFrames, state.wavesCleared, +state.bossDefeated, state.timeLeft, state.ended ? 1 : 0, state.placements.length);
   for (const p of state.placements) out.push(p);
+  if (state.launchDistance !== undefined) out.push(state.launchDistance);
+  const practice = state.practice;
+  if (practice) out.push(+practice.launched, +practice.landed, practice.finish, practice.lessonStep, +practice.lessonFirstJump, practice.lessonSince);
   for (const slot of state.slots) {
     out.push(
       slot.stocks,
@@ -128,6 +137,7 @@ export function fightStats(state: MatchState): FightStats {
     frames: state.fightFrames,
     wavesCleared: state.wavesCleared,
     bossDefeated: state.bossDefeated,
+    ...(state.launchDistance !== undefined ? { launchDistance: Math.round(state.launchDistance * 10) / 10 } : {}),
     slots: state.slots.map(({ damageDealt, damageTaken, stocksLost, kos, mobKos, ringOutsTop }) =>
       ({ damageDealt, damageTaken, stocksLost, kos, mobKos, ringOutsTop })),
   };

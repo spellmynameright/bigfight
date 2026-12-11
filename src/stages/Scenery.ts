@@ -83,7 +83,9 @@ export interface Scenery {
  * painted sky in the plate's own colours stands in, and the plates fade in over
  * it when they arrive; if they never do, that sky stays.
  */
-export function buildScenery(theme: StageTheme, kit: ThemeKit, parent: THREE.Group): Scenery {
+export function buildScenery(
+  theme: StageTheme, kit: ThemeKit, parent: THREE.Group, proceduralSky?: () => THREE.Texture,
+): Scenery {
   const group = new THREE.Group();
   group.name = 'generated-scenery';
   group.userData.stagePart = true;
@@ -91,7 +93,7 @@ export function buildScenery(theme: StageTheme, kit: ThemeKit, parent: THREE.Gro
   const geometry = new THREE.PlaneGeometry(1, 1);
   const textures: THREE.Texture[] = [];
   const materials: THREE.MeshBasicMaterial[] = [];
-  const layers = PLATE_LAYERS[theme];
+  const layers = proceduralSky ? [] : PLATE_LAYERS[theme];
 
   // Every material exists from the start with a map and blending on, and a
   // late plate only swaps the texture and fades: no shader compiles mid-fight.
@@ -117,7 +119,7 @@ export function buildScenery(theme: StageTheme, kit: ThemeKit, parent: THREE.Gro
   fallback.name = 'procedural-scenery-fallback';
   fallback.userData.stagePart = true;
   parent.add(fallback);
-  const skyTexture = paintFallbackSky(theme, kit);
+  const skyTexture = proceduralSky?.() ?? paintFallbackSky(theme, kit);
   textures.push(skyTexture);
   const skyMaterial = new THREE.MeshBasicMaterial({ map: skyTexture, depthWrite: false, fog: false, toneMapped: false });
   materials.push(skyMaterial);
@@ -149,8 +151,10 @@ export function buildScenery(theme: StageTheme, kit: ThemeKit, parent: THREE.Gro
   };
 
   let ready: Promise<void>;
-  const cached = decodedPlates(theme);
-  if (cached) {
+  const cached = proceduralSky ? null : decodedPlates(theme);
+  if (proceduralSky) {
+    ready = Promise.resolve();
+  } else if (cached) {
     show(cached, false);
     ready = Promise.resolve();
   } else {

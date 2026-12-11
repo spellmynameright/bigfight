@@ -33,5 +33,7 @@ export function reportFromOutcome(outcome: FightOutcome): FightReport {
   if (outcome.mode === 'endless') report.wave = (outcome.wave ?? stats.wavesCleared) + 1;
   if (outcome.skillX10 !== undefined) report.skill = outcome.skillX10 / 10;
   if (outcome.mode === 'bossRush') report.bosses = outcome.bossesBeaten ?? 0;
+  if (outcome.mode === 'launch' && outcome.distanceX10 !== undefined) report.distance = outcome.distanceX10 / 10;
+  if (outcome.lesson && outcome.won) report.lesson = true;
   return report;
 }
