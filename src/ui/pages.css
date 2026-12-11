@@ -215,6 +215,17 @@
   font: 800 var(--fs-small) / 1.1 var(--text-font);
   text-align: center;
 }
+/* The fighter and weapon pick screens are not pages, but carry the same note over their sky. */
+.bf-select-screen .bf-pages-roster-note {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  padding: 0.35em 0.6em;
+  border: 2px solid var(--ink);
+  border-radius: 0.5em;
+  font-weight: 800;
+  text-align: center;
+}
 :where(.bf-pages) .bf-page-count { font-size: var(--fs-small); color: var(--ink); background: var(--paper); padding: 0.35em 0.55em; border-radius: 0.35em; }
 
 @media (max-height: 520px) {

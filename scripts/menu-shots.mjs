@@ -245,6 +245,9 @@ async function show(page, screen, opts = {}) {
         const { PauseOverlay } = await import('/bigfight/src/screens/PauseOverlay.ts');
         const { preloadStage } = await import('/bigfight/src/stages/plates.ts');
         await preloadStage('rooftop');
+        // A first desktop fight opens How To Play on top, and only the top
+        // screen hears the pause key, so a player never sees pause over it.
+        g.save.settings.controlsSeen = true;
         flow.startLevel(g, 1, 'volt', 'rustyPistol');
         g.screens.push(new PauseOverlay({ onQuit: () => flow.goModeSelect(g) }));
         break;
