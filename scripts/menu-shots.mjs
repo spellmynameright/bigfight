@@ -4098,8 +4098,15 @@ function showMotionFaults(frames, { size, calm, budget, doneAt }) {
       const now = track.at[f];
       const was = track.at[f - 1];
       if (now?.l && leaveAt < 0 && was?.shown && !was.l) {
+        // Marked to leave, it starts when it first moves: pieces of one beat are marked together
+        // and set off a few frames apart.
         leaveAt = f;
-        if (!(parent && parent.at[f]?.l && !parent.at[f - 1]?.l)) starts.push({ f, what: `${track.name} leaves` });
+        for (let g = f; g < frames.length; g += 1) {
+          const step = track.at[g];
+          const prior = track.at[g - 1];
+          if (!step?.shown || !prior?.shown || !same(step, prior, 0.5)) { leaveAt = g; break; }
+        }
+        if (!(parent && parent.at[f]?.l && !parent.at[f - 1]?.l)) starts.push({ f: leaveAt, what: `${track.name} leaves` });
       }
       if (was?.shown && was.o >= 0.5 && !now?.shown) {
         if (leaveAt < 0) out.push(`${track.name} vanishes in one frame at frame ${f}`);
