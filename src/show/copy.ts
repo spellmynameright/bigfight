@@ -82,9 +82,10 @@ export function lossLine(out: WinnerLine, kind: LossKind, wavesBeaten: number): 
 }
 
 /** The small line under an endless wave's number, when that wave is special. */
-export function endlessWaveSub(bigGroup: boolean, lifeBonus: boolean): string {
+export function endlessWaveSub(bigGroup: boolean, lifeBonus: boolean, tougher = false): string {
   if (lifeBonus) return '+1 LIFE!';
   if (bigGroup) return 'BIG GROUP!';
+  if (tougher) return 'TOUGHER ENEMIES!';
   return '';
 }
 

@@ -721,7 +721,7 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
           while (!s.mobs.some((mob) => mob.alive)) step(s);
           const io = new StateIO();
           s.writeSnapshot(io);
-          const tone = s.hud.bannerEl.textContent;
+          const tone = s.show.waveLine;
           const stepTier = () => {
             step(s, 110);
             return { digest: s.stateDigest(), tiers: s.mobs.filter((mob) => mob.alive).map((mob) => [mob.endlessWave, mob.attackMult]) };
@@ -730,7 +730,7 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
           s.readSnapshot(io);
           const after = stepTier();
           checks.push({ name: 'Tier change replay', tone, before, after, bytes: io.length,
-            pass: tone === 'TOUGHER ENEMIES' && before.tiers.length > 0
+            pass: tone === 'WAVE 4 - TOUGHER ENEMIES!' && before.tiers.length > 0
               && before.tiers.every(([wave, damage]) => wave === 4 && damage > 1) && compare(before, after) });
         }
         step(s, countdown + 400);
@@ -1542,7 +1542,7 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
       media.render(game, 1);
       game.renderer.render(1 / 60);
       return { wave, enemies: media.mobs.filter((mob) => mob.alive).map((mob) => [mob.enemyDef.id, mob.endlessWave]),
-        banner: media.hud.bannerEl.textContent };
+        banner: media.show?.waveLine ?? '' };
     },
     frame() { step(media); renderMedia(); },
     closeScene: closeMedia,
@@ -1840,7 +1840,7 @@ try {
       for (const name of ['tiers', 'wave15']) {
         const readout = await page.evaluate((kind) => window.modesLab.endlessScene(kind), name);
         await page.screenshot({ animations: 'disabled', path: join(values.out, `${values.size ?? 'desk'}-${name}.png`) });
-        rows.push({ name, ...readout, pass: name === 'tiers' || readout.banner === 'WAVE 15 - BIG WAVE' });
+        rows.push({ name, ...readout, pass: name === 'tiers' || readout.banner === 'WAVE 15 - BIG GROUP!' });
       }
       if (values.film) {
         const frames = join(values.out, 'wave15-frames');

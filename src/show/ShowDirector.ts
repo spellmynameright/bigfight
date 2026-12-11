@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { events as globalEvents, type EventBus, type GameEvents } from '../core/events';
 import type { LevelDef, PowerupId } from '../data/types';
 import { MODE_TUNING, MODES, type FightMode } from '../data/modes';
-import { endlessStockBonus } from '../match/waves';
+import { endlessStockBonus, waveTier } from '../match/waves';
 import type { MatchModeId } from '../match/MatchConfig';
 import { steadyTarget, type CameraStage } from '../render/CameraRig';
 import { waveBanner } from '../ui/hud/readouts';
@@ -355,6 +355,11 @@ export class ShowDirector {
   // Causes
   // ---------------------------------------------------------------------------
 
+  /** The last wave announcement as one line, for checks that read what the player was told. */
+  get waveLine(): string {
+    return this.waveSub ? `${this.waveText} - ${this.waveSub}` : this.waveText;
+  }
+
   private trackWaves(feed: ShowFeed): void {
     const cleared = feed.wavesCleared;
     if (cleared < this.waveShown) {
@@ -371,7 +376,8 @@ export class ShowDirector {
         this.waveFrame = feed.frame;
         this.waveText = waveBanner(next, total > 0 ? total : null);
         const group = this.opts.endless && next % MODE_TUNING.endless.groupEvery === 0;
-        this.waveSub = this.opts.endless ? endlessWaveSub(group, endlessStockBonus(cleared)) : '';
+        this.waveSub = this.opts.endless
+          ? endlessWaveSub(group, endlessStockBonus(cleared), waveTier(next) !== waveTier(cleared)) : '';
       } else {
         this.waveFrame = -1;
       }

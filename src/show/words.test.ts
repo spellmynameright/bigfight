@@ -33,6 +33,8 @@ test('every end word and pickup has its words, in capitals', () => {
   assert.equal(endlessWaveSub(true, true), '+1 LIFE!');
   assert.equal(endlessWaveSub(true, false), 'BIG GROUP!');
   assert.equal(endlessWaveSub(false, false), '');
+  assert.equal(endlessWaveSub(false, false, true), 'TOUGHER ENEMIES!');
+  assert.equal(endlessWaveSub(true, false, true), 'BIG GROUP!');
 });
 
 test('a word is placed clear of what it must not cover, nearest the height it wants', () => {

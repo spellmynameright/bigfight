@@ -28,7 +28,7 @@ import { Coach } from '../ui/coach';
 import { LaunchReadout } from '../ui/launchReadout';
 import { fightOutcome, type FightOutcome } from '../match/outcome';
 import { buildIntentSources } from '../match/sources';
-import { endlessLaunchBonus, endlessPrewarm, endlessRosterThreat, endlessStockBonus, generateEndlessWave, isEventWave, waveEnemyPool, waveTier } from '../match/waves';
+import { endlessLaunchBonus, endlessPrewarm, endlessRosterThreat, endlessStockBonus, generateEndlessWave, waveEnemyPool } from '../match/waves';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { powerupById } from '../data/powerups';
 import { formatFightTime, type ModeReadoutItem } from '../ui/modeReadout';
@@ -49,6 +49,7 @@ import { weaponById } from '../data/weapons';
 import type { Game } from '../Game';
 import { unlockedPowerupIds } from '../progression';
 import { Hud } from '../ui/hud';
+import { emptyFeed, Show, type ShowFeed } from '../show';
 import { bindControlSettings } from '../input/controlSettings';
 import { Body } from '../physics/Body';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -204,8 +205,9 @@ export class GameplayScreen implements Screen {
   private levelEndSent = false;
   private bossSpawnQueued = false;
   private bossSpawnTimer = 0;
-  /** View-only countdown cue index; the authoritative timer is matchState.frame. */
-  private countStage = 0;
+  /** The showmanship around the fight (opening, countdown, moments, winner); view only. */
+  private show: Show | null = null;
+  private readonly showFeed: ShowFeed = emptyFeed();
   private fps = 60;
   private lastRenderMs = performance.now(); // det-ok: render FPS display only
 
@@ -426,11 +428,6 @@ export class GameplayScreen implements Screen {
       this.waveSpawner.onAllWavesCleared = () => this.handleAllWavesCleared(game);
       if (enemyPool) {
         for (const mob of this.mobs) mob.prepareWaveMark();
-        this.waveSpawner.onWaveStarted = (wave) => {
-          if (simPhase.resimulating) return;
-          if (isEventWave(wave)) this.hud?.banner(`WAVE ${wave} - BIG WAVE`);
-          else if (wave > 1 && waveTier(wave) !== waveTier(wave - 1)) this.hud?.banner('TOUGHER ENEMIES');
-        };
       }
       // Direct sim callback (rollback-safe) — the waveCleared EVENT is audio/UI only.
       this.waveSpawner.onWaveCleared = () => {
@@ -481,6 +478,23 @@ export class GameplayScreen implements Screen {
     projectileManager.registerNetIds(this.registry);
 
     if (DEBUG) this.createDebug(game);
+    // Practice fights have no countdown and bring their own coach and counters.
+    if (!this.matchState.practice) this.show = new Show({
+      scene: game.renderer.scene,
+      camera: game.renderer.camera,
+      stage: stageDef,
+      settings: () => game.save.settings,
+      touch: game.input.isTouch,
+      localSlot: this.localSlot,
+      mode: match.mode,
+      fightMode: this.opts.fightMode,
+      level: this.level,
+      fighters: match.players,
+      totalWaves: rules?.endless ? 0 : this.waveSpawner?.totalWaves ?? 0,
+      endless: rules?.endless === true,
+      endBeat: CLEAR_BEAT_SECONDS,
+      respawnOffsetX: (slot) => this.respawnOffsetX(slot),
+    });
     // Everything the fight starts with is in the scene: grade, fit shadows, compile under the countdown.
     game.renderer.setStageTheme(stageDef.theme);
     void game.renderer.warmUp(this.matchState.practice !== undefined);
@@ -503,6 +517,8 @@ export class GameplayScreen implements Screen {
   }
 
   exit(game: Game): void {
+    this.show?.dispose();
+    this.show = null;
     this.opts.onPracticeExit?.();
     this.coach?.dispose();
     this.coach = null;
@@ -753,7 +769,6 @@ export class GameplayScreen implements Screen {
     this.stage?.update(dt, game.save.settings);
     this.particles?.update(dt);
     this.trails?.update(dt);
-    this.updateCountdownView(game);
     for (let slot = 0; slot < this.players.length; slot += 1) {
       const player = this.players[slot]!;
       this.hud?.setPlayer(slot, player.damage, player.stocks, this.matchState.slots[slot]!.eliminated);
@@ -768,25 +783,32 @@ export class GameplayScreen implements Screen {
     if (this.launchReadout) this.launchReadout.update(this.modeReadout());
     else this.hud?.setReadout(this.modeReadout());
     if (this.practiceBag) this.updatePracticeView(game, dt);
+    this.updateShow(dt);
     if (DEBUG) this.updateDebug(dt);
     // Navigation/persist callbacks never fire mid-resim; the 2.2s end beat
     // vastly exceeds the rollback window, so the deferral can't diverge.
     this.updateLevelEnd(game, dt);
   }
 
-  private updateCountdownView(game: Game): void {
-    if (this.matchState.practice || this.countStage >= 4) return;
-    const stages: { at: number; text: string; voice: 'ann_3' | 'ann_2' | 'ann_1' | 'ann_go' }[] = [
-      { at: 6, text: '3', voice: 'ann_3' },
-      { at: 60, text: '2', voice: 'ann_2' },
-      { at: 114, text: '1', voice: 'ann_1' },
-      { at: MATCH_COUNTDOWN_FRAMES, text: 'GO!', voice: 'ann_go' },
-    ];
-    const next = stages[this.countStage];
-    if (!next || this.matchState.frame < next.at) return;
-    this.countStage += 1;
-    this.hud?.banner(next.text, this.countStage === 4 ? 700 : 850);
-    game.events.emit('announce', { id: next.voice });
+  /** Hands the show layer what the fight holds this frame (after the camera has placed itself). */
+  private updateShow(dt: number): void {
+    const show = this.show;
+    if (!show) return;
+    const feed = this.showFeed;
+    const state = this.matchState;
+    feed.frame = state.frame;
+    feed.ended = this.levelEnding;
+    feed.won = this.levelWon;
+    feed.endBeatLeft = this.levelEndTimer;
+    feed.timeUp = state.timeLeft === 0;
+    feed.placements = state.placements;
+    feed.slots = state.slots;
+    feed.players = this.players;
+    feed.boss = this.bossSpawned ? this.boss : null;
+    feed.bossDefeated = state.bossDefeated;
+    feed.wavesCleared = state.wavesCleared;
+    feed.crates = this.powerupSpawner;
+    show.update(dt, feed);
   }
 
   // --- rollback snapshot surface (driven by net/RollbackSession) ---
@@ -1227,7 +1249,6 @@ export class GameplayScreen implements Screen {
     this.levelWon = true;
     this.levelEndTimer = CLEAR_BEAT_SECONDS;
     this.pickupManager?.vacuumAll();
-    this.hud?.banner('VICTORY!', 1800);
     game.events.emit('announce', { id: 'ann_victory' });
     game.events.emit('levelCleared', { levelId: this.level.id });
     game.events.emit('music', { mood: 'victory' });
