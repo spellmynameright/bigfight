@@ -29,6 +29,8 @@ export interface Rig {
   setFacing(f: 1 | -1): void;
   setShadow(groundLocalY: number | null, airborneT: number): void;
   flashColor(color: number, seconds: number): void;
+  /** Keeps a flash that has just started at full for `seconds` before it fades (rigs that can). */
+  holdFlash?(seconds: number): void;
   setGhostOpacity(alpha: number): void;
   update(dt: number): void;
   dispose(): void;

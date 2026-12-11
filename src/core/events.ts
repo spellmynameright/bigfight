@@ -80,7 +80,7 @@ export type ShowCueId = 'splash' | 'slam' | 'word' | 'winner' | 'loss' | 'dropIn
 export type HitTier = 0 | 1 | 2 | 3;
 
 export interface HitEvent {
-  /** Impact point (overlap of hitbox and hurtbox). */
+  /** Where the hit lands: the victim's edge facing the attacker, at the height the hitbox meets it. */
   pos: Vec2;
   damage: number;
   /** Launch speed applied, 0 when blocked or knockback-immune. */
@@ -92,6 +92,8 @@ export interface HitEvent {
   attackerSlot: number;
   /** Centre of the victim's body. */
   victimPos: Vec2;
+  /** Height of the top of the victim's body (its head); a standard fighter's when not given. */
+  victimTop?: number;
   /** Unit vector the victim was sent along (attacker facing when not moved). */
   dir: Vec2;
   tier: HitTier;

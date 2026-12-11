@@ -163,6 +163,8 @@ export class ApprovedRig implements Rig {
   private readonly flash = new THREE.Color();
   private flashTimer = 0;
   private flashDuration = 1;
+  /** Seconds the flash stays at full before it starts to fade. */
+  private flashHold = 0;
   /** 1 for a full flash, less for the soft tint shown when flashes are off. */
   private flashStrength = 1;
   private readonly flashGate = new FlashGate();
@@ -1210,7 +1212,13 @@ export class ApprovedRig implements Rig {
     this.flashStrength = strength * Math.min(1, Math.max(0, most));
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
+    this.flashHold = 0;
     this.refreshColors();
+  }
+
+  holdFlash(seconds: number): void {
+    // Only a flash still at full: one the flash cap turned away leaves nothing to hold.
+    if (this.flashTimer > 0 && this.flashTimer >= this.flashDuration) this.flashHold = Math.max(0, seconds);
   }
 
   setGhostOpacity(alpha: number): void {
@@ -1245,7 +1253,10 @@ export class ApprovedRig implements Rig {
     this.drawnYaw = this.facingAngle - this.stance * share * Math.cos(this.facingAngle);
     this.root.rotation.y = this.facingAngle;
     this.turnStance(this.drawnYaw - this.facingAngle);
-    this.flashTimer = Math.max(0, this.flashTimer - step);
+    // The hold spends the step first; what is left of it starts the fade.
+    const held = Math.min(this.flashHold, step);
+    this.flashHold -= held;
+    this.flashTimer = Math.max(0, this.flashTimer - (step - held));
     this.refreshColors();
     this.refreshEquipment();
   }

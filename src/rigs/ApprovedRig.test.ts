@@ -320,3 +320,33 @@ test('hit flashes and invulnerability restore authored PBR finishes', () => {
     for (const entry of entries) assert.equal(entry.material.color.getHex(), entry.color);
   } finally { rig.dispose(); }
 });
+
+test('a hit flash holds at full through the hitstop, then fades; a flash the cap turned away is not held', () => {
+  const rig = buildApprovedRig(SUBJECTS.find(item => item.id === 'slime')!, 1.5);
+  let material: THREE.MeshStandardMaterial | null = null;
+  rig.root.traverse(node => {
+    if (!material && node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial) material = node.material;
+  });
+  const color = (): number => material!.color.getHex();
+  try {
+    const authored = color();
+    rig.flashColor(0xffffff, 0.06);
+    rig.holdFlash(4 / 60);
+    for (let frame = 0; frame < 4; frame += 1) {
+      rig.update(1 / 60);
+      assert.equal(color(), 0xffffff, `frame ${frame + 1} of the hitstop`);
+    }
+    rig.update(0.03);
+    assert.ok(color() !== 0xffffff && color() !== authored, 'fading after the hitstop');
+    rig.update(0.04);
+    assert.equal(color(), authored);
+    // Two more starts fill the cap's three a second. The fourth is turned away while the third is fading:
+    // holding then must not freeze the fading flash.
+    rig.flashColor(0xffffff, 0.06); rig.update(0.1);
+    rig.flashColor(0xffffff, 0.06); rig.update(0.03);
+    rig.flashColor(0xffffff, 0.06);
+    rig.holdFlash(1);
+    rig.update(0.04);
+    assert.equal(color(), authored, 'the fading flash was held');
+  } finally { rig.dispose(); }
+});

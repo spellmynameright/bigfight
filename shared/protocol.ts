@@ -1,6 +1,6 @@
 /** Shared browser/server protocol. Keep runtime values and pure data only. */
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const MAX_PLAYERS = 4;
 /** Room transport and stage setup share the same frame-zero deadline. */
 export const MATCH_START_LEAD_MS = 500;

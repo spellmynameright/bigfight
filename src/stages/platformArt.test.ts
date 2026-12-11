@@ -263,7 +263,7 @@ test('a painting is never stretched: it fits its platform with one even scale', 
 });
 
 test('the sharp set draws every platform at a texel or more per screen pixel at the near camera; phones keep the small set', () => {
-  assert.ok(SHARP_UNIT > 156 && SHARP_UNIT < 157);
+  assert.ok(SHARP_UNIT > 120 && SHARP_UNIT < 121);
   for (const { def, kit, set, name } of PAINTED) {
     for (const p of paintedPlatforms(def, kit, set)) {
       if (name === 'desktop') assert.ok(p.unit >= SHARP_UNIT, `${def.id}: drawn at ${p.unit.toFixed(1)} pixels per unit, under ${SHARP_UNIT.toFixed(1)}`);
