@@ -103,7 +103,7 @@ export class CharacterSelectScreen implements Screen {
   private select(id: string, sfx: boolean): void {
     if (!this.game || !this.info) return;
     this.selectedId = id;
-    if (sfx) events.emit('ui', { kind: 'move' });
+    if (sfx) events.emit('ui', { kind: 'card' });
     this.grid?.setSelected(id);
     const def = characterById(id);
     this.root?.style.setProperty('--hero', characterCssColor(def));

@@ -153,7 +153,7 @@ export class TrophyBoardScreen implements Screen {
           prize.addEventListener('click', () => {
             if (!claimRow(save, row.id).length) return;
             game.persist();
-            events.emit('ui', { kind: 'medal' });
+            events.emit('ui', { kind: 'prize' });
             this.selectedRow = row.id;
             draw(row.id);
           });

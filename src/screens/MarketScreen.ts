@@ -82,10 +82,10 @@ export class MarketScreen implements Screen {
     tabs.setAttribute('aria-label', 'Market shelves');
     for (const tab of TABS) {
       const tabButton = menuButton(tab.label, () => {
+        events.emit('ui', { kind: 'tab' });
         if (this.tab === tab.id) return;
         this.tab = tab.id;
         this.picked = null;
-        events.emit('ui', { kind: 'move' });
         this.refresh(game, true);
       }, { tone: 'plain', size: 'lg', iconName: tab.iconName, parent: tabs, className: 'bf-tab' });
       this.tabButtons.set(tab.id, tabButton);
@@ -212,9 +212,9 @@ export class MarketScreen implements Screen {
         el('span', '', badge).textContent = item.offer.state === 'owned' ? 'YOURS' : 'READY';
       }
       tile.addEventListener('click', () => {
+        events.emit('ui', { kind: 'card' });
         if (this.picked === item.id) return;
         this.picked = item.id;
-        events.emit('ui', { kind: 'move' });
         for (const other of board.querySelectorAll<HTMLButtonElement>('.bf-shop-tile')) {
           const on = other === tile;
           other.classList.toggle('bf-tile-selected', on);

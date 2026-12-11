@@ -40,7 +40,10 @@ export class ControlsScreen implements Screen {
       else drawRows(panel, device === 'keys' ? KEY_ROWS : PAD_ROWS);
     };
     for (const device of ['keys', 'pad', 'touch'] as const) {
-      const tab = menuButton(TAB_NAMES[device], () => show(device), { tone: 'plain', size: 'lg', parent: tabs });
+      const tab = menuButton(TAB_NAMES[device], () => {
+        events.emit('ui', { kind: 'tab' });
+        show(device);
+      }, { tone: 'plain', size: 'lg', parent: tabs });
       buttons.set(device, tab);
     }
     show(using);

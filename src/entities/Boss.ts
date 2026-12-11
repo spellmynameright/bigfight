@@ -207,6 +207,7 @@ export abstract class Boss extends Fighter {
     this.warningList.reset();
     this.collectWarnings(this.warningList, stage);
     this.warningLayer.draw(this.warningList, dt, motion);
+    events.emit('warningMarks', { shapes: this.warningList.items, count: this.warningList.count });
   }
 
   hideWarnings(): void {

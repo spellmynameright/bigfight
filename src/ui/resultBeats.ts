@@ -18,7 +18,7 @@ import { HUB_MODES } from './hubModes';
  */
 
 /** The menu sound a beat plays as it lands. */
-export type BeatSound = 'reward' | 'medal' | 'levelUp' | 'unlock';
+export type BeatSound = 'reward' | 'medal' | 'trophy' | 'levelUp' | 'unlock';
 
 export type Beat =
   | { type: 'loot'; gold: number; materials: Partial<Record<MaterialId, number>> }
@@ -66,7 +66,7 @@ export function beatSound(beat: Beat): BeatSound | null {
     case 'record':
       return 'reward';
     case 'trophy':
-      return 'medal';
+      return 'trophy';
     case 'unlock':
       return 'unlock';
   }
@@ -100,6 +100,29 @@ function recordValue(name: RecordName, value: number): string {
     case 'bossRush':
       return `${value} ${value === 1 ? 'boss' : 'bosses'}`;
   }
+}
+
+export interface BeatCall {
+  id: 'ann_perfect' | 'ann_new-record';
+  follow?: 'ann_new-record';
+  /** Whether "New record!" has now been called for this screen. */
+  recordCalled: boolean;
+}
+
+/**
+ * What the announcer says as a beat lands: "Perfect!" for stars won with no
+ * fall (with "New record!" right after it when a record beat is still to
+ * come), and "New record!" once. The launch record is called as the bag lands
+ * in the fight, so the results never call it again.
+ */
+export function beatCall(beat: Beat, later: readonly Beat[], recordCalled: boolean): BeatCall | null {
+  const called = (each: Beat): boolean => each.type === 'record' && each.name !== 'launch';
+  if (beat.type === 'stars' && beat.kinds.includes('noKo')) {
+    const record = !recordCalled && later.some(called);
+    return record ? { id: 'ann_perfect', follow: 'ann_new-record', recordCalled: true } : { id: 'ann_perfect', recordCalled };
+  }
+  if (called(beat) && !recordCalled) return { id: 'ann_new-record', recordCalled: true };
+  return null;
 }
 
 export function wildFightName(id: string): string {

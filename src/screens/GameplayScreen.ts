@@ -62,6 +62,7 @@ import { Particles } from '../render/Particles';
 import { Trails } from '../render/Trails';
 import { ThreatMarks } from '../render/threatMarks';
 import { MotionFx } from '../render/fx/motionFx';
+import { MotionCues } from '../audio/motionCues';
 import { FighterRings } from '../render/fighterRings';
 import { fighterColor } from '../ui/hud/readouts';
 import { fightCovered } from '../ui/hud/HudView';
@@ -201,6 +202,7 @@ export class GameplayScreen implements Screen {
   /** View only: a ring on every enemy shot in flight. */
   private threatMarks: ThreatMarks | null = null;
   private motionFx: MotionFx | null = null;
+  private motionCues: MotionCues | null = null;
   private fighterRings: FighterRings | null = null;
   private fighterLooks: readonly PlayerSetup[] = [];
   private powerupSpawner: PowerupSpawner | null = null;
@@ -333,6 +335,7 @@ export class GameplayScreen implements Screen {
       teamColor: (teamId) => this.players.find((p) => p.teamId === teamId)?.def.palette.glow,
     });
     this.motionFx = new MotionFx(this.fx);
+    this.motionCues = new MotionCues((cue) => game.events.emit('motion', cue));
     this.hitResolver = new HitResolver();
     this.hitResolver.onPlayerHitPlayer = (victimSlot, attackerSlot) => {
       const slot = this.matchState.slots[victimSlot];
@@ -596,6 +599,7 @@ export class GameplayScreen implements Screen {
     this.threatMarks?.dispose();
     this.threatMarks = null;
     this.motionFx = null;
+    this.motionCues = null;
     this.fighterRings?.dispose();
     this.fighterRings = null;
     this.powerupSpawner?.dispose();
@@ -846,6 +850,7 @@ export class GameplayScreen implements Screen {
     else this.boss?.hideWarnings();
     // Once the fight is over the rings go: the end beat's close shot is the fighters' own.
     this.fighterRings?.update(this.levelEnding ? NO_FIGHTERS : this.players, stage);
+    this.motionCues?.update(this.players, dt);
     if (!this.projectileManager) return;
     const shots = this.projectileManager.threats;
     this.threatMarks?.draw(shots, stage, dt, motion);
@@ -1333,6 +1338,7 @@ export class GameplayScreen implements Screen {
       stocksLeft: 0,
       side: blastSide(blast, x, y),
       dir: travelDir(mob.body.vel),
+      kind: mob.enemyDef.id,
     });
     game.events.emit('screenShake', { amount: 1.1 });
     // Launched mobs die OUTSIDE the stage — rain their loot down onto the

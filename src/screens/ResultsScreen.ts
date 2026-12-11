@@ -18,7 +18,7 @@ import { MenuStage } from '../ui/menuStage';
 import { modeRoute } from '../ui/modeRoutes';
 import { countUp, MOTION } from '../ui/motion';
 import { characterPortrait, photoInto } from '../ui/portraits';
-import { beatSeconds, beatSound, payoutBeats, STAR_GAP, type Beat, type BeatSound } from '../ui/resultBeats';
+import { beatCall, beatSeconds, beatSound, payoutBeats, STAR_GAP, type Beat, type BeatSound } from '../ui/resultBeats';
 import { resultHeadline, type Headline, type ResultSummary } from '../ui/resultHeadline';
 import { feedGrid, feedGrids, loseTip, type FeedGrid } from '../ui/resultsLayout';
 import type { Screen } from './Screen';
@@ -60,7 +60,7 @@ const BEAT_MIN_EM = { width: 13, compactWidth: 10, height: 3.6, gap: 0.6 };
 const SETTLE_SECONDS = 0.6;
 
 /** Louder sounds win when a skip lands several beats at once. */
-const SOUND_RANK: Record<BeatSound, number> = { reward: 0, medal: 1, unlock: 2, levelUp: 3 };
+const SOUND_RANK: Record<BeatSound, number> = { reward: 0, medal: 1, trophy: 2, unlock: 3, levelUp: 4 };
 
 interface Playing {
   beat: Beat;
@@ -329,16 +329,10 @@ export class ResultsScreen implements Screen {
   }
 
   private announce(beat: Beat): void {
-    if (beat.type === 'stars' && beat.kinds.includes('noKo')) {
-      const record = this.beats.slice(this.nextBeat).some((next) => next.type === 'record');
-      events.emit('announce', record ? { id: 'ann_perfect', follow: 'ann_new-record' } : { id: 'ann_perfect' });
-      this.recordCalled = record;
-      return;
-    }
-    if (beat.type === 'record' && !this.recordCalled) {
-      this.recordCalled = true;
-      events.emit('announce', { id: 'ann_new-record' });
-    }
+    const call = beatCall(beat, this.beats.slice(this.nextBeat), this.recordCalled);
+    if (!call) return;
+    this.recordCalled = call.recordCalled;
+    events.emit('announce', call.follow ? { id: call.id, follow: call.follow } : { id: call.id });
   }
 
   /** One press skips to the end: every beat drawn settled, one sound for the lot. */
@@ -572,9 +566,18 @@ export class ResultsScreen implements Screen {
       const count = materials[id] ?? 0;
       if (count > 0) add(id, count, MATERIAL_NAMES[id]);
     }
+    let shown = -1;
     return (t) => {
       const eased = 1 - (1 - t) ** 3;
-      for (const part of parts) part.value.textContent = `+${formatCount(Math.round(part.total * eased))}`;
+      let sum = 0;
+      for (const part of parts) {
+        const value = Math.round(part.total * eased);
+        part.value.textContent = `+${formatCount(value)}`;
+        sum += value;
+      }
+      // A tick, climbing, each time the count goes up while it counts (not when a skip settles it).
+      if (shown >= 0 && sum > shown && t < 1) events.emit('ui', { kind: 'tick', step: eased });
+      shown = sum;
     };
   }
 

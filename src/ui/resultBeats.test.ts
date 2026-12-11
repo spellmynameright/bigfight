@@ -7,7 +7,7 @@ import { masteryClaimId, masteryLevel } from '../progress/mastery';
 import { parFramesForLevel } from '../progress/medals';
 import type { GameModeId, Payout } from '../progress/types';
 import { hasIcon } from './icons';
-import { beatSeconds, beatSound, clearUnlockBeats, payoutBeat, payoutBeats, type Beat } from './resultBeats';
+import { beatCall, beatSeconds, beatSound, clearUnlockBeats, payoutBeat, payoutBeats, type Beat } from './resultBeats';
 
 const everyRoute = (): boolean => true;
 const noRoutes = (): boolean => false;
@@ -136,4 +136,29 @@ test('every icon a results beat draws exists', () => {
   });
   assert.ok(names.length > 0);
   for (const name of names) assert.ok(hasIcon(name), `a beat draws the missing icon ${name}`);
+});
+
+test('Perfect and New record are each called once, and never the launch record the fight already called', () => {
+  const perfect: Beat = { type: 'stars', levelId: 3, kinds: ['clear', 'noKo'], firstClear: true };
+  const stars: Beat = { type: 'stars', levelId: 3, kinds: ['clear'], firstClear: true };
+  const time = payoutBeat({ kind: 'record', name: 'time', value: 3600 });
+  const launch = payoutBeat({ kind: 'record', name: 'launch', value: 412 });
+  // A run of beats as the screen lands them, carrying what has been called.
+  const calls = (beats: Beat[]): string[] => {
+    const said: string[] = [];
+    let called = false;
+    beats.forEach((beat, index) => {
+      const call = beatCall(beat, beats.slice(index + 1), called);
+      if (!call) return;
+      called = call.recordCalled;
+      said.push(call.follow ? `${call.id}+${call.follow}` : call.id);
+    });
+    return said;
+  };
+  assert.deepEqual(calls([perfect, time]), ['ann_perfect+ann_new-record']);
+  assert.deepEqual(calls([stars, time]), ['ann_new-record']);
+  assert.deepEqual(calls([perfect]), ['ann_perfect']);
+  assert.deepEqual(calls([time, time]), ['ann_new-record']);
+  assert.deepEqual(calls([launch]), []);
+  assert.deepEqual(calls([perfect, launch]), ['ann_perfect']);
 });

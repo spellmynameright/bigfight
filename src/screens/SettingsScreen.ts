@@ -94,14 +94,15 @@ export class SettingsScreen implements Screen {
       { value: 'fixed', label: 'STAYS PUT' },
     ]);
     this.stepRow(controls, 'Touch button size', 'touchScale', 0.8, 1.4, 6);
-    menuButton('HOW TO PLAY', () => {
-      events.emit('ui', { kind: 'confirm' });
-      game.screens.push(new ControlsScreen());
-    }, { tone: 'sun', size: 'lg', iconName: 'pad', parent: controls, className: 'bf-set-wide' });
+    // The controls page sounds its own opening.
+    menuButton('HOW TO PLAY', () => game.screens.push(new ControlsScreen()), { tone: 'sun', size: 'lg', iconName: 'pad', parent: controls, className: 'bf-set-wide' });
 
     if (this.onLesson) {
       const open = this.onLesson;
-      menuButton('PLAY THE LESSON AGAIN', open, {
+      menuButton('PLAY THE LESSON AGAIN', () => {
+        events.emit('ui', { kind: 'confirm' });
+        open();
+      }, {
         tone: 'plain', size: 'lg', iconName: 'again', parent: controls, className: 'bf-set-wide',
       });
     }
@@ -153,7 +154,7 @@ export class SettingsScreen implements Screen {
     };
     toggle.addEventListener('click', () => {
       write(!read());
-      events.emit('ui', { kind: 'move' });
+      events.emit('ui', { kind: read() ? 'toggleOn' : 'toggleOff' });
       this.changed();
       show();
     });
@@ -199,7 +200,7 @@ export class SettingsScreen implements Screen {
       const step = Math.max(0, Math.min(steps, stepOf() + by));
       settings[key] = Math.round((min + ((max - min) * step) / steps) * 100) / 100;
       if (key === 'shakeAmount') settings.shake = settings.shakeAmount > 0;
-      events.emit('ui', { kind: 'move' });
+      events.emit('ui', { kind: 'tick', step: step / steps });
       this.changed();
       show();
     };
@@ -226,10 +227,10 @@ export class SettingsScreen implements Screen {
       option.type = 'button';
       option.textContent = choice.label;
       option.addEventListener('click', () => {
+        events.emit('ui', { kind: 'tab' });
         if (settings[key] === choice.value) return;
         settings[key] = choice.value;
         after?.(choice.value);
-        events.emit('ui', { kind: 'move' });
         this.changed();
         show();
       });
@@ -248,6 +249,7 @@ export class SettingsScreen implements Screen {
   private updateButton(parent: HTMLElement): void {
     let ready = false;
     const check = menuButton('CHECK FOR UPDATES', () => {
+      events.emit('ui', { kind: 'confirm' });
       if (ready) {
         applyUpdate();
         return;

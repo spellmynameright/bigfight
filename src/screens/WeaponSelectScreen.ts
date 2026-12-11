@@ -97,7 +97,7 @@ export class WeaponSelectScreen implements Screen {
   private select(id: string, sfx: boolean): void {
     if (!this.info) return;
     this.selectedId = id;
-    if (sfx) events.emit('ui', { kind: 'move' });
+    if (sfx) events.emit('ui', { kind: 'card' });
     this.grid?.setSelected(id);
     const weapon = weaponById(id);
     this.root?.style.setProperty('--hero', WEAPON_CATEGORY_COLORS[weapon.category]);

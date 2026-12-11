@@ -32,7 +32,7 @@ type ResolvedHitbox = ActiveHitbox & {
 /** Optional fields the event payload reads off whatever took part in the hit. */
 type Described = {
   slotIndex?: number;
-  def?: { palette?: { accent?: number } };
+  def?: { id?: string; palette?: { accent?: number } };
   body: { grounded?: boolean; gravityScale?: number };
 };
 
@@ -215,6 +215,7 @@ function describeHit(hitbox: ActiveHitbox, victim: FighterLike, x: number, y: nu
     victimPos: { x: victim.body.pos.x, y: victim.body.pos.y + victim.body.height * 0.5 },
     victimGrounded: victimInfo.body.grounded === true,
     color: attackerInfo.def?.palette?.accent ?? COLOR_NEON_YELLOW,
+    victimKind: (victimInfo.slotIndex ?? -1) < 0 ? victimInfo.def?.id : undefined,
   };
 }
 

@@ -1,5 +1,6 @@
 import type { MaterialId, PowerupId, StageTheme, Vec2 } from '../data/types';
 import type { AnnouncerId } from '../audio/announcer';
+import type { WarningShape } from '../render/warningMarks';
 
 /**
  * Global game events (frozen contract). Payloads are plain data so audio/UI/
@@ -40,8 +41,12 @@ export interface GameEvents {
   bossSpawned: { name: string; title: string };
   bossDefeated: { name: string };
   bossHp: { frac: number };
-  /** UI blips. */
-  ui: { kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' | 'reward' | 'medal' | 'levelUp' | 'launchCheer' };
+  /** UI blips. `step` (0 to 1) is how far a count-up has climbed, for `tick`. */
+  ui: {
+    kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' | 'reward' | 'medal' | 'levelUp' | 'launchCheer'
+      | 'tab' | 'card' | 'toggleOn' | 'toggleOff' | 'locked' | 'tick' | 'trophy' | 'prize';
+    step?: number;
+  };
   /** Music mood change request. Battle provides the stage and local perspective. */
   music: {
     mood: 'menu' | 'battle' | 'boss' | 'victory' | 'defeat' | 'results' | 'off';
@@ -53,6 +58,10 @@ export interface GameEvents {
   screenShake: { amount: number };
   /** A moment of the fight's show landed on screen this frame: a place for its sound. Never sent during a resim. */
   showCue: { id: ShowCueId };
+  /** The boss's warning marks as drawn this frame (view only, every drawn frame while the boss is in). */
+  warningMarks: { shapes: readonly WarningShape[]; count: number };
+  /** Read from how a fighter moves on a drawn frame (view only): a footstep, a hard-turn skid, a get-up after a tumble. */
+  motion: { kind: 'step' | 'skid' | 'getUp'; pos: Vec2; isPlayer: boolean; foot?: 0 | 1 };
 }
 
 /**
@@ -95,6 +104,8 @@ export interface HitEvent {
   victimGrounded: boolean;
   /** Attacker accent colour, or the neutral spark colour when it has none. */
   color: number;
+  /** The enemy or boss id of a victim that is not a match fighter. */
+  victimKind?: string;
 }
 
 export interface KoEvent {
@@ -109,6 +120,8 @@ export interface KoEvent {
   side: 'left' | 'right' | 'top' | 'bottom';
   /** Unit travel direction at the moment of the KO. */
   dir: Vec2;
+  /** The enemy id of a knocked-out mob. */
+  kind?: string;
 }
 
 type Handler<T> = (payload: T) => void;

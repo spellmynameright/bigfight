@@ -60,7 +60,7 @@ export class FighterPageScreen implements Screen {
     const tabs = el('div', 'bf-fighter-tabs', detail);
     const sections = (['Looks', 'My bests', 'Prizes ahead'] as const).map((label) => {
       const tab = menuButton(label, () => {
-        events.emit('ui', { kind: 'move' });
+        events.emit('ui', { kind: 'tab' });
         choose(label);
       }, { parent: tabs, size: 'md' });
       const section = el('section', 'bf-fighter-section', detail);
@@ -99,7 +99,7 @@ export class FighterPageScreen implements Screen {
           if (id) game.save.skins[this.id] = id;
           else delete game.save.skins[this.id];
           game.persist();
-          events.emit('ui', { kind: 'move' });
+          events.emit('ui', { kind: 'card' });
           showLook();
           markLook();
         });
