@@ -12,6 +12,7 @@ import { TrophyBoardScreen } from './screens/TrophyBoardScreen';
 import { el } from './ui/dom';
 import { rememberHero } from './ui/heroMemory';
 import { HUB_MODES } from './ui/hubModes';
+import { keepLastFrame } from './ui/lastFrame';
 import { modeAccess, modeResultsHeader, wildChoices, type OfflineMode } from './ui/modePages';
 import { isModeUnlocked } from './progression';
 import { applyFight } from './progress/apply';
@@ -163,10 +164,13 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
       paid = true;
       const oldQuickBest = game.save.records.quickBest;
       const payouts = bankOutcome(game, outcome);
+      // The results wipe the fight's last picture away: keep it before the fight leaves.
+      keepLastFrame(game);
       game.screens.replace(new ResultsScreen({
         header: modeResultsHeader(mode, outcome, { records: game.save.records, payouts, oldQuickBest }),
         payouts,
         outcome,
+        weaponId: request.weaponId,
         onRetry: retry,
         onMap: hub,
         onMarket: () => game.screens.replace(new MarketScreen(hub)),
@@ -331,10 +335,13 @@ function handleLevelEnd(
   // The results screen plays what the fight paid, beat by beat, with its own sounds.
   const won = result.won;
   const hasNext = won && result.levelId < LEVELS.length;
+  // The results wipe the fight's last picture away: keep it before the fight leaves.
+  keepLastFrame(game);
   game.screens.replace(
     new ResultsScreen({
       header: { won, characterId, mode: 'campaign', levelId: result.levelId },
       payouts,
+      weaponId,
       onNext: hasNext ? () => goCharacterSelect(game, result.levelId + 1, characterId) : undefined,
       onRetry: () => startLevel(game, result.levelId, characterId, weaponId),
       onMap: () => goLevelMap(game),
