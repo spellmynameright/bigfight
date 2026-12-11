@@ -54,7 +54,7 @@ export class FighterPageScreen implements Screen {
     const track = el('span', 'bf-level-track', bar);
     const fill = el('span', 'bf-level-fill', track);
     fill.style.width = `${progress.need === null ? 100 : Math.round((progress.earned / progress.need) * 100)}%`;
-    el('b', 'bf-level-next', bar).textContent = progress.next === null ? '★' : String(progress.level + 1);
+    el('b', 'bf-level-after', bar).textContent = progress.next === null ? '★' : String(progress.level + 1);
     el('p', 'bf-fighter-points', level).textContent = progress.next === null ? `${xp} fighter points · Top level!` : `${xp} fighter points · ${progress.next - xp} to the next level`;
 
     const tabs = el('div', 'bf-fighter-tabs', detail);

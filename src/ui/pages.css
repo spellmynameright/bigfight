@@ -691,7 +691,7 @@ button.bf-prize-press.bf-kb-focus { outline: 3px solid #42dafa; outline-offset: 
 .bf-fighter-detail { min-height: 0; display: flex; flex-direction: column; gap: calc(var(--gap) * 0.7); }
 .bf-fighter-level { display: flex; flex-direction: column; gap: calc(var(--gap) * 0.35); }
 .bf-level-bar { display: flex; align-items: center; gap: 0.4em; font-size: var(--fs-h3); }
-.bf-level-now, .bf-level-next {
+.bf-level-now, .bf-level-after {
   flex: none;
   display: grid;
   place-items: center;
@@ -706,7 +706,7 @@ button.bf-prize-press.bf-kb-focus { outline: 3px solid #42dafa; outline-offset: 
   paint-order: stroke fill;
   box-shadow: 0 max(2px, calc(var(--bw) * 0.7)) 0 var(--ink);
 }
-.bf-level-next { background: #e9e4ff; }
+.bf-level-after { background: #e9e4ff; }
 .bf-level-track {
   position: relative;
   flex: 1;
