@@ -1802,10 +1802,12 @@ try {
   const sizes = {
     phone: { width: 844, height: 390 }, 'small-phone': { width: 667, height: 375 },
     wide: { width: 2560, height: 720 }, desk: { width: 1920, height: 1080 },
+    // An 11-inch tablet in a landscape browser with its tab bar showing.
+    tablet: { width: 1180, height: 660 },
   };
   const viewport = sizes[values.size ?? 'desk'];
   const phone = values.size === 'phone' || values.size === 'small-phone';
-  const touch = values.device ? values.device === 'touch' : phone;
+  const touch = values.device ? values.device === 'touch' : phone || values.size === 'tablet';
   const page = await browser.newPage({ viewport, hasTouch: touch });
   if (touch) await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
   await page.addInitScript(() => {
