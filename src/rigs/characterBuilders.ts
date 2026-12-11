@@ -560,9 +560,14 @@ const BUILDERS: Record<string, Builder> = {
   },
 };
 
-/** Build a playable character's rig (falls back to volt's builder shape). */
+/**
+ * Build a playable character's rig (falls back to volt's builder shape).
+ * The palette on `def` is the one drawn, so a fighter's chosen look shows.
+ */
 export function buildCharacterRig(def: CharacterDef): Rig {
-  if (ARENA_PRESENTATION) return buildApprovedRig(subjectById(def.id), def.proportions.height);
+  if (ARENA_PRESENTATION) {
+    return buildApprovedRig({ ...subjectById(def.id), palette: def.palette }, def.proportions.height);
+  }
   const rig = new HeroRig(def);
   (BUILDERS[def.id] ?? BUILDERS.volt!)(rig);
   applyPresentation(rig.root, 'fighter');

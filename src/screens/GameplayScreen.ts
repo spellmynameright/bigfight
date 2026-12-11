@@ -46,6 +46,7 @@ import { sidekickById } from '../data/sidekicks';
 import { stageById } from '../data/stages';
 import type { BlastZone, BossDef, LevelDef, MaterialId, Vec2 } from '../data/types';
 import { weaponById } from '../data/weapons';
+import { paletteFor } from '../data/skins';
 import type { Game } from '../Game';
 import { unlockedPowerupIds } from '../progression';
 import { Hud } from '../ui/hud';
@@ -335,7 +336,10 @@ export class GameplayScreen implements Screen {
     this.thinkers.length = 0;
     for (let i = 0; i < match.players.length; i += 1) {
       const setup = match.players[i]!;
-      const def = characterById(setup.characterId);
+      const base = characterById(setup.characterId);
+      // A chosen look recolours the rig, trail and sparks; the fighter's numbers stay the same.
+      const skin = setup.skin ?? (this.isSynthSolo ? game.save.skins[base.id] : undefined);
+      const def = skin ? { ...base, palette: paletteFor(base.id, skin) } : base;
       const source = sources[i] ?? game.input;
       if (isThinkingSource(source)) this.thinkers.push({ slot: i, source });
       const player = new Player(def, source);
