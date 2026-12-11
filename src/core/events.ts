@@ -67,10 +67,11 @@ export interface GameEvents {
 /**
  * The fight show's moments that have a place for a sound: the opening splash,
  * a big word slamming in (GO! and the last KO's word), a wave or pickup word,
- * the winner's moment, a lost fight's kind words, a fighter dropping back in
- * and a boss arriving.
+ * the winner's moment, a lost fight's kind words, a fighter dropping back in,
+ * a boss arriving, the fight ended by a ring-out (its mark at the edge of the
+ * view) and a beaten boss's fall landing.
  */
-export type ShowCueId = 'splash' | 'slam' | 'word' | 'winner' | 'loss' | 'dropIn' | 'bossArrive';
+export type ShowCueId = 'splash' | 'slam' | 'word' | 'winner' | 'loss' | 'dropIn' | 'bossArrive' | 'ringOut' | 'bossDown';
 
 /**
  * How hard a hit landed, for sound and effects:

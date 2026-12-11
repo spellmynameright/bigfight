@@ -67,6 +67,8 @@ export const SHOW_SOUND: Record<ShowCueId, keyof typeof SHOW_CUES | null> = {
   splash: 'showSplash', slam: 'showSlam', word: 'showWord', winner: 'showWinner', loss: 'showLoss', dropIn: 'showDropIn',
   // Each boss has its own arrival (BOSS_ARRIVAL), chosen by the boss that came in.
   bossArrive: null,
+  // Places for the sound lane: the ring-out mark at the edge of the view, a beaten boss's fall landing.
+  ringOut: null, bossDown: null,
 };
 
 /** Each boss's arrival, played over the shared boss swell, with that boss's weight. */

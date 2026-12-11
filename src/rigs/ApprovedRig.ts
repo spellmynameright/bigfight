@@ -1202,11 +1202,12 @@ export class ApprovedRig implements Rig {
     this.shadow.material.opacity = 0.28 * (1 - this.shadowAirborne * 0.6) * this.ghostAlpha;
   }
 
-  flashColor(color: number, seconds: number): void {
+  /** `most`: the most of the colour the body ever takes (a boss's wind-up is a light wash, never a cut-out). */
+  flashColor(color: number, seconds: number, most = 1): void {
     const strength = this.flashGate.admit();
     if (strength <= 0) return;
     this.flash.setHex(color, THREE.SRGBColorSpace);
-    this.flashStrength = strength;
+    this.flashStrength = strength * Math.min(1, Math.max(0, most));
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
     this.refreshColors();

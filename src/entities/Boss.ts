@@ -24,6 +24,11 @@ type MutableRigCarrier = { rig: unknown; group: THREE.Group };
 type PoseMode = 'attack' | 'hit' | 'jump' | 'fall' | 'landing';
 type MinionSlot = { enemyId: string; ref: BossMinionRef };
 
+/**
+ * The most of a wind-up's colour a boss's body takes (a share in linear colour, which moves the dark
+ * parts most on screen: white over the Bone King's darkest blue moves it 0.18 of the screen's range).
+ */
+export const TELEGRAPH_TINT = 0.05;
 const DUMMY_HITBOX = { x: 0, y: 0, w: 0, h: 0 };
 const DUMMY_ATTACK: AttackDef = {
   id: 'bossDummy',
@@ -304,8 +309,12 @@ export abstract class Boss extends Fighter {
     }
   }
 
+  /**
+   * A light wash of the wind-up's colour over the boss (view only): never so much that the body
+   * turns into a flat cut-out. The warning itself is the danger rim and the marks.
+   */
   protected telegraphFlash(color: number, seconds: number): void {
-    if (!simPhase.resimulating) this.bossRig.flashColor(color, seconds);
+    if (!simPhase.resimulating) this.bossRig.flashColor(color, seconds, TELEGRAPH_TINT);
   }
 
   protected setIntangible(on: boolean, opacity = 0.56): void {

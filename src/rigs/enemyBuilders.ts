@@ -17,7 +17,8 @@ export interface MobRig {
   setPose(pose: Pose, blend: number): void;
   setFacing(f: 1 | -1): void;
   setShadow(groundLocalY: number | null, airborneT: number): void;
-  flashColor(color: number, seconds: number): void;
+  /** `most`: the most of the colour the body takes, where the rig can hold it back (1, all of it, by default). */
+  flashColor(color: number, seconds: number, most?: number): void;
   setGhostOpacity(a: number): void;
   update(dt: number): void;
   dispose(): void;
