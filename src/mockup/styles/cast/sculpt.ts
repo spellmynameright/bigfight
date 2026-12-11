@@ -33,6 +33,13 @@ export class Sculpt {
     this.proportions.set(node, node.scale.clone().multiply(new THREE.Vector3(x, y, z)));
   }
 
+  private readonly offsets: Array<() => void> = [];
+
+  // The source rig restores its bind pose on every frame, before these adjustments.
+  fit(adjust: () => void) {
+    this.offsets.push(adjust);
+  }
+
   private readonly ready: Array<(time: number) => void> = [];
 
   readyPose(pose: (time: number) => void) {
@@ -123,6 +130,29 @@ export class Sculpt {
     return this.add(on, color, g, [0, 0, 0], detail);
   }
 
+  /** A rolled edge sharing the same oval sections and curl as the felt beneath it. */
+  brim(on: Parent, color: number, profile: [radius: number, lift: number][]) {
+    const points: number[] = [],
+      indices: number[] = [];
+    const steps = 64;
+    for (const [i, [r, lift]] of profile.entries()) {
+      for (let j = 0; j < steps; j++) {
+        const a = (j * 2 * Math.PI) / steps,
+          x = r * Math.cos(a),
+          z = r * Math.sin(a);
+        points.push(x * 0.621, lift + 0.213 * x ** 4 - 0.025 * z ** 2, z * 0.491);
+        const q = i * steps + j,
+          next = i * steps + ((j + 1) % steps);
+        if (i) indices.push(q - steps, q, next - steps, next - steps, q, next);
+      }
+    }
+    const mesh = new THREE.BufferGeometry();
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    mesh.setIndex(indices);
+    mesh.computeVertexNormals();
+    return this.add(on, color, mesh, [0, 0, 0], false);
+  }
+
   piping(on: Parent, color: number, points: Point[], radius: number, detail = true) {
     const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
     return this.add(on, color, new THREE.TubeGeometry(curve, points.length * 4, radius, 8), [0, 0, 0], detail);
@@ -148,6 +178,7 @@ export class Sculpt {
       root,
       animate: (time, motion) => {
         animate(time, motion);
+        for (const adjust of this.offsets) adjust();
         if (motion === 'ready') for (const pose of this.ready) pose(time);
         for (const [node, scale] of this.proportions) node.scale.copy(scale);
       },

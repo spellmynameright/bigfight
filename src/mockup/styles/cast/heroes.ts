@@ -1,3 +1,5 @@
+import { portrait, gloves, strip, mitts, irises } from './tailoring';
+import { marshal } from './ace';
 import { Sculpt, cream, gold, ice, ink, mirror, sides } from './sculpt';
 
 // Recut the rectangular greaves and shoes into broad cuffs and rolled soles.
@@ -462,9 +464,11 @@ function kaze(m: Sculpt) {
   const h = m.joint('relic.head.0'),
     b = m.joint('relic.spine.0'),
     sash = m.joint('relic.tail.0');
-  m.resize(h, 1.19);
-  h.remove(...h.children.filter((n) => n.position.y === 0.58));
-  for (const n of h.children) if (n.userData.eye) m.resize(n, 1.08, 1.95, 1);
+  m.resize(h, 1.35);
+  strip(h);
+  m.oval(h, 0x103447, [0, 0.011, -0.031], [0.324, 0.333, 0.291]);
+  m.oval(h, 0x12202e, [0, 0.093, 0.203], [0.299, 0.148, 0.112]);
+  b.remove(...b.children.filter((n) => n.position.y === 0.89));
   const jade = 0x008468,
     green = 0x40dd76,
     dark = 0x083f48;
@@ -512,12 +516,82 @@ function kaze(m: Sculpt) {
   );
   m.rim(h, gold, [0, 0.244, 0], 0.637, 0.016).rotation.x = Math.PI / 2;
   for (const s of sides) {
-    const eye = m.eye(h, s, [s * 0.233, 0.175, 0.303]);
-    m.oval(eye, ink, [0, 0, 0], [0.106, 0.103, 0.084], true);
-    m.oval(eye, cream, [0, -0.006, 0.028], [0.098, 0.093, 0.076], true);
-    m.oval(eye, green, [-s * 0.011, -0.009, 0.086], [0.061, 0.077, 0.039], true);
-    m.oval(eye, ink, [-s * 0.017, -0.006, 0.11], [0.039, 0.062, 0.023], true);
-    m.oval(eye, 0xffffff, [-s * 0.022 - 0.009, 0.024, 0.133], [0.017, 0.02, 0.009], true);
+    const eye = m.eye(h, s, [s * 0.133, 0.091, 0.288]);
+    eye.rotation.y = s * 0.29;
+    m.plate(
+      eye,
+      0x4bf2a8,
+      [0, 0, 0],
+      mirror(
+        [
+          [-0.088, 0.013],
+          [0.111, 0.057],
+          [0.061, -0.028],
+          [-0.052, -0.04],
+        ],
+        s,
+      ),
+      0.018,
+      0.008,
+      true,
+    );
+    m.oval(eye, cream, [0, -0.005, 0.016], [0.037, 0.029, 0.008], true);
+    const side = s < 0 ? 'L' : 'R';
+    const arm = m.joint('relic.shoulder.' + side + '.0');
+    for (let i = 0; i < 2; i++) {
+      m.plate(
+        arm,
+        i ? jade : green,
+        [s * (0.014 + i * 0.057), 0.005 - i * 0.117, 0],
+        mirror(
+          [
+            [-0.184, 0.096],
+            [0.089, 0.128],
+            [0.284, -0.013],
+            [0.303, -0.108],
+            [0, -0.041],
+            [-0.171, -0.077],
+          ],
+          s,
+        ),
+        0.396,
+        0.023,
+      );
+      m.piping(
+        arm,
+        gold,
+        [
+          [-s * 0.134, 0.046 - i * 0.117, 0.221],
+          [s * 0.107, 0.09 - i * 0.117, 0.221],
+          [s * 0.257, -0.012 - i * 0.117, 0.221],
+        ],
+        0.014,
+      );
+    }
+    const boot = m.joint('relic.ankle.' + side + '.0');
+    strip(boot);
+    m.sweep(
+      boot,
+      dark,
+      [
+        [0, -0.047, 0.105, 0.178, 0.303],
+        [0, 0.029, 0.105, 0.213, 0.345],
+        [0, 0.137, 0.105, 0.192, 0.287],
+        [0, 0.202, 0.105, 0.129, 0.213],
+      ],
+      false,
+      18,
+    );
+    m.piping(
+      boot,
+      green,
+      [
+        [-0.164, 0.064, 0.163],
+        [0, 0.096, 0.433],
+        [0.164, 0.064, 0.163],
+      ],
+      0.028,
+    );
     const fore = m.joint('relic.forearmAttachments.' + (s < 0 ? 'L' : 'R'));
     m.sweep(
       fore,
@@ -861,207 +935,60 @@ function titan(m: Sculpt) {
   }
 }
 
-/** Eyes stay children of the game's expression controls, including on blink frames. */
-function pilot(m: Sculpt, space: boolean) {
-  outfit(m, space ? 0xf8f2e7 : 0x663637, space ? 0x274367 : ink, space ? 0x36caf0 : gold, 1.38);
-  const h = m.joint('head'),
-    chest = m.joint('spine');
-  h.remove(...h.children.filter((n) => n.position.y === -0.13));
-  for (const s of sides) {
-    const side = s < 0 ? 'left' : 'right';
-    const eye = m.joint('eye-' + side);
-    eye.clear();
-    m.oval(eye, ink, [0, 0.004, 0.012], [0.079, 0.067, 0.038], true);
-    m.oval(eye, cream, [0, 0, 0.025], [0.074, 0.057, 0.036], true);
-    m.oval(eye, space ? 0x1475a5 : 0x85411d, [-s * 0.012, 0.001, 0.053], [0.046, 0.054, 0.018], true);
-    m.oval(eye, ink, [-s * 0.015, 0.005, 0.064], [0.03, 0.04, 0.011], true);
-    m.oval(eye, 0xffffff, [-s * 0.015 - 0.009, 0.025, 0.077], [0.012, 0.012, 0.005], true);
-    m.sweep(
-      h,
-      ink,
-      [
-        [s * 0.032, 0.125, 0.244, 0.008, 0.008],
-        [s * 0.115, 0.155, 0.233, 0.031, 0.03],
-        [s * 0.209, 0.174, 0.184, 0.008, 0.008],
-      ],
-      true,
-    );
+function ace(m: Sculpt) {
+  guardPose(m, 'vanguard', [0.14, 0.164, 0.57], [-0.19, 0.136, 1.06], 0, 2.7);
+  outfit(m, 0x683127, 0x351c2a, 0xf69c37, 1, 0.216);
+  marshal(m);
+}
 
-    const fore = m.joint('elbow-' + side);
-    m.sweep(
-      fore,
-      space ? 0x2678b9 : 0x633939,
-      [
-        [0, -0.044, 0, 0.155, 0.155],
-        [0, -0.086, 0, 0.184, 0.184],
-        [0, -0.297, 0, 0.153, 0.16],
-      ],
-      false,
-      10,
-    );
-    m.rim(fore, space ? ice : gold, [0, -0.096, 0], 0.178, 0.018).rotation.x = Math.PI / 2;
+function nova(m: Sculpt) {
+  guardPose(m, 'vanguard', [-0.27, 0.14, 0.87], [0.26, 0.19, 0.67], 0, 3.78);
+  outfit(m, 0xf8f2e7, 0x274367, 0x36caf0, 1, 0.189);
+  const h = portrait(m, true),
+    chest = m.joint('spine');
+  m.fit(() => {
+    h.position.y = 1.334;
+  });
+  m.oval(h, 0x17335d, [0, 0.038, -0.143], [0.352, 0.354, 0.302]);
+  m.oval(h, cream, [0, 0.06, -0.179], [0.346, 0.341, 0.29]);
+  m.oval(h, ink, [0, 0.196, 0.021], [0.32, 0.211, 0.244]);
+  for (const d of sides) {
+    const side = d < 0 ? 'left' : 'right';
+    m.oval(h, ink, [d * 0.311, 0.021, -0.019], [0.109, 0.175, 0.167]);
+    m.oval(h, 0x37dafe, [d * 0.37, 0.043, -0.029], [0.066, 0.136, 0.136]);
+    m.oval(h, cream, [d * 0.413, 0.043, -0.029], [0.034, 0.073, 0.073], true);
+    gloves(m, d, 0x17335d, 0x318aca, ice);
+    const thigh = m.joint('hip-' + side),
+      shin = m.joint('knee-' + side);
+    strip(thigh);
+    m.sweep(thigh, 0x224169, [
+      [0, 0.074, 0, 0.154, 0.161],
+      [0, -0.123, 0, 0.195, 0.198],
+      [0, -0.413, 0, 0.167, 0.17],
+      [0, -0.512, 0, 0.14, 0.145],
+    ]);
+    m.sweep(thigh, cream, [
+      [0, -0.092, 0, 0.199, 0.208],
+      [0, -0.167, 0, 0.207, 0.216],
+      [0, -0.348, 0.012, 0.182, 0.187],
+    ]);
+    m.oval(shin, 0x224169, [0, -0.012, 0.077], [0.173, 0.167, 0.149]);
+    m.oval(shin, 0x54cced, [0, -0.001, 0.164], [0.131, 0.116, 0.079]);
+    m.star(shin, cream, [0, 0, 0.245], 0.078);
   }
   m.piping(
     h,
     ink,
     [
-      [-0.066, -0.13, 0.203],
-      [0.006, -0.136, 0.204],
-      [0.079, -0.106, 0.2],
+      [-0.362, 0.016, 0.031],
+      [-0.362, -0.132, 0.129],
+      [-0.293, -0.166, 0.224],
+      [-0.154, -0.145, 0.274],
     ],
-    0.012,
+    0.014,
   );
-  return { h, chest };
-}
-
-function ace(m: Sculpt) {
-  guardPose(m, 'vanguard', [0.21, 0.11, 0.53], [-0.38, 0.09, 0.95], 0, 3.48);
-  const { h, chest } = pilot(m, false);
-  chest.remove(...chest.children.filter((n) => n.position.z === 0.29 || n.position.z === 0.31 || n.position.z === 0.315));
-  const leather = 0x613336,
-    red = 0xe63d37;
-  // A curled brim, a pinched crown and a five-point marshal's badge.
-  const hat = h.children.find((n) => n.isObject3D && !n.name && n.children.length === 3 && n.position.y === 0.34);
-  if (!hat) throw new Error('Ace lost his hat');
-  hat.clear();
-  m.oval(h, ink, [0, 0.068, -0.103], [0.28, 0.246, 0.212]);
-  for (const s of sides) {
-    const panel = m.joint('coat-' + (s < 0 ? 'left' : 'right'));
-    m.piping(
-      panel,
-      leather,
-      [
-        [s * 0.133, 0.164, -0.046],
-        [s * 0.151, -0.303, -0.055],
-        [s * 0.147, -0.874, -0.064],
-      ],
-      0.036,
-    );
-    m.sweep(h, ink, [
-      [s * 0.115, 0.14, -0.101, 0.11, 0.109],
-      [s * 0.163, 0.003, -0.179, 0.105, 0.094],
-      [s * 0.224, -0.112, -0.162, 0.007, 0.008],
-    ]);
-  }
-  m.plate(
-    chest,
-    leather,
-    [0, 0.618, -0.242],
-    [
-      [-0.418, 0.136],
-      [0, 0.241],
-      [0.418, 0.136],
-      [0.34, 0.012],
-      [0, -0.182],
-      [-0.34, 0.012],
-    ],
-    0.078,
-  );
-  m.star(chest, gold, [0, 0.67, -0.307], 0.119, 5);
-  m.sweep(chest, red, [
-    [0, 0.868, -0.153, 0.191, 0.084],
-    [0.288, 0.802, -0.275, 0.117, 0.081],
-    [0.601, 0.871, -0.43, 0.006, 0.008],
-  ]);
-  m.sweep(
-    hat,
-    leather,
-    [
-      [-0.576, 0.188, 0, 0.009, 0.11],
-      [-0.503, 0.076, 0, 0.035, 0.242],
-      [-0.36, 0.011, 0, 0.043, 0.368],
-      [0, -0.028, 0, 0.044, 0.465],
-      [0.36, 0.011, 0, 0.043, 0.368],
-      [0.503, 0.076, 0, 0.035, 0.242],
-      [0.576, 0.188, 0, 0.009, 0.11],
-    ],
-    false,
-    24,
-  );
-  m.sweep(
-    hat,
-    0xf19438,
-    [
-      [0, 0.001, 0, 0.354, 0.32],
-      [0, 0.236, 0, 0.288, 0.244],
-      [0, 0.286, -0.02, 0.268, 0.225],
-    ],
-    false,
-    16,
-  );
-  m.sweep(
-    hat,
-    leather,
-    [
-      [0, 0.046, 0, 0.362, 0.332],
-      [0, 0.137, 0, 0.331, 0.304],
-    ],
-    true,
-    16,
-  );
-  m.star(hat, gold, [0, 0.135, 0.332], 0.116, 5);
-  m.sweep(chest, red, [
-    [0, 0.738, 0.065, 0.244, 0.21],
-    [0, 0.848, 0.02, 0.372, 0.32],
-    [0, 0.932, -0.033, 0.303, 0.276],
-  ]);
-  m.plate(
-    chest,
-    red,
-    [0, 0.738, 0.326],
-    [
-      [-0.225, 0.14],
-      [0.21, 0.128],
-      [0.067, -0.164],
-      [-0.109, -0.065],
-    ],
-    0.039,
-  );
-  for (const s of sides) {
-    m.plate(
-      chest,
-      0x4ec9ce,
-      [s * 0.271, 0.594, 0.226],
-      mirror(
-        [
-          [-0.164, 0.2],
-          [0.007, 0.273],
-          [0.139, 0.183],
-          [0.009, -0.14],
-        ],
-        s,
-      ),
-      0.09,
-      0.018,
-    );
-    m.sweep(chest, leather, [
-      [s * 0.268, 0.068, 0.078, 0.1, 0.21],
-      [s * 0.306, 0.315, 0.052, 0.126, 0.246],
-      [s * 0.361, 0.691, 0.011, 0.128, 0.26],
-      [s * 0.285, 0.845, -0.01, 0.095, 0.214],
-    ]);
-  }
-  m.star(chest, gold, [0.286, 0.639, 0.324], 0.124, 5);
-  m.piping(
-    chest,
-    leather,
-    [
-      [-0.304, 0.146, 0.286],
-      [-0.067, 0.303, 0.331],
-      [0.164, 0.496, 0.323],
-    ],
-    0.063,
-    false,
-  );
-  for (let i = 0; i < 4; i++)
-    m.oval(chest, gold, [-0.246 + i * 0.096, 0.181 + i * 0.073, 0.367 + (i ? 0.02 : 0)], [0.022, 0.035, 0.02], true);
-  for (const s of sides) m.oval(m.joint('shoulder-' + (s < 0 ? 'left' : 'right')), leather, [0, 0.008, 0], [0.214, 0.155, 0.217]);
-}
-
-function nova(m: Sculpt) {
-  guardPose(m, 'vanguard', [-0.27, 0.14, 0.87], [0.26, 0.19, 0.67], 0, 3.78);
-  const { h, chest } = pilot(m, true);
-  h.remove(...h.children.filter((n) => n.position.y === 0.135 || n.position.y === 0.255));
+  m.oval(h, 0x17335d, [-0.148, -0.143, 0.279], [0.052, 0.033, 0.029]);
+  m.oval(h, ice, [-0.139, -0.141, 0.305], [0.028, 0.016, 0.009], true);
   m.sweep(h, ink, [
     [-0.231, 0.047, 0.041, 0.069, 0.073],
     [-0.211, 0.212, 0.06, 0.121, 0.145],
@@ -1097,6 +1024,7 @@ function nova(m: Sculpt) {
       [s * 0.35, 0.268, -0.419, 0.003, 0.003],
     ]);
     const pod = m.joint('shoulder-' + side);
+    pod.remove(...pod.children.filter((n) => n.position.y > 0));
     m.sweep(pod, navy, [
       [0, -0.174, 0, 0.173, 0.181],
       [0, -0.085, 0, 0.23, 0.232],
@@ -1219,6 +1147,35 @@ function shade(m: Sculpt) {
       0.023,
     );
   }
+  m.star(h, rose, [0, 0.225, 0.283], 0.079);
+  m.star(h, cream, [0, 0.225, 0.309], 0.037);
+  for (const s of sides) {
+    const side = s < 0 ? 'left' : 'right';
+    const thigh = m.joint('hip-' + side);
+    m.sweep(
+      thigh,
+      plum,
+      [
+        [0, -0.197, 0, 0.184, 0.179],
+        [0, -0.272, 0, 0.181, 0.176],
+        [0, -0.437, 0, 0.166, 0.167],
+      ],
+      false,
+      16,
+    );
+    m.rim(thigh, rose, [0, -0.293, 0], 0.181, 0.013).rotation.x = Math.PI / 2;
+    m.piping(
+      h,
+      0xb36aff,
+      [
+        [s * 0.02, 0.266, 0.28],
+        [s * 0.196, 0.223, 0.273],
+        [s * 0.303, 0.119, 0.239],
+        [s * 0.31, 0.023, 0.24],
+      ],
+      0.016,
+    );
+  }
   m.sweep(b, rose, [
     [0, 0.795, 0.03, 0.26, 0.28],
     [0, 0.917, 0.003, 0.433, 0.326],
@@ -1252,12 +1209,73 @@ function rex(m: Sculpt) {
   const h = m.joint('head'),
     b = m.joint('spine'),
     tail = m.joint('tail');
+  for (const side of ['left', 'right']) strip(m.joint('ankle-' + side));
   outfit(m, 0x0c765b, ink, 0xff8b34, 1.43);
-  h.remove(...h.children.filter((n) => [0.28, 0.343, 0.29].includes(n.position.z)));
+  strip(h);
+  tail.clear();
   const mint = 0x38cc90,
     green = 0x08705b,
     orange = 0xff7834;
+  m.oval(h, mint, [0, 0.027, 0], [0.381, 0.321, 0.346]);
+  m.oval(h, 0xffac42, [0, -0.168, 0.26], [0.327, 0.129, 0.349]);
+  m.oval(h, 0x3d2433, [0, -0.106, 0.297], [0.344, 0.095, 0.339]);
+  m.oval(h, 0xff6961, [0, -0.153, 0.526], [0.144, 0.038, 0.106], true);
+  m.sweep(
+    h,
+    mint,
+    [
+      [0, -0.119, 0.319, 0.321, 0.312],
+      [0, -0.087, 0.319, 0.362, 0.334],
+      [0, 0.006, 0.319, 0.372, 0.355],
+      [0, 0.079, 0.319, 0.325, 0.315],
+      [0, 0.103, 0.319, 0.26, 0.215],
+    ],
+    false,
+    28,
+  );
+  m.sweep(
+    tail,
+    mint,
+    [
+      [0, 0, -0.006, 0.279, 0.236],
+      [0.141, -0.219, -0.334, 0.31, 0.264],
+      [0.41, -0.392, -0.649, 0.276, 0.224],
+      [0.77, -0.424, -0.892, 0.197, 0.17],
+      [1.064, -0.289, -0.943, 0.098, 0.096],
+      [1.222, -0.072, -0.86, 0.004, 0.006],
+    ],
+    false,
+    20,
+  );
   for (const s of sides) {
+    const side = s < 0 ? 'left' : 'right',
+      hand = m.joint('wrist-' + side),
+      ankle = m.joint('ankle-' + side);
+    hand.clear();
+    m.oval(hand, green, [0, -0.062, 0.023], [0.177, 0.154, 0.157]);
+    m.oval(hand, mint, [-s * 0.132, -0.015, 0.129], [0.072, 0.094, 0.085]);
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 0.102;
+      m.oval(hand, mint, [x, -0.088, 0.128], [0.073, 0.091, 0.097]);
+      m.sweep(
+        hand,
+        cream,
+        [
+          [x, -0.097, 0.203, 0.041, 0.048],
+          [x, -0.154, 0.225, 0.033, 0.028],
+          [x, -0.214, 0.23, 0.002, 0.003],
+        ],
+        true,
+      );
+      m.sweep(ankle, cream, [
+        [x, 0.044, 0.342, 0.058, 0.064],
+        [x, 0.014, 0.407, 0.055, 0.062],
+        [x, -0.054, 0.498 - 0.043 * Math.abs(i), 0.004, 0.006],
+      ]);
+    }
+    m.oval(h, green, [s * 0.144, 0.068, 0.603], [0.063, 0.04, 0.046], true);
+    m.oval(h, ink, [s * 0.144, 0.076, 0.627], [0.042, 0.026, 0.029], true);
+    m.oval(h, mint, [s * 0.231, 0.169, 0.207], [0.158, 0.171, 0.129]);
     const eye = m.eye(h, s, [s * 0.233, 0.175, 0.303]);
     m.oval(eye, ink, [0, 0, 0], [0.106, 0.103, 0.084], true);
     m.oval(eye, cream, [0, -0.006, 0.028], [0.098, 0.093, 0.076], true);
@@ -1269,28 +1287,16 @@ function rex(m: Sculpt) {
       [s * 0.254, 0.266, 0.282, 0.071, 0.092],
       [s * 0.369, 0.302, 0.099, 0.004, 0.004],
     ]);
-    m.piping(
-      h,
-      ink,
-      [
-        [s * 0.285, -0.105, 0.198],
-        [s * 0.312, -0.125, 0.372],
-        [s * 0.275, -0.132, 0.519],
-        [s * 0.209, -0.139, 0.575],
-        [0, -0.145, 0.595],
-      ],
-      0.027,
-    );
     for (let i = 0; i < 3; i++) {
       const x = s * (0.068 + i * 0.095),
-        z = 0.6 - i * i * 0.014;
+        z = 0.642 - x * x * 1.48;
       m.sweep(
         h,
         cream,
         [
-          [x, -0.131, z, 0.039, 0.024],
-          [x, -0.166, z, 0.033, 0.024],
-          [x, -0.219 + (i % 2) * 0.031, z - 0.006, 0.002, 0.002],
+          [x, -0.091, z, 0.039, 0.024],
+          [x, -0.141, z, 0.033, 0.024],
+          [x, -0.203 + (i % 2) * 0.031, z - 0.006, 0.002, 0.002],
         ],
         true,
       );
@@ -1320,8 +1326,8 @@ function rex(m: Sculpt) {
       0.019,
     );
     m.sweep(tail, orange, [
-      [0.223 + i * 0.253, -0.243 - i * 0.082, -0.517 - i * 0.151, 0.075, 0.094],
-      [0.216 + i * 0.252, -0.019 - i * 0.098, -0.613 - i * 0.151, 0.006, 0.006],
+      [0.172 + i * 0.318, -0.114 - i * 0.082, -0.457 - i * 0.205, 0.103, 0.126],
+      [0.259 + i * 0.321, 0.157 - i * 0.114, -0.558 - i * 0.199, 0.006, 0.006],
     ]);
   }
 }
@@ -1384,6 +1390,37 @@ function blaze(m: Sculpt) {
     h.rotation.z -= 0.055;
     tail.rotation.x -= 0.14 + 0.07 * bounce;
   });
+  // Swept locks close the silhouette at the nape as the tail comes around.
+  for (const s of sides) {
+    m.sweep(h, 0xde3926, [
+      [s * 0.092, 0.125, -0.156, 0.156, 0.113],
+      [s * 0.169, 0.017, -0.207, 0.156, 0.116],
+      [s * 0.246, -0.033, -0.239, 0.096, 0.082],
+      [s * 0.351, 0.01, -0.328, 0.005, 0.007],
+    ]);
+    m.sweep(h, 0xff8e28, [
+      [s * 0.074, -0.024, -0.238, 0.098, 0.089],
+      [s * 0.146, -0.092, -0.257, 0.085, 0.064],
+      [s * 0.261, -0.149, -0.304, 0.004, 0.006],
+    ]);
+    m.sweep(b, 0xa22c29, [
+      [s * 0.175, 0.162, -0.161, 0.071, 0.073],
+      [s * 0.262, 0.388, -0.178, 0.095, 0.087],
+      [s * 0.37, 0.684, -0.164, 0.009, 0.007],
+    ]);
+    m.sweep(tail, 0xff9a25, [
+      [-0.767, -0.132, -0.308 + s * 0.093, 0.111, 0.113],
+      [-0.927, 0.032, -0.301 + s * 0.162, 0.129, 0.096],
+      [-1.066, 0.195, -0.316 + s * 0.201, 0.071, 0.074],
+      [-1.129, 0.381, -0.29 + s * 0.172, 0.005, 0.005],
+    ]);
+  }
+  m.sweep(h, 0xff912b, [
+    [0, 0.278, -0.009, 0.143, 0.14],
+    [0, 0.295, -0.179, 0.134, 0.098],
+    [0.008, 0.226, -0.296, 0.099, 0.073],
+    [0.046, 0.162, -0.397, 0.004, 0.006],
+  ]);
   const rufous = 0xf14c27;
   m.oval(h, rufous, [0, 0.028, -0.008], [0.357, 0.313, 0.303]);
   m.oval(h, cream, [0, -0.113, 0.18], [0.251, 0.14, 0.153]);
@@ -1701,8 +1738,12 @@ function grim(m: Sculpt) {
   const h = m.joint('head-0'),
     b = m.joint('body');
   m.resize(h, 1.12);
+  irises(m, 0xff9c2c);
+  mitts(m, 1.2, 0x9146bc, 0x522875, gold);
   const violet = 0x562c87;
   for (const s of sides) {
+    m.rim(h, gold, [s * 0.846, -0.149, 0.043], 0.096, 0.025);
+    m.oval(h, 0x6b287d, [s * 0.347, -0.185, 0.625], [0.039, 0.02, 0.036], true);
     m.oval(h, violet, [s * 0.159, -0.219, 0.708], [0.081, 0.055, 0.034], true).rotation.z = s * 0.37;
     m.sweep(
       h,
@@ -1761,6 +1802,8 @@ function grim(m: Sculpt) {
 }
 
 function comet(m: Sculpt) {
+  irises(m, 0x35419b);
+  mitts(m, 0.92, cream, 0x1a3657, 0xff704e);
   guardPose(m, 'wildform', [-0.24, 0.12, 1.28], [0.1, 0.23, 0.56], 0.174, 4.8);
   const h = m.joint('head-0'),
     b = m.joint('body');
@@ -1824,9 +1867,13 @@ function frost(m: Sculpt) {
   const h = m.joint('head-0'),
     b = m.joint('body');
   m.resize(h, 1.12);
+  irises(m, 0x146db1);
+  mitts(m, 1.05, 0x9ddff5, 0x4184bb, 0xf0faff);
+  b.remove(...b.children.filter((node) => node.position.x === 0.43 && node.position.y === 0.91));
   const snow = 0xf2fcff,
     blue = 0x3d9ad4;
   for (const s of sides) {
+    m.oval(h, 0xd6f3ff, [s * 0.218, -0.152, 0.559], [0.114, 0.044, 0.057], true);
     m.sweep(h, snow, [
       [s * 0.408, 0.029, 0.379, 0.148, 0.11],
       [s * 0.594, -0.095, 0.423, 0.185, 0.157],
