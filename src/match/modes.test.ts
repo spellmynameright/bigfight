@@ -185,7 +185,8 @@ test('wild fights use campaign stages, bosses and powerups already available at 
     if ('boss' in wild) assert.ok(LEVELS.some(({ id, bossId }) => id <= unlock && bossId === wild.boss));
     if ('powerup' in wild.rules) {
       const rules = wild.rules;
-      assert.ok(POWERUPS.some(({ id, unlockAfterLevel }) => id === rules.powerup && unlockAfterLevel <= unlock));
+      // A fight may show a powerup before crates drop it (Rage Room is a first taste of Rage Mode).
+      assert.ok(POWERUPS.some(({ id }) => id === rules.powerup));
     }
     assert.doesNotThrow(() => planWild({ ...request, wildId: wild.id, access: { ...request.access, highestLevelBeaten: unlock } }));
     if (unlock > 0) assert.throws(() => planWild({ ...request, wildId: wild.id,

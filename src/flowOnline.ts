@@ -175,7 +175,9 @@ class OnlineFlow {
         characterId: player?.characterId ?? '',
         won,
         gold: result.goldBySlot[active.localSlot] ?? 0,
-        stats: { kos: result.kosBySlot[active.localSlot] ?? 0 },
+        // A match this device saw end carries its own counts. A match ended
+        // from the pause menu has only what the room agreed on.
+        stats: { ...(local?.stats?.slots[active.localSlot] ?? {}), kos: result.kosBySlot[active.localSlot] ?? 0 },
       });
       this.game.persist();
     }

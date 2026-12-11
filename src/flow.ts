@@ -5,13 +5,13 @@ import { applyFight } from './progress/apply';
 import { startOnlineFlow } from './flowOnline';
 import { CharacterSelectScreen } from './screens/CharacterSelectScreen';
 import { ControlsScreen } from './screens/ControlsScreen';
-import { GameplayScreen } from './screens/GameplayScreen';
+import { GameplayScreen, type LevelEndResult } from './screens/GameplayScreen';
 import { LevelMapScreen } from './screens/LevelMapScreen';
 import { MarketScreen } from './screens/MarketScreen';
 import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { PauseOverlay } from './screens/PauseOverlay';
 import { ReplayLabScreen } from './screens/ReplayLabScreen';
-import { ResultsScreen, type LevelResult } from './screens/ResultsScreen';
+import { ResultsScreen } from './screens/ResultsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TitleScreen } from './screens/TitleScreen';
 import { WeaponSelectScreen } from './screens/WeaponSelectScreen';
@@ -137,14 +137,15 @@ function openLevel(
 
 function handleLevelEnd(
   game: Game,
-  result: LevelResult,
+  result: LevelEndResult,
   characterId: string,
   weaponId: string,
 ): void {
   const save = game.save;
 
   // Loot is kept win or lose (Ryder's rule: losing still makes progress).
-  // The results screen has no fight stats yet, so this report omits them.
+  // The fight's own counts decide the stars: stocks lost and the clock.
+  const mine = result.stats.slots[0];
   const payouts = applyFight(save, {
     mode: 'campaign',
     characterId,
@@ -152,6 +153,11 @@ function handleLevelEnd(
     levelId: result.levelId,
     gold: result.goldEarned,
     materials: result.materialsEarned,
+    stats: {
+      frames: result.stats.frames,
+      bossKos: result.stats.bossDefeated ? 1 : 0,
+      ...(mine ?? {}),
+    },
   });
   const firstClear = payouts.some((payout) => payout.kind === 'clear');
   game.persist();

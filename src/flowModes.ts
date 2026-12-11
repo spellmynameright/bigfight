@@ -7,6 +7,9 @@ import {
   type RoadRequest, type WildRequest,
 } from './match/modePlans';
 import { runOutcome, type FightOutcome } from './match/outcome';
+import { applyFight } from './progress/apply';
+import { reportFromOutcome } from './progress/report';
+import type { Payout } from './progress/types';
 import { GameplayScreen } from './screens/GameplayScreen';
 import { preloadStage } from './stages/plates';
 import type { ModeReadoutItem } from './ui/modeReadout';
@@ -29,6 +32,16 @@ export interface ModeHooks {
   betweenLegs?: (info: LegInfo, proceed: () => void) => void;
   onFinish: (outcome: FightOutcome) => void;
   onPause?: (screen: GameplayScreen) => void;
+}
+
+/**
+ * Bank a finished fight or run and store the save. Call it once from
+ * `onFinish`; what it returns is what the results screen shows.
+ */
+export function bankOutcome(game: Game, outcome: FightOutcome): Payout[] {
+  const payouts = applyFight(game.save, reportFromOutcome(outcome));
+  game.persist();
+  return payouts;
 }
 
 async function play(

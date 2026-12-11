@@ -246,10 +246,9 @@ export function advanceBossRush(
   };
 }
 
+/** The campaign clear that opens a wild fight. The mode table is the whole gate. */
 export function wildUnlockLevel(fight: typeof WILD_FIGHTS[number]): number {
-  const id = 'powerup' in fight.rules ? fight.rules.powerup : undefined;
-  const powerup = POWERUPS.find((entry) => entry.id === id);
-  return Math.max(fight.opensAfter, powerup?.unlockAfterLevel ?? 0);
+  return fight.opensAfter;
 }
 
 export function planWild(request: WildRequest): MatchConfig {

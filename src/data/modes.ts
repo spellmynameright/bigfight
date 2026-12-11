@@ -72,6 +72,7 @@ export const WILD_FIGHTS = [
   { id: 'beatTheClock', name: 'Beat the Clock', description: 'Beat the Skeleton King in 45 seconds.', opensAfter: 6,
     stageId: 'graveyard', rules: { bossHealthScale: 0.6, timeLimitFrames: 60 * 45 },
     stocks: 3, mode: 'campaign', cpu: [], boss: 'skeletonKing' },
+  // Opens with its pair, one level before crates start to drop Rage Mode: a first taste of it.
   { id: 'rageRoom', name: 'Rage Room', description: 'Both fighters have Rage Mode all the time.', opensAfter: 6,
     stageId: 'ghostship', rules: { powerup: 'rageMode' }, stocks: 2, mode: 'ffa', cpu: [5] },
   { id: 'heavyBoots', name: 'Heavy Boots', description: 'Gravity pulls everyone down faster.', opensAfter: 9,

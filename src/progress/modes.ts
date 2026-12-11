@@ -1,4 +1,5 @@
-import { WILD_FIGHT_IDS, type WildFightId } from './types';
+import { MODES, WILD_FIGHTS as WILD_TABLE } from '../data/modes';
+import type { WildFightId } from './types';
 
 export interface ModeUnlock {
   id: 'quick' | 'launch' | 'endless' | 'road' | 'bossRush' | 'wild';
@@ -6,14 +7,21 @@ export interface ModeUnlock {
   hint: string;
 }
 
-/** Which campaign clear opens each mode, and the line the hub can show. */
+function hintFor(level: number): string {
+  return level <= 0 ? 'Play any time.' : `Beat level ${level}.`;
+}
+
+/**
+ * Which campaign clear opens each mode, and the line the hub can show.
+ * The levels are read from the mode table, so the hub and the fights agree.
+ */
 export const MODE_UNLOCKS: readonly ModeUnlock[] = [
-  { id: 'quick', opensAfterLevel: 0, hint: 'Play any time.' },
-  { id: 'launch', opensAfterLevel: 0, hint: 'Play any time.' },
-  { id: 'endless', opensAfterLevel: 2, hint: 'Beat level 2.' },
-  { id: 'road', opensAfterLevel: 3, hint: 'Beat level 3.' },
-  { id: 'bossRush', opensAfterLevel: 8, hint: 'Beat level 8.' },
-  { id: 'wild', opensAfterLevel: 0, hint: 'New fights open as you win.' },
+  { id: 'quick', opensAfterLevel: MODES.quick.opensAfter, hint: hintFor(MODES.quick.opensAfter) },
+  { id: 'launch', opensAfterLevel: 0, hint: hintFor(0) },
+  { id: 'endless', opensAfterLevel: MODES.endless.opensAfter, hint: hintFor(MODES.endless.opensAfter) },
+  { id: 'road', opensAfterLevel: MODES.road.opensAfter, hint: hintFor(MODES.road.opensAfter) },
+  { id: 'bossRush', opensAfterLevel: MODES.bossRush.opensAfter, hint: hintFor(MODES.bossRush.opensAfter) },
+  { id: 'wild', opensAfterLevel: MODES.wild.opensAfter, hint: 'New fights open as you win.' },
 ];
 
 export interface WildFightUnlock {
@@ -22,12 +30,10 @@ export interface WildFightUnlock {
 }
 
 /**
- * Twelve wild fights. Two are open from the start, then two more after
- * campaign levels 3, 6, 9, 12 and 15. Names and rules live with the mode table.
+ * The twelve wild fights and the campaign clear that opens each. Names, rules
+ * and levels live in one place, the mode table.
  */
-const WILD_GATES = [0, 0, 3, 3, 6, 6, 9, 9, 12, 12, 15, 15] as const;
-
-export const WILD_FIGHTS: readonly WildFightUnlock[] = WILD_FIGHT_IDS.map((id, index) => ({
-  id,
-  opensAfterLevel: WILD_GATES[index]!,
+export const WILD_FIGHTS: readonly WildFightUnlock[] = WILD_TABLE.map((fight) => ({
+  id: fight.id,
+  opensAfterLevel: fight.opensAfter,
 }));
