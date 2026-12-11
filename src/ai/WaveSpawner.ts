@@ -5,7 +5,7 @@ import { MODE_TUNING } from '../data/modes';
 import type { LevelDef, Vec2, WaveDef } from '../data/types';
 import type { WorldCtx } from '../entities/Entity';
 import type { Mob } from '../entities/Mob';
-import { endlessProfile, waveEnemyTriangles } from '../match/waves';
+import { endlessProfile, usesCompactWaveRoster, usesStarterWaveRoster, type WaveEnemy } from '../match/waves';
 import type { StateIO } from '../net/snapshots';
 
 type SpawnQueueItem = { enemyId: string; pos: Vec2 };
@@ -32,22 +32,31 @@ export class WaveSpawner {
   private quietFrames = 0;
   private waveFrames = 0;
   private splitReservations = 0;
-  private crowdTriangles = 0;
   private generated: WaveDef | null = null;
   private generatedProfile: ReturnType<typeof endlessProfile> | null = null;
   private generatedCount = 0;
   private readonly generatedRemaining: number[] = [];
   private waveActive = false;
   private allCleared = false;
+  private readonly longWaveFrames: number;
+  private readonly longWaveWeight: number;
+  private readonly nearSpawnAfter: number;
 
   constructor(
-    private readonly level: LevelDef,
+    private readonly level: LevelDef & { endlessEnemies?: readonly WaveEnemy[] },
     private readonly spawnPoints: readonly Vec2[],
     private readonly spawnMob: (enemyId: string, pos: Vec2) => void,
     private readonly telegraph: (pos: Vec2) => void = () => undefined,
     private readonly endless?: (wave: number) => WaveDef,
   ) {
     this.waveDelayTimer = endless?.(1).delay ?? level.waves[0]?.delay ?? 0;
+    const tuning = MODE_TUNING.endless;
+    const starterRoster = usesStarterWaveRoster(level.endlessEnemies);
+    this.longWaveFrames = starterRoster ? tuning.starterRoster.longWaveFrames : tuning.longWave.frames;
+    this.longWaveWeight = starterRoster && level.stageId === 'cavern'
+      ? tuning.starterRoster.cavernWeightScale : tuning.longWave.weightScale;
+    this.nearSpawnAfter = starterRoster ? tuning.starterRoster.nearSpawnAfter
+      : usesCompactWaveRoster(level.endlessEnemies) ? tuning.compactRoster.nearSpawnAfter : tuning.longWave.nearSpawnAfter;
   }
 
   get currentWaveNumber(): number {
@@ -69,15 +78,13 @@ export class WaveSpawner {
     if (this.endless && this.waveActive) this.waveFrames += 1;
     this.liveMobCount = 0;
     this.splitReservations = 0;
-    this.crowdTriangles = 0;
     for (const mob of mobs) {
       if (this.endless && mob.takeWaveContact()) contact = true;
       if (!mob.alive) continue;
       this.liveMobCount += 1;
       if (this.endless) {
         this.splitReservations += Math.max(0, (mob.enemyDef.splitsInto ?? 1) - 1);
-        this.crowdTriangles += waveEnemyTriangles(mob.enemyDef.id);
-        if (this.waveFrames >= MODE_TUNING.endless.longWave.frames) mob.tireFromLongWave();
+        if (this.waveFrames >= this.longWaveFrames) mob.tireFromLongWave(this.longWaveWeight);
       }
       if (mob.isReturningToWave) returning = true;
     }
@@ -109,7 +116,6 @@ export class WaveSpawner {
     this.quietFrames = io.i32(this.quietFrames);
     this.waveFrames = io.i32(this.waveFrames);
     this.splitReservations = io.i32(this.splitReservations);
-    this.crowdTriangles = io.i32(this.crowdTriangles);
     this.waveActive = io.bool(this.waveActive);
     if (io.reading) this.setGeneratedWave(this.waveActive ? this.endless?.(this.waveIndex + 1) ?? null : null);
     this.generatedCount = 0;
@@ -169,7 +175,6 @@ export class WaveSpawner {
       this.quietFrames,
       this.waveFrames,
       this.splitReservations,
-      this.crowdTriangles,
       this.generatedCount,
       this.waveActive ? 1 : 0,
       this.allCleared ? 1 : 0,
@@ -286,16 +291,14 @@ export class WaveSpawner {
 
   private nextGeneratedEntry(): number {
     const slots = this.generatedProfile!.activeLimit - this.liveMobCount - this.splitReservations;
-    const triangles = MODE_TUNING.endless.crowdTriangles - this.crowdTriangles;
     return this.generated!.enemies.findIndex(({ enemyId }, index) =>
-      this.generatedRemaining[index]! > 0 && (enemyById(enemyId).splitsInto ?? 1) <= slots
-      && waveEnemyTriangles(enemyId) <= triangles);
+      this.generatedRemaining[index]! > 0 && (enemyById(enemyId).splitsInto ?? 1) <= slots);
   }
 
   private nextEndlessSpawn(ctx: WorldCtx | undefined): Vec2 {
     const scheduled = this.nextSpawnPoint();
     const tuning = MODE_TUNING.endless;
-    if (!ctx || this.currentWaveNumber < tuning.tiers[1].wave || this.waveFrames < tuning.longWave.nearSpawnAfter
+    if (!ctx || this.currentWaveNumber < tuning.tiers[1].wave || this.waveFrames < this.nearSpawnAfter
       || !tuning.walkOffLaunch.stages.includes(this.level.stageId)) return scheduled;
     const target = ctx.nearestAlivePlayer(scheduled.x, scheduled.y);
     if (!target) return scheduled;

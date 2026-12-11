@@ -6,9 +6,11 @@ import type { CharacterDef, EnemyDef, Vec2 } from '../data/types';
 import { MODE_TUNING } from '../data/modes';
 import { endlessProfile, waveTier } from '../match/waves';
 import { simPhase } from '../net/simPhase';
-import { batchWaveMobSurfaces } from '../render/WaveMobSurfaces';
+import { batchWaveMobSurfaces, cacheWaveMobMatrices } from '../render/WaveMobSurfaces';
 import { WaveTierMark } from '../render/WaveTierMark';
-import { buildEnemyRig } from '../rigs/enemyBuilders';
+import { addWearyMark } from '../render/WaveWearyMark';
+import { buildEnemyRig, simplifyEndlessEnemySurfaces } from '../rigs/enemyBuilders';
+import { poseIdle } from '../rigs/poses';
 import type { WorldCtx } from './Entity';
 import { Fighter } from './Fighter';
 
@@ -21,9 +23,12 @@ export class Mob extends Fighter {
   recoveryScale = 1;
   private endlessWave = 0;
   private waveLaunchBonus = 0;
-  private waveWeary = false;
+  private waveRosterThreat = 0;
+  private waveWeightScale = 1;
+  private disposeWaveGeometry: (() => void) | null = null;
   private mark: WaveTierMark | null = null;
   private disposeWaveSurfaces: (() => void) | null = null;
+  private disposeWearyMark: (() => void) | null = null;
   private waveContact = false;
   private returnFrames = 0;
   private readonly returnPosition: Vec2 = { x: 0, y: 0 };
@@ -54,25 +59,31 @@ export class Mob extends Fighter {
   }
 
   prepareWaveMark(): void {
-    // Dormant pool rigs have no world transforms to update. Warm-up explicitly
-    // reveals them before its upload draw, so every material still gets warmed.
-    const updateWorld = this.group.updateMatrixWorld;
-    this.group.updateMatrixWorld = function (force) {
-      if (this.visible) updateWorld.call(this, force);
-    };
-    this.disposeWaveSurfaces = batchWaveMobSurfaces(this.group);
+    this.disposeWaveGeometry = simplifyEndlessEnemySurfaces(this.group, MODE_TUNING.endless.tiers[2].scale);
+    this.disposeWaveSurfaces = batchWaveMobSurfaces(this.group, true);
     this.mark = new WaveTierMark(this.group, this.body.height);
+    cacheWaveMobMatrices(this.group);
+    this.disposeWearyMark = addWearyMark(this.group, this.body.height,
+      () => this.alive && this.waveWeary ? this.stateTime : null);
+    const setPose = this.rig.setPose.bind(this.rig);
+    this.rig.setPose = (pose, blend) => setPose(this.waveWeary && pose.motion?.kind === 'ready'
+      ? poseIdle((pose.motion.time ?? 0) * 0.55) : pose, blend);
   }
 
   get isEndlessEnemy(): boolean {
     return this.endlessWave > 0;
   }
 
-  setEndlessWave(wave: number, stageLaunchBonus = 0): void {
+  private get waveWeary(): boolean {
+    return this.waveWeightScale < 1;
+  }
+
+  setEndlessWave(wave: number, stageLaunchBonus = 0, rosterThreat = 0): void {
     this.endlessWave = wave;
     this.waveLaunchBonus = stageLaunchBonus;
-    this.waveWeary = false;
-    const profile = wave > 0 ? endlessProfile(wave, stageLaunchBonus) : undefined;
+    this.waveRosterThreat = rosterThreat;
+    this.waveWeightScale = 1;
+    const profile = wave > 0 ? endlessProfile(wave, stageLaunchBonus, rosterThreat) : undefined;
     this.attackMult = profile?.damage ?? 1;
     // Damage grows faster than the force of a fresh hit. Accumulated damage
     // still increases launch speed through the regular knockback calculation.
@@ -84,10 +95,10 @@ export class Mob extends Fighter {
   }
 
   /** A long wave makes its enemies easier to launch without changing their attacks. */
-  tireFromLongWave(): void {
+  tireFromLongWave(weightScale: number = MODE_TUNING.endless.longWave.weightScale): void {
     if (this.waveWeary) return;
-    this.waveWeary = true;
-    this.def.weight *= MODE_TUNING.endless.longWave.weightScale;
+    this.waveWeightScale = weightScale;
+    this.def.weight *= weightScale;
   }
 
   get isReturningToWave(): boolean {
@@ -155,6 +166,8 @@ export class Mob extends Fighter {
 
   override dispose(): void {
     this.disposeWaveSurfaces?.();
+    this.disposeWaveGeometry?.();
+    this.disposeWearyMark?.();
     this.mark?.dispose();
     super.dispose();
   }
@@ -209,7 +222,8 @@ export class Mob extends Fighter {
   override digestInto(out: number[]): void {
     super.digestInto(out);
     this.brain.digestInto(out);
-    out.push(this.lastPlayerHit, this.endlessWave, this.waveLaunchBonus, this.waveWeary ? 1 : 0, this.waveContact ? 1 : 0, this.returnFrames,
+    out.push(this.lastPlayerHit, this.endlessWave, this.waveLaunchBonus, this.waveRosterThreat,
+      this.waveWeightScale, this.waveContact ? 1 : 0, this.returnFrames,
       this.returnPosition.x, this.returnPosition.y);
   }
 
@@ -219,15 +233,16 @@ export class Mob extends Fighter {
     this.lastPlayerHit = io.i32(this.lastPlayerHit);
     const wave = io.i32(this.endlessWave);
     const stageLaunchBonus = io.f64(this.waveLaunchBonus);
-    const weary = io.bool(this.waveWeary);
+    const rosterThreat = io.f64(this.waveRosterThreat);
+    const weightScale = io.f64(this.waveWeightScale);
     this.waveContact = io.bool(this.waveContact);
     this.returnFrames = io.i32(this.returnFrames);
     this.returnPosition.x = io.f64(this.returnPosition.x);
     this.returnPosition.y = io.f64(this.returnPosition.y);
     if (io.reading) {
       const attackMult = this.attackMult;
-      this.setEndlessWave(wave, stageLaunchBonus);
-      if (weary) this.tireFromLongWave();
+      this.setEndlessWave(wave, stageLaunchBonus, rosterThreat);
+      if (weightScale < 1) this.tireFromLongWave(weightScale);
       this.attackMult = attackMult;
     }
   }

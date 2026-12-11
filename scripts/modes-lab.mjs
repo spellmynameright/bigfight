@@ -73,6 +73,7 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
   const { buildIntentSources } = await import('./src/match/sources.ts');
   const { FighterBot } = await import('./src/ai/FighterBot.ts');
   const { MODE_TUNING, WILD_FIGHTS } = await import('./src/data/modes.ts');
+  const { poseIdle } = await import('./src/rigs/poses.ts');
   const { preloadStage, stageDecoded } = await import('./src/stages/plates.ts');
   const { BUTTON_SIZES } = await import('./src/input/controlSettings.ts');
   if (buttonSize) {
@@ -592,15 +593,19 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
     async endlessMatrix(samples) {
       const rows = [];
       const levels = selected?.filter((arg) => /^\d+$/.test(arg)) ?? [];
-      const stages = selected?.filter((arg) => !/^\d+$/.test(arg)) ?? [];
+      const stages = selected?.filter((arg) => !/^\d+$/.test(arg) && !arg.startsWith('pool=')) ?? [];
+      const pool = Number(selected?.find((arg) => arg.startsWith('pool='))?.split('=')[1] ?? access.highestLevelBeaten);
+      const unlocked = new Set(data.LEVELS.filter(({ id }) => id <= pool).map(({ unlocks }) => unlocks?.stageId));
+      const poolAccess = { ...access, highestLevelBeaten: pool, unlockedStageIds: data.STAGES
+        .filter(({ id, unlockedAtStart }) => unlockedAtStart || unlocked.has(id)).map(({ id }) => id) };
       for (const level of [2, 5, 9]) {
         if (levels.length && !levels.includes(String(level))) continue;
         const group = [];
         const limit = (level === 9 ? 20 : 12) * 60 * 60;
         for (let sample = 0; sample < samples; sample++) {
-          for (const stage of access.unlockedStageIds) {
+          for (const stage of poolAccess.unlockedStageIds) {
             if (stages.length && !stages.includes(stage)) continue;
-            const match = endless({ seed: request.seed + sample * 111, stageId: stage });
+            const match = endless({ seed: request.seed + sample * 111, stageId: stage, access: poolAccess });
             await preloadStage(stage);
             const { screen, row } = open(match, { bot: level, mode: 'endless' });
             const waveFrames = [];
@@ -661,13 +666,43 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
         const waves = group.map(({ wave }) => wave).sort((a, b) => a - b);
         const median = (waves[Math.floor((waves.length - 1) / 2)] + waves[Math.floor(waves.length / 2)]) / 2;
         const target = group.every((run) => run.maxWaveFrames <= 90 * 60)
-          && (level === 2 ? median >= 4 && waves[0] >= 2
+          && (level === 2 ? median >= 4 && waves[0] >= 4
             : group.every((run) => run.ended && run.frames <= limit) && (level !== 5 || median >= 10 && median <= 16));
-        rows.push({ level, median, group, pass: target && group.every((run) => !run.poolGrew && run.maxAlive <= 9) });
+        rows.push({ pool, level, median, group, pass: target && group.every((run) => !run.poolGrew && run.maxAlive <= 9) });
       }
       const middle = rows.find(({ level }) => level === 5);
       const high = rows.find(({ level }) => level === 9);
       if (middle && high) high.pass &&= high.median >= middle.median + 2;
+      return rows;
+    },
+    async endlessCrowds() {
+      const rows = [];
+      await preloadStage('rooftop');
+      for (const [pool, wave] of [[2, 1], [2, 8], [2, 15], [3, 3], [5, 12], [9, 15], [16, 15]]) {
+        const { screen: s } = open(endless({ access: { ...access, highestLevelBeaten: pool } }), { raw: true, mode: 'endless' });
+        try {
+          await warmup;
+          const spawner = s.waveSpawner;
+          spawner.waveIndex = wave - 1;
+          spawner.waveDelayTimer = 0;
+          spawner.update(1 / 60);
+          const roster = spawner.generated.enemies;
+          const size = spawner.pendingSpawns;
+          const limit = spawner.generatedProfile.activeLimit;
+          for (let frame = 0; frame < 900; frame++) {
+            spawner.stepMobs(s.mobs, s.ctx);
+            spawner.update(1 / 60, s.ctx);
+          }
+          const live = s.mobs.filter(({ alive }) => alive);
+          const available = limit - spawner.liveMobCount - spawner.splitReservations;
+          const canFit = roster.some(({ enemyId }, i) => spawner.generatedRemaining[i] > 0
+            && (data.ENEMIES.find(({ id }) => id === enemyId).splitsInto ?? 1) <= available);
+          rows.push({ pool, wave, size, limit, live: live.length, pending: spawner.pendingSpawns,
+            kinds: live.map(({ enemyDef }) => enemyDef.id), pass: !canFit });
+        } finally {
+          s.exit(game);
+        }
+      }
       return rows;
     },
     async endlessReplay() {
@@ -795,17 +830,52 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
         const before = eagle.weight;
         const io = new StateIO();
         s.writeSnapshot(io);
+        const drawn = () => {
+          game.renderer.render(1 / 60);
+          const drops = game.renderer.scene.getObjectByName('endless-weary-drops');
+          const count = drops?.geometry.drawRange.count;
+          return { count, position: count ? Array.from(drops.geometry.getAttribute('position').array.slice(0, 3)) : [],
+            pulse: count ? drops.geometry.getAttribute('pulseScale').getX(0) : null };
+        };
         const weariness = () => {
           step(s);
-          return { digest: s.stateDigest(), weight: eagle.weight };
+          return { digest: s.stateDigest(), weight: eagle.weight, drawn: drawn() };
         };
+        const fresh = drawn();
         const first = weariness();
         s.readSnapshot(io);
+        s.reconcileView();
         const restored = eagle.weight;
+        const rewound = drawn();
         const second = weariness();
-        checks.push({ name: 'Long wave weariness', before, restored, first, second,
+        const reducedMotion = game.save.settings.reducedMotion;
+        game.save.settings.reducedMotion = true;
+        const still = drawn();
+        game.save.settings.reducedMotion = reducedMotion;
+        eagle.setEndlessWave(1);
+        const reused = drawn();
+        checks.push({ name: 'Long wave weariness', before, restored, first, second, fresh, rewound, still, reused,
           pass: before === restored && first.weight === before * MODE_TUNING.endless.longWave.weightScale
-            && compare(first, second) });
+            && compare(first, second) && first.drawn.count === 1 && fresh.count === 0 && rewound.count === 0
+            && reused.count === 0 && still.pulse === 1 });
+        const concept = eagle.rig.concept;
+        const animate = concept.animate.bind(concept);
+        let idleTime;
+        concept.animate = (time, kind) => {
+          if (kind === 'ready') idleTime = time;
+          animate(time, kind);
+        };
+        eagle.rig.setPose(poseIdle(1), 1);
+        const regular = idleTime;
+        eagle.tireFromLongWave();
+        eagle.rig.setPose(poseIdle(1), 1);
+        checks.push({ name: 'Weary idle motion', regular, weary: idleTime, pass: regular === 1 && idleTime === 0.55 });
+        eagle.setEndlessWave(15);
+        game.renderer.render(1 / 60);
+        const marks = game.renderer.scene.getObjectByName('endless-tier-marks');
+        const instances = marks?.geometry.instanceCount;
+        const tile = marks?.geometry.getAttribute('tile').getY(0);
+        checks.push({ name: 'Batched tier marks', instances, tile, pass: instances === 1 && tile === 2 });
         return checks;
       } finally {
         s.exit(game);

@@ -11,9 +11,10 @@ import { STAGES } from '../data/stages';
 import { WEAPONS } from '../data/weapons';
 import type { WorldCtx } from '../entities/Entity';
 import { Mob } from '../entities/Mob';
-import { StateIO } from '../net/snapshots';
-import { batchWaveMobSurfaces } from '../render/WaveMobSurfaces';
-import { buildEnemyRig } from '../rigs/enemyBuilders';
+import { SimRegistry, StateIO } from '../net/snapshots';
+import { batchWaveMobSurfaces, cacheWaveMobMatrices } from '../render/WaveMobSurfaces';
+import { buildEnemyRig, simplifyEndlessEnemySurfaces } from '../rigs/enemyBuilders';
+import { poseRun } from '../rigs/poses';
 import { assertMatchConfig, assertOnlineConfig } from './MatchConfig';
 import { createMatchState, digestMatchState, fightStats, syncMatchState } from './MatchState';
 import {
@@ -23,7 +24,7 @@ import {
 import { fightOutcome, runOutcome } from './outcome';
 import { timedPlacements } from './rules';
 import { buildIntentSources } from './sources';
-import { endlessLaunchBonus, endlessProfile, endlessStockBonus, generateEndlessWave, generateWave, waveEnemyPool, waveEnemyTriangles } from './waves';
+import { endlessLaunchBonus, endlessProfile, endlessRosterThreat, endlessStockBonus, generateEndlessWave, generateWave, waveEnemyPool } from './waves';
 
 const request: ModeRequest = {
   characterId: 'volt', weaponId: 'rustyPistol', seed: 13,
@@ -203,21 +204,138 @@ test('walk-off launches grow after the opening and late waves keep gaining damag
   assert.equal(later.recovery, late.recovery);
 });
 
-test('crowd budget covers each approved enemy rig and its split children', () => {
-  const tuning = MODE_TUNING.endless;
+test('short rosters escalate after the opening and only on their affected stages', () => {
+  const starter = waveEnemyPool(2);
+  const compact = waveEnemyPool(8);
+  const full = waveEnemyPool(16);
+  for (const wave of [1, 2, 3, 4, 5]) assert.equal(endlessRosterThreat(wave, starter), 0);
+  assert.equal(endlessRosterThreat(16, compact), 0);
+  assert.equal(endlessRosterThreat(16, full), 0);
+  assert.ok(endlessRosterThreat(16, starter) > endlessRosterThreat(8, starter));
+  assert.ok(endlessLaunchBonus(16, 'graveyard', starter) > endlessLaunchBonus(16, 'graveyard', full));
+  assert.ok(endlessLaunchBonus(16, 'cavern', compact) > endlessLaunchBonus(16, 'cavern', full));
+  assert.equal(endlessLaunchBonus(16, 'rooftop', compact), endlessLaunchBonus(16, 'rooftop', full));
+});
+
+test('the starter Cavern weariness weight survives a snapshot and still resets on reuse', () => {
+  const mob = new Mob(enemyById('skeleton'));
+  const registry = new SimRegistry();
+  const io = new StateIO();
+  try {
+    mob.setEndlessWave(8);
+    const fresh = mob.weight;
+    const scale = MODE_TUNING.endless.starterRoster.cavernWeightScale;
+    mob.tireFromLongWave(scale);
+    const expected = fresh * scale;
+    assert.equal(mob.weight, expected);
+    mob.syncState(io, registry);
+    mob.setEndlessWave(8);
+    assert.equal(mob.weight, fresh);
+    io.beginRead();
+    mob.syncState(io, registry);
+    assert.equal(mob.weight, expected);
+  } finally {
+    mob.dispose();
+  }
+});
+
+test('ten skeletons fill all six opening slots and resume spawning after a KO', () => {
+  const level = planEndless({ ...request, stageId: 'rooftop' }).level!;
+  const mobs: Mob[] = [];
+  const spawner = new WaveSpawner(level, [{ x: 0, y: 0 }], (id) => mobs.push(new Mob(enemyById(id))),
+    undefined, () => ({ delay: 0, enemies: [{ enemyId: 'skeleton', count: 10 }] }));
+  const ctx = {} as WorldCtx;
+  const step = (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      spawner.stepMobs(mobs, ctx);
+      spawner.update(1 / 60);
+    }
+  };
+  try {
+    step(500);
+    assert.equal(mobs.filter(({ alive }) => alive).length, 6);
+    assert.equal(spawner.pendingSpawns, 4);
+    mobs[0]!.alive = false;
+    step(90);
+    assert.equal(mobs.filter(({ alive }) => alive).length, 6);
+    assert.equal(spawner.pendingSpawns, 3);
+  } finally {
+    for (const mob of mobs) mob.dispose();
+  }
+});
+
+test('each wave enemy reduces draw calls while preserving its posed bounds and ink', () => {
   for (const enemy of ENEMIES) {
     const rig = buildEnemyRig(enemy);
-    try {
-      let triangles = 2; // Tier marker
-      rig.root.traverse((node) => {
-        if (node instanceof THREE.Mesh && node.visible) {
-          triangles += (node.geometry.index?.count ?? node.geometry.getAttribute('position').count) / 3;
+    const read = (batched: boolean) => {
+      let calls = 0;
+      let triangles = 0;
+      const bounds = new THREE.Box3();
+      const point = new THREE.Vector3();
+      rig.root.updateMatrixWorld(true);
+      rig.root.traverseVisible((node) => {
+        if (!(node instanceof THREE.Mesh) || node.userData.outlineHull) return;
+        if (batched ? node.layers.mask === 0 : node.name === 'wave-surface-batch') return;
+        const positions = node.geometry.getAttribute('position');
+        calls++;
+        triangles += (node.geometry.index?.count ?? positions.count) / 3;
+        for (let i = 0; i < positions.count; i++) {
+          point.fromBufferAttribute(positions, i);
+          if (node instanceof THREE.SkinnedMesh) node.applyBoneTransform(i, point);
+          bounds.expandByPoint(point.applyMatrix4(node.matrixWorld));
         }
       });
-      assert.ok(tuning.enemyTriangles[enemy.id]! >= triangles, enemy.id);
-      assert.ok(waveEnemyTriangles(enemy.id) <= tuning.crowdTriangles, enemy.id);
-      if (enemy.splitsInto) {
-        assert.ok(waveEnemyTriangles(enemy.id) >= enemy.splitsInto * tuning.enemyTriangles[enemy.splitChildId ?? 'slimeSmall']!);
+      return { calls, triangles, bounds };
+    };
+    const readInk = () => rig.root.children.find((node) => node.userData.outlineHull) as THREE.SkinnedMesh;
+    const ink = readInk();
+    const triangles = ink.geometry.index!.count;
+    const disposeBatches = batchWaveMobSurfaces(rig.root);
+    try {
+      for (const facing of [1, -1] as const) {
+        rig.setPose(poseRun(facing === 1 ? 0.16 : 0.42, 1), 1);
+        rig.setFacing(facing);
+        rig.update(0.4);
+        const before = read(false);
+        const after = read(true);
+        assert.ok(after.calls < before.calls, enemy.id);
+        assert.equal(after.triangles, before.triangles, enemy.id);
+        assert.ok(after.bounds.min.distanceTo(before.bounds.min) < 0.00001, enemy.id);
+        assert.ok(after.bounds.max.distanceTo(before.bounds.max) < 0.00001, enemy.id);
+        assert.equal(readInk(), ink, enemy.id);
+        assert.equal(ink.geometry.index!.count, triangles, enemy.id);
+      }
+      if (['skeleton', 'captain', 'ghost'].includes(enemy.id)) {
+        let separateSkins = 0;
+        rig.root.traverse((node) => {
+          if (node instanceof THREE.SkinnedMesh && node !== ink && node.name !== 'wave-surface-batch' && node.layers.mask) separateSkins++;
+        });
+        assert.equal(separateSkins, 0, enemy.id);
+      }
+    } finally {
+      disposeBatches();
+      rig.dispose();
+    }
+  }
+});
+
+test('small rounds use fewer surface triangles at tier three', () => {
+  for (const id of ['skeleton', 'captain', 'slime', 'ghost']) {
+    const rig = buildEnemyRig(enemyById(id));
+    const triangles = () => {
+      let count = 0;
+      rig.root.traverse((node) => {
+        if (node instanceof THREE.Mesh && !node.userData.outlineHull) count += node.geometry.index?.count ?? node.geometry.getAttribute('position').count;
+      });
+      return count;
+    };
+    try {
+      const before = triangles();
+      const restore = simplifyEndlessEnemySurfaces(rig.root, MODE_TUNING.endless.tiers[2].scale);
+      try {
+        assert.ok(triangles() < before, id);
+      } finally {
+        restore();
       }
     } finally {
       rig.dispose();
@@ -225,76 +343,33 @@ test('crowd budget covers each approved enemy rig and its split children', () =>
   }
 });
 
-test('crowd budget admits a smaller queued enemy and restores the others in order', () => {
-  const level = planEndless({ ...request, stageId: 'rooftop' }).level!;
-  const spawned: string[] = [];
-  const current = new Mob(enemyById('skeleton'));
-  const ctx = {} as WorldCtx;
-  const spawner = new WaveSpawner(level, [{ x: 0, y: 0 }], (id) => spawned.push(id), undefined, () => ({
-    delay: 0, enemies: [{ enemyId: 'captain', count: 1 }, { enemyId: 'skeleton', count: 1 }, { enemyId: 'miniEagle', count: 1 }],
-  }));
-  const step = (frames: number) => {
-    for (let i = 0; i < frames; i++) {
-      spawner.stepMobs([current], ctx);
-      spawner.update(1 / 60);
-    }
-  };
-  try {
-    step(100);
-    assert.deepEqual(spawned, ['miniEagle']);
-    assert.equal(spawner.pendingSpawns, 2);
-    const io = new StateIO();
-    spawner.syncState(io);
-    current.alive = false;
-    step(140);
-    const after = [...spawned];
-    assert.deepEqual(after, ['miniEagle', 'captain', 'skeleton']);
-    io.beginRead();
-    spawner.syncState(io);
-    spawned.length = 1;
-    step(140);
-    assert.deepEqual(spawned, after);
-  } finally {
-    current.dispose();
-  }
-});
-
-test('crowded eagles keep the same triangles and pose bounds in fewer draws', () => {
-  const rig = buildEnemyRig(enemyById('miniEagle'));
-  const disposeBatches = batchWaveMobSurfaces(rig.root);
-  const read = (batched: boolean) => {
-    let calls = 0;
-    let triangles = 0;
-    const bounds = new THREE.Box3();
-    const point = new THREE.Vector3();
-    rig.root.updateMatrixWorld(true);
-    rig.root.traverse((node) => {
-      if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || !node.visible) return;
-      if (batched ? node.layers.mask === 0 : node.name === 'joined-eagle-surface') return;
-      const positions = node.geometry.getAttribute('position');
-      calls++;
-      triangles += (node.geometry.index?.count ?? positions.count) / 3;
-      for (let i = 0; i < positions.count; i++) {
-        bounds.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld));
-      }
-    });
-    return { calls, triangles, bounds };
-  };
-  try {
-    for (const facing of [1, -1] as const) {
-      rig.setFacing(facing);
-      rig.update(0.4);
-      const before = read(false);
-      const after = read(true);
-      assert.ok(after.calls < before.calls);
-      assert.equal(after.triangles, before.triangles);
-      assert.ok(after.bounds.min.distanceTo(before.bounds.min) < 0.00001);
-      assert.ok(after.bounds.max.distanceTo(before.bounds.max) < 0.00001);
-    }
-  } finally {
-    disposeBatches();
-    rig.dispose();
-  }
+test('wave view keeps unchanged matrices steady and refreshes moving parents and parts', () => {
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  const joint = new THREE.Group();
+  const surface = new THREE.Object3D();
+  scene.add(root);
+  root.add(joint);
+  joint.add(surface);
+  surface.position.x = 2;
+  let refreshes = 0;
+  const update = surface.updateMatrix.bind(surface);
+  surface.updateMatrix = () => { refreshes++; update(); };
+  cacheWaveMobMatrices(root);
+  scene.updateMatrixWorld(true);
+  assert.equal(refreshes, 1);
+  scene.updateMatrixWorld(true);
+  assert.equal(refreshes, 1);
+  joint.position.x = 3;
+  scene.updateMatrixWorld(true);
+  assert.equal(surface.matrixWorld.elements[12], 5);
+  scene.position.x = 4;
+  scene.updateMatrixWorld(true);
+  assert.equal(surface.matrixWorld.elements[12], 9);
+  surface.position.x = 7;
+  scene.updateMatrixWorld(true);
+  assert.equal(surface.matrixWorld.elements[12], 14);
+  assert.equal(refreshes, 2);
 });
 
 test('generated wave queue resumes after a snapshot and offers the next wave', () => {

@@ -62,6 +62,135 @@ export function buildEnemyRig(def: EnemyDef): MobRig {
   return rig;
 }
 
+// At the closest 1080p fight camera, this chord error is under one pixel.
+const SURFACE_SAG = 0.006;
+
+/** Reduce rounded surfaces by their size on screen. */
+export function simplifyEndlessEnemySurfaces(root: THREE.Group, maxTierScale: number): () => void {
+  root.updateMatrixWorld(true);
+  const scale = new THREE.Vector3();
+  const reduced: { mesh: THREE.Mesh; original: THREE.BufferGeometry; coarse: THREE.BufferGeometry }[] = [];
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh) return;
+    const source = node.geometry;
+    node.getWorldScale(scale);
+    const reach = maxTierScale * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+    let coarse: THREE.BufferGeometry | null = null;
+    if (source instanceof THREE.SphereGeometry) coarse = coarseSphere(source, reach);
+    else if (source instanceof THREE.ExtrudeGeometry) coarse = coarseRoundedBox(source, reach);
+    else if (node.userData.curvePoints) coarse = coarseCurve(source, reach);
+    if (!coarse) return;
+    node.geometry = coarse;
+    reduced.push({ mesh: node, original: source, coarse });
+  });
+  return () => {
+    for (const { mesh, original, coarse } of reduced) {
+      mesh.geometry = original;
+      coarse.dispose();
+    }
+  };
+}
+
+function coarseSphere(source: THREE.SphereGeometry, reach: number): THREE.SphereGeometry | null {
+  const p = source.parameters;
+  const radius = p.radius * reach;
+  const angular = Math.max(8, Math.ceil(Math.PI / Math.acos(1 - Math.min(1, SURFACE_SAG / radius))));
+  const width = Math.min(p.widthSegments, angular);
+  const height = Math.min(p.heightSegments, Math.ceil(angular / 2));
+  if (width === p.widthSegments && height === p.heightSegments) return null;
+  const make = (w: number, h: number) => new THREE.SphereGeometry(p.radius, w, h, p.phiStart, p.phiLength, p.thetaStart, p.thetaLength);
+  const offset = primitiveOffset(source, make(p.widthSegments, p.heightSegments));
+  return offset ? make(width, height).translate(offset.x, offset.y, offset.z) : null;
+}
+
+function coarseRoundedBox(source: THREE.ExtrudeGeometry, reach: number): THREE.ExtrudeGeometry | null {
+  const { shapes, options } = source.parameters;
+  // The rounded boxes have one extrusion step and a three-strip bevel.
+  if (!options.bevelEnabled || options.steps !== 1 || options.bevelSegments !== 3 || options.curveSegments !== 4) return null;
+  const radius = Math.max(options.bevelSize ?? 0, options.bevelThickness ?? 0) * reach;
+  const segments = Math.max(1, Math.ceil(Math.PI / (4 * Math.acos(1 - Math.min(1, SURFACE_SAG / radius)))));
+  if (segments >= options.curveSegments) return null;
+  const offset = primitiveOffset(source, new THREE.ExtrudeGeometry(shapes, options));
+  return offset ? new THREE.ExtrudeGeometry(shapes, {
+    ...options, bevelSegments: Math.min(segments, options.bevelSegments), curveSegments: segments,
+  }).translate(offset.x, offset.y, offset.z) : null;
+}
+
+/** The generated round parts may be translated, but deformed meshes keep their source buffers. */
+function primitiveOffset(source: THREE.BufferGeometry, rebuilt: THREE.BufferGeometry): THREE.Vector3 | null {
+  const original = source.getAttribute('position');
+  const comparison = rebuilt.getAttribute('position');
+  const offset = new THREE.Vector3().fromBufferAttribute(original, 0)
+    .sub(new THREE.Vector3().fromBufferAttribute(comparison, 0));
+  const point = new THREE.Vector3();
+  const expected = new THREE.Vector3();
+  let unchanged = original.count === comparison.count;
+  for (let i = 0; unchanged && i < original.count; i++) {
+    point.fromBufferAttribute(original, i);
+    expected.fromBufferAttribute(comparison, i).add(offset);
+    unchanged = point.distanceToSquared(expected) < 1e-10;
+  }
+  rebuilt.dispose();
+  return unchanged ? offset : null;
+}
+
+function coarseCurve(source: THREE.BufferGeometry, reach: number): THREE.BufferGeometry | null {
+  const sides = 10;
+  const ringSize = sides + 1;
+  const points = source.getAttribute('position');
+  const normals = source.getAttribute('normal');
+  const steps = points.count / ringSize - 1;
+  if (!Number.isInteger(steps) || steps < 2 || source.index?.count !== steps * sides * 6) return null;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const point = new THREE.Vector3();
+  const positions: number[] = [];
+  const lighting: number[] = [];
+  const indices: number[] = [];
+  const rings = [0];
+  const maxError = (SURFACE_SAG / reach) ** 2;
+  keepRings(0, steps);
+  if (rings.length === steps + 1) return null;
+  for (const [i, ring] of rings.entries()) {
+    for (let j = 0; j < ringSize; j++) {
+      const sourceIndex = ring * ringSize + j;
+      positions.push(points.getX(sourceIndex), points.getY(sourceIndex), points.getZ(sourceIndex));
+      lighting.push(normals.getX(sourceIndex), normals.getY(sourceIndex), normals.getZ(sourceIndex));
+      if (i === rings.length - 1 || j === sides) continue;
+      const v = i * ringSize + j;
+      indices.push(v, v + 1, v + ringSize, v + 1, v + ringSize + 1, v + ringSize);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(lighting, 3));
+  geometry.setIndex(indices);
+  return geometry;
+
+  function keepRings(first: number, last: number): void {
+    let highest = maxError;
+    let split = first;
+    for (let ring = first + 1; ring < last; ring++) {
+      const t = (ring - first) / (last - first);
+      for (let j = 0; j < ringSize; j++) {
+        a.fromBufferAttribute(points, first * ringSize + j);
+        b.fromBufferAttribute(points, last * ringSize + j);
+        point.fromBufferAttribute(points, ring * ringSize + j);
+        const error = a.lerp(b, t).distanceToSquared(point);
+        if (error <= highest) continue;
+        highest = error;
+        split = ring;
+      }
+    }
+    if (split === first) {
+      rings.push(last);
+    } else {
+      keepRings(first, split);
+      keepRings(split, last);
+    }
+  }
+}
+
 class GarnishedRig implements MobRig {
   readonly root: THREE.Group;
   readonly joints: Record<JointName, THREE.Object3D>;

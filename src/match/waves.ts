@@ -36,37 +36,58 @@ export function isEventWave(wave: number): boolean {
   return wave % tuning.groupEvery === 0;
 }
 
-export function endlessLaunchBonus(wave: number, stageId: string): number {
+export function endlessLaunchBonus(wave: number, stageId: string, pool?: readonly WaveEnemy[]): number {
+  if (stageId === 'graveyard' && usesStarterWaveRoster(pool)) {
+    return stageBonusRamp(wave, tuning.starterRoster.graveyardLaunch);
+  }
   const edge = tuning.walkOffLaunch;
   if (edge.stages.includes(stageId)) {
     const opening = tuning.tiers[1].wave;
     const ramp = Math.min(1, Math.max(0, (wave - opening + 1) / (edge.throughWave - opening + 1)));
     const bonus = edge.bonus + (stageId === 'cavern' ? edge.cavernBonus : 0);
-    return bonus * ramp + Math.min(edge.maxLateBonus,
+    const compactBonus = stageId === 'cavern' && usesCompactWaveRoster(pool)
+      ? stageBonusRamp(wave, tuning.compactRoster.cavernLaunch) : 0;
+    return bonus * ramp + compactBonus + Math.min(edge.maxLateBonus,
       Math.max(0, wave - edge.lateFromWave) * edge.lateBonusPerWave);
   }
 
   const platforms = tuning.platformLaunch;
-  if (platforms.stages.includes(stageId)) {
-    const ramp = Math.min(1, Math.max(0, (wave - platforms.fromWave) / (platforms.throughWave - platforms.fromWave)));
-    return platforms.bonus * ramp;
-  }
-  return 0;
+  return platforms.stages.includes(stageId) ? stageBonusRamp(wave, platforms) : 0;
 }
 
-export function endlessProfile(wave: number, stageLaunchBonus = 0) {
+function stageBonusRamp(wave: number, { fromWave, throughWave, bonus }: {
+  fromWave: number; throughWave: number; bonus: number;
+}): number {
+  return bonus * Math.min(1, Math.max(0, (wave - fromWave) / (throughWave - fromWave)));
+}
+
+export function usesStarterWaveRoster(pool: readonly WaveEnemy[] | undefined): boolean {
+  return pool?.every(({ enemyId }) => enemyId === 'skeleton' || enemyId === 'slime' || enemyId === 'slimeSmall') ?? false;
+}
+
+export function usesCompactWaveRoster(pool: readonly WaveEnemy[] | undefined): boolean {
+  return pool?.every(({ cost }) => cost <= 2) ?? false;
+}
+
+export function endlessRosterThreat(wave: number, pool: readonly WaveEnemy[] | undefined): number {
+  if (!usesStarterWaveRoster(pool)) return 0;
+  const starter = tuning.starterRoster;
+  return Math.min(starter.maxThreat, Math.max(0, wave - starter.fromWave + 1) * starter.threatPerWave);
+}
+
+export function endlessProfile(wave: number, stageLaunchBonus = 0, rosterThreat = 0) {
   const tier = waveTier(wave);
   const profile = tuning.tiers[tier - 1]!;
   const event = isEventWave(wave);
   const next = tier === 3 ? { wave: tuning.finalThreatWave, threat: tuning.finalThreat } : tuning.tiers[tier];
   const fraction = tier === 1 ? 0 : Math.min(1, (wave - profile.wave) / (next.wave - profile.wave));
   const threat = profile.threat + fraction * (next.threat - profile.threat);
-  const late = Math.max(0, wave - tuning.finalThreatWave) * tuning.lateThreatPerWave;
+  const strikeThreat = threat + rosterThreat + Math.max(0, wave - tuning.finalThreatWave) * tuning.lateThreatPerWave;
   return {
     tier,
     event,
-    damage: (1 + threat + late) * (event ? tuning.event.damage : 1),
-    launch: (1 + (threat + late) * tuning.launchPerThreat) * (1 + stageLaunchBonus),
+    damage: (1 + strikeThreat) * (event ? tuning.event.damage : 1),
+    launch: (1 + strikeThreat * tuning.launchPerThreat) * (1 + stageLaunchBonus),
     weight: 1 + threat * tuning.weightPerThreat,
     speed: Math.min(tuning.maxSpeedScale, 1 + threat * tuning.speedPerThreat),
     recovery: Math.max(tuning.minRecoveryScale, 1 - threat * tuning.recoveryPerThreat),
@@ -125,14 +146,6 @@ export function generateEndlessWave(seed: number, wave: number, pool: readonly W
     counts.set(pick.enemyId, (counts.get(pick.enemyId) ?? 0) + 1);
   }
   return { delay: tuning.delay, enemies: [...counts].map(([enemyId, count]) => ({ enemyId, count })) };
-}
-
-/** Room for a parent's full model and for all of its split children on the KO step. */
-export function waveEnemyTriangles(enemyId: string): number {
-  const triangles = tuning.enemyTriangles[enemyId] ?? tuning.crowdTriangles;
-  const enemy = enemyById(enemyId);
-  if (!enemy.splitsInto) return triangles;
-  return Math.max(triangles, enemy.splitsInto * (tuning.enemyTriangles[enemy.splitChildId ?? 'slimeSmall'] ?? triangles));
 }
 
 /** The pool needs room for the live group plus its split children. */
