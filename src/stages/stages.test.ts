@@ -14,7 +14,7 @@ const context = new Proxy({} as Record<string | symbol, unknown>, {
 
 const { STAGES } = await import('../data/stages');
 const { buildStage } = await import('./StageBuilder');
-const { loadThemePlates, decodedPlates, decodedKit, preloadStage, stageDecoded, resetPlatesForTest, PLATE_LAYERS, KIT_LAYERS } = await import('./plates');
+const { loadThemePlates, decodedPlates, decodedKit, preloadStage, stageDecoded, resetPlatesForTest, PLATE_LAYERS, kitLayers } = await import('./plates');
 const { PAINT_KITS } = await import('./paintKits');
 const { buildScenery, plateRect } = await import('./Scenery');
 const { Motes, REDUCED_SHARE } = await import('./motes');
@@ -23,6 +23,8 @@ const { THEME_KITS } = await import('./themes');
 type PlateImage = import('./plates').PlateImage;
 const fakeImage = (url: string): PlateImage => ({ url, width: 16, height: 9 }) as unknown as PlateImage;
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+/** Either set's atlas of painted platform masses. */
+const isAtlas = (url: string): boolean => /\/platforms(-hd)?\.webp$/.test(url);
 
 test('every stage builds, marks each part as stage, and lets platform tops take shadows', async () => {
   resetPlatesForTest(async (url) => fakeImage(url));
@@ -57,7 +59,7 @@ test('a theme\'s plates load once, are shared by repeated calls and stay decoded
   assert.equal(decodedPlates('peak'), first);
   const stageId = STAGES.find((stage) => stage.theme === 'peak')!.id;
   await Promise.all([preloadStage(stageId), preloadStage(stageId)]);
-  const kit = PAINT_KITS.peak ? KIT_LAYERS.map((layer) => `/backgrounds/peak/${layer}.webp`) : [];
+  const kit = kitLayers('peak').map((layer) => `/backgrounds/peak/${layer}.webp`);
   assert.deepEqual(requested.slice(PLATE_LAYERS.peak.length), kit, 'the preload adds the platform art once');
   await preloadStage(stageId);
   assert.equal(requested.length, PLATE_LAYERS.peak.length + kit.length, 'a decoded theme is not fetched again');
@@ -87,6 +89,25 @@ test('a preloaded stage draws its painted platforms from the first frame, in one
   }
 });
 
+test('a device loads one set of a theme\'s platform art, the sharp one on large screens, and draws from it', async () => {
+  for (const name of ['desktop', 'phone'] as const) {
+    const requested: string[] = [];
+    resetPlatesForTest(async (url) => { requested.push(url); return fakeImage(url); }, name);
+    for (const def of PAINTED_STAGES) {
+      await preloadStage(def.id);
+      const set = PAINT_KITS[def.theme]![name];
+      const atlases = requested.filter((url) => url.includes(`/backgrounds/${def.theme}/`) && isAtlas(url));
+      assert.deepEqual(atlases, [`/backgrounds/${def.theme}/${set.file}.webp`], `${def.id}: ${name} loads ${atlases.join(', ')}`);
+      const stage = buildStage(def, new THREE.Scene());
+      const paint = stage.group.getObjectByName('stage-paint') as THREE.Mesh;
+      const size = (paint.material as THREE.ShaderMaterial).uniforms.atlasSize!.value as THREE.Vector2;
+      assert.deepEqual([size.x, size.y], [set.width, set.height], `${def.id}: ${name} draws another set's layout`);
+      stage.dispose();
+    }
+  }
+  assert.notEqual(PAINT_KITS.cavern!.desktop.file, PAINT_KITS.cavern!.phone.file);
+});
+
 test('a stage built before its platform art is decoded keeps the built platforms for the whole fight', async () => {
   resetPlatesForTest(async (url) => fakeImage(url));
   for (const def of PAINTED_STAGES) {
@@ -106,7 +127,7 @@ test('platform art that fails to load keeps the built platforms, never holds up 
   const requested: string[] = [];
   resetPlatesForTest(async (url) => {
     requested.push(url);
-    if (fail && url.endsWith('/platforms.webp')) throw new Error(`missing ${url}`);
+    if (fail && isAtlas(url)) throw new Error(`missing ${url}`);
     return fakeImage(url);
   });
   const warn = console.warn;
@@ -126,7 +147,7 @@ test('platform art that fails to load keeps the built platforms, never holds up 
   fail = false;
   const before = requested.length;
   await preloadStage(def.id);
-  assert.ok(requested.slice(before).some((url) => url.endsWith('/platforms.webp')), 'the next fight tries the art again');
+  assert.ok(requested.slice(before).some((url) => isAtlas(url)), 'the next fight tries the art again');
   assert.ok(decodedKit(def.theme));
 });
 
@@ -135,7 +156,7 @@ test('a stage is not decoded while its platform art is still loading', async () 
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => { release = resolve; });
   resetPlatesForTest(async (url) => {
-    if (url.endsWith('/platforms.webp')) await gate;
+    if (isAtlas(url)) await gate;
     return fakeImage(url);
   });
   const preload = preloadStage(def.id);

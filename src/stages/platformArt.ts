@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { PlatformDef, StageDef } from '../data/types';
 import { hash, MeshBucket, mix, rgb, type V2, type V3 } from './meshKit';
-import type { PaintKit } from './paintKits';
 import type { ThemeKit } from './themes';
 
 /** Platforms span z = -HALF_DEPTH..HALF_DEPTH; fighters move on z = 0. */
@@ -21,8 +20,6 @@ const LIP_LIFT = 0.015;
 const LIP_SHELF = 0.3;
 /** Painted tops of solid ground sit a shade below one-way decks, which stay the lighter. */
 const PAINTED_TOP = 0.9;
-/** The slab's ends beside a painting: its edge colours, a shade darker. */
-export const PAINTED_END = 0.85;
 /** Glow details sit just in front of the face they belong to. */
 const DETAIL_Z = HALF_DEPTH + 0.012;
 
@@ -41,21 +38,20 @@ interface Block {
 
 /**
  * Builds every platform and wall of a stage, merged into one bucket per material.
- * With `paint`, the theme's painted kit draws each platform's front and the
- * mass below it (`buildPaintedPlatforms`); this keeps the real top, the rim
- * and the ends of the slab, the ends in the painting's own colours. Without
- * it, the whole platform is built here: that is also the look when the
- * painted kit cannot load.
+ * When `painted`, the theme's painted kit draws each platform's front, the
+ * mass below it and both ends of its slab (`buildPaintedPlatforms`); this
+ * keeps the real top and the rim. Otherwise the whole platform is built here:
+ * that is also the look when the painted kit cannot load.
  */
-export function buildPlatformArt(def: StageDef, kit: ThemeKit, paint?: PaintKit): PlatformArt {
+export function buildPlatformArt(def: StageDef, kit: ThemeKit, painted = false): PlatformArt {
   const art: PlatformArt = {
     top: new MeshBucket(), face: new MeshBucket(), lip: new MeshBucket(), under: new MeshBucket(), glow: new MeshBucket(),
   };
   const span = def.blast.right - def.blast.left;
   def.platforms.forEach((platform, index) => {
     const block = platformBlock(platform, index);
-    if (paint) {
-      addBlock(art, kit, block, platform.oneWay ? paint.deck.edge : paint.ground.edge);
+    if (painted) {
+      addBlock(art, kit, block, true);
       return;
     }
     addBlock(art, kit, block);
@@ -90,11 +86,9 @@ function platformBlock(platform: PlatformDef, seed: number): Block {
 
 /**
  * Top surface, rim, front face, ends and underside face of one platform or wall.
- * A painted platform (`edge`: the painting's colours at its ends, upper and
- * lower) keeps all but the front face and the underside, which the painting draws.
+ * A painted platform keeps only its top and rim: the painting draws the rest.
  */
-function addBlock(art: PlatformArt, kit: ThemeKit, b: Block, edge?: readonly [number, number]): void {
-  const painted = edge !== undefined;
+function addBlock(art: PlatformArt, kit: ThemeKit, b: Block, painted = false): void {
   const d = HALF_DEPTH;
   const { x0, x1, top } = b;
   const bottom = top - b.depth;
@@ -110,14 +104,15 @@ function addBlock(art: PlatformArt, kit: ThemeKit, b: Block, edge?: readonly [nu
   );
 
   addRim(art, kit, b, painted);
+  if (painted) return;
 
   // Front face: a dark band tucked under the rim, the face colour, darker toward the base.
   const lipHeight = b.oneWay ? Math.min(kit.lipHeight, 0.13) : kit.lipHeight;
   const faceColor = b.oneWay ? mix(rgb(kit.face), rgb(kit.lip), 0.22) : rgb(kit.face);
   const ink = mix(rgb(kit.faceDark), [0, 0, 0], 0.35);
   const base = mix(faceColor, rgb(kit.faceDark), b.oneWay ? 0.3 : 0.55);
-  const chamfer = painted ? 0 : Math.min(0.16, b.depth * 0.3);
-  const rows: [number, V3][] = painted ? [] : [
+  const chamfer = Math.min(0.16, b.depth * 0.3);
+  const rows: [number, V3][] = [
     [top, ink],
     [Math.max(bottom + chamfer, top - lipHeight - 0.1), faceColor],
     [bottom + chamfer, base],
@@ -140,24 +135,19 @@ function addBlock(art: PlatformArt, kit: ThemeKit, b: Block, edge?: readonly [nu
     [[x0 * 0.5, 0], [x1 * 0.5, 0], [x1 * 0.5, chamfer * 0.5], [x0 * 0.5, chamfer * 0.5]],
     [dark, dark, base, base],
   );
-  // Underside of the block (seen from below) and both ends (the ledges). A
-  // painted platform has no belly: its painting shows past the band's bottom edge.
+  // Underside of the block (seen from below) and both ends (the ledges).
   const belly = mix(dark, [0, 0, 0], 0.3);
-  if (!painted) art.face.facing(
+  art.face.facing(
     [[x0, bottom, -d], [x1, bottom, -d], [x1, bottom, d - chamfer], [x0, bottom, d - chamfer]], [0, -1, 0],
     [[x0 * 0.5, -d * 0.5], [x1 * 0.5, -d * 0.5], [x1 * 0.5, d * 0.5], [x0 * 0.5, d * 0.5]],
     [belly, belly, belly, belly],
   );
-  // In perspective the ends show beside a painted front. There they take its
-  // colours, unlit like the painting and shaded as a side turned from the viewer.
-  const endTop = edge ? rgb(edge[0], PAINTED_END) : mix(faceColor, ink, 0.25);
-  const endBase = edge ? rgb(edge[1], PAINTED_END) : base;
-  const ends = edge ? art.glow : art.face;
+  const endTop = mix(faceColor, ink, 0.25);
   for (const [x, side] of [[x0, -1], [x1, 1]] as const) {
-    ends.facing(
+    art.face.facing(
       [[x, bottom, -d], [x, bottom, d - chamfer], [x, top, d], [x, top, -d]], [side, 0, 0],
       [[-d * 0.5, bottom * 0.5], [d * 0.5, bottom * 0.5], [d * 0.5, top * 0.5], [-d * 0.5, top * 0.5]],
-      [endBase, endBase, endTop, endTop],
+      [base, base, endTop, endTop],
     );
   }
 }

@@ -4,9 +4,12 @@ import * as THREE from 'three';
 import { STAGES } from '../data/stages';
 import type { StageDef } from '../data/types';
 import { buildColliders } from '../physics/collision';
-import { buildPaintedPlatforms, onCard, PAINT_Z, paintedPlatform, planStrip } from './paintedPlatforms';
-import { PAINT_KITS, type PaintKit } from './paintKits';
-import { buildPlatformArt, HALF_DEPTH, ONE_WAY_DEPTH, PAINTED_END, SOLID_DEPTH, type BucketName } from './platformArt';
+import { CAM_NEAR, CAM_STEADY_FAR, steadyTarget, viewHeight } from '../render/CameraRig';
+import { CAM_FOV } from '../config';
+import { buildPaintedPlatforms, CHAIN_RISE, MAX_STRIPS, onCard, PAINT_Z, PaintPart, paintedPlatforms, setStrip } from './paintedPlatforms';
+import { PAINT_KITS, type PaintKit, type PaintSet } from './paintKits';
+import { paintSetFor } from './plates';
+import { buildPlatformArt, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH, type BucketName } from './platformArt';
 import { THEME_KITS } from './themes';
 
 /** Art may overhang a collider by this much; one-way decks may hang this far below their line. */
@@ -59,7 +62,7 @@ const LOOKS = [false, true] as const;
 
 test('every collider has a walking surface drawn along its whole top', () => {
   for (const def of CASES) for (const painted of LOOKS) {
-    const art = buildPlatformArt(def, THEME_KITS[def.theme], painted ? PAINT_KITS[def.theme] : undefined);
+    const art = buildPlatformArt(def, THEME_KITS[def.theme], painted);
     const up = triangles(art.top.toGeometry()).filter((t) => t.normal.y > 0.9);
     const colliders = buildColliders(def);
     const tops = [
@@ -80,7 +83,7 @@ test('every collider has a walking surface drawn along its whole top', () => {
 
 test('no art stands where there is no collider', () => {
   for (const def of CASES) for (const painted of LOOKS) {
-    const art = buildPlatformArt(def, THEME_KITS[def.theme], painted ? PAINT_KITS[def.theme] : undefined);
+    const art = buildPlatformArt(def, THEME_KITS[def.theme], painted);
     const colliders = buildColliders(def);
     const solids = [
       ...colliders.solids.map((s) => ({ minX: s.minX, maxX: s.maxX, minY: s.minY, maxY: s.maxY })),
@@ -136,58 +139,40 @@ test('each stage adds at most 12k triangles of platform art', () => {
   }
 });
 
-/** Every stage whose theme has a painted kit, with that kit. */
+/** Every stage whose theme has a painted kit, with that kit and each of its two sets. */
 const PAINTED = STAGES.flatMap((def) => {
   const kit = PAINT_KITS[def.theme];
-  return kit ? [{ def, kit }] : [];
+  return kit ? (['desktop', 'phone'] as const).map((name) => ({ def, kit, set: kit[name], name })) : [];
 });
 
-interface Quad { x0: number; x1: number; y0: number; y1: number; z: number }
+/** Equal once `want` is stored as a 32-bit float, as every vertex position is. */
+function same32(got: number, want: number): boolean {
+  return Math.abs(got - want) <= 2.5e-7 * Math.max(1, Math.abs(want));
+}
 
-function quads(def: StageDef, kit: PaintKit): Quad[] {
-  const { positions, indices } = buildPaintedPlatforms(def, kit);
+interface Quad { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number; part: number; normal: THREE.Vector3 }
+
+function quads(def: StageDef, kit: PaintKit, set: PaintSet): Quad[] {
+  const geometry = buildPaintedPlatforms(def, kit, set).toGeometry();
   const out: Quad[] = [];
-  for (let i = 0; i < indices.length; i += 6) {
-    const corners = indices.slice(i, i + 6).map((v) => positions.slice(v * 3, v * 3 + 3));
-    const xs = corners.map((c) => c[0]!);
-    const ys = corners.map((c) => c[1]!);
-    out.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), z: corners[0]![2]! });
-  }
+  const parts = geometry.getAttribute('part');
+  const index = geometry.getIndex()!;
+  triangles(geometry).forEach((t, i) => {
+    if (i % 2) return;
+    out.push({ x0: t.min.x, x1: t.max.x, y0: t.min.y, y1: t.max.y, z0: t.min.z, z1: t.max.z, part: parts.getX(index.getX(i * 3)), normal: t.normal });
+  });
   return out;
 }
 
-test('a painted slab\'s ends wear the painting\'s own colours at its ends', () => {
-  const expect = new THREE.Color();
-  for (const { def, kit } of PAINTED) {
-    const geometry = buildPlatformArt(def, THEME_KITS[def.theme], kit).glow.toGeometry();
-    const position = geometry.getAttribute('position');
-    const normal = geometry.getAttribute('normal');
-    const color = geometry.getAttribute('color');
-    for (const platform of def.platforms) {
-      const [upper, lower] = platform.oneWay ? kit.deck.edge : kit.ground.edge;
-      const top = platform.y;
-      const bottom = top - (platform.oneWay ? ONE_WAY_DEPTH : SOLID_DEPTH);
-      for (const [x, side] of [[platform.x - platform.w / 2, -1], [platform.x + platform.w / 2, 1]] as const) {
-        let seen = 0;
-        for (let i = 0; i < position.count; i += 1) {
-          const y = position.getY(i);
-          if (Math.abs(position.getX(i) - x) > 1e-6 || normal.getX(i) * side < 0.99 || y < bottom - 1e-6 || y > top + 1e-6) continue;
-          expect.setHex(Math.abs(y - top) < 1e-6 ? upper : lower).multiplyScalar(PAINTED_END);
-          const got = [color.getX(i), color.getY(i), color.getZ(i)];
-          assert.ok(got.every((v, k) => Math.abs(v - expect.toArray()[k]!) < 1e-6), `${def.id}: the end at x=${x} y=${y} is not the painting's colour`);
-          seen += 1;
-        }
-        assert.ok(seen >= 4, `${def.id}: no slab end at x=${x}`);
-      }
-    }
-  }
-});
+/** The pixels per world unit a set must reach at the near camera on a 1080 pixel tall screen: one texel per screen pixel. */
+const SHARP_UNIT = 1080 / (2 * (CAM_NEAR - PAINT_Z) * Math.tan((CAM_FOV / 2) * Math.PI / 180));
 
-test('over a painting, the slab behind its front faces up, or outward past its ends, so it never crosses the painting', () => {
-  for (const { def, kit } of PAINTED) {
-    const art = buildPlatformArt(def, THEME_KITS[def.theme], kit);
+test('over a painting only the slab\'s top and rim are built, and they never cross the painting', () => {
+  for (const { def } of PAINTED) {
+    const art = buildPlatformArt(def, THEME_KITS[def.theme], true);
     const rights = def.platforms.map((p) => p.x + p.w / 2);
     const lefts = def.platforms.map((p) => p.x - p.w / 2);
+    assert.equal(art.face.triangleCount + art.glow.triangleCount, 0, `${def.id}: a built face beside the painting`);
     for (const name of BUCKETS) {
       for (const t of triangles(art[name].toGeometry())) {
         if (t.min.z >= HALF_DEPTH - 0.05) continue;
@@ -200,70 +185,173 @@ test('over a painting, the slab behind its front faces up, or outward past its e
   }
 });
 
-test('every theme has a painted platform kit', () => {
-  for (const theme of Object.keys(THEME_KITS)) assert.ok(PAINT_KITS[theme as keyof typeof THEME_KITS], `${theme}: no painted kit`);
+test('every theme has a painted platform kit, with its ground and at most three deck paintings', () => {
+  for (const theme of Object.keys(THEME_KITS)) {
+    const kit = PAINT_KITS[theme as keyof typeof THEME_KITS];
+    assert.ok(kit, `${theme}: no painted kit`);
+    assert.ok(kit.decks.length >= 1 && 1 + kit.decks.length <= MAX_STRIPS, `${theme}: ${kit.decks.length} deck paintings`);
+    for (const set of [kit.desktop, kit.phone]) assert.equal(set.decks.length, kit.decks.length, `${theme}: a set is missing a deck painting`);
+  }
 });
 
 test('each painting\'s front band is exactly its collider\'s front: top, ends and depth', () => {
-  for (const { def, kit } of PAINTED) {
+  for (const { def, kit, set } of PAINTED) {
     const colliders = buildColliders(def);
     const expected = [
       ...colliders.solids.map((s) => ({ x0: s.minX, x1: s.maxX, y0: s.minY, y1: s.maxY })),
       ...colliders.oneWays.map((o) => ({ x0: o.minX, x1: o.maxX, y0: o.y - ONE_WAY_DEPTH, y1: o.y })),
     ].sort((a, b) => a.x0 - b.x0 || a.y1 - b.y1);
-    const bands = quads(def, kit).filter((q) => q.z === PAINT_Z).sort((a, b) => a.x0 - b.x0 || a.y1 - b.y1);
+    const bands = quads(def, kit, set).filter((q) => q.part === PaintPart.Front && q.z0 === PAINT_Z).sort((a, b) => a.x0 - b.x0 || a.y1 - b.y1);
     assert.equal(bands.length, def.platforms.length, `${def.id}: one band per platform`);
     bands.forEach((band, i) => {
       const want = expected[i]!;
       for (const key of ['x0', 'x1', 'y0', 'y1'] as const) {
-        assert.ok(Math.abs(band[key] - want[key]) < 1e-9, `${def.id}: band ${key} ${band[key]} is not the collider's ${want[key]}`);
+        assert.ok(same32(band[key], want[key]), `${def.id}: band ${key} ${band[key]} is not the collider's ${want[key]}`);
       }
     });
   }
 });
 
+test('the painting draws both ends of every slab: its band, front to back, facing out', () => {
+  for (const { def, kit, set } of PAINTED) {
+    const ends = quads(def, kit, set).filter((q) => q.part !== PaintPart.Front);
+    assert.equal(ends.length, def.platforms.length * 2, `${def.id}: two ends per platform`);
+    for (const platform of def.platforms) {
+      const bottom = platform.y - (platform.oneWay ? ONE_WAY_DEPTH : SOLID_DEPTH);
+      for (const [x, part, side] of [[platform.x - platform.w / 2, PaintPart.LeftEnd, -1], [platform.x + platform.w / 2, PaintPart.RightEnd, 1]] as const) {
+        const end = ends.find((q) => q.part === part && same32(q.x0, x) && same32(q.y1, platform.y));
+        assert.ok(end, `${def.id}: no end at x=${x}`);
+        assert.equal(end.x1, end.x0, `${def.id}: an end is not flat`);
+        assert.ok(same32(end.y0, bottom), `${def.id}: an end stops at ${end.y0}, not the collider's bottom ${bottom}`);
+        assert.ok(end.z0 === -HALF_DEPTH && end.z1 === HALF_DEPTH, `${def.id}: an end does not run front to back`);
+        assert.ok(end.normal.x * side > 0.99, `${def.id}: the end at x=${x} faces in`);
+      }
+    }
+  }
+});
+
 test('everything of a painting below its band is set back behind every fighter', () => {
-  for (const { def, kit } of PAINTED) {
-    for (const q of quads(def, kit)) {
-      if (q.z === PAINT_Z) continue;
-      assert.ok(q.z <= FIGHTER_BACK_Z, `${def.id}: a card at z ${q.z} is not behind the fighters`);
+  for (const { def, kit, set } of PAINTED) {
+    for (const q of quads(def, kit, set)) {
+      if (q.part !== PaintPart.Front || q.z0 === PAINT_Z) continue;
+      assert.ok(q.z1 <= FIGHTER_BACK_Z, `${def.id}: a card at z ${q.z1} is not behind the fighters`);
     }
   }
 });
 
 test('a painting is never stretched: it fits its platform with one even scale', () => {
-  for (const { def, kit } of PAINTED) {
-    for (const platform of def.platforms) {
-      const p = paintedPlatform(kit, platform);
-      const strip = kit[p.strip];
-      const drawn = (strip.capLeft + p.plan.tiles * strip.tile + strip.capRight) / strip.pxPerUnit * p.plan.scale;
-      assert.ok(Math.abs(drawn - platform.w) < 1e-9, `${def.id}: painting ${drawn} wide on a ${platform.w} platform`);
-      assert.ok(Math.abs(p.bottom - (platform.y - strip.height / strip.pxPerUnit * p.plan.scale)) < 1e-9, `${def.id}: depth scaled apart from width`);
-      assert.ok(p.plan.scale > 0.6 && p.plan.scale < 1.7, `${def.id}: a ${platform.w} wide platform scales its painting by ${p.plan.scale.toFixed(2)}`);
+  for (const { def, kit, set } of PAINTED) {
+    paintedPlatforms(def, kit, set).forEach((p, i) => {
+      const platform = def.platforms[i]!;
+      const strip = setStrip(set, p.strip);
+      assert.ok(Math.abs(strip.span / p.unit - platform.w) < 1e-9, `${def.id}: painting ${strip.span / p.unit} wide on a ${platform.w} platform`);
+      assert.ok(Math.abs(p.top - p.bottom - strip.height / p.unit) < 1e-9, `${def.id}: depth scaled apart from width`);
+      const scale = strip.pxPerUnit / p.unit;
+      assert.ok(scale > 0.6 && scale < 1.7, `${def.id}: a ${platform.w} wide platform scales its painting by ${scale.toFixed(2)}`);
       assert.ok(p.bottom < p.bandBottom, `${def.id}: the painting ends inside its band`);
       assert.equal(p.bandBottom, platform.y - (platform.oneWay ? ONE_WAY_DEPTH : SOLID_DEPTH));
+    });
+  }
+});
+
+test('the sharp set draws every platform at a texel or more per screen pixel at the near camera; phones keep the small set', () => {
+  assert.ok(SHARP_UNIT > 156 && SHARP_UNIT < 157);
+  for (const { def, kit, set, name } of PAINTED) {
+    for (const p of paintedPlatforms(def, kit, set)) {
+      if (name === 'desktop') assert.ok(p.unit >= SHARP_UNIT, `${def.id}: drawn at ${p.unit.toFixed(1)} pixels per unit, under ${SHARP_UNIT.toFixed(1)}`);
+      else assert.ok(p.unit <= 130, `${def.id}: the phone set draws ${p.unit.toFixed(1)} pixels per unit`);
+    }
+    assert.ok(set.width <= 4096 && set.height <= 4096, `${def.id}: a ${set.width} by ${set.height} atlas`);
+  }
+});
+
+test('large screens load the sharp set and phones the small one', () => {
+  assert.equal(paintSetFor(390), 'phone');
+  assert.equal(paintSetFor(599), 'phone');
+  assert.equal(paintSetFor(600), 'desktop');
+  assert.equal(paintSetFor(1080), 'desktop');
+});
+
+test('a stage\'s decks take the kit\'s deck paintings in turn', () => {
+  for (const { def, kit, set } of PAINTED) {
+    const decks = paintedPlatforms(def, kit, set).filter((p) => p.strip > 0);
+    decks.forEach((p, k) => assert.equal(p.strip, 1 + (k % kit.decks.length), `${def.id}: deck ${k} takes painting ${p.strip - 1}`));
+    for (const p of paintedPlatforms(def, kit, set)) if (p.strip === 0) assert.equal(p.chains.length, 0);
+  }
+});
+
+test('the ground is joined from different paintings, each once, at least four between its ends', () => {
+  for (const [theme, kit] of Object.entries(PAINT_KITS)) {
+    const files = kit.pieces.map((piece) => piece.file);
+    assert.equal(new Set(files).size, files.length, `${theme}: a ground painting is used twice`);
+    assert.ok(files.length - 2 >= 4, `${theme}: only ${files.length - 2} paintings between the ground's ends`);
+    kit.pieces.forEach((piece, i) => {
+      assert.ok(piece.to > piece.from, `${theme}: ${piece.file} covers nothing`);
+      if (i > 0) assert.equal(piece.from, kit.pieces[i - 1]!.to, `${theme}: a gap or overlap before ${piece.file}`);
+    });
+    assert.equal(kit.pieces[0]!.from, 0);
+    assert.equal(kit.pieces[kit.pieces.length - 1]!.to, 1);
+  }
+});
+
+test('in the steady desktop view no painted feature shows more than twice', () => {
+  for (const def of STAGES) {
+    const kit = PAINT_KITS[def.theme];
+    if (!kit) continue;
+    for (const aspect of [16 / 9, 21 / 9]) {
+      const view = steadyTarget(def, CAM_FOV, aspect, false);
+      const half = Math.tan((CAM_FOV / 2) * Math.PI / 180) * (view.dist - PAINT_Z);
+      const left = view.x - half * aspect;
+      const right = view.x + half * aspect;
+      const shown = new Map<string, number>();
+      const count = (file: string): void => { shown.set(file, (shown.get(file) ?? 0) + 1); };
+      for (const p of paintedPlatforms(def, kit, kit.desktop)) {
+        if (p.top < view.y - half || p.bottom > view.y + half) continue;
+        if (p.strip > 0) {
+          if (p.x1 > left && p.x0 < right) count(kit.decks[p.strip - 1]!.file);
+          continue;
+        }
+        const width = p.x1 - p.x0;
+        for (const piece of kit.pieces) {
+          if (p.x0 + piece.to * width > left && p.x0 + piece.from * width < right) count(piece.file);
+        }
+      }
+      for (const [file, times] of shown) assert.ok(times <= 2, `${def.id}: ${file} shows ${times} times at ${aspect.toFixed(2)}`);
     }
   }
 });
 
-test('a strip with a middle repeats it rather than scaling far from its painted size', () => {
-  const strip = { y: 0, height: 100, capLeft: 100, tile: 200, capRight: 100, pxPerUnit: 100, edge: [0, 0] as const };
-  for (let width = 2.5; width <= 60; width += 0.25) {
-    const plan = planStrip(strip, width);
-    assert.ok(plan.tiles >= 1 || width < 4, `width ${width}: no middle`);
-    if (width >= 4) assert.ok(plan.scale >= 0.8 && plan.scale <= 1.25, `width ${width}: scale ${plan.scale.toFixed(3)}`);
+test('chains rise from their deck past the top of every view and pass no other platform', () => {
+  let chains = 0;
+  for (const { def, kit, set } of PAINTED) {
+    const platforms = paintedPlatforms(def, kit, set);
+    const cards = quads(def, kit, set).filter((q) => q.part === PaintPart.Front && q.z0 !== PAINT_Z);
+    platforms.forEach((p, i) => {
+      for (const x of p.chains) {
+        chains += 1;
+        assert.ok(x > p.x0 && x < p.x1, `${def.id}: a chain at x=${x} is off its deck`);
+        assert.ok(set.chain && kit.chainWidth, `${def.id}: a chained deck with no chain painting`);
+        assert.ok(cards[i]!.y1 >= p.top + CHAIN_RISE, `${def.id}: the card stops before the chain's top`);
+        // The camera never looks higher than a quarter of its widest view above the blast line.
+        const top = def.blast.top + viewHeight(CAM_STEADY_FAR, CAM_FOV) / 4;
+        assert.ok(p.top + CHAIN_RISE > top, `${def.id}: the chain stops in view`);
+        for (const other of platforms) {
+          if (other === p || other.top <= p.top) continue;
+          assert.ok(x < other.x0 - 0.5 || x > other.x1 + 0.5, `${def.id}: a chain at x=${x} runs through the platform above it`);
+        }
+      }
+    });
   }
-  assert.deepEqual(planStrip({ ...strip, tile: 0 }, 6), { scale: 3, tiles: 0 });
+  assert.ok(chains > 0, 'no stage hangs a deck on chains');
 });
 
 test('the set-back card holds every point of its painting the camera can see', () => {
   // The fight camera: src/render/Renderer.ts and CameraRig.ts (10.5 to 32 from the fighters' plane).
-  const halfTan = Math.tan((42 / 2) * Math.PI / 180);
+  const halfTan = Math.tan((CAM_FOV / 2) * Math.PI / 180);
   let checked = 0;
-  for (const { def, kit } of PAINTED) {
-    const cards = quads(def, kit).filter((q) => q.z !== PAINT_Z);
-    def.platforms.forEach((platform, i) => {
-      const p = paintedPlatform(kit, platform);
+  for (const { def, kit, set } of PAINTED) {
+    const cards = quads(def, kit, set).filter((q) => q.part === PaintPart.Front && q.z0 !== PAINT_Z);
+    paintedPlatforms(def, kit, set).forEach((p, i) => {
       const card = cards[i]!;
       for (const z of [10.5, 16, 24, 32]) {
         for (const aspect of [4 / 3, 16 / 9, 21 / 9, 32 / 9]) {

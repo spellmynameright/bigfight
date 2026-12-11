@@ -11,8 +11,29 @@ export const PLATE_LAYERS: Record<PlateTheme, readonly string[]> = {
   volcano: ['far', 'near'], ice: ['far', 'near'], launch: ['far', 'near'],
 };
 
-/** A painted platform kit: the atlas of masses, then the top texture. */
-export const KIT_LAYERS = ['platforms', 'top'] as const;
+/** The sharp set of a platform kit, for large screens, or the smaller one phones load. */
+export type PaintSetName = 'desktop' | 'phone';
+
+/** Screens whose shorter side has at least this many CSS pixels load the sharp set. */
+export const SHARP_SHORT_SIDE = 600;
+
+export function paintSetFor(shortSide: number): PaintSetName {
+  return shortSide >= SHARP_SHORT_SIDE ? 'desktop' : 'phone';
+}
+
+/** Chosen once, from the screen, so only one set of a theme is ever loaded. */
+let paintSet: PaintSetName = paintSetFor(typeof screen === 'undefined' ? SHARP_SHORT_SIDE : Math.min(screen.width, screen.height));
+
+/** The platform kit set this device loads and draws. */
+export function currentPaintSet(): PaintSetName {
+  return paintSet;
+}
+
+/** A theme's painted platform kit layers: this device's atlas of masses, then the top texture. */
+export function kitLayers(theme: StageTheme): readonly string[] {
+  const kit = PAINT_KITS[theme];
+  return kit ? [kit[paintSet].file, 'top'] : [];
+}
 
 export type PlateImage = HTMLImageElement;
 type Decode = (url: string) => Promise<PlateImage>;
@@ -81,7 +102,7 @@ export function loadThemeKit(theme: StageTheme): Promise<readonly PlateImage[]> 
   }
   let request = kitPending.get(theme);
   if (!request) {
-    request = Promise.all(KIT_LAYERS.map((layer) => Promise.resolve().then(() => decode(plateUrl(theme, layer))))).then(
+    request = Promise.all(kitLayers(theme).map((layer) => Promise.resolve().then(() => decode(plateUrl(theme, layer))))).then(
       (images) => {
         if (kitPending.get(theme) === request) kitPending.delete(theme);
         kitFailed.delete(theme);
@@ -148,9 +169,10 @@ function keepRecent<T>(cache: Map<T, readonly PlateImage[]>, theme: T, images: r
   }
 }
 
-/** Test seam: swap the decoder and clear the caches. */
-export function resetPlatesForTest(next: Decode = decodeImage): void {
+/** Test seam: swap the decoder and the platform set, and clear the caches. */
+export function resetPlatesForTest(next: Decode = decodeImage, set: PaintSetName = 'desktop'): void {
   decode = next;
+  paintSet = set;
   pending.clear();
   decoded.clear();
   kitPending.clear();

@@ -1,6 +1,61 @@
 {
   "mist": "#d6c2df",
-  "ground": { "lip": 200, "bottom": 610, "left": 108, "right": 1174, "tile": [1174, 1174], "overlap": 0, "band": 41, "unit": 41.0, "scale": 1.0 },
-  "deck": { "lip": 214, "bottom": 586, "left": 201, "right": 1079, "tile": [1079, 1079], "overlap": 0, "band": 20, "unit": 146.33, "scale": 1.0 },
-  "top": { "crop": [280, 0, 1000, 720], "overlap": 48 }
+  "ground": {
+    "width": 26,
+    "depth": 316,
+    "below": 0.43,
+    "band": 0.2,
+    "pieces": [
+      {
+        "file": "ground-left"
+      },
+      {
+        "file": "ground-0"
+      },
+      {
+        "file": "ground-1"
+      },
+      {
+        "file": "ground-2"
+      },
+      {
+        "file": "ground-3"
+      },
+      {
+        "file": "ground-4"
+      },
+      {
+        "file": "ground-right"
+      }
+    ]
+  },
+  "decks": [
+    {
+      "file": "deck-key",
+      "lip": 214,
+      "bottom": 586,
+      "left": 201,
+      "right": 1079,
+      "band": 32,
+      "width": 5.5
+    },
+    {
+      "file": "deck-a",
+      "lip": 193,
+      "bottom": 637,
+      "left": 128,
+      "right": 1155,
+      "band": 34,
+      "width": 6
+    }
+  ],
+  "top": {
+    "crop": [
+      280,
+      0,
+      1000,
+      720
+    ],
+    "overlap": 48
+  }
 }

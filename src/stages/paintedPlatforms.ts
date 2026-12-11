@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { PlatformDef, StageDef } from '../data/types';
-import type { PaintKit, PaintStrip } from './paintKits';
+import type { PaintKit, PaintSet, PaintStrip } from './paintKits';
 import { BACKDROP_Z, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH } from './platformArt';
 
 /**
@@ -8,17 +8,21 @@ import { BACKDROP_Z, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH } from './platformAr
  *
  * Each platform is one painting that lies in the plane of the platform's front
  * edge (z = HALF_DEPTH): its walking edge is the collider's top, it ends at the
- * collider's ends, and it hangs below as deep as the painting goes. It comes
- * from one strip of the theme's atlas: a left end, a middle repeated as often
- * as the width needs, and a right end. A platform's strip is scaled evenly
- * (never on one axis alone) so a whole number of middles fits its width.
+ * collider's ends, and it hangs below as deep as the painting goes. The ground
+ * is one long painting joined from several, each used once, so nothing in it
+ * repeats; floating decks take the kit's deck paintings in turn. A painting is
+ * scaled evenly (never on one axis alone) to its platform's width.
  *
  * Only the band down to the bottom of the collider is drawn in that front
  * plane. Everything lower is drawn on a card set back at BACKDROP_Z, behind
  * every fighter, and each pixel of the card shows the point of the painting
  * that lies on the same line of sight in the front plane. So from any camera
  * the painting looks flat and whole, its edges sit exactly on the collider, and
- * a fighter under a ledge is still drawn in front of it.
+ * a fighter under a ledge is still drawn in front of it. Chains that hold a
+ * deck up are drawn on the same card, above its walking edge, the same way.
+ *
+ * The two ends of the collider's slab show the painting's own end column, run
+ * front to back, so the side of a platform seen past its end is the painting.
  */
 
 /** The painting's plane: the platforms' front edge. */
@@ -32,30 +36,15 @@ export const PAINT_Z = HALF_DEPTH;
  * camera below a deck sees the painting under its band land higher.
  */
 export const CARD_MARGIN = { side: 4, above: 1, below: 1.2 } as const;
+/** How far chains run up from a deck's walking edge: past the top of every view. */
+export const CHAIN_RISE = 26;
+/** The most strips a kit has: the ground and three deck paintings. */
+export const MAX_STRIPS = 4;
+/** The side of a slab, turned from the light, is drawn this much darker than the painting's front. */
+const END_SHADE = 0.8;
 
 /** Where the fade into the backdrop's haze starts (share of the depth below the band) and how far it goes. */
 const MIST: Record<'ground' | 'deck', readonly [number, number]> = { ground: [0.42, 1], deck: [0.55, 0.4] };
-
-export interface StripPlan {
-  /** Uniform scale of the strip, 1 at its painted size. */
-  scale: number;
-  /** Copies of the middle between the two ends. */
-  tiles: number;
-}
-
-/** The number of middles, and the even scale, that make a strip exactly `width` long with the least scaling. */
-export function planStrip(strip: PaintStrip, width: number): StripPlan {
-  const ends = (strip.capLeft + strip.capRight) / strip.pxPerUnit;
-  const tile = strip.tile / strip.pxPerUnit;
-  let best: StripPlan = { scale: width / ends, tiles: 0 };
-  // A strip with no middle is one piece, scaled as a whole.
-  for (let tiles = 1; strip.tile > 0 && tiles <= 64; tiles += 1) {
-    const scale = width / (ends + tiles * tile);
-    if (Math.abs(Math.log(scale)) < Math.abs(Math.log(best.scale))) best = { scale, tiles };
-    if (scale < 0.5) break;
-  }
-  return best;
-}
 
 /** One platform's painting, in world units. */
 export interface PaintedPlatform {
@@ -66,22 +55,45 @@ export interface PaintedPlatform {
   bandBottom: number;
   /** Lowest point of the painting. */
   bottom: number;
-  strip: 'ground' | 'deck';
-  plan: StripPlan;
+  /** 0 for the ground's painting, 1 + k for deck painting k. */
+  strip: number;
+  /** Atlas pixels per world unit as drawn. */
+  unit: number;
+  /** World x of each chain the platform hangs from. */
+  chains: readonly number[];
 }
 
-export function paintedPlatform(kit: PaintKit, platform: PlatformDef): PaintedPlatform {
-  const strip = platform.oneWay ? 'deck' : 'ground';
-  const plan = planStrip(kit[strip], platform.w);
+/** The strip a set draws for strip index `strip`. */
+export function setStrip(set: PaintSet, strip: number): PaintStrip {
+  return strip === 0 ? set.ground : set.decks[strip - 1]!;
+}
+
+/**
+ * A platform's painting. Solid ground takes the ground painting; the stage's
+ * `deck`th floating deck takes the kit's deck paintings in turn.
+ */
+export function paintedPlatform(kit: PaintKit, set: PaintSet, platform: PlatformDef, deck: number): PaintedPlatform {
+  const x0 = platform.x - platform.w / 2;
+  const index = platform.oneWay ? deck % kit.decks.length : -1;
+  const strip = index + 1;
+  const source = setStrip(set, strip);
+  const unit = source.span / platform.w;
   return {
-    x0: platform.x - platform.w / 2,
-    x1: platform.x + platform.w / 2,
+    x0,
+    x1: x0 + platform.w,
     top: platform.y,
     bandBottom: platform.y - (platform.oneWay ? ONE_WAY_DEPTH : SOLID_DEPTH),
-    bottom: platform.y - (kit[strip].height / kit[strip].pxPerUnit) * plan.scale,
+    bottom: platform.y - source.height / unit,
     strip,
-    plan,
+    unit,
+    chains: index >= 0 ? (kit.decks[index]!.chains ?? []).map((share) => x0 + share * platform.w) : [],
   };
+}
+
+/** Every platform's painting, in the stage's order. */
+export function paintedPlatforms(def: StageDef, kit: PaintKit, set: PaintSet): PaintedPlatform[] {
+  let decks = 0;
+  return def.platforms.map((platform) => paintedPlatform(kit, set, platform, platform.oneWay ? decks++ : 0));
 }
 
 /** Where a point of the front plane is seen on the card plane from a camera. */
@@ -90,35 +102,56 @@ export function onCard(camera: { x: number; y: number; z: number }, x: number, y
   return [camera.x + (x - camera.x) * k, camera.y + (y - camera.y) * k];
 }
 
+/** What a painted quad draws. */
+export const enum PaintPart {
+  /** The front band, or the set-back card. */
+  Front = 0,
+  /** The slab's left end. */
+  LeftEnd = 1,
+  /** The slab's right end. */
+  RightEnd = 2,
+}
+
+/** No chain: further than any view reaches. */
+const NO_CHAIN = 1e5;
+
 /** Collects the painted quads with each platform's painting parameters on every corner. */
 export class PaintBucket {
   readonly positions: number[] = [];
-  /** x0, top, atlas pixels per world unit, copies of the middle. */
+  /** x0, top, atlas pixels per world unit, strip. */
   readonly frames: number[] = [];
-  /** 0 ground strip, 1 deck strip. */
-  readonly strips: number[] = [];
+  /** World x of up to two chains. */
+  readonly chains: number[] = [];
+  readonly parts: number[] = [];
   readonly indices: number[] = [];
 
   get triangleCount(): number {
     return this.indices.length / 3;
   }
 
-  quad(p: PaintedPlatform, kit: PaintKit, x0: number, x1: number, y0: number, y1: number, z: number): void {
+  /** A quad from its four corners, counter-clockwise as seen from the side it faces. */
+  quad(p: PaintedPlatform, part: PaintPart, corners: readonly (readonly [number, number, number])[]): void {
     const base = this.positions.length / 3;
-    const unit = kit[p.strip].pxPerUnit / p.plan.scale;
-    for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const) {
-      this.positions.push(x, y, z);
-      this.frames.push(p.x0, p.top, unit, p.plan.tiles);
-      this.strips.push(p.strip === 'ground' ? 0 : 1);
+    for (const corner of corners) {
+      this.positions.push(...corner);
+      this.frames.push(p.x0, p.top, p.unit, p.strip);
+      this.chains.push(p.chains[0] ?? NO_CHAIN, p.chains[1] ?? NO_CHAIN);
+      this.parts.push(part);
     }
     this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  /** A quad facing the viewer in the plane z. */
+  front(p: PaintedPlatform, x0: number, x1: number, y0: number, y1: number, z: number): void {
+    this.quad(p, PaintPart.Front, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]]);
   }
 
   toGeometry(): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('frame', new THREE.Float32BufferAttribute(this.frames, 4));
-    geometry.setAttribute('strip', new THREE.Float32BufferAttribute(this.strips, 1));
+    geometry.setAttribute('chains', new THREE.Float32BufferAttribute(this.chains, 2));
+    geometry.setAttribute('part', new THREE.Float32BufferAttribute(this.parts, 1));
     geometry.setIndex(this.indices);
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
@@ -127,33 +160,44 @@ export class PaintBucket {
 }
 
 /**
- * The front band of every platform, exactly over its collider's front, and the
- * set-back card that carries the rest of its painting. Cards come first: they
- * sit behind the bands, so soft edges blend over what is already drawn.
+ * The set-back card that carries each platform's painting below its band and
+ * its chains, then the front band of every platform exactly over its
+ * collider's front, then both ends of each slab. Cards come first: they sit
+ * behind the bands, so soft edges blend over what is already drawn.
  */
-export function buildPaintedPlatforms(def: StageDef, kit: PaintKit): PaintBucket {
+export function buildPaintedPlatforms(def: StageDef, kit: PaintKit, set: PaintSet): PaintBucket {
   const bucket = new PaintBucket();
-  const platforms = def.platforms.map((platform) => paintedPlatform(kit, platform));
+  const platforms = paintedPlatforms(def, kit, set);
   for (const p of platforms) {
-    bucket.quad(p, kit, p.x0 - CARD_MARGIN.side, p.x1 + CARD_MARGIN.side, p.bottom - CARD_MARGIN.below, p.top + CARD_MARGIN.above, BACKDROP_Z);
+    const above = p.chains.length ? CHAIN_RISE * 1.5 : CARD_MARGIN.above;
+    bucket.front(p, p.x0 - CARD_MARGIN.side, p.x1 + CARD_MARGIN.side, p.bottom - CARD_MARGIN.below, p.top + above, BACKDROP_Z);
   }
-  for (const p of platforms) bucket.quad(p, kit, p.x0, p.x1, p.bandBottom, p.top, PAINT_Z);
+  for (const p of platforms) bucket.front(p, p.x0, p.x1, p.bandBottom, p.top, PAINT_Z);
+  const d = HALF_DEPTH;
+  for (const p of platforms) {
+    const { x0, x1, bandBottom: b, top: t } = p;
+    bucket.quad(p, PaintPart.LeftEnd, [[x0, b, -d], [x0, b, d], [x0, t, d], [x0, t, -d]]);
+    bucket.quad(p, PaintPart.RightEnd, [[x1, b, d], [x1, b, -d], [x1, t, -d], [x1, t, d]]);
+  }
   return bucket;
 }
 
 const VERTEX = /* glsl */ `
 attribute vec4 frame;
-attribute float strip;
+attribute vec2 chains;
+attribute float part;
 varying vec3 vWorld;
 varying vec4 vFrame;
-varying float vStrip;
+varying vec2 vChains;
+varying float vPart;
 #include <common>
 #include <logdepthbuf_pars_vertex>
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xyz;
   vFrame = frame;
-  vStrip = strip;
+  vChains = chains;
+  vPart = part;
   gl_Position = projectionMatrix * viewMatrix * world;
   #include <logdepthbuf_vertex>
 }
@@ -163,51 +207,85 @@ const FRAGMENT = /* glsl */ `
 uniform sampler2D map;
 uniform vec2 atlasSize;
 uniform vec3 mistColor;
-// Per strip: atlas row of the walking edge, height, left end, middle.
-uniform vec4 stripA[2];
-// Per strip: right end, band depth in world units, fade start, fade amount.
-uniform vec4 stripB[2];
+// Per strip: atlas x and row of its walking edge, length, height.
+uniform vec4 stripA[${MAX_STRIPS}];
+// Per strip: pixels per atlas row, rows between them, band depth in world units, fade start.
+uniform vec4 stripB[${MAX_STRIPS}];
+// Per strip: fade amount.
+uniform float stripMist[${MAX_STRIPS}];
+// One repeat of the chain's links: atlas x, y, width, height. Width 0 when the kit has none.
+uniform vec4 chainRect;
+uniform float chainWidth;
 varying vec3 vWorld;
 varying vec4 vFrame;
-varying float vStrip;
+varying vec2 vChains;
+varying float vPart;
 #include <common>
 #include <logdepthbuf_pars_fragment>
+
+// The atlas point of a strip's pixel: a long strip carries on a row lower past each chunk.
+vec2 atlasAt(vec4 a, vec4 b, float along, float down) {
+  float row = clamp(floor(along / b.x), 0.0, floor((a.z - 1.0) / b.x));
+  return vec2(a.x + along - row * b.x, a.y + row * b.y + down);
+}
+
+vec4 sampleAt(vec2 pixel, vec2 gradX, vec2 gradY) {
+  vec2 uv = pixel / atlasSize;
+  uv.y = 1.0 - uv.y;
+  return textureGrad(map, uv, gradX, gradY);
+}
+
 void main() {
   #include <logdepthbuf_fragment>
-  int s = vStrip > 0.5 ? 1 : 0;
+  int s = int(vFrame.w + 0.5);
   vec4 a = stripA[s];
   vec4 b = stripB[s];
-  // The point of the front plane on this line of sight (itself, on the band).
-  float k = (cameraPosition.z - ${PAINT_Z.toFixed(3)}) / (cameraPosition.z - vWorld.z);
-  vec2 p = cameraPosition.xy + (vWorld.xy - cameraPosition.xy) * k;
   float unit = vFrame.z;
-  float tiles = vFrame.w;
-  // Painting pixels from its left end and down from its walking edge.
-  float along = (p.x - vFrame.x) * unit;
+  bool end = vPart > 0.5;
+  bool card = !end && vWorld.z < ${PAINT_Z.toFixed(3)} - 0.01;
+  // The point of the front plane on this line of sight (itself, on the band and the ends).
+  vec2 p = vWorld.xy;
+  if (!end) {
+    float k = (cameraPosition.z - ${PAINT_Z.toFixed(3)}) / (cameraPosition.z - vWorld.z);
+    p = cameraPosition.xy + (vWorld.xy - cameraPosition.xy) * k;
+  }
+  // Painting pixels from its left end and down from its walking edge. An end shows the painting's end column.
+  float along = end ? (vPart < 1.5 ? 1.5 : a.z - 1.5) : (p.x - vFrame.x) * unit;
   float down = (vFrame.y - p.y) * unit;
-  // Gradients of the unwrapped position, so the jump back to the start of the middle picks no blurry mip.
-  vec2 unwrapped = vec2(along, a.x + down) / atlasSize;
+  // Gradients of the unwrapped position, so a jump to the next atlas row picks no blurry mip.
+  vec2 unwrapped = vec2(along, down) / atlasSize;
   vec2 gradX = dFdx(unwrapped) * vec2(1.0, -1.0);
   vec2 gradY = dFdy(unwrapped) * vec2(1.0, -1.0);
-  float pixel = fwidth(down);
-  float span = a.z + tiles * a.w + b.x;
-  if (along < 0.0 || along > span || down < 0.0 || down > a.y) discard;
+  if (down < 0.0) {
+    // Above a deck's walking edge only its chains are drawn, on the card.
+    if (!card || chainRect.z <= 0.0) discard;
+    float dx = abs(p.x - vChains.x) < abs(p.x - vChains.y) ? p.x - vChains.x : p.x - vChains.y;
+    if (abs(dx) > chainWidth * 0.5 || -down > ${CHAIN_RISE.toFixed(1)} * unit) discard;
+    float links = chainRect.z / chainWidth;
+    vec2 chain = vec2((dx / chainWidth + 0.5) * chainRect.z, -down / unit * links);
+    vec2 cx = dFdx(chain) / atlasSize * vec2(1.0, -1.0);
+    vec2 cy = dFdy(chain) / atlasSize * vec2(1.0, -1.0);
+    // Kept half a pixel inside the repeat, so filtering never reaches the gutter around it.
+    float row = clamp(chainRect.w - mod(chain.y, chainRect.w), 0.5, chainRect.w - 0.5);
+    vec4 link = sampleAt(chainRect.xy + vec2(chain.x, row), cx, cy);
+    if (link.a < 0.04) discard;
+    gl_FragColor = vec4(link.rgb, link.a);
+    #include <colorspace_fragment>
+    return;
+  }
+  if (along < 0.0 || along > a.z || down > a.w) discard;
   // The band in front draws the painting down to the collider's bottom. The
   // card starts a pixel and a half under it, so no gap shows at the join.
-  if (vWorld.z < ${PAINT_Z.toFixed(3)} - 0.01 && down < b.y * unit - 1.5 * pixel) discard;
-  float column = along < a.z ? along
-    : along < a.z + tiles * a.w ? a.z + mod(along - a.z, a.w)
-    : along - (tiles - 1.0) * a.w;
-  vec2 uv = vec2(column, a.x + down) / atlasSize;
-  uv.y = 1.0 - uv.y;
-  vec4 paint = textureGrad(map, uv, gradX, gradY);
+  float pixel = fwidth(down);
+  if (card && down < b.z * unit - 1.5 * pixel) discard;
+  vec4 paint = sampleAt(atlasAt(a, b, along, down), gradX, gradY);
   // The bottom of a mass sinks into the backdrop's haze, then fades out.
-  float below = (down - b.y * unit) / max(1.0, a.y - b.y * unit);
-  float mist = clamp((below - b.z) / max(0.001, 1.0 - b.z), 0.0, 1.0) * b.w;
-  vec3 color = mix(paint.rgb, mistColor, mist * 0.8);
+  float below = (down - b.z * unit) / max(1.0, a.w - b.z * unit);
+  float mist = clamp((below - b.w) / max(0.001, 1.0 - b.w), 0.0, 1.0) * stripMist[s];
+  vec3 color = mix(paint.rgb, mistColor, mist * 0.8) * (end ? ${END_SHADE.toFixed(2)} : 1.0);
   float alpha = paint.a * (1.0 - smoothstep(0.72, 1.0, mist));
-  if (alpha < 0.04) discard;
-  gl_FragColor = vec4(color, alpha);
+  if (alpha < (end ? 0.5 : 0.04)) discard;
+  gl_FragColor = vec4(color, end ? 1.0 : alpha);
   #include <colorspace_fragment>
 }
 `;
@@ -216,17 +294,22 @@ void main() {
  * Unlit, like the backdrop plates, so the painting keeps its own light and
  * colours. One material for every painted quad of a stage: one draw call.
  */
-export function makePaintMaterial(map: THREE.Texture, kit: PaintKit): THREE.ShaderMaterial {
-  const strips = [kit.ground, kit.deck] as const;
-  const bands = [SOLID_DEPTH, ONE_WAY_DEPTH] as const;
-  const mists = [MIST.ground, MIST.deck] as const;
+export function makePaintMaterial(map: THREE.Texture, kit: PaintKit, set: PaintSet): THREE.ShaderMaterial {
+  const strips = [set.ground, ...set.decks];
+  const pad = <T>(values: T[], fill: T): T[] => [...values, ...Array<T>(MAX_STRIPS - values.length).fill(fill)];
+  const band = (i: number): number => (i === 0 ? SOLID_DEPTH : ONE_WAY_DEPTH);
+  const mist = (i: number): readonly [number, number] => (i === 0 ? MIST.ground : MIST.deck);
+  const chain = set.chain;
   const material = new THREE.ShaderMaterial({
     uniforms: {
       map: { value: map },
-      atlasSize: { value: new THREE.Vector2(kit.width, kit.height) },
+      atlasSize: { value: new THREE.Vector2(set.width, set.height) },
       mistColor: { value: new THREE.Color(kit.mist) },
-      stripA: { value: strips.map((s) => new THREE.Vector4(s.y, s.height, s.capLeft, s.tile)) },
-      stripB: { value: strips.map((s, i) => new THREE.Vector4(s.capRight, bands[i]!, mists[i]![0], mists[i]![1])) },
+      stripA: { value: pad(strips.map((s) => new THREE.Vector4(s.x, s.y, s.span, s.height)), new THREE.Vector4()) },
+      stripB: { value: pad(strips.map((s, i) => new THREE.Vector4(s.chunk, s.stride, band(i), mist(i)[0])), new THREE.Vector4(1, 0, 0, 0)) },
+      stripMist: { value: pad(strips.map((_, i) => mist(i)[1]), 0) },
+      chainRect: { value: chain ? new THREE.Vector4(chain.x, chain.y, chain.width, chain.height) : new THREE.Vector4() },
+      chainWidth: { value: kit.chainWidth ?? 1 },
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
