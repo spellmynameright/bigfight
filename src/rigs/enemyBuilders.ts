@@ -498,6 +498,8 @@ export class TrainingBagRig extends CustomMobRig implements Rig {
   private wobble = 0;
   private tint = 0;
   private roll = 0;
+  private worry = 0;
+  private shiver = 0;
 
   constructor(def: Pick<CharacterDef, 'palette'>) {
     super(0.85, 0.58, 0.42, 0, 1);
@@ -538,12 +540,13 @@ export class TrainingBagRig extends CustomMobRig implements Rig {
   override setFacing(): void {}
   override setGhostOpacity(): void {}
 
-  react(face: BagFace, velocityX: number): void {
+  react(face: BagFace, velocityX: number, pressure = 0): void {
     if (face !== this.face) {
       this.face = face;
       this.faceAtlas.offset.x = BAG_FACES.indexOf(face) / BAG_FACES.length;
     }
-    this.roll = face === 'flying' ? clamp(-velocityX * 0.012, -0.52, 0.52) : 0;
+    this.worry = face === 'worried' ? pressure : 0;
+    this.roll = face === 'flying' || face === 'dizzy' ? clamp(-velocityX * .012, -.52, .52) : 0;
   }
 
   override flashColor(): void {
@@ -557,9 +560,11 @@ export class TrainingBagRig extends CustomMobRig implements Rig {
     this.wobble = Math.max(0, this.wobble - dt * 4);
     this.tint = Math.max(0, this.tint - dt * 13);
     this.skin.color.copy(this.skinColor).lerp(this.hitTint, this.tint * 0.42);
-    const rock = reduced ? 0 : Math.sin(this.wobble * 15) * this.wobble * 0.22;
+    this.shiver += dt * (24 + 48 * this.worry);
+    const worryRock = this.worry * Math.sin(this.shiver) * .11;
+    const rock = reduced ? 0 : Math.sin(this.wobble * 15) * this.wobble * .22 + worryRock;
     this.bodyRoot.rotation.z = damp(this.bodyRoot.rotation.z, reduced ? 0 : this.roll + rock, 15, dt);
-    this.bodyRoot.scale.set(1 + Math.abs(rock) * 0.42, 1 - Math.abs(rock) * 0.55, 1);
+    this.bodyRoot.scale.set(1 + Math.abs(rock) * .42, 1 - Math.abs(rock) * .55 - this.worry * .045, 1);
   }
 
   override dispose(): void {

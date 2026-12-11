@@ -10,7 +10,6 @@
  */
 import * as THREE from 'three';
 import { clamp, damp, degToRad, smoothstep } from '../core/math';
-import { LAUNCH_PAD_EDGE } from '../data/stages';
 import type { PlatformDef, BlastZone, Vec2 } from '../data/types';
 import { TraumaShake, type ShakeOffsets } from './fx/shake';
 import { DEFAULT_FX_SETTINGS, motionReduced, shakeStrength, type FxSettings } from './fx/viewSettings';
@@ -34,6 +33,8 @@ const FEET_MIN_TOUCH = 0.24;
 /** Highest head may sit no higher than this share of the view height. */
 const HEAD_MAX = 0.84;
 const LESSON_HEAD_MAX = 0.70;
+const LAUNCH_HEAD_MAX = 0.59;
+const LAUNCH_FAR = 22;
 /** The front of the platform under the action stays above this share of the view height. */
 const FLOOR_MIN = 0.02;
 /** How far below a platform top its front face reads (world units). */
@@ -191,6 +192,7 @@ export class CameraRig {
   private hasTarget = false;
   private snapNext = true;
   private launchView = false;
+  private launchFlight = false;
 
   // Smoothed framed position (shake and punch-in are layered on afterwards).
   private baseX: number;
@@ -359,12 +361,14 @@ export class CameraRig {
       CAM_FAR,
       this.coachHeadroom ? LESSON_HEAD_MAX : HEAD_MAX,
     );
+    if (this.coachHeadroom && this.touch) this.target.x += .85;
     this.hasTarget = true;
   }
 
   /** Frame the pad before a launch, then give the moving bag room ahead. */
   followLaunch(player: CameraSubject, bag: CameraSubject, airborne: boolean, vx: number, vy: number): void {
     this.launchView = true;
+    this.launchFlight = airborne;
     const box = this.box;
     const body = bag.body;
     const settings = this.settings();
@@ -375,24 +379,25 @@ export class CameraRig {
     box.maxX = body.pos.x + body.halfW;
     box.feetY = body.pos.y;
     box.topY = body.pos.y + body.height;
-    if (!airborne || Math.abs(body.pos.x - player.body.pos.x) < 7) {
+    if (!airborne || (Math.abs(body.pos.x - player.body.pos.x) < 4 && Math.abs(body.pos.y - player.body.pos.y) < 2.7)) {
       this.keep.push(player);
       addSubject(box, player);
     }
-    if (!airborne) {
-      const openingLeft = -LAUNCH_PAD_EDGE - 0.4 + Math.max(0, body.pos.x - 1.2) * 1.5;
-      box.minX = Math.min(box.minX, openingLeft);
-      box.maxX = Math.max(box.maxX, LAUNCH_PAD_EDGE + 0.4);
-    } else if (!calm) {
-      box.minX += Math.min(0, vx * 0.11);
-      box.maxX += Math.max(0, vx * 0.11);
-      box.topY += Math.max(0, vy * 0.09);
+    if (airborne && !calm) {
+      box.minX += Math.min(0, vx * .075);
+      box.maxX += Math.max(0, vx * .075);
     }
-    box.floorY = this.stage ? floorUnder(this.stage.platforms, body.pos.x, body.pos.y)?.y ?? null : null;
-    const speed = Math.abs(vx) + Math.abs(vy) * 0.28;
-    const near = calm ? CAM_NEAR + 3 : CAM_NEAR + Math.min(7, speed * 0.10);
-    const flightFar = airborne ? CAM_FAR + 7 : CAM_FAR;
-    this.target = frameTarget(box, this.camera.fov, this.camera.aspect || 1, this.touch, null, near, flightFar);
+    box.floorY = this.stage && (!airborne || body.pos.y < 4.8)
+      ? floorUnder(this.stage.platforms, body.pos.x, body.pos.y)?.y ?? null : null;
+    const speed = Math.abs(vx) + Math.abs(vy) * .24;
+    const near = airborne ? 10 + Math.min(7.2, speed * .11) : this.touch ? 8.4 : 9.4;
+    const far = airborne ? LAUNCH_FAR : this.touch ? 9.4 : 11.5;
+    const headMax = airborne ? LAUNCH_HEAD_MAX : .70;
+    this.target = frameTarget(box, this.camera.fov, this.camera.aspect || 1, this.touch, null, near, far, headMax);
+    if (this.touch) this.target.x += .47;
+    if (airborne && box.floorY === null) {
+      this.target.y = body.pos.y + body.height * .55 + viewHeight(this.target.dist, this.camera.fov) * .08;
+    }
     this.hasTarget = true;
   }
 
@@ -425,7 +430,7 @@ export class CameraRig {
       } else {
         const zRate = target.dist > this.baseZ ? (this.launchView ? 10 : RATE_OUT) : RATE_IN;
         this.baseZ = damp(this.baseZ, target.dist, zRate, dt);
-        const panRate = this.nearEdge(fov, aspect) ? RATE_PAN_EDGE : this.launchView ? 9 : RATE_PAN;
+        const panRate = this.nearEdge(fov, aspect) ? RATE_PAN_EDGE : this.launchView ? (this.launchFlight ? 15 : 10) : RATE_PAN;
         this.baseX = damp(this.baseX, target.x, panRate, dt);
         this.baseY = damp(this.baseY, target.y, panRate, dt);
         this.keepInFrame(fov, aspect);
@@ -517,9 +522,10 @@ export class CameraRig {
     }
     const k = 2 * Math.tan(degToRad(fov) / 2);
     const scale = 1 - 2 * HARD_MARGIN;
-    const coachScale = this.coachHeadroom ? LESSON_HEAD_MAX - HARD_MARGIN : scale;
+    const headMax = this.launchFlight ? LAUNCH_HEAD_MAX : this.coachHeadroom ? LESSON_HEAD_MAX : 1 - HARD_MARGIN;
+    const coachScale = this.launchFlight || this.coachHeadroom ? headMax - HARD_MARGIN : scale;
     const needH = Math.max((maxY - minY) / coachScale, (maxX - minX) / scale / aspect);
-    if (needH > this.baseZ * k) this.baseZ = Math.min(this.launchView ? CAM_FAR + 7 : CAM_FAR, needH / k);
+    if (needH > this.baseZ * k) this.baseZ = Math.min(this.launchView ? (this.launchFlight ? LAUNCH_FAR : this.touch ? 9.4 : 11.5) : CAM_FAR, needH / k);
     const h = (this.baseZ * k) / 2;
     const w = h * aspect;
     const mx = 2 * w * HARD_MARGIN;
@@ -528,8 +534,8 @@ export class CameraRig {
       if (minX < this.baseX - w + mx) this.baseX = minX + w - mx;
       if (maxX > this.baseX + w - mx) this.baseX = maxX - w + mx;
     }
-    const topMargin = this.coachHeadroom ? 2 * h * (1 - LESSON_HEAD_MAX) : my;
-    if (maxY - minY <= (this.coachHeadroom ? 2 * h - my - topMargin : 2 * (h - my))) {
+    const topMargin = this.launchFlight || this.coachHeadroom ? 2 * h * (1 - headMax) : my;
+    if (maxY - minY <= (this.launchFlight || this.coachHeadroom ? 2 * h - my - topMargin : 2 * (h - my))) {
       if (minY < this.baseY - h + my) this.baseY = minY + h - my;
       if (maxY > this.baseY + h - topMargin) this.baseY = maxY - h + topMargin;
     }

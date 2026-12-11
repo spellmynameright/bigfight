@@ -3,6 +3,7 @@ import { LAUNCH_FIELD_Y, LAUNCH_LIMIT, LAUNCH_PAD_EDGE } from '../data/stages';
 import { POST_SPACING } from '../match/practice';
 import { makeToonMaterial } from '../render/toon';
 import { MeshBucket, hash, rgb } from './meshKit';
+import { decodedPlates, loadThemePlates } from './plates';
 import { THEME_KITS, type ThemeKit } from './themes';
 
 export const launchKit: ThemeKit = {
@@ -18,8 +19,15 @@ const MARKS = Math.floor((LAUNCH_LIMIT - LAUNCH_PAD_EDGE) / POST_SPACING) + 1;
 const MARK_COLUMNS = 8;
 const MARK_ROWS = Math.ceil(MARKS / MARK_COLUMNS);
 
-/** Pad rails and field distance posts, merged so the whole field draws in a few calls. */
-export function buildLaunchField(parent: THREE.Group): () => void {
+export interface LaunchFieldView {
+  ready: Promise<void>;
+  flags(bestX10: number, lastX10: number | undefined): void;
+  update(dt: number, x: number, y: number, vx: number, landed: boolean, crossed: boolean, calm: boolean): void;
+  dispose(): void;
+}
+
+/** Runway markings, grandstands and the field's two distance flags. */
+export function buildLaunchField(parent: THREE.Group): LaunchFieldView {
   const stands = new MeshBucket();
   const ground = new MeshBucket();
   const scenery = new MeshBucket();
@@ -28,7 +36,6 @@ export function buildLaunchField(parent: THREE.Group): () => void {
   const stripe = rgb(0x488d88);
   const fence = rgb(0x385f69);
   const pale = rgb(0xc7e1d1);
-  const cream = rgb(0xffe3a3);
   const markPositions: number[] = [];
   const markUvs: number[] = [];
   const triangleCorners = [0, 1, 2, 0, 2, 3];
@@ -61,24 +68,13 @@ export function buildLaunchField(parent: THREE.Group): () => void {
     ground.facing(corners, [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [paint, paint, paint, paint]);
   }
 
-  for (let x = -8; x < fieldRight; x += 20) {
-    const z = -8.55;
-    const pole = [[x - 0.08, LAUNCH_FIELD_Y], [x + 0.08, LAUNCH_FIELD_Y], [x + 0.08, 3.45], [x - 0.08, 3.45]] as const;
-    scenery.polygonXY(pole, z, () => fence);
-    scenery.polygonWalls(pole, z - 0.13, z, () => fence);
-    const coloured = x === -8 ? paint : pale;
-    const pennant = [[x, 3.42], [x + 2.25, 3.14], [x + 1.92, 2.97], [x + 2.23, 2.72], [x, 2.95]] as const;
-    scenery.polygonXY(pennant, z + 0.11, () => coloured);
-    scenery.polygonXY([[x + .17, 3.12], [x + 1.6, 3.02], [x + .17, 3.21]], z + 0.12, () => cream);
-  }
-
   // The soft field extends behind the play lane, so the signs have room around them.
   for (let i = 0; i < MARKS; i += 1) {
     const x = LAUNCH_PAD_EDGE + i * POST_SPACING;
     const tall = i % 5 === 0;
     const y = LAUNCH_FIELD_Y;
     const height = tall ? 2.4 : 1.67;
-    const width = tall ? 1.14 : 0.88;
+    const width = tall ? 2.25 : 1.7;
     const z = -1.54;
     const half = tall ? 0.093 : 0.069;
     const post = [[x - half, y], [x + half, y], [x + half, y + height], [x - half, y + height]] as const;
@@ -118,13 +114,215 @@ export function buildLaunchField(parent: THREE.Group): () => void {
   const ink = new THREE.MeshBasicMaterial({ map: labels, alphaTest: 0.45, toneMapped: false });
   parent.add(stagePart(new THREE.Mesh(markers, ink)));
 
-  return () => {
-    solids.forEach((geometry) => geometry.dispose());
-    surface.dispose();
-    markers.dispose();
-    labels.dispose();
-    ink.dispose();
+  const grandstand = new THREE.PlaneGeometry(23, 23 * 9 / 16);
+  const crowd = new THREE.MeshBasicMaterial({ alphaTest: .38, toneMapped: false, fog: false });
+  const seats = stagePart(new THREE.InstancedMesh(grandstand, crowd, 8));
+  const matrix = new THREE.Matrix4();
+  seats.name = 'launch-grandstands';
+  seats.visible = false;
+  for (let index = 0; index < seats.count; index++) {
+    seats.setMatrixAt(index, matrix.makeTranslation(-3 + 25 * index, LAUNCH_FIELD_Y + 23 * 9 / 32, -9.7 - (index % 3) * 1.2));
+  }
+  parent.add(seats);
+  let disposed = false;
+  let near: THREE.Texture | undefined;
+  const attachStand = (images: readonly HTMLImageElement[]) => {
+    if (disposed) return;
+    near = new THREE.Texture(images[1]!);
+    near.colorSpace = THREE.SRGBColorSpace;
+    near.needsUpdate = true;
+    crowd.map = near;
+    crowd.needsUpdate = true;
+    seats.visible = true;
   };
+  const cached = decodedPlates('launch');
+  if (cached) attachStand(cached);
+  const ready = cached ? Promise.resolve() : loadThemePlates('launch').then(attachStand, () => {});
+
+  const best = fieldFlag(parent, 'BEST', '#68e7cd', -3.6, 1);
+  const last = fieldFlag(parent, 'LAST', '#ffcf68', -2.7, -1);
+  const cloudMap = paintCloud();
+  const cloudMat = new THREE.MeshBasicMaterial({
+    map: cloudMap, transparent: true, opacity: .49, depthWrite: false, fog: false, toneMapped: false,
+  });
+  const cloudGeo = new THREE.PlaneGeometry(1, 1);
+  const clouds = stagePart(new THREE.InstancedMesh(cloudGeo, cloudMat, 48));
+  clouds.name = 'launch-clouds';
+  clouds.renderOrder = -20;
+  clouds.visible = false;
+  for (let index = 0; index < clouds.count; index++) {
+    const row = Math.floor(index / 16);
+    const width = 4 + hash(index, 18) * 13;
+    matrix.makeScale(width, width * (.14 + hash(index, 23) * .19), 1);
+    matrix.setPosition(-19 + 12 * (index % 16) + hash(index, 5) * 9, 9 + row * 8 + hash(index, 8) * 7, -22 - row * 9);
+    clouds.setMatrixAt(index, matrix);
+  }
+  parent.add(clouds);
+
+  const dustMap = paintCloud();
+  const dustMat = new THREE.SpriteMaterial({ map: dustMap, color: 0xffe0a7, transparent: true, depthWrite: false, fog: false });
+  const dust = stagePart(new THREE.Group());
+  dust.name = 'launch-skid';
+  for (let index = 0; index < 13; index++) dust.add(new THREE.Sprite(dustMat));
+  dust.visible = false;
+  parent.add(dust);
+  let cheerAge = Infinity;
+  const cheerTint = new THREE.Color(0xffd47c);
+  const standColor = new THREE.Color(0xffffff);
+  let dustAge = 0;
+  let wasLanded = false;
+  let slideStart = 0;
+  let trailing = 0;
+  let slideSpeed = 0;
+  const skidGeo = new THREE.PlaneGeometry(1, 1);
+  const skidMat = new THREE.MeshBasicMaterial({ color: 0x4c5956, transparent: true, opacity: .5, depthWrite: false });
+  const skid = stagePart(new THREE.Mesh(skidGeo, skidMat));
+  skid.rotation.x = -Math.PI / 2;
+  skid.visible = false;
+  parent.add(skid);
+
+  return {
+    ready,
+    flags(bestX10, lastX10): void {
+      best.set(bestX10 > 0 ? bestX10 : undefined);
+      last.set(lastX10);
+    },
+    update(dt, x, y, vx, landed, crossed, calm): void {
+      cheerAge = crossed ? 0 : cheerAge + dt;
+      const cheer = calm ? 0 : Math.max(0, 1 - cheerAge / .75);
+      crowd.color.copy(standColor).lerp(cheerTint, cheer * .55);
+      best.cheer(cheer);
+      clouds.visible = y > 3.3;
+      cloudMat.opacity = Math.min(.56, Math.max(0, (y - 3.3) * .125));
+      if (landed && !wasLanded) {
+        dustAge = 0;
+        slideStart = x;
+        trailing = x;
+        slideSpeed = vx;
+      }
+      wasLanded = landed;
+      dustAge += dt;
+      if (landed && y < LAUNCH_FIELD_Y + .28) trailing = x;
+      const slideLength = Math.abs(trailing - slideStart);
+      skid.visible = landed && slideLength > .09;
+      skid.position.set((slideStart + trailing) / 2, LAUNCH_FIELD_Y + .055, 0);
+      skid.scale.set(slideLength, .62, 1);
+      dust.visible = landed && dustAge < .46 && !calm;
+      if (!dust.visible) return;
+      dustMat.opacity = .72 * (1 - dustAge / .46);
+      for (let index = 0; index < dust.children.length; index++) {
+        const particle = dust.children[index]!;
+        const drift = hash(index, 29);
+        const spread = hash(index, 31);
+        const size = .55 + spread * .7 + dustAge * 1.1;
+        particle.position.set(slideStart + slideSpeed * dustAge * drift * .35 - spread * 2,
+          LAUNCH_FIELD_Y + .22 + spread * dustAge * 2.6, -1.2 + drift * .95);
+        particle.scale.set(size * 1.65, size, 1);
+      }
+    },
+    dispose(): void {
+      disposed = true;
+      solids.forEach((geometry) => geometry.dispose());
+      surface.dispose();
+      markers.dispose();
+      labels.dispose();
+      ink.dispose();
+      grandstand.dispose();
+      crowd.dispose();
+      near?.dispose();
+      seats.dispose();
+      best.dispose();
+      last.dispose();
+      clouds.dispose();
+      cloudGeo.dispose();
+      cloudMat.dispose();
+      cloudMap.dispose();
+      dustMap.dispose();
+      dustMat.dispose();
+      skidGeo.dispose();
+      skidMat.dispose();
+    },
+  };
+}
+
+function fieldFlag(parent: THREE.Group, label: string, color: string, z: number, side: -1 | 1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 352;
+  const ctx = canvas.getContext('2d')!;
+  ctx.save();
+  if (side < 0) {
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.fillStyle = '#122b3d';
+  ctx.fillRect(17, 22, 15, 330);
+  ctx.fillStyle = '#fff0cd';
+  ctx.fillRect(20, 22, 6, 330);
+  ctx.beginPath();
+  ctx.moveTo(25, 20);
+  ctx.lineTo(234, 20);
+  ctx.lineTo(204, 73);
+  ctx.lineTo(234, 126);
+  ctx.lineTo(25, 126);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#122b3d';
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#122b3d';
+  ctx.font = '950 56px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, side > 0 ? 119 : canvas.width - 119, 73);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const width = 2.35;
+  const height = width * canvas.height / canvas.width;
+  const geo = new THREE.PlaneGeometry(width, height);
+  const mat = new THREE.MeshBasicMaterial({ map, alphaTest: .4, toneMapped: false });
+  const mesh = stagePart(new THREE.Mesh(geo, mat));
+  mesh.name = `launch-${label.toLowerCase()}-flag`;
+  const base = new THREE.Color(0xffffff);
+  const accent = new THREE.Color(0x99ffb3);
+  mesh.visible = false;
+  parent.add(mesh);
+  return {
+    set(distanceX10: number | undefined): void {
+      mesh.visible = distanceX10 !== undefined;
+      if (distanceX10 === undefined) return;
+      mesh.position.set(LAUNCH_PAD_EDGE + distanceX10 / 10 + side * width * (.5 - 24 / 256),
+        LAUNCH_FIELD_Y + height / 2, z);
+    },
+    cheer(amount: number): void { mat.color.copy(base).lerp(accent, amount * .65); },
+    dispose(): void { geo.dispose(); mat.dispose(); map.dispose(); },
+  };
+}
+
+function paintCloud(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d')!;
+  const colors = ctx.createLinearGradient(0, 9, 0, 68);
+  colors.addColorStop(0, '#fff8e4');
+  colors.addColorStop(.66, '#eff5eb');
+  colors.addColorStop(1, '#b9dce5');
+  ctx.fillStyle = colors;
+  ctx.beginPath();
+  ctx.moveTo(2, 59);
+  ctx.bezierCurveTo(18, 48, 40, 53, 57, 46);
+  ctx.bezierCurveTo(68, 28, 94, 18, 115, 32);
+  ctx.bezierCurveTo(126, 1, 182, 1, 193, 35);
+  ctx.bezierCurveTo(210, 27, 229, 41, 232, 49);
+  ctx.quadraticCurveTo(248, 51, 254, 61);
+  ctx.quadraticCurveTo(156, 76, 2, 59);
+  ctx.fill();
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 function stagePart<T extends THREE.Object3D>(object: T): T {
@@ -139,7 +337,7 @@ function markerTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '950 50px system-ui, sans-serif';
+  ctx.font = '950 59px system-ui, sans-serif';
   for (let i = 0; i < MARKS; i += 1) {
     const x = (i % MARK_COLUMNS) * 128;
     const y = Math.floor(i / MARK_COLUMNS) * 82;
@@ -160,7 +358,7 @@ function markerTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** Sea cliffs and pennants behind the runway, painted at build time. */
+/** Fallback sky for a launch whose painted backdrop cannot load. */
 export function paintLaunchSky(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -205,32 +403,6 @@ export function paintLaunchSky(): THREE.CanvasTexture {
   hills(434, 93, '#608d9a', 4);
   hills(503, 45, '#588f87', 0);
 
-  // Layered grandstands sit low against the hills, with rows of pennants and seats.
-  for (let stand = 0; stand < 3; stand++) {
-    const x = 64 + stand * 342;
-    const y = 473 + (stand % 2) * 12;
-    const thickness = stand === 1 ? 38 : 47;
-    ctx.fillStyle = '#4f8190';
-    ctx.beginPath();
-    ctx.moveTo(x - 24, y + 7);
-    ctx.lineTo(x, y - thickness);
-    ctx.lineTo(x + 160, y - thickness);
-    ctx.lineTo(x + 199, y + 7);
-    ctx.fill();
-    for (let row = 0; row < 3; row++) {
-      const offset = Math.round(row * 13);
-      ctx.fillStyle = row % 2 ? '#558995' : '#6397a0';
-      ctx.fillRect(x - offset * 0.5, y - thickness + 11 + offset, 164 + offset, 8);
-      for (let seat = 0; seat < 18; seat++) {
-        const fill = hash(seat + 31 * row, stand);
-        if (fill < 0.28) continue;
-        ctx.fillStyle = fill < 0.47 ? '#dfc989' : fill < 0.66 ? '#b2d3c8' : '#7aa8aa';
-        ctx.beginPath();
-        ctx.arc(x + 4 + seat * 9, y - thickness + 11 + offset, 2 + fill * 1.1, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-    }
-  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;

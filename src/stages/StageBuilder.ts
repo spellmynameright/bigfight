@@ -11,13 +11,14 @@ import { buildScenery } from './Scenery';
 import { faceTexture, topTexture } from './surfaces';
 import { THEME_KITS } from './themes';
 import { LAUNCHPAD } from '../data/stages';
-import { buildLaunchField, launchKit, paintLaunchSky } from './launchField';
+import { buildLaunchField, launchKit, paintLaunchSky, type LaunchFieldView } from './launchField';
 
 /** Stage visuals drawn over the exact collision definitions. */
 export interface BuiltStage {
   group: THREE.Group;
   colliders: StageColliders;
   def: StageDef;
+  launchField?: LaunchFieldView;
   /** Settles once the painted backdrop is on screen, or its painted stand-in is kept. */
   ready: Promise<void>;
   /** Advances ambient motion. View only: call once per displayed frame, never during a resimulation. */
@@ -81,8 +82,8 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
 
   const motes = new Motes(kit.motes, def.blast);
   group.add(motes.points);
-  const scenery = buildScenery(def.theme, kit, group, launch ? paintLaunchSky : undefined);
-  const disposeLaunchField = launch ? buildLaunchField(group) : undefined;
+  const scenery = buildScenery(def.theme, kit, group, launch ? paintLaunchSky : undefined, launch ? 'launch' : def.theme);
+  const launchField = launch ? buildLaunchField(group) : undefined;
   const overlay = DEBUG ? colliderOverlay(colliders) : null;
   if (overlay) group.add(overlay);
 
@@ -91,7 +92,8 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     group,
     colliders,
     def,
-    ready: scenery.ready,
+    launchField,
+    ready: launchField ? Promise.all([scenery.ready, launchField.ready]).then(() => {}) : scenery.ready,
     update(dt: number, settings?: { reducedMotion?: boolean }): void {
       const reduced = Boolean(settings?.reducedMotion) || Boolean(systemReducedMotion?.matches);
       motes.update(dt, reduced);
@@ -99,7 +101,7 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     },
     dispose(): void {
       scenery.dispose();
-      disposeLaunchField?.();
+      launchField?.dispose();
       motes.dispose();
       scene.remove(group);
       for (const material of Object.values(materials)) material.dispose();

@@ -1451,9 +1451,26 @@ export class GameplayScreen implements Screen {
     const velocity = bag.body.vel.x;
     const flying = !state.finish && !bag.body.grounded && (state.launched || bag.state === 'launched');
     const dizzy = state.landed || (state.finish === 1 && state.launched);
-    bag.bagRig.react(dizzy ? 'dizzy' : flying ? 'flying' : bag.damage >= 18 ? 'worried' : 'calm', velocity);
+    bag.bagRig.react(dizzy ? 'dizzy' : flying ? 'flying' : bag.damage >= 18 ? 'worried' : 'calm',
+      velocity, state.kind === 'launch' ? Math.min(1, bag.damage / 145) : 0);
     if (this.levelEnding) bag.bagRig.update(dt);
     this.coach?.update(state, fightFrames, state.lessonFirstJump && this.localPlayer?.jumpsUsed === 1);
+    if (state.kind !== 'launch') return;
+    const fighter = this.match.players[this.localSlot]!.characterId;
+    const bestX10 = game.save.records.launch[fighter] ?? 0;
+    const view = this.launchReadout?.present({
+      fighter, frame: fightFrames,
+      seconds: fightFrames <= WINDUP_FRAMES ? Math.max(1, Math.ceil((WINDUP_FRAMES - fightFrames) / 60)) : 0,
+      ready: this.matchState.frame >= MATCH_COUNTDOWN_FRAMES,
+      launched: state.launched, finished: state.finish !== 0, damage: bag.damage,
+      distanceX10: Math.round((launchDistance ?? 0) * 10), bestX10, settings: game.save.settings,
+    });
+    if (view) {
+      this.stage?.launchField?.flags(bestX10, view.last);
+      this.stage?.launchField?.update(dt, bag.body.pos.x, bag.body.pos.y, velocity, state.landed, view.crossed, view.calm);
+      if (view.call) game.events.emit('announce', { id: view.call });
+      if (view.crossed) game.events.emit('ui', { kind: 'launchCheer' });
+    }
     const post = Math.floor((launchDistance ?? 0) / POST_SPACING);
     if (post > this.launchPost) {
       this.launchPost = post;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { StageTheme } from '../data/types';
-import { decodedPlates, loadThemePlates, PLATE_LAYERS, type PlateImage } from './plates';
+import { decodedPlates, loadThemePlates, PLATE_LAYERS, type PlateImage, type PlateTheme } from './plates';
 import type { ThemeKit } from './themes';
 
 /** Plates are drawn this much larger than the view, so parallax never shows an edge. */
@@ -85,6 +85,7 @@ export interface Scenery {
  */
 export function buildScenery(
   theme: StageTheme, kit: ThemeKit, parent: THREE.Group, proceduralSky?: () => THREE.Texture,
+  plateTheme: PlateTheme = theme,
 ): Scenery {
   const group = new THREE.Group();
   group.name = 'generated-scenery';
@@ -93,7 +94,7 @@ export function buildScenery(
   const geometry = new THREE.PlaneGeometry(1, 1);
   const textures: THREE.Texture[] = [];
   const materials: THREE.MeshBasicMaterial[] = [];
-  const layers = proceduralSky ? [] : PLATE_LAYERS[theme];
+  const layers = plateTheme === 'launch' ? ['far'] : PLATE_LAYERS[plateTheme];
 
   // Every material exists from the start with a map and blending on, and a
   // late plate only swaps the texture and fades: no shader compiles mid-fight.
@@ -138,8 +139,8 @@ export function buildScenery(
   };
 
   const show = (images: readonly PlateImage[], fadeIn: boolean): void => {
-    images.forEach((image, index) => {
-      const texture = new THREE.Texture(image);
+    layers.forEach((_, index) => {
+      const texture = new THREE.Texture(images[index]!);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.needsUpdate = true;
       textures.push(texture);
@@ -151,18 +152,16 @@ export function buildScenery(
   };
 
   let ready: Promise<void>;
-  const cached = proceduralSky ? null : decodedPlates(theme);
-  if (proceduralSky) {
-    ready = Promise.resolve();
-  } else if (cached) {
+  const cached = decodedPlates(plateTheme);
+  if (cached) {
     show(cached, false);
     ready = Promise.resolve();
   } else {
     fade = 0;
     applyFade();
-    ready = loadThemePlates(theme).then(
+    ready = loadThemePlates(plateTheme).then(
       (images) => { if (!disposed) show(images, true); },
-      () => { if (!disposed) console.warn(`Backdrop for ${theme} did not load; keeping the painted sky.`); },
+      () => { if (!disposed) console.warn(`Backdrop for ${plateTheme} did not load; keeping the painted sky.`); },
     );
   }
 

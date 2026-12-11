@@ -56,7 +56,7 @@ async function baseline() {
   });
 }
 
-async function prepare({ phone, selected, diagnostics }) {
+async function prepare({ phone, selected, diagnostics, buttonSize }) {
   const { game, data, GameplayScreen } = window.__bf;
   game.stop();
   game.persist = () => {};
@@ -74,6 +74,11 @@ async function prepare({ phone, selected, diagnostics }) {
   const { FighterBot } = await import('./src/ai/FighterBot.ts');
   const { MODE_TUNING, WILD_FIGHTS } = await import('./src/data/modes.ts');
   const { preloadStage, stageDecoded } = await import('./src/stages/plates.ts');
+  const { BUTTON_SIZES } = await import('./src/input/controlSettings.ts');
+  if (buttonSize) {
+    game.save.settings.touchScale = BUTTON_SIZES[buttonSize];
+    game.save.settings.stick = 'fixed';
+  }
   const { MATCH_COUNTDOWN_FRAMES: countdown, SPAWN_TELEGRAPH } = await import('./src/config.ts');
   const { StateIO } = await import('./src/net/snapshots.ts');
   const { simPhase } = await import('./src/net/simPhase.ts');
@@ -1317,6 +1322,61 @@ async function prepare({ phone, selected, diagnostics }) {
   let observed = [];
   let currentHitFrame = -1;
   let stopCaptureEvents = () => {};
+  let captureStrategy = 0;
+  let cheerFrames = [];
+  let launchCalls = [];
+  const inkMeasure = document.createElement('canvas').getContext('2d');
+
+  function actorHeight(rig, group) {
+    const camera = game.renderer.camera;
+    group.updateMatrixWorld(true);
+    const point = camera.position.clone();
+    let low = Infinity;
+    let high = -Infinity;
+    group.traverseVisible((mesh) => {
+      if (!mesh.isMesh || mesh.name === 'approved-ground-shadow' || mesh === rig.weaponSocket
+        || mesh.userData.outlineHull || mesh.material.transparent || mesh.parent === rig.weaponSocket) return;
+      const vertices = mesh.geometry.attributes.position;
+      if (!vertices) return;
+      // Project the rendered mesh's vertices, including the current rigid pose.
+      for (let vertex = 0; vertex < vertices.count; vertex++) {
+        mesh.getVertexPosition(vertex, point).applyMatrix4(mesh.matrixWorld).project(camera);
+        low = Math.min(low, point.y);
+        high = Math.max(high, point.y);
+      }
+    });
+    return (high - low) / 2;
+  }
+
+  function plateCoverage(atExtreme = false) {
+    const camera = game.renderer.camera;
+    const plate = media.stage.group.getObjectByName('scenery-far');
+    const painted = plate?.material.map.image instanceof HTMLImageElement && plate.material.opacity > .99;
+    if (!painted) return -1;
+    const pos = camera.position.clone();
+    if (atExtreme) camera.position.x = LAUNCH_LIMIT;
+    camera.updateMatrixWorld();
+    plate.onBeforeRender(null, null, camera);
+    const point = pos.clone();
+    let margin = Infinity;
+    for (const x of [-.5, .5]) for (const y of [-.5, .5]) {
+      point.set(x, y, 0).applyMatrix4(plate.matrixWorld).project(camera);
+      margin = Math.min(margin, Math.sign(x) * point.x - 1, Math.sign(y) * point.y - 1);
+    }
+    if (atExtreme) {
+      camera.position.copy(pos);
+      camera.updateMatrixWorld();
+    }
+    return margin;
+  }
+
+  function digitHeight(display) {
+    const value = display.querySelector('.bf-launch-value');
+    const style = getComputedStyle(value);
+    inkMeasure.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    const ink = inkMeasure.measureText(value.textContent);
+    return ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
+  }
   function captureData() {
     const camera = game.renderer.camera;
     camera.updateMatrixWorld();
@@ -1328,6 +1388,11 @@ async function prepare({ phone, selected, diagnostics }) {
       for (const y of [body.minY, body.maxY]) ndc.push(probe.set(x, y, 0).project(camera).toArray());
     }
     const rect = document.querySelector('.bf-mode-readout-launch, .bf-coach')?.getBoundingClientRect();
+    const card = document.querySelector('.fh-card[data-hud-block]');
+    const cardBox = card?.getBoundingClientRect();
+    const cardVisible = Boolean(cardBox?.width && cardBox?.height
+      && getComputedStyle(card).visibility === 'visible' && Number(getComputedStyle(card).opacity) > 0
+      && cardBox.left >= 0 && cardBox.right <= innerWidth && cardBox.top >= 0 && cardBox.bottom <= innerHeight);
     const overlap = rect && [...document.querySelectorAll('#touch button, [data-touch-block], [data-hud-block]')]
       .map((element) => element.getBoundingClientRect())
       .some((other) => other.width > 0 && other.height > 0
@@ -1342,7 +1407,7 @@ async function prepare({ phone, selected, diagnostics }) {
     return { frame: media.matchState.fightFrames, state: { ...media.matchState.practice },
       camera: camera.position.toArray(), bag: structuredClone(body.pos), damage: bag.damage,
       face: bag.bagRig.face, hit: currentHitFrame, distance: media.matchState.launchDistance,
-      readout: media.modeReadout(), ndc, overlap: Boolean(overlap), coachOverlap,
+      readout: media.modeReadout(), ndc, overlap: Boolean(overlap), coachOverlap, cardVisible,
       clip: !!rect && (rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight),
       tier: game.renderer.tier, touch: game.input.isTouch,
       draws: game.renderer.renderer?.info?.render?.calls, triangles: game.renderer.renderer?.info?.render?.triangles };
@@ -1411,32 +1476,128 @@ async function prepare({ phone, selected, diagnostics }) {
     },
     frame() { step(media); renderMedia(); },
     closeScene: closeMedia,
-    async practiceScene(kind, reducedMotion = false) {
-      closeMedia();
-      game.save.settings.reducedMotion = reducedMotion;
-      game.save.settings.flashes = !reducedMotion;
-      if (kind === 'lesson') await preloadStage('rooftop');
-      capture = practiceFight(kind, { weaponId: 'thunderHammer' });
-      media = capture.screen;
-      if (kind === 'lesson') await media.stage.ready;
-      currentHitFrame = -1;
-      observed = [];
-      const offHit = game.events.on('hit', (hit) => {
-        if (hit.tier === 3 && hit.attackerSlot === 0) currentHitFrame = media.matchState.fightFrames;
-      });
-      const offLand = game.events.on('land', (land) => {
-        if (!land.isPlayer) observed.push({ frame: media.matchState.fightFrames, speed: land.speed, hard: land.hard });
-      });
-      stopCaptureEvents = () => { offHit(); offLand(); };
-      step(media, countdown);
-      renderMedia();
-      return captureData();
+    async practiceScene(kind, reducedMotion = false, settings = {}) {
+      return openPracticeMedia(kind, reducedMotion, settings);
+    },
+    async launchPresentation() {
+      const rows = [];
+      try {
+        for (const [name, weaponId, strategy, minimum, maximum] of [
+          ['short', 'rustyPistol', 2, 30, 55],
+          ['middle', 'thunderHammer', 0, 64, 75],
+          ['long', 'rocketLauncher', 0, 78, 130],
+        ]) {
+          // The first throw sets LAST for the next attempt. Every attempt chases a known BEST.
+          game.save.records.launch.volt = 200;
+          await openPracticeMedia('launch', false, { weaponId, strategy });
+          const display = document.querySelector('.bf-mode-readout-launch');
+          const metrics = { bag: 1, fighter: 1, digits: 1000, sky: 1000, farLine: 1000 };
+          const countdown = [];
+          const phases = new Set();
+          const misses = [];
+          const frameMeasures = [];
+          let startInk;
+          let recordInk;
+          const best = media.stage.group.getObjectByName('launch-best-flag');
+          const last = media.stage.group.getObjectByName('launch-last-flag');
+          const stand = media.stage.group.getObjectByName('launch-grandstands');
+          const cloud = media.stage.group.getObjectByName('launch-clouds');
+          const skid = media.stage.group.getObjectByName('launch-skid');
+          let dust = false;
+          let frame = 0;
+          const bestPole = best?.visible ? best.position.x : null;
+          const lastPole = last?.visible ? last.position.x : undefined;
+          let firstLanding;
+          do {
+            const input = capture.sources[0].state;
+            driveLaunch(media, input, captureStrategy);
+            step(media);
+            const { phase } = display.dataset;
+            const { state, frame: tick, overlap, clip, ndc, bag, cardVisible } = captureData();
+            frame = tick;
+            const camera = game.renderer.camera;
+            const fighter = media.players[0];
+            const target = media.practiceBag;
+            const sky = plateCoverage();
+            const farLine = plateCoverage(true);
+            metrics.sky = Math.min(metrics.sky, sky);
+            metrics.farLine = Math.min(metrics.farLine, farLine);
+            if (phase === 'count') {
+              const count = Number(display.querySelector('.bf-launch-value').textContent);
+              if (countdown.at(-1) !== count) countdown.push(count);
+            }
+            phases.add(phase);
+            if (phase === 'flight') {
+              const actor = actorHeight(target.bagRig, target.bagRig.bodyRoot);
+              const digits = digitHeight(display);
+              const ink = getComputedStyle(display.querySelector('.bf-launch-value')).color;
+              if (display.hasAttribute('data-passed')) recordInk = ink;
+              else startInk ??= ink;
+              frameMeasures.push([frame, 'flight', actor, digits]);
+              metrics.bag = Math.min(metrics.bag, actor);
+              metrics.digits = Math.min(metrics.digits, digits);
+              if (bag.y > camera.position.y - 2 && bag.y > 4.8 && !cloud?.visible) misses.push([frame, 'clouds']);
+            } else if (!state.launched) {
+              const actor = actorHeight(fighter.rig, fighter.group);
+              metrics.fighter = Math.min(metrics.fighter, actor);
+              frameMeasures.push([frame, 'wind-up', actor]);
+            }
+            if (skid?.visible) dust = true;
+            if (state.landed && firstLanding === undefined) firstLanding = frame;
+            if (overlap || clip || !cardVisible) misses.push([frame, 'layout']);
+            if (ndc.some(([x, y]) => Math.abs(x) > 1 || Math.abs(y) > 1)) misses.push([frame, 'bag clipped']);
+          } while (!media.matchState.practice.finish && frame < 1810);
+          const distance = media.matchState.launchDistance;
+          const confetti = getComputedStyle(display.querySelector('.bf-launch-confetti')).display !== 'none';
+          const finish = media.matchState.practice.finish;
+          const green = display.hasAttribute('data-passed') && Boolean(startInk && recordInk && startInk !== recordInk);
+          const cheers = [...cheerFrames];
+          rows.push({ name, distance, frame, metrics, countdown, phases: [...phases], misses, bestPole, lastPole,
+            stand: stand?.visible, dust, firstLanding, cheers, confetti, green, startInk, recordInk, launchCalls, frameMeasures,
+            pass: Boolean(finish && distance >= minimum && distance <= maximum
+              && compare(countdown, [3, 2, 1]) && compare(launchCalls, ['ann_3', 'ann_2', 'ann_1', 'ann_go']) && phases.has('go') && phases.has('flight') && phases.has('result')
+              && stand?.visible && metrics.sky > 0 && metrics.farLine > 0
+              && metrics.fighter >= (phone ? .22 : .18) && metrics.bag >= (phone ? .10 : .07)
+              && metrics.digits >= (phone ? 60 : innerWidth >= 1920 ? 120 : 60) && !misses.length
+              && best?.visible && Math.abs(bestPole - 27) < 1
+              && (name === 'short' || lastPole > 40)
+              && cheers.length === 1 && cheers[0] < firstLanding && confetti && green && dust) });
+        }
+
+        await openPracticeMedia('launch', true);
+        while (!media.matchState.practice.finish && media.matchState.fightFrames < 1810) {
+          driveLaunch(media, capture.sources[0].state);
+          step(media);
+        }
+        const display = document.querySelector('.bf-mode-readout-launch');
+        rows.push({ name: 'calm result', pass: display.hasAttribute('data-record')
+          && getComputedStyle(display.querySelector('.bf-launch-confetti')).display === 'none'
+          && getComputedStyle(display).animationName === 'none'
+          && !media.stage.group.getObjectByName('launch-skid').visible });
+
+        const { DamageNumbers } = await import('./src/combat/DamageNumbers.ts');
+        const numbers = new DamageNumbers(game.renderer.scene);
+        try {
+          const hit = { x: 1.5, y: 2.9, amount: 18, dirX: 1, onLocalPlayer: false, viewHeight: 8 };
+          numbers.spawn({ ...hit, tier: 2 }, 1);
+          numbers.spawn({ ...hit, amount: 6, tier: 1 }, 1);
+          numbers.spawn({ ...hit, amount: 8, tier: 1 }, 1.03);
+          numbers.spawn({ ...hit, amount: 6, tier: 1 }, 2);
+          numbers.update(1.03);
+          const positions = numbers.mesh.geometry.attributes.iPos.array;
+          const anchors = [0, 2, 3, 4].map((index) => [...positions.slice(index * 4, index * 4 + 2)]);
+          rows.push({ name: 'stacked damage fans out', anchors, pass: compare(anchors[0], anchors[3])
+            && anchors[1][0] < anchors[0][0] - .55 && anchors[2][0] > anchors[0][0] + .55
+            && anchors[1][1] > anchors[0][1] && anchors[2][1] > anchors[0][1] });
+        } finally { numbers.dispose(); }
+      } finally { closeMedia(); }
+      return rows;
     },
     practiceFrame(kind, count, render = true) {
       for (let i = 0; i < count; i++) {
         const input = capture.sources[0].state;
         if (kind === 'lesson') driveLesson(media, input);
-        else driveLaunch(media, input);
+        else driveLaunch(media, input, captureStrategy);
         step(media);
       }
       if (render) renderMedia();
@@ -1454,13 +1615,110 @@ async function prepare({ phone, selected, diagnostics }) {
     },
     practiceRender: renderMedia,
     practiceObserved: () => observed,
+    startLaunchFilmAudio(firstFrame) {
+      const { audio } = game;
+      const sounds = [];
+      const calls = audio.sound.bind(audio);
+      audio.sound = (id, priority, pos, gain = 1, rate = 1) => {
+        if (audio.canPlay() && audio.effects?.has(id)) {
+          const pan = pos ? Math.max(-.7, Math.min(.7, pos.x * .7 / audio.panExtent)) : 0;
+          sounds.push({ id, at: (media.matchState.fightFrames - firstFrame) / 60, gain, rate, pan });
+        }
+        calls(id, priority, pos, gain, rate);
+      };
+      const offAnnounce = game.events.on('announce', ({ id }) => {
+        if (id) sounds.push({ id, at: (media.matchState.fightFrames - firstFrame) / 60, gain: 1, rate: 1, pan: 0 });
+      });
+      return async (frameCount) => {
+        audio.sound = calls;
+        offAnnounce();
+        const rate = 48000;
+        const ctx = new OfflineAudioContext(2, frameCount * rate / 60, rate);
+        const master = ctx.createGain();
+        master.gain.value = .6;
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -9;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = .001;
+        limiter.release.value = .075;
+        limiter.connect(master).connect(ctx.destination);
+        for (const { id, at, gain, rate, pan } of sounds) {
+          if (at < 0) continue;
+          const buffer = id.startsWith('ann_') ? await audio.announcer.buffer(id) : audio.effects.get(id);
+          const source = ctx.createBufferSource();
+          const loudness = ctx.createGain();
+          const direction = ctx.createStereoPanner();
+          source.buffer = buffer;
+          source.playbackRate.value = rate;
+          loudness.gain.value = gain * (id.startsWith('ann_') ? game.save.settings.volVoice : game.save.settings.volSfx);
+          direction.pan.value = pan;
+          source.connect(loudness).connect(direction).connect(limiter);
+          source.start(at);
+        }
+        const buffer = await ctx.startRendering();
+        const wav = new Uint8Array(44 + buffer.length * 4);
+        const header = new DataView(wav.buffer);
+        for (const [offset, tag] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']]) {
+          for (let i = 0; i < tag.length; i++) wav[offset + i] = tag.charCodeAt(i);
+        }
+        header.setUint32(4, wav.length - 8, true);
+        header.setUint32(16, 16, true);
+        header.setUint16(20, 1, true);
+        header.setUint16(22, 2, true);
+        header.setUint32(24, rate, true);
+        header.setUint32(28, rate * 4, true);
+        header.setUint16(32, 4, true);
+        header.setUint16(34, 16, true);
+        header.setUint32(40, wav.length - 44, true);
+        for (let channel = 0; channel < 2; channel++) {
+          buffer.getChannelData(channel).forEach((sample, i) => {
+            header.setInt16(44 + i * 4 + channel * 2, Math.max(-1, Math.min(1, sample)) * 32767, true);
+          });
+        }
+        return { wav: wav.toBase64(), sounds };
+      };
+    },
   };
+
+  async function openPracticeMedia(kind, reducedMotion = false, { weaponId = 'thunderHammer', strategy = 0, best } = {}) {
+    closeMedia();
+    game.save.settings.reducedMotion = reducedMotion;
+    game.save.settings.flashes = !reducedMotion;
+    if (best !== undefined) game.save.records.launch.volt = best;
+    await preloadStage(kind === 'lesson' ? 'rooftop' : 'launchpad');
+    capture = practiceFight(kind, { weaponId });
+    media = capture.screen;
+    captureStrategy = strategy;
+    cheerFrames = [];
+    launchCalls = [];
+    await Promise.all([media.stage.ready, warmup]);
+    currentHitFrame = -1;
+    observed = [];
+    const offHit = game.events.on('hit', (hit) => {
+      if (hit.tier === 3 && hit.attackerSlot === 0) currentHitFrame = media.matchState.fightFrames;
+    });
+    const offLand = game.events.on('land', (land) => {
+      if (!land.isPlayer) observed.push({ frame: media.matchState.fightFrames, speed: land.speed, hard: land.hard });
+    });
+    const offUi = game.events.on('ui', ({ kind }) => {
+      if (kind === 'launchCheer') cheerFrames.push(media.matchState.fightFrames);
+    });
+    step(media, countdown);
+    const offCall = game.events.on('announce', ({ id }) => {
+      if (['ann_3', 'ann_2', 'ann_1', 'ann_go'].includes(id)) launchCalls.push(id);
+    });
+    stopCaptureEvents = () => { offHit(); offLand(); offUi(); offCall(); };
+    renderMedia();
+    return captureData();
+  }
 }
 
 const { values } = parseArgs({ options: {
   base: { type: 'string' }, suite: { type: 'string' }, samples: { type: 'string' }, expected: { type: 'string' },
   out: { type: 'string' }, size: { type: 'string' }, device: { type: 'string' }, film: { type: 'boolean' }, case: { type: 'string' },
   diagnostics: { type: 'boolean' },
+  'button-size': { type: 'string' }, 'measure-only': { type: 'boolean' }, 'flight-only': { type: 'boolean' }, 'film-start': { type: 'string' },
 } });
 const suite = values.suite ?? 'baseline';
 const samples = Number(values.samples ?? (suite === 'boss' ? 10 : suite === 'launchFairness' ? 3 : 20));
@@ -1471,8 +1729,12 @@ const browser = await chromium.launch({ args: ['--mute-audio', '--enable-gpu', '
   process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=gl'] });
 const pageErrors = [];
 try {
-  const viewport = values.size === 'phone' ? { width: 844, height: 390 } : { width: 1920, height: 1080 };
-  const phone = values.size === 'phone';
+  const sizes = {
+    phone: { width: 844, height: 390 }, 'small-phone': { width: 667, height: 375 },
+    wide: { width: 2560, height: 720 }, desk: { width: 1920, height: 1080 },
+  };
+  const viewport = sizes[values.size ?? 'desk'];
+  const phone = values.size === 'phone' || values.size === 'small-phone';
   const touch = values.device ? values.device === 'touch' : phone;
   const page = await browser.newPage({ viewport, hasTouch: touch });
   if (touch) await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
@@ -1481,7 +1743,7 @@ try {
     Storage.prototype.setItem = () => {};
     Storage.prototype.removeItem = () => {};
   });
-  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
   await page.goto(url.href);
   await page.waitForFunction(() => window.__bf?.game?.renderer);
   if (suite === 'baseline' || suite === 'cameraBaseline') {
@@ -1496,9 +1758,12 @@ try {
       throw new Error('The baseline changed');
     }
   } else {
-    await page.evaluate(prepare, { phone, selected: values.case?.split(','), diagnostics: values.diagnostics });
+    await page.evaluate(prepare, { phone, selected: values.case?.split(','), diagnostics: values.diagnostics, buttonSize: values['button-size'] });
     let rows;
-    if (suite === 'endlessMedia') {
+    if (suite === 'launchPresentation') {
+      await page.evaluate(() => document.fonts.load('900 90px "Barlow Condensed"', '0123456789'));
+      rows = await page.evaluate(() => modesLab.launchPresentation());
+    } else if (suite === 'endlessMedia') {
       if (!values.out) throw new Error('Expected --out for endlessMedia');
       await mkdir(values.out, { recursive: true });
       rows = [];
@@ -1517,35 +1782,43 @@ try {
       }
       await page.evaluate(() => window.modesLab.closeScene());
     } else if (suite === 'launchMedia') {
-      if (!values.out) throw new Error('Expected --out for media');
-      await mkdir(values.out, { recursive: true });
+      if (!values.out && !values['measure-only']) throw new Error('Expected --out for media');
+      if (values.out) await mkdir(values.out, { recursive: true });
       rows = [];
-      const prefix = [phone ? 'phone' : 'desk', values.device].filter(Boolean).join('-');
+      const prefix = [values.size ?? 'desk', values.device].filter(Boolean).join('-');
       const shot = async (name, snapshot, closeUp = false) => {
-        if (closeUp) await page.evaluate(() => { window.restorePracticeCamera = modesLab.practiceCloseUp(); });
-        await page.screenshot({ path: join(values.out, `${prefix}-${name}.png`) });
-        if (closeUp) await page.evaluate(() => window.restorePracticeCamera());
-        rows.push({ name, ...snapshot, pass: !snapshot.clip && !snapshot.overlap && !snapshot.coachOverlap
+        if (!values['measure-only']) {
+          if (closeUp) await page.evaluate(() => { window.restorePracticeCamera = modesLab.practiceCloseUp(); });
+          await page.screenshot({ animations: 'disabled', path: join(values.out, `${prefix}-${name}.png`) });
+          if (closeUp) await page.evaluate(() => window.restorePracticeCamera());
+        }
+        rows.push({ name, ...snapshot, pass: snapshot.cardVisible && !snapshot.clip && !snapshot.overlap && !snapshot.coachOverlap
           && snapshot.ndc.every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1) });
       };
       const advance = (kind, count = 1, render = true) => page.evaluate(
         ([kind, count, render]) => modesLab.practiceFrame(kind, count, render), [kind, count, render],
       );
       let snapshot;
-      if (!values.device) {
+      if (!values.device && !values['flight-only']) {
         snapshot = await page.evaluate(() => modesLab.practiceScene('launch'));
         await shot('pad', snapshot);
         await shot('face-calm', snapshot, true);
         snapshot = await advance('launch', 300);
         await shot('wind-up', snapshot);
         await shot('face-worried', snapshot, true);
-        snapshot = await advance('launch', 301);
+        const layoutMisses = [];
+        for (let frame = 301; frame <= 601; frame++) {
+          snapshot = await advance('launch', 1, false);
+          if (snapshot.overlap || snapshot.clip || !snapshot.cardVisible) layoutMisses.push(frame);
+        }
+        await page.evaluate(() => modesLab.practiceRender());
         await shot('go-big', snapshot);
         let landing = false;
         let midFlight = false;
         let impact = false;
         for (let i = 0; i < 1200 && !snapshot.state.finish; i++) {
           snapshot = await advance('launch', 1, false);
+          if (snapshot.overlap || snapshot.clip || !snapshot.cardVisible) layoutMisses.push(snapshot.frame);
           let name;
           if (!impact && snapshot.hit === snapshot.frame) { impact = true; name = 'impact'; }
           if (!midFlight && snapshot.distance >= 18 && !snapshot.state.landed) { midFlight = true; name = 'flight'; }
@@ -1558,46 +1831,74 @@ try {
             if (name === 'landing') await shot('face-dizzy', snapshot, true);
           }
         }
+        rows.push({ name: 'HUD clear through launch', layoutMisses, pass: layoutMisses.length === 0 });
         const looks = rows.map(({ name }) => name);
         const faces = rows.filter(({ name }) => name.startsWith('face-'));
         rows.push({ name: 'all four faces', pass: faces.length === 4 && faces.every(({ name, face }) => name === `face-${face}`) });
         if (!['impact', 'flight', 'landing', 'new-best'].every((name) => looks.includes(name))) {
           rows.push({ name: 'all launch beats appear', pass: false });
         }
-        if (values.film) {
-          const folder = join(values.out, `${prefix}-frames`);
-          await mkdir(folder, { recursive: true });
-          snapshot = await page.evaluate(() => modesLab.practiceScene('launch'));
-          const cdp = await page.context().newCDPSession(page);
-          // Drive at 60 sim steps per second and take each frame, including the result hold.
-          const cameraMisses = [];
-          let frameCount = 0;
-          for (let i = 0; i < 1900; i++) {
-            if (i) snapshot = await advance('launch');
-            if (snapshot.ndc.some(([x, y]) => Math.abs(x) > 1 || Math.abs(y) > 1)) cameraMisses.push(snapshot.frame);
-            frameCount += 1;
-            const frame = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, optimizeForSpeed: true });
-            await writeFile(join(folder, `${String(i).padStart(4, '0')}.jpg`), Buffer.from(frame.data, 'base64'));
-            if (snapshot.state.finish && i - snapshot.frame >= 65) break;
+      }
+      if (values.film) {
+        const folder = join(values.out, `${prefix}-frames`);
+        await mkdir(folder, { recursive: true });
+        snapshot = await page.evaluate(async () => {
+          await modesLab.practiceScene('launch', false, { best: 470, weaponId: 'rustyPistol', strategy: 2 });
+          modesLab.practiceFrame('launch', 745, false);
+          return modesLab.practiceScene('launch', false, { best: 470 });
+        });
+        const firstFrame = Number(values['film-start'] ?? (values['flight-only'] ? 395 : 0));
+        if (firstFrame) snapshot = await advance('launch', firstFrame);
+        await page.keyboard.press('Shift');
+        await page.waitForFunction(() => window.__bf.game.audio.canPlay() && window.__bf.game.audio.effects);
+        await page.evaluate((first) => {
+          window.launchFilmAudio = modesLab.startLaunchFilmAudio(first);
+        }, firstFrame);
+        const cdp = await page.context().newCDPSession(page);
+        // Drive at 60 sim steps per second and take each frame, including the result hold.
+        const cameraMisses = [];
+        let frameCount = 0;
+        let resultHold = 0;
+        for (let i = 0; i < 1900; i++) {
+          if (i) snapshot = await advance('launch');
+          if (snapshot.state.finish) {
+            await page.evaluate((frame) => {
+              document.querySelector('.bf-mode-readout-launch').getAnimations({ subtree: true }).forEach((animation) => {
+                animation.pause();
+                animation.currentTime = 1000 * frame / 60;
+              });
+            }, resultHold++);
           }
-          await cdp.detach();
-          rows.push({ name: 'film camera', cameraMisses, frames: frameCount, pass: cameraMisses.length === 0 });
+          if (snapshot.ndc.some(([x, y]) => Math.abs(x) > 1 || Math.abs(y) > 1)) cameraMisses.push(snapshot.frame);
+          frameCount += 1;
+          const frame = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, optimizeForSpeed: true });
+          await writeFile(join(folder, `${String(i).padStart(4, '0')}.jpg`), Buffer.from(frame.data, 'base64'));
+          if (resultHold >= 76) break;
         }
+        await cdp.detach();
+        const { wav, sounds } = await page.evaluate((frames) => window.launchFilmAudio(frames), frameCount);
+        await writeFile(join(values.out, `${prefix}-audio.wav`), Buffer.from(wav, 'base64'));
+        await writeFile(join(values.out, `${prefix}-cues.json`), JSON.stringify(sounds, null, 2));
+        rows.push({ name: 'film camera and audio', cameraMisses, frames: frameCount,
+          pass: cameraMisses.length === 0 && sounds.some(({ id }) => id === 'launchCheer')
+            && sounds.some(({ id }) => id === 'ann_new-record') });
       }
-      snapshot = await page.evaluate(() => modesLab.practiceScene('lesson'));
-      await shot('lesson-1', snapshot);
-      let next = 1;
-      const coachMisses = [];
-      for (let i = 0; i < 1200 && !snapshot.state.finish && next <= 5; i++) {
-        snapshot = await advance('lesson', 1, false);
-        if (snapshot.coachOverlap) coachMisses.push(snapshot.frame);
-        if (next === 5 && snapshot.state.lessonStep === 5) break;
-        if (snapshot.state.lessonStep !== next || snapshot.frame - snapshot.state.lessonSince !== 23) continue;
-        await page.evaluate(() => modesLab.practiceRender());
-        await shot(`lesson-${next + 1}`, snapshot);
-        next += 1;
+      if (!values['flight-only']) {
+        snapshot = await page.evaluate(() => modesLab.practiceScene('lesson'));
+        await shot('lesson-1', snapshot);
+        let next = 1;
+        const coachMisses = [];
+        for (let i = 0; i < 1200 && !snapshot.state.finish && next <= 5; i++) {
+          snapshot = await advance('lesson', 1, false);
+          if (snapshot.coachOverlap || snapshot.overlap || snapshot.clip || !snapshot.cardVisible) coachMisses.push(snapshot.frame);
+          if (next === 5 && snapshot.state.lessonStep === 5) break;
+          if (snapshot.state.lessonStep !== next || snapshot.frame - snapshot.state.lessonSince !== 23) continue;
+          await page.evaluate(() => modesLab.practiceRender());
+          await shot(`lesson-${next + 1}`, snapshot);
+          next += 1;
+        }
+        rows.push({ name: 'all five lesson steps appear', coachMisses, pass: next === 5 && coachMisses.length === 0 });
       }
-      rows.push({ name: 'all five lesson steps appear', coachMisses, pass: next === 5 && coachMisses.length === 0 });
       await page.evaluate(() => modesLab.closeScene());
     } else if (suite === 'media') {
       if (!values.out) throw new Error('Expected --out for media');

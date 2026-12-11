@@ -95,3 +95,13 @@
     gap: .29rem;
   }
 }
+
+/* Practice prompts use the centre of the short view, beside the fighter card. */
+#ui:has(> .bf-coach, > .bf-mode-readout-launch) > .fh--compact .fh-status {
+  justify-content: flex-start;
+}
+
+#ui:has(> .fh--compact) > .bf-coach {
+  left: calc(50% + 12px);
+  max-width: min(47vw, 300px);
+}
