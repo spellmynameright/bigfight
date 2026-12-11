@@ -10,7 +10,7 @@ import { batchWaveMobSurfaces, cacheWaveMobMatrices } from '../render/WaveMobSur
 import { WaveTierMark } from '../render/WaveTierMark';
 import { addWearyMark } from '../render/WaveWearyMark';
 import { buildEnemyRig, simplifyEndlessEnemySurfaces } from '../rigs/enemyBuilders';
-import { poseIdle, withBody } from '../rigs/poses';
+import { fromCoil, poseIdle, poseWindup, withBody, type Pose } from '../rigs/poses';
 import type { WorldCtx } from './Entity';
 import { Fighter } from './Fighter';
 
@@ -177,6 +177,21 @@ export class Mob extends Fighter {
     const tier = waveTier(this.endlessWave || 1);
     this.mark.show(tier);
     this.group.scale.setScalar(MODE_TUNING.endless.tiers[tier - 1]!.scale);
+  }
+
+  /**
+   * View only: the brain's telegraph is drawn as the swing coiling up (the
+   * fighter state is still standing, or for a flyer hovering, then), and the
+   * swing itself starts from that coil instead of from the stand.
+   */
+  protected override selectPose(t: number): Pose {
+    const pose = super.selectPose(t);
+    const motion = pose.motion;
+    if (!motion) return pose;
+    if (this.brain.state === 'windup' && (motion.kind === 'ready' || motion.kind === 'run' || motion.kind === 'jump' || motion.kind === 'fall')) {
+      return withBody(poseWindup(this.enemyDef.attack.poseId, t), motion.vx ?? 0, motion.vy ?? 0);
+    }
+    return fromCoil(pose);
   }
 
   override update(ctx: WorldCtx, dt: number): void {

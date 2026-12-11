@@ -890,9 +890,8 @@ export class Fighter extends Entity {
     // Attacks blend twice as fast — punches must SNAP; smoothing is for
     // locomotion.
     const rate = this.state === 'attack' || this.state === 'weaponAbility' ? POSE_DAMPING * 2.2 : POSE_DAMPING;
-    const blend = 1 - Math.exp(-rate * dt); // det-ok: view-only pose blending
-    const t = this.stateTime;
-    const pose = this.selectPose(t);
+    const pose = this.selectPose(this.stateTime);
+    const blend = this.poseBlend(pose, 1 - Math.exp(-rate * dt)); // det-ok: view-only pose blending
     this.syncGroupToBody();
     this.rig.setFacing(this.facing);
     this.rig.setGhostOpacity(this.isInvulnerable ? 0.62 : 1);
@@ -924,7 +923,12 @@ export class Fighter extends Entity {
     this.rig.setShadow(ground - y, airborne);
   }
 
-  private selectPose(t: number): Pose {
+  /** The share of `pose` this frame draws; `smooth` is the fighter's own smoothing (view only). */
+  protected poseBlend(_pose: Pose, smooth: number): number {
+    return smooth;
+  }
+
+  protected selectPose(t: number): Pose {
     return withBody(this.statePose(t), this.body.vel.x * this.facing, this.body.vel.y, this.jumpsUsed > 1);
   }
 

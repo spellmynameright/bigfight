@@ -10,7 +10,8 @@ import type { AttackDef, BossDef, BossId, CharacterDef, Vec2 } from '../data/typ
 import { keepOutlineWhenFaded } from '../render/outline';
 import { WarningLayer, WarningList, type LandingStage } from '../render/warningMarks';
 import { buildBossRig, type BossRig } from '../rigs/bossBuilders';
-import { poseAttack, poseFall, poseHit, poseJump, poseLanding, withBody } from '../rigs/poses';
+import { BossPoseJoin } from '../rigs/motionScript';
+import { poseAttack, poseFall, poseHit, poseJump, poseLanding, poseRecover, withBody, type Pose } from '../rigs/poses';
 import type { WorldCtx } from './Entity';
 import { Fighter } from './Fighter';
 
@@ -61,6 +62,8 @@ export abstract class Boss extends Fighter {
   private requestedPoseId = 'slam';
   private requestedPosePhase = 0;
   private requestedPoseBlend = 1;
+  /** View only: joins one pose the pattern asks for to the next. */
+  private readonly poseJoin = new BossPoseJoin();
   private intangible = false;
   private desiredOpacity = 1;
   private defeated = false;
@@ -136,10 +139,7 @@ export abstract class Boss extends Fighter {
       this.stateTime = Math.min(this.stateTime, 0);
     }
     this.hurtbox.enabled = this.alive && !this.isInvulnerable && !this.intangible;
-    if (!simPhase.resimulating) {
-      this.bossRig.setGhostOpacity(this.desiredOpacity);
-      this.applyRequestedPose();
-    }
+    if (!simPhase.resimulating) this.bossRig.setGhostOpacity(this.desiredOpacity);
   }
 
   /**
@@ -401,28 +401,32 @@ export abstract class Boss extends Fighter {
     return this.hitstopTimer > 0 || (this.state === 'hitstun' && this.stateTime < 0);
   }
 
-  private applyRequestedPose(): void {
-    const mode = this.requestedPoseMode;
-    if (!mode) return;
+  /** The pattern's pose this step, drawn in the fighter's own pass so a frame is drawn once. */
+  protected override selectPose(t: number): Pose {
+    return this.requestedPoseMode ? this.requestedPose() : super.selectPose(t);
+  }
+
+  protected override poseBlend(pose: Pose, smooth: number): number {
+    const join = this.poseJoin.blend(pose, this.requestedPoseBlend);
+    return this.requestedPoseMode ? join : smooth;
+  }
+
+  private requestedPose(): Pose {
     // View only: the body's speed shapes the pose (lean, skid, stretch); state is only read.
     const vx = this.body.vel.x * this.facing;
     const vy = this.body.vel.y;
-    switch (mode) {
+    switch (this.requestedPoseMode) {
       case 'attack':
-        this.bossRig.setPose(withBody(poseAttack(this.requestedPoseId, this.requestedPosePhase), vx, vy), this.requestedPoseBlend);
-        break;
+        return withBody(poseAttack(this.requestedPoseId, this.requestedPosePhase), vx, vy);
       case 'hit':
-        this.bossRig.setPose(withBody(poseHit(this.state === 'hitstun' ? this.stateTime : undefined), vx, vy), this.requestedPoseBlend);
-        break;
+        // Outside hitstun a pattern asks for this while it gets its breath back after a swing.
+        return withBody(this.state === 'hitstun' ? poseHit(this.stateTime) : poseRecover(), vx, vy);
       case 'jump':
-        this.bossRig.setPose(withBody(poseJump(), vx, vy), this.requestedPoseBlend);
-        break;
+        return withBody(poseJump(), vx, vy);
       case 'fall':
-        this.bossRig.setPose(withBody(poseFall(), vx, vy), this.requestedPoseBlend);
-        break;
-      case 'landing':
-        this.bossRig.setPose(withBody(poseLanding(), vx, vy), this.requestedPoseBlend);
-        break;
+        return withBody(poseFall(), vx, vy);
+      default:
+        return withBody(poseLanding(), vx, vy);
     }
   }
 
