@@ -263,6 +263,7 @@ export class WebRtcMeshTransport implements NetTransport {
 }
 
 function defaultIceServers(): RTCIceServer[] {
+  if (import.meta.env?.VITE_LOCAL_NET_TEST === '1') return [];
   return [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },

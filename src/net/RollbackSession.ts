@@ -64,6 +64,8 @@ export interface RollbackSessionOptions {
   inputDelay?: number;
   /** Maximum prediction distance before the sim waits for real inputs. */
   rollbackWindow?: number;
+  /** Stops at the completed beat while peers confirm its last input. */
+  canAdvance?: () => boolean;
   onPeerChange?: (slot: PeerSlot, event: 'connected' | 'lost' | 'left') => void;
 }
 
@@ -78,6 +80,7 @@ export class RollbackSession {
   private readonly playerCount: number;
   private readonly sources: NetIntentSource[];
   private readonly sampleLocal: () => InputState;
+  private readonly canAdvance: () => boolean;
   private readonly inputDelay: number;
   private readonly rollbackWindow: number;
   private readonly snapshotRingSize: number;
@@ -117,6 +120,7 @@ export class RollbackSession {
     this.playerCount = opts.playerCount;
     this.sources = opts.sources;
     this.sampleLocal = opts.sampleLocalInput ?? (() => opts.game.input.state);
+    this.canAdvance = opts.canAdvance ?? (() => true);
     if (this.playerCount < 1 || this.playerCount > 4 || this.sources.length !== this.playerCount) {
       throw new Error('RollbackSession requires 1-4 players and one input source per player');
     }
@@ -208,7 +212,7 @@ export class RollbackSession {
 
     // 3. Advance.
     let steps = 0;
-    while (steps < maxSteps && this.canSimulate(this.frame)) {
+    while (steps < maxSteps && this.canAdvance() && this.canSimulate(this.frame)) {
       this.stepFrame(this.frame);
       this.frame += 1;
       steps += 1;
@@ -245,6 +249,15 @@ export class RollbackSession {
   /** Refill any input gap after a coordinated room reconnect. */
   repairConnections(): void {
     for (const slot of this.transport.peerSlots) this.requestPeerRepair(slot);
+  }
+
+  /** Settle the last shared frame before an interrupted fight pays out and exits. */
+  settleConfirmed(): void {
+    this.applyRollbackIfNeeded();
+    const frame = this.confirmedFrame + 1;
+    if (frame >= this.frame) return;
+    const ring = frame % this.snapshotRingSize;
+    if (this.snapshotFrames[ring] === frame) this.screen.readSnapshot(this.snapshots[ring]!);
   }
 
   private canSimulate(frame: number): boolean {

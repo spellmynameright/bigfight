@@ -1,7 +1,10 @@
 /** Shared browser/server protocol. Keep runtime values and pure data only. */
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MAX_PLAYERS = 4;
+/** Room transport and stage setup share the same frame-zero deadline. */
+export const MATCH_START_LEAD_MS = 500;
+export const LOOT_PARTS = ['boneShard', 'slimeGoo', 'ghostEssence', 'feather', 'energyCore'] as const;
 export const RELAY_FLAG = 0x80;
 export const RELAY_CHANNEL_GAME = 0;
 export const RELAY_CHANNEL_CONTROL = 1;
@@ -24,6 +27,8 @@ export interface RoomPlayer {
   nickname: string;
   characterId: string | null;
   weaponId: string;
+  /** Missing means the fighter's original colours. */
+  skin?: string;
   team: Team;
   /** Fighter taken past the roster (weapon screen onward) — exclusive,
    * first come first served. Merely browsing a fighter is NOT a claim. */
@@ -33,9 +38,33 @@ export interface RoomPlayer {
   danceSeq: number;
 }
 
-export interface MatchResultSummary {
+export interface VersusResultSummary {
   placements: number[];
   kosBySlot: number[];
+}
+
+export interface CoopResultSummary {
+  kind: 'coop';
+  won: boolean;
+  levelId: number;
+  gold: number;
+  parts: Partial<Record<(typeof LOOT_PARTS)[number], number>>;
+  frames: number;
+  bossDefeated: boolean;
+  slots: {
+    stocksLost: number;
+    kos: number;
+    mobKos: number;
+    damageDealt: number;
+    ringOutsTop: number;
+  }[];
+}
+
+export type MatchResultSummary = VersusResultSummary | CoopResultSummary | { kind: 'coopStopped' };
+
+export interface CompletedCoop {
+  match: MatchLaunch;
+  result: CoopResultSummary | { kind: 'coopStopped' };
 }
 
 export interface RoomState {
@@ -53,6 +82,8 @@ export interface RoomState {
   pauseStartedAt: number | null;
   pausedBy: string | null;
   result: MatchResultSummary | null;
+  /** Last co-op ending, available to its players if they reconnect from the lobby. */
+  completedCoop?: CompletedCoop;
 }
 
 export interface RoomSummary {
@@ -87,7 +118,7 @@ export type C2S =
   | { t: 'createRoom'; nickname: string; visibility: RoomVisibility; name?: string }
   | { t: 'joinRoom'; nickname: string; roomId?: string; code?: string }
   | { t: 'leaveRoom' }
-  | { t: 'setPlayer'; nickname?: string; characterId?: string | null; weaponId?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean }
+  | { t: 'setPlayer'; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean }
   | { t: 'setSettings'; settings: Partial<RoomSettings> }
   | { t: 'startMatch' }
   | { t: 'cancelCountdown' }

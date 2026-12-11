@@ -1,4 +1,6 @@
 import {
+  LOOT_PARTS,
+  MATCH_START_LEAD_MS,
   MAX_PLAYERS,
   type MatchLaunch,
   type MatchResultSummary,
@@ -26,6 +28,7 @@ export type RoomErrorCode =
   | 'alreadyInRoom'
   | 'notHost'
   | 'notReady'
+  | 'invalidResult'
   | 'invalidPhase'
   | 'characterTaken';
 
@@ -39,6 +42,7 @@ interface RoomRecord extends RoomState {
   createdAt: number;
   updatedAt: number;
   joinOrder: string[];
+  launch?: MatchLaunch;
 }
 
 export interface RoomDirectoryOptions {
@@ -164,6 +168,7 @@ export class RoomDirectory {
     nickname?: string;
     characterId?: string | null;
     weaponId?: string;
+    skin?: string;
     team?: Team;
     claimed?: boolean;
     ready?: boolean;
@@ -188,7 +193,13 @@ export class RoomDirectory {
       throw new RoomError('characterTaken');
     }
     if (patch.nickname !== undefined) player.nickname = cleanNickname(patch.nickname, player.nickname);
+    if (player.characterId !== nextCharacterId) delete player.skin;
     if (patch.characterId !== undefined) player.characterId = nextCharacterId;
+    if (typeof patch.skin === 'string') {
+      const skin = cleanId(patch.skin);
+      if (skin && skin === patch.skin) player.skin = skin;
+      else delete player.skin;
+    }
     if (patch.weaponId !== undefined) player.weaponId = cleanId(patch.weaponId) ?? 'rustyPistol';
     if (patch.team === 'A' || patch.team === 'B' || patch.team === null) player.team = patch.team;
     if (patch.claimed !== undefined) player.claimed = patch.claimed && player.characterId !== null;
@@ -220,7 +231,8 @@ export class RoomDirectory {
     this.assertHost(room, playerId);
     if (room.phase !== 'lobby') throw new RoomError('invalidPhase');
     const connected = room.players.filter((player) => player.connected);
-    if (connected.length < 2 || connected.some((player) => !player.ready || !player.characterId)) {
+    if (connected.length < 2 || connected.length !== room.players.length
+      || connected.some((player) => !player.ready || !player.characterId)) {
       throw new RoomError('notReady');
     }
     if (hasDuplicateFighters(connected)) throw new RoomError('notReady');
@@ -261,19 +273,22 @@ export class RoomDirectory {
     room.pauseStartedAt = null;
     room.pausedBy = null;
     this.touch(room);
-    return {
+    const launch: MatchLaunch = {
       matchId,
       seed: this.createSeed(),
-      startAt: this.now(),
+      startAt: this.now() + MATCH_START_LEAD_MS,
       settings: { ...room.settings },
       players: room.players.map(copyPlayer),
     };
+    room.launch = launch;
+    return structuredClone(launch);
   }
 
-  finishMatch(playerId: string, matchId: string, result: MatchResultSummary): RoomState {
+  finishMatch(playerId: string, matchId: string, result: unknown): RoomState {
     const room = this.requireRoomForPlayer(playerId);
     this.assertHost(room, playerId);
     if (room.phase !== 'match' || room.matchId !== matchId) throw new RoomError('invalidPhase');
+    if (!validResult(result, room.settings, room.players.length)) throw new RoomError('invalidResult');
     this.finishMatchRecord(room, result);
     this.touch(room);
     return snapshot(room);
@@ -311,7 +326,7 @@ export class RoomDirectory {
     const room = this.requireRoomForPlayer(playerId);
     if (room.phase !== 'match' && room.phase !== 'paused') throw new RoomError('invalidPhase');
     requirePlayer(room, playerId);
-    this.finishMatchRecord(room, forfeitResult(room.players, playerId));
+    this.finishMatchRecord(room, interruptedResult(room, playerId));
     this.touch(room);
     return snapshot(room);
   }
@@ -326,6 +341,7 @@ export class RoomDirectory {
     room.countdownEndsAt = null;
     room.pauseStartedAt = null;
     room.pausedBy = null;
+    delete room.launch;
     for (const player of room.players) player.ready = false;
     compactSlots(room.players);
     this.touch(room);
@@ -358,7 +374,7 @@ export class RoomDirectory {
   removePlayer(playerId: string): RoomState | null {
     const room = this.requireRoomForPlayer(playerId);
     if ((room.phase === 'match' || room.phase === 'paused') && room.players.length > 1) {
-      this.finishMatchRecord(room, forfeitResult(room.players, playerId));
+      this.finishMatchRecord(room, interruptedResult(room, playerId));
     }
     room.players = room.players.filter((player) => player.playerId !== playerId);
     room.joinOrder = room.joinOrder.filter((id) => id !== playerId);
@@ -404,7 +420,23 @@ export class RoomDirectory {
     room.phase = 'results';
     room.pauseStartedAt = null;
     room.pausedBy = null;
-    room.result = copyResult(result);
+    if ('kind' in result) {
+      const copy = result.kind === 'coop' ? {
+        kind: result.kind,
+        won: result.won,
+        levelId: result.levelId,
+        gold: result.gold,
+        parts: { ...result.parts },
+        frames: result.frames,
+        bossDefeated: result.bossDefeated,
+        slots: result.slots.map(({ stocksLost, kos, mobKos, damageDealt, ringOutsTop }) =>
+          ({ stocksLost, kos, mobKos, damageDealt, ringOutsTop })),
+      } : { kind: result.kind };
+      room.result = copy;
+      if (room.launch) room.completedCoop = { match: room.launch, result: copy };
+    } else {
+      room.result = { placements: [...result.placements], kosBySlot: [...result.kosBySlot] };
+    }
     for (const player of room.players) player.ready = false;
     compactSlots(room.players);
   }
@@ -478,8 +510,9 @@ function hasDuplicateFighters(players: readonly RoomPlayer[]): boolean {
   return false;
 }
 
-function forfeitResult(players: readonly RoomPlayer[], forfeiterId: string): MatchResultSummary {
-  const ordered = [...players].sort((a, b) => a.slot - b.slot);
+function interruptedResult(room: RoomRecord, forfeiterId: string): MatchResultSummary {
+  if (room.settings.mode === 'coop') return { kind: 'coopStopped' };
+  const ordered = [...room.players].sort((a, b) => a.slot - b.slot);
   const forfeiter = ordered.find((player) => player.playerId === forfeiterId);
   if (!forfeiter) throw new RoomError('notFound');
   return {
@@ -487,8 +520,37 @@ function forfeitResult(players: readonly RoomPlayer[], forfeiterId: string): Mat
       ...ordered.filter((player) => player.playerId !== forfeiterId).map((player) => player.slot),
       forfeiter.slot,
     ],
-    kosBySlot: new Array(players.length).fill(0),
+    kosBySlot: new Array(ordered.length).fill(0),
   };
+}
+
+function validResult(value: unknown, settings: RoomSettings, players: number): value is MatchResultSummary {
+  if (!isRecord(value)) return false;
+  if (settings.mode !== 'coop') {
+    const { placements, kosBySlot } = value;
+    return value.kind === undefined
+      && Array.isArray(placements) && placements.length === players && new Set(placements).size === players
+      && placements.every((slot) => boundedInt(slot, players - 1))
+      && Array.isArray(kosBySlot) && kosBySlot.length === players
+      && kosBySlot.every((kos) => boundedInt(kos, 999));
+  }
+  const { kind, won, levelId, gold, parts, frames, bossDefeated, slots } = value;
+  return kind === 'coop' && typeof won === 'boolean' && levelId === settings.levelId
+    && boundedInt(gold, 9_999_999) && boundedInt(frames, 9_999_999) && typeof bossDefeated === 'boolean'
+    && isRecord(parts) && Object.entries(parts).every(([id, count]) =>
+      LOOT_PARTS.some((part) => part === id) && boundedInt(count, 9_999))
+    && Array.isArray(slots) && slots.length === players && slots.every((slot: unknown) =>
+      isRecord(slot) && boundedInt(slot.stocksLost, settings.stocks) && boundedInt(slot.kos, 999)
+        && boundedInt(slot.mobKos, 9999) && boundedInt(slot.ringOutsTop, 999)
+        && typeof slot.damageDealt === 'number' && slot.damageDealt >= 0 && slot.damageDealt <= 99_999);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function boundedInt(value: unknown, max: number): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
 }
 
 function cleanNickname(value: string, fallback: string): string {
@@ -529,14 +591,11 @@ function snapshot(room: RoomRecord): RoomState {
     matchId: room.matchId,
     pauseStartedAt: room.pauseStartedAt,
     pausedBy: room.pausedBy,
-    result: room.result ? copyResult(room.result) : null,
+    result: structuredClone(room.result),
+    ...(room.completedCoop ? { completedCoop: structuredClone(room.completedCoop) } : {}),
   };
 }
 
 function copyPlayer(player: RoomPlayer): RoomPlayer {
   return { ...player };
-}
-
-function copyResult(result: MatchResultSummary): MatchResultSummary {
-  return { placements: [...result.placements], kosBySlot: [...result.kosBySlot] };
 }

@@ -1,5 +1,7 @@
 import { addAudioControls } from '../audio/controls';
+import type { InputState } from '../contracts';
 import { events } from '../core/events';
+import { LEVELS } from '../data/levels';
 import type { Game } from '../Game';
 import { assertOnlineConfig, type MatchConfig } from '../match/MatchConfig';
 import { FrameClock } from '../net/FrameClock';
@@ -9,9 +11,18 @@ import { RollbackSession, type RollbackStats } from '../net/RollbackSession';
 import { simPhase } from '../net/simPhase';
 import type { NetTransport } from '../net/transport';
 import { chooseNetworkTuning, type NetworkTuning } from '../net/tuning';
+import { stageDecoded } from '../stages/plates';
 import { button, el, uiRoot } from '../ui/dom';
-import { GameplayScreen, type VersusEndResult } from './GameplayScreen';
+import { ControlsScreen } from './ControlsScreen';
+import { GameplayScreen, type LevelEndResult, type VersusEndResult } from './GameplayScreen';
 import type { Screen } from './Screen';
+
+/** Leave time to build and warm the stage before the server's frame zero. */
+const STAGE_BUILD_LEAD_MS = 200;
+const NEUTRAL_INPUT: InputState = {
+  moveX: 0, moveY: 0, aimX: 0, jumpPressed: false, jumpHeld: false, attackPressed: false,
+  attackHeld: false, weaponPressed: false, weaponHeld: false, pausePressed: false, anyPressed: false,
+};
 
 export interface NetMatchScreenOptions {
   match: MatchConfig;
@@ -20,6 +31,7 @@ export interface NetMatchScreenOptions {
   /** Wall-clock ms when frame 0 starts (server matchStart epoch + countdown). */
   startEpochMs: number;
   onMatchEnd: (result: VersusEndResult) => void;
+  onLevelEnd?: (result: LevelEndResult) => void;
   /** Measured in the lobby after direct/relay transport selection. */
   tuning?: NetworkTuning;
   /** Server-synchronized wall clock; LobbySocket.serverNow supplies this. */
@@ -52,10 +64,14 @@ export class NetMatchScreen implements Screen {
   private reconnectPaused = false;
   private game: Game | null = null;
   private menuRoot: HTMLElement | null = null;
+  private help: ControlsScreen | null = null;
+  private helpAfterResume = false;
+  private loadingRoot: HTMLElement | null = null;
   private bannerRoot: HTMLElement | null = null;
   private stallBannerActive = false;
   private menuButtons: HTMLButtonElement[] = [];
   private locallyEnded = false;
+  private stopped = false;
   private nextLogFrame = 0;
 
   constructor(private readonly opts: NetMatchScreenOptions) {}
@@ -63,6 +79,20 @@ export class NetMatchScreen implements Screen {
   enter(game: Game): void {
     assertOnlineConfig(this.opts.match);
     this.game = game;
+    this.clock.start(this.opts.startEpochMs);
+    if (!this.prepareFight(game)) {
+      this.loadingRoot = uiRoot('bf-modal-backdrop');
+      const panel = el('div', 'bf-panel', this.loadingRoot);
+      el('p', 'bf-hint', panel).textContent = 'Getting the stage ready…';
+    }
+  }
+
+  private prepareFight(game: Game): boolean {
+    const config = this.opts.match;
+    const stageId = config.stageId ?? LEVELS.find((level) => level.id === config.levelId)?.stageId;
+    if (stageId && !stageDecoded(stageId) && this.now() < this.opts.startEpochMs - STAGE_BUILD_LEAD_MS) return false;
+    this.loadingRoot?.remove();
+    this.loadingRoot = null;
     simPhase.netMode = true;
     const playerCount = this.opts.match.players.length;
     const sources: NetIntentSource[] = [];
@@ -77,10 +107,10 @@ export class NetMatchScreen implements Screen {
         this.locallyEnded = true;
         this.opts.onMatchEnd(result);
       },
-      // No onPause: the sim never pauses online (ESC handled by overlay UI).
     });
     inner.enter(game);
     this.inner = inner;
+    if (this.bannerRoot) game.input.setGameplayControlsActive(false);
 
     const tuning = this.opts.tuning ?? chooseNetworkTuning(
       this.opts.transport.peerSlots.map((slot) => this.opts.transport.stats(slot)),
@@ -94,14 +124,19 @@ export class NetMatchScreen implements Screen {
       sources,
       inputDelay: tuning.inputDelayFrames,
       rollbackWindow: tuning.rollbackWindowFrames,
+      canAdvance: () => !inner.onlineLevelEnded,
+      sampleLocalInput: () => this.help ? NEUTRAL_INPUT : game.input.state,
       onPeerChange: (slot, event) => {
         if (event === 'lost' || event === 'left') this.opts.onDisconnect?.(slot);
       },
     });
-    this.clock.start(this.opts.startEpochMs);
+    return true;
   }
 
   exit(game: Game): void {
+    this.loadingRoot?.remove();
+    this.loadingRoot = null;
+    this.closeHelp();
     this.removeMenu();
     this.removeBanner();
     game.input.setGameplayControlsActive(false);
@@ -114,9 +149,11 @@ export class NetMatchScreen implements Screen {
   }
 
   update(game: Game, _dt: number): void {
+    if (this.stopped) return;
+    if (!this.inner && !this.prepareFight(game)) return;
     const session = this.session;
     if (!session) return;
-    if (game.input.state.pausePressed) {
+    if (!this.help && game.input.state.pausePressed) {
       if (this.menuRoot) this.resumeFromMenu();
       else if (!this.reconnectPaused && !this.locallyEnded && this.opts.actions) {
         this.showMenu(game);
@@ -129,7 +166,7 @@ export class NetMatchScreen implements Screen {
     }
     // Follow the shared clock. The pacer bounds catch-up speed and DROPS big
     // backlogs by shifting the clock — a stall never becomes a fast-forward.
-    const now = this.opts.nowMs?.() ?? Date.now();
+    const now = this.now();
     const frameBefore = session.frame;
     // Timesync: asymmetric stalls skew the peers' locally shifted clocks;
     // re-align to the input stream (skip the noisy first second of a match).
@@ -149,6 +186,13 @@ export class NetMatchScreen implements Screen {
     const steps = this.pacer.plan(this.clock, now, frameBefore);
     if (steps > 0) session.pump(steps);
     else session.flush();
+    if (this.inner?.onlineLevelEnded) {
+      if (!this.locallyEnded && session.confirmedFrame >= session.frame - 1) {
+        this.locallyEnded = true;
+        this.opts.onLevelEnd?.(this.inner.onlineLevelResult());
+      }
+      return;
+    }
     this.pacer.observe(steps, frameBefore, session.frame);
     this.syncStallBanner();
     this.logDiagnostics(session);
@@ -157,6 +201,57 @@ export class NetMatchScreen implements Screen {
   render(game: Game, alpha: number): void {
     this.pacer.onRender();
     this.inner?.render(game, alpha);
+  }
+
+  private now(): number {
+    return this.opts.nowMs?.() ?? Date.now();
+  }
+
+  stoppedLevelResult(): LevelEndResult | null {
+    if (!this.inner) return null;
+    this.stopped = true;
+    this.session?.settleConfirmed();
+    return this.inner.onlineLevelResult(true);
+  }
+
+  toggleHelp(): void {
+    if (this.help) this.closeHelp();
+    else if (this.menuRoot) {
+      if (this.menuButtons.some((item) => item.disabled)) return;
+      this.helpAfterResume = true;
+      this.resumeFromMenu();
+    } else if (this.inner && !this.reconnectPaused && !this.bannerRoot && !this.locallyEnded) {
+      this.openHelp();
+    }
+  }
+
+  private openHelp(): void {
+    const game = this.game;
+    if (!game || this.help) return;
+    const help = new ControlsScreen();
+    this.help = help;
+    // Keep the match at the top of the screen stack so it keeps pumping.
+    help.enter(game);
+    const root = document.querySelector<HTMLElement>('#ui > .bf-controls-page:last-child');
+    if (!root) return;
+    const note = el('p', 'bf-hint');
+    note.textContent = 'The fight keeps going while you read.';
+    note.style.color = 'white';
+    note.style.fontSize = 'var(--fs-body)';
+    note.style.margin = '0';
+    root.querySelector('.bf-topbar')?.after(note);
+    // The same Back click is used by Esc, controller B and the on-screen button.
+    root.querySelector('.bf-back')?.addEventListener('click', (event) => {
+      event.stopImmediatePropagation();
+      this.closeHelp();
+    }, { capture: true });
+  }
+
+  private closeHelp(): void {
+    if (!this.game || !this.help) return;
+    this.help.exit(this.game);
+    this.help = null;
+    this.restoreTouchControlsIfClear();
   }
 
   /** Live net diagnostics for the HUD / lobby debug / console. */
@@ -219,7 +314,11 @@ export class NetMatchScreen implements Screen {
     }
     // A connection pause supersedes the local pause menu (e.g. RESUME was
     // pressed while the other player is disconnected — the room stays paused).
-    if (info.reason === 'connection') this.removeMenu();
+    this.closeHelp();
+    if (info.reason === 'connection') {
+      this.helpAfterResume = false;
+      this.removeMenu();
+    }
     const subtitle = info.reason === 'menu'
       ? `${info.nickname} paused the fight`
       : info.isLocal
@@ -234,6 +333,10 @@ export class NetMatchScreen implements Screen {
     this.reconnectPaused = false;
     this.removeBanner();
     this.removeMenu();
+    if (this.helpAfterResume) {
+      this.helpAfterResume = false;
+      this.openHelp();
+    }
   }
 
   private showMenu(game: Game): void {
@@ -259,6 +362,7 @@ export class NetMatchScreen implements Screen {
       col,
     );
     addAudioControls(game, col);
+    const help = button('HOW TO PLAY', () => this.toggleHelp(), 'bf-button', col);
     const endGame = button(
       'END GAME',
       () => {
@@ -268,7 +372,7 @@ export class NetMatchScreen implements Screen {
       'bf-button bf-button-red',
       col,
     );
-    this.menuButtons = [resume, sound, endGame];
+    this.menuButtons = [resume, sound, endGame, help];
     events.emit('ui', { kind: 'confirm' });
   }
 
@@ -291,7 +395,7 @@ export class NetMatchScreen implements Screen {
   /** Connection-hiccup banner while the rollback window is exhausted. */
   private syncStallBanner(): void {
     const stalled = this.pacer.connectionStalled;
-    if (stalled && !this.stallBannerActive && !this.menuRoot && !this.bannerRoot) {
+    if (stalled && !this.stallBannerActive && !this.menuRoot && !this.bannerRoot && !this.help) {
       this.showBanner('Connection hiccup — hang tight!', 'HOLD ON!');
       this.stallBannerActive = true;
       console.info(`[net] stall: waiting for remote inputs at frame ${this.session?.frame}`);
@@ -338,6 +442,6 @@ export class NetMatchScreen implements Screen {
   }
 
   private restoreTouchControlsIfClear(): void {
-    if (!this.menuRoot && !this.bannerRoot) this.game?.input.setGameplayControlsActive(true);
+    if (!this.menuRoot && !this.bannerRoot && !this.help && this.inner) this.game?.input.setGameplayControlsActive(true);
   }
 }

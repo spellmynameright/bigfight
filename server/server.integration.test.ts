@@ -140,6 +140,21 @@ test('real websocket clients can discover, join, and resume the same room', asyn
   assert.equal((await fetch(`http://127.0.0.1:${launched.port}/%ZZ`)).status, 400);
 });
 
+test('the server refuses the old online protocol before admitting that page to a room', async (t) => {
+  const { child, port } = await launchServer();
+  t.after(() => stopServer(child));
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  t.after(() => socket.close());
+  const client = new TestClient(socket);
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', resolve);
+    socket.once('error', reject);
+  });
+  client.send({ t: 'hello', protocol: 4, releaseId: 'release-test' });
+  assert.deepEqual(await client.waitFor((message) => message.t === 'protocolMismatch'),
+    { t: 'protocolMismatch', expected: 5 });
+});
+
 test('resuming while the other player is disconnected keeps everyone informed, not stranded', async (t) => {
   const launched = await launchServer();
   t.after(() => stopServer(launched.child));

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MatchLaunch, RoomPlayer } from '../../shared/protocol';
 import { buildMatchConfig } from '../online/OnlineSession';
+import { assertOnlineConfig } from '../match/MatchConfig';
+import { withOnlineSkins } from './onlineSkins';
 
 test('room launches become identical contiguous FFA match configs', () => {
   const config = buildMatchConfig(launch('ffa', [player(0, 'A', null), player(1, 'B', null)]));
@@ -18,6 +20,23 @@ test('team room picks map to shared simulation team ids', () => {
 
 test('a slot gap is rejected before constructing the game simulation', () => {
   assert.throws(() => buildMatchConfig(launch('ffa', [player(0, 'A', null), player(2, 'B', null)])), /invalid fighter slot/);
+});
+
+test('online looks follow their slots and invalid looks use the plain fighter', () => {
+  const ready = launch('ffa', [player(0, 'A', null), player(1, 'B', null)]);
+  const plain = buildMatchConfig(ready);
+  const colours = withOnlineSkins(plain, [
+    { ...ready.players[1]!, skin: 'grandChamp' },
+    { ...ready.players[0]!, skin: 'volt_pink' },
+  ]);
+  assert.doesNotThrow(() => assertOnlineConfig(colours));
+  assert.deepEqual(colours.players.map(({ skin }) => skin), ['volt_pink', 'grandChamp']);
+  const wrong = withOnlineSkins(plain, [
+    { ...ready.players[0]!, skin: 'kaze_pink' },
+    { ...ready.players[1]!, skin: 'unknown' },
+  ]);
+  assert.deepEqual(wrong.players.map(({ skin }) => skin), [undefined, undefined]);
+  assert.deepEqual(plain.players.map(({ skin }) => skin), [undefined, undefined]);
 });
 
 function launch(mode: 'ffa' | 'teams', players: RoomPlayer[]): MatchLaunch {

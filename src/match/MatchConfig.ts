@@ -1,4 +1,5 @@
 import { ENEMIES, BOSSES } from '../data/enemies';
+import { isValidSkinForCharacter } from '../data/skins';
 import { LAUNCHPAD, STAGES } from '../data/stages';
 import type { WaveEnemy } from './waves';
 import type { LevelDef, PowerupId } from '../data/types';
@@ -172,7 +173,8 @@ function assertRange(name: string, value: number | undefined, min: number, max: 
 
 export function assertOnlineConfig(config: MatchConfig): void {
   if (config.rules !== undefined || config.level !== undefined || config.stageId === LAUNCHPAD.id
-    || config.players.some(({ cpuLevel, skin }) => cpuLevel !== undefined || skin !== undefined)) {
+    || config.players.some(({ cpuLevel, characterId, skin }) =>
+      cpuLevel !== undefined || (skin !== undefined && !isValidSkinForCharacter(characterId, skin)))) {
     throw new Error('Online matches cannot use local match settings');
   }
 }

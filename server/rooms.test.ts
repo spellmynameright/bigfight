@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { CoopResultSummary } from '../shared/protocol';
 import { RoomDirectory, RoomError } from './rooms';
 
 function directory() {
@@ -26,17 +27,52 @@ function twoPlayerLobby() {
   return { rooms, room };
 }
 
-function startTwoPlayerMatch() {
+function startTwoPlayerMatch(mode: 'ffa' | 'coop' = 'ffa') {
   const { rooms, tick } = directory();
   const room = rooms.create({ playerId: 'a', releaseId: 'release-1', nickname: 'Alpha', visibility: 'public' });
   rooms.join({ playerId: 'b', releaseId: 'release-1', nickname: 'Bravo', roomId: room.id });
   ready(rooms, 'a', 'volt');
   ready(rooms, 'b', 'kaze');
+  rooms.setSettings('a', { mode });
   rooms.startCountdown('a');
   tick(3_000);
   const launch = rooms.beginMatch(room.id);
   return { rooms, tick, room, launch };
 }
+
+const coopResult: CoopResultSummary = {
+  kind: 'coop', won: false, levelId: 1, gold: 12, parts: { boneShard: 2 }, frames: 409, bossDefeated: false,
+  slots: [0, 1].map(() => ({ stocksLost: 3, kos: 0, mobKos: 1, damageDealt: 45.5, ringOutsTop: 0 })),
+};
+
+test('only the host can finish co-op and only with a valid result for the room', () => {
+  const { rooms, room, launch } = startTwoPlayerMatch('coop');
+  assert.throws(() => rooms.finishMatch('b', launch.matchId, coopResult), { code: 'notHost' });
+  for (const invalid of [
+    null, { placements: [0, 1], kosBySlot: [0, 0] }, { kind: 'coopStopped' },
+    { ...coopResult, won: 'yes' }, { ...coopResult, levelId: 2 }, { ...coopResult, gold: -1 },
+    { ...coopResult, parts: { boneShard: 0.5 } }, { ...coopResult, parts: { unknown: 1 } },
+    { ...coopResult, slots: [] },
+  ]) {
+    assert.throws(() => rooms.finishMatch('a', launch.matchId, invalid), { code: 'invalidResult' });
+    assert.equal(rooms.get(room.id)?.phase, 'match');
+  }
+  const ended = rooms.finishMatch('a', launch.matchId, coopResult);
+  assert.deepEqual(ended.result, coopResult);
+  assert.deepEqual(rooms.removePlayer('a')?.completedCoop?.match.players.map(({ playerId }) => playerId), ['a', 'b']);
+  assert.deepEqual(rooms.returnToLobby('b').completedCoop?.result, coopResult);
+});
+
+test('a disconnect gives co-op the same pause and grace path as versus, then stops the fight', () => {
+  const { rooms, launch } = startTwoPlayerMatch('coop');
+  assert.equal(rooms.setConnected('a', false).phase, 'paused');
+  assert.equal(rooms.setConnected('a', true).phase, 'match');
+  const ended = rooms.removePlayer('a');
+  assert.equal(ended?.hostId, 'b');
+  assert.deepEqual(ended?.result, { kind: 'coopStopped' });
+  assert.deepEqual(ended?.completedCoop?.match, launch);
+  assert.equal(rooms.returnToLobby('b').phase, 'lobby');
+});
 
 test('public rooms are discoverable and private rooms require their code', () => {
   const { rooms } = directory();
