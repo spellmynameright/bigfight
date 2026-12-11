@@ -89,8 +89,9 @@ try {
       const match = { mode: 'campaign', levelId, stocks: 3, crates: true, powerupIds: [], seed: 0xb16f, players };
       const screen = new GameplayScreen({
         characterId: 'volt', match, intentSources: [{ state: intent }],
-        onLevelEnd: result => game.screens.replace(new ResultsScreen(result, undefined, {
-          onMarket: () => {}, onRetry: () => {}, onContinue: () => {},
+        onLevelEnd: result => game.screens.replace(new ResultsScreen({
+          header: { won: result.won, characterId: 'volt', mode: 'campaign', levelId },
+          payouts: [], onMarket: () => {}, onRetry: () => {}, onMap: () => {},
         })),
       });
       game.screens.replace(screen);

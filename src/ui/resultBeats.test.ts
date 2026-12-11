@@ -3,6 +3,7 @@ import test from 'node:test';
 import { freshSave } from '../core/save';
 import { levelById } from '../data/levels';
 import { applyFight } from '../progress/apply';
+import { masteryClaimId, masteryLevel } from '../progress/mastery';
 import { parFramesForLevel } from '../progress/medals';
 import type { GameModeId, Payout } from '../progress/types';
 import { hasIcon } from './icons';
@@ -58,6 +59,8 @@ test('a first clear with three stars and a level up plays in order, from a real 
   const save = freshSave();
   save.levelsBeaten = 9;
   save.mastery.kaze = 270;
+  // A fighter with this much experience was already paid for the levels behind it.
+  for (let paid = 2; paid <= masteryLevel(270); paid += 1) save.claimed.push(masteryClaimId('kaze', paid));
   const level = levelById(10);
   const payouts = applyFight(save, {
     mode: 'campaign',
