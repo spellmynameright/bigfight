@@ -7,9 +7,9 @@
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
-const VITE_PORT = 4179;
+const VITE_PORT = Number(process.env.BIGFIGHT_TRAILER_PORT ?? 4179);
 const BASE = process.env.BASE_PATH ?? '/bigfight/';
-const vite = spawn('npx', ['vite', '--host', '127.0.0.1', '--port', String(VITE_PORT), '--strictPort'], {
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(VITE_PORT), '--strictPort'], {
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let viteOutput = '';

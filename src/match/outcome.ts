@@ -17,6 +17,8 @@ export interface FightOutcome {
   goldEarned: number;
   materialsEarned: Partial<Record<MaterialId, number>>;
   wave?: number;
+  distanceX10?: number;
+  lesson?: true;
   skillX10?: number;
   bossesBeaten?: number;
   runFrames?: number;

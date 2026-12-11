@@ -17,7 +17,7 @@ function hintFor(level: number): string {
  */
 export const MODE_UNLOCKS: readonly ModeUnlock[] = [
   { id: 'quick', opensAfterLevel: MODES.quick.opensAfter, hint: hintFor(MODES.quick.opensAfter) },
-  { id: 'launch', opensAfterLevel: 0, hint: hintFor(0) },
+  { id: 'launch', opensAfterLevel: MODES.launch.opensAfter, hint: hintFor(MODES.launch.opensAfter) },
   { id: 'endless', opensAfterLevel: MODES.endless.opensAfter, hint: hintFor(MODES.endless.opensAfter) },
   { id: 'road', opensAfterLevel: MODES.road.opensAfter, hint: hintFor(MODES.road.opensAfter) },
   { id: 'bossRush', opensAfterLevel: MODES.bossRush.opensAfter, hint: hintFor(MODES.bossRush.opensAfter) },

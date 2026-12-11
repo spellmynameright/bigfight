@@ -145,11 +145,22 @@ export class Renderer implements IRenderer {
    * stall on a shader. Await it before the fight is shown, or let it run under
    * the countdown.
    */
-  warmUp(): Promise<void> {
+  warmUp(compileImmediately = false): Promise<void> {
     if (this.lost) return Promise.resolve();
     this.fitShadows();
     this.glowProbe ??= attachGlow(new THREE.Group(), 0xffffff, 0);
-    return warmUp(this.renderer, this.scene, this.camera, this.bloom?.sceneTarget ?? null, () => this.draw(), [this.glowProbe]);
+    const renderer = this.renderer;
+    const compiler = compileImmediately ? {
+      // Short-lived practice screens can be left before compileAsync polls a
+      // material again. Compile now so its materials can be disposed on exit.
+      compileAsync: (scene: THREE.Object3D, camera: THREE.Camera) => {
+        renderer.compile(scene, camera);
+        return Promise.resolve(scene);
+      },
+      getRenderTarget: () => renderer.getRenderTarget(),
+      setRenderTarget: (target: THREE.WebGLRenderTarget | null) => renderer.setRenderTarget(target),
+    } : renderer;
+    return warmUp(compiler, this.scene, this.camera, this.bloom?.sceneTarget ?? null, () => this.draw(), [this.glowProbe]);
   }
 
   render(dt: number): void {

@@ -65,6 +65,7 @@ export interface FightReport {
   skill?: number;
   /** Launch distance as a plain number, not times 10. */
   distance?: number;
+  lesson?: true;
   wildId?: string;
   /** Bosses beaten in this Boss Rush, including a run that ended early. */
   bosses?: number;

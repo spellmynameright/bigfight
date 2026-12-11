@@ -88,7 +88,7 @@ export interface IRenderer {
   /** The stage a fight is on (null for menus): colour grade and shadow fit. Call once the stage is built. */
   setStageTheme(theme: StageTheme | null): void;
   /** Compiles every shader the scene can draw so the fight never stalls on one. */
-  warmUp(): Promise<void>;
+  warmUp(compileImmediately?: boolean): Promise<void>;
   /** True while the browser has taken the GPU context; the game should not advance. */
   readonly contextLost: boolean;
 }

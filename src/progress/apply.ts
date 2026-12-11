@@ -93,6 +93,10 @@ export function applyFight(save: SaveData, input: FightReport): Payout[] {
   if (typeof input !== 'object' || input === null || !MODE_IDS.has(input.mode)) return [];
   if (banked.has(input)) return [];
   banked.add(input);
+  if (input.lesson === true) {
+    if (input.won === true && input.mode === 'campaign' && knownFighter(input.characterId)) save.lessonDone = true;
+    return [];
+  }
   // Only a real `true` is a win, whatever a caller passed.
   const report: FightReport = { ...input, won: input.won === true };
   const payouts: Payout[] = [];

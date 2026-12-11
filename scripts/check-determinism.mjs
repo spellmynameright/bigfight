@@ -18,6 +18,10 @@ const SIM_PATHS = [
   'src/combat',
   'src/physics',
   'src/screens/GameplayScreen.ts',
+  'src/match/PracticeBag.ts',
+  'src/match/MatchState.ts',
+  'src/match/practice.ts',
+  'src/match/practicePlans.ts',
 ];
 
 const BANNED = [

@@ -9,7 +9,7 @@
 //   --a <url>              the build to measure
 //   --b <url>              a second build, measured in passes interleaved with
 //                          the first (A B B A ...) so machine load lands on both
-//   --levels 1,4,9,13,16   campaign levels to fight
+//   --levels 1,4,9,13,16   campaign levels to fight, or launch
 //   --configs <list>       any of desk-high, desk-mobile, phone-mobile,
 //                          phone-high (default all four). desk is 1920x1080
 //                          at 1x CPU; phone is 844x390 touch at 6x CPU throttle
@@ -35,8 +35,8 @@ if (urls.length === 0) {
   console.error('usage: node scripts/perf.mjs --a <url> [--b <url>] [--levels ..] [--configs ..] [--frames n] [--passes n] [--full ..] [--json file]');
   process.exit(2);
 }
-const levels = (args.get('--levels') ?? '1,4,9,13,16').split(',').filter(Boolean).map(Number);
-const fullLevels = (args.get('--full') ?? '').split(',').filter(Boolean).map(Number);
+const levels = (args.get('--levels') ?? '1,4,9,13,16').split(',').filter(Boolean).map((value) => value === 'launch' ? value : Number(value));
+const fullLevels = (args.get('--full') ?? '').split(',').filter(Boolean).map((value) => value === 'launch' ? value : Number(value));
 const frames = Number(args.get('--frames') ?? 900);
 const skip = Number(args.get('--skip') ?? 240);
 const passes = Number(args.get('--passes') ?? 1);
@@ -61,21 +61,24 @@ const results = [];
 let failed = false;
 
 /** Starts a campaign fight on the page and leaves `window.__perf` to step it. */
-function startFight(levelId) {
+async function startFight(levelId) {
   const { game, data, GameplayScreen } = window.__bf;
   game.stop();
   game.persist = () => {};
   const characters = data.CHARACTERS.map((character) => character.id);
   const weapons = data.WEAPONS.map((weapon) => weapon.id);
-  const characterId = characters[(levelId * 3) % characters.length];
-  const weaponId = weapons[(levelId * 5) % weapons.length];
+  const launch = levelId === 'launch';
+  const characterId = launch ? 'volt' : characters[(levelId * 3) % characters.length];
+  const weaponId = launch ? 'thunderHammer' : weapons[(levelId * 5) % weapons.length];
   const intent = {
     moveX: 0, moveY: 0, jumpPressed: false, jumpHeld: false, attackPressed: false,
     attackHeld: false, weaponPressed: false, weaponHeld: false, aimX: 0,
     pausePressed: false, anyPressed: false,
   };
   let ended = null;
-  const match = {
+  const { planLaunch } = launch ? await import('./src/match/practicePlans.ts') : {};
+  const match = planLaunch ? planLaunch({ characterId, weaponId, seed: 0xb16f,
+    access: { unlockedFighterIds: characters, ownedWeaponIds: weapons } }) : {
     mode: 'campaign', levelId, stocks: 3, crates: true, powerupIds: [], seed: 0xb16f,
     players: [{ slot: 0, characterId, weaponId, sidekickId: null, teamId: 1, nickname: '' }],
   };
@@ -90,6 +93,7 @@ function startFight(levelId) {
   perf.drive = () => {
     const me = screen.players?.[0];
     const foes = (screen.mobs ?? []).filter((mob) => mob.alive);
+    if (screen.practiceBag?.alive) foes.push(screen.practiceBag);
     if (screen.boss?.alive) foes.push(screen.boss);
     let dx = 0;
     let best = Infinity;
@@ -98,6 +102,15 @@ function startFight(levelId) {
       if (Math.abs(gap) < best) { best = Math.abs(gap); dx = gap; }
     }
     const i = perf.frame;
+    if (launch) {
+      const frame = screen.matchState.fightFrames + 1;
+      intent.moveX = Math.max(-1, Math.min(1, (dx - 1.14) * 2.2));
+      intent.aimX = Math.sign(dx);
+      const close = dx > 0 && dx < 1.95;
+      intent.attackPressed = intent.attackHeld = close && frame % 4 === 1 && (frame < 580 || frame > 630);
+      intent.weaponPressed = intent.weaponHeld = close && frame % 6 === 3 && (frame < 490 || frame > 600);
+      return;
+    }
     intent.moveX = Math.abs(dx) > 1.6 ? Math.sign(dx) : 0;
     intent.aimX = Math.sign(dx);
     intent.attackPressed = intent.attackHeld = i % 9 === 0;
@@ -262,7 +275,9 @@ try {
       }
     }
     for (const [key, list] of runs) {
-      const [index, levelId] = key.split(':').map(Number);
+      const [indexText, levelText] = key.split(':');
+      const index = Number(indexText);
+      const levelId = levelText === 'launch' ? levelText : Number(levelText);
       const sim = list.flatMap((run) => run.sim);
       const render = list.flatMap((run) => run.render);
       const passMedians = list.map((run) => quantile(run.render, 0.5));

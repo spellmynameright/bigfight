@@ -52,6 +52,10 @@ export class HitResolver {
    */
   onPlayerHitPlayer: ((victimSlot: number, attackerSlot: number) => void) | null = null;
 
+  /** Local rule for a target whose launch response differs from a regular fight. */
+  tuneImpact: ((victim: FighterLike, hitbox: ActiveHitbox, knockback: number) =>
+    { knockback: number; angle?: number; showcase: boolean } | undefined) | null = null;
+
   beginStep(): void {
     hitboxes.length = 0;
   }
@@ -109,13 +113,15 @@ export class HitResolver {
         const damage = hitbox.def.damage * damageScale * attackMult;
         victim.damage += damage;
 
-        const kb = computeKnockback(
+        const baseKb = computeKnockback(
           hitbox.def,
           victim.damage,
           hitbox.attacker.power * attackMult,
           victim.weight,
         );
-        const angleDeg = resolveAngleDeg(hitbox.def, kb);
+        const impact = this.tuneImpact?.(victim, hitbox, baseKb);
+        const kb = impact?.knockback ?? baseKb;
+        const angleDeg = impact?.angle ?? resolveAngleDeg(hitbox.def, kb);
         if (!kbImmune) {
           launchVelocity(victim.body.vel, kb, angleDeg, hitbox.attacker.facing, victim.diY);
         }
@@ -131,12 +137,12 @@ export class HitResolver {
           blast !== null &&
           predictsRingOut(victim.body, hitstun, blast, victimInfo.body.gravityScale ?? 1);
         const lethal = ringOut && (victimInfo.slotIndex ?? -1) >= 0;
-        const stopFrames = hitstopFrames(damage, launched, lethal);
+        const stopFrames = hitstopFrames(damage, launched, lethal || impact?.showcase === true);
         const hitstop = hitstopSeconds(stopFrames);
         hitbox.attacker.hitstopTimer = Math.max(hitbox.attacker.hitstopTimer, hitstop);
         victim.hitstopTimer = Math.max(victim.hitstopTimer, hitstop);
 
-        const tier: HitTier = ringOut ? 3 : launched ? 2 : damage >= 6 ? 1 : 0;
+        const tier: HitTier = (ringOut || impact?.showcase) ? 3 : launched ? 2 : damage >= 6 ? 1 : 0;
         const speed = Math.sqrt(
           victim.body.vel.x * victim.body.vel.x + victim.body.vel.y * victim.body.vel.y,
         );

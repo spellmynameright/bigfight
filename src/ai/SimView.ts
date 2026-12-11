@@ -1,7 +1,7 @@
 import type { IIntentSource } from '../contracts';
 import type { StageDef } from '../data/types';
 import type { Boss } from '../entities/Boss';
-import type { Mob } from '../entities/Mob';
+import type { Fighter } from '../entities/Fighter';
 import type { Player } from '../entities/Player';
 import type { PowerupSpawner } from '../entities/PowerupCrate';
 import type { ProjectileManager } from '../entities/Projectile';
@@ -23,8 +23,8 @@ export interface SimView {
   stage: StageDef;
   /** Every match fighter in slot order (check `alive`). */
   players: readonly Player[];
-  /** Pooled mobs in stable order (check `alive`). */
-  mobs: readonly Mob[];
+  /** Enemy fighters in stable order (check `alive`). */
+  mobs: readonly Fighter[];
   boss: Boss | null;
   projectiles: ProjectileManager;
   crates: PowerupSpawner;
