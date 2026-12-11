@@ -110,13 +110,27 @@ function buildLaserRifle(root: THREE.Group, mats: Mats): void {
   attachGlow(root, mats.accent.color.getHex(), 0.5, 0.55).position.set(0, -0.95, 0);
 }
 
+/**
+ * The long guns lie along the arm (-y, which points at the target in the shooting
+ * pose) and sit just over the hand (+x, which is up when the arm points ahead): a
+ * grip from the hand to the barrel, then one straight barrel with its muzzle at the
+ * far end, so the gun reads as a gun from any side and at any size.
+ */
+const BARREL_X = 0.16;
+
 function buildRocketLauncher(root: THREE.Group, mats: Mats): void {
-  const tube = addCylinder(root, mats.body, 0.22, 0.78, 0, -0.42, 0);
-  tube.rotation.z = Math.PI / 2;
-  const mouth = addCylinder(root, mats.dark, 0.25, 0.08, 0, -0.84, 0);
-  mouth.rotation.z = Math.PI / 2;
-  addBox(root, mats.accent, 0.18, 0.16, 0.36, 0, -0.42, 0);
-  addBox(root, mats.dark, 0.14, 0.28, 0.14, 0, -0.08, 0.14, -0.2);
+  // One long tube, a little of it behind the hand like a launcher on the shoulder.
+  addCylinder(root, mats.body, 0.15, 0.98, BARREL_X, -0.36, 0);
+  addCylinder(root, mats.dark, 0.17, 0.07, BARREL_X, 0.14, 0);
+  addCylinder(root, mats.accent, 0.155, 0.05, BARREL_X, -0.16, 0);
+  addCylinder(root, mats.accent, 0.155, 0.05, BARREL_X, -0.58, 0);
+  // The flared muzzle with a rocket's red nose looking out of it.
+  addCone(root, mats.dark, 0.22, 0.16, BARREL_X, -0.86, 0);
+  addCone(root, mats.accent, 0.1, 0.2, BARREL_X, -0.9, 0, Math.PI);
+  // Pistol grip under the hand, a fore grip, and a sight on top.
+  addBox(root, mats.dark, 0.2, 0.12, 0.11, BARREL_X * 0.45, 0, 0);
+  addBox(root, mats.dark, 0.18, 0.1, 0.1, BARREL_X * 0.5, -0.38, 0);
+  addBox(root, mats.accent, 0.08, 0.16, 0.06, BARREL_X + 0.18, -0.46, 0);
 }
 
 function buildEnergyKatana(root: THREE.Group, mats: Mats, color: number): void {
@@ -181,15 +195,19 @@ function buildBlackHoleOrb(root: THREE.Group, mats: Mats, color: number): void {
 }
 
 function buildMagmaCannon(root: THREE.Group, mats: Mats, color: number): void {
-  const barrel = addCylinder(root, mats.body, 0.26, 0.62, 0, -0.38, 0);
-  barrel.rotation.z = Math.PI / 2;
-  const mouth = addCylinder(root, mats.dark, 0.3, 0.1, 0, -0.72, 0);
-  mouth.rotation.z = Math.PI / 2;
-  addSphere(root, mats.glow, 0.2, 0.2, 0.2, 0, -0.72, 0);
-  addBox(root, mats.accent, 0.2, 0.14, 0.32, 0, -0.34, 0);
-  addBox(root, mats.dark, 0.13, 0.26, 0.13, 0, -0.06, 0.12, -0.2);
-  addSphere(root, mats.accent, 0.09, 0.09, 0.09, 0, -0.22, 0.18);
-  attachGlow(root, color, 0.55, 0.5).position.set(0, -0.78, 0);
+  // A round breech behind the hand, a short fat barrel banded in molten orange.
+  addSphere(root, mats.body, 0.21, 0.21, 0.21, BARREL_X, 0.02, 0);
+  addCylinder(root, mats.body, 0.19, 0.66, BARREL_X, -0.33, 0);
+  addCylinder(root, mats.accent, 0.2, 0.06, BARREL_X, -0.18, 0);
+  addCylinder(root, mats.accent, 0.2, 0.06, BARREL_X, -0.46, 0);
+  // The wide mouth with a lava ball glowing in it.
+  addCylinder(root, mats.dark, 0.27, 0.12, BARREL_X, -0.7, 0);
+  addSphere(root, mats.glow, 0.18, 0.18, 0.18, BARREL_X, -0.76, 0);
+  // Grip under the hand and two vents glowing on top.
+  addBox(root, mats.dark, 0.2, 0.12, 0.11, BARREL_X * 0.45, -0.02, 0);
+  addSphere(root, mats.glow, 0.055, 0.055, 0.055, BARREL_X + 0.18, -0.3, 0);
+  addSphere(root, mats.glow, 0.055, 0.055, 0.055, BARREL_X + 0.18, -0.52, 0);
+  attachGlow(root, color, 0.55, 0.5).position.set(BARREL_X, -0.8, 0);
 }
 
 function buildFrostSaber(root: THREE.Group, mats: Mats, color: number): void {

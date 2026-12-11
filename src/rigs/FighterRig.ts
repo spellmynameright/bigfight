@@ -32,6 +32,8 @@ export interface Rig {
   setGhostOpacity(alpha: number): void;
   update(dt: number): void;
   dispose(): void;
+  /** Turns the drawn body toward the camera as the fight draws it (rigs that can; view only). */
+  useFightStance?(): void;
 }
 
 const JOINTS: readonly JointName[] = [

@@ -16,15 +16,24 @@ const { buildApprovedRig } = await import('./ApprovedRig');
 const { ENEMIES, BOSSES } = await import('../data/enemies');
 const { poseAttack, poseIdle, withBody } = await import('./poses');
 const { computeOverlay, defeatSeconds, emptyInput, emptyOverlay, personaFor } = await import('./motionLayer');
-const { BLEND, FRAME, SWING_BLEND, bossScript, bossStretches, enemyScript, fightScript } = await import('./motionScript');
+const { BLEND, FRAME, SWING_BLEND, bossScript, bossStretches, enemyScript, enemyStretches, fightScript } = await import('./motionScript');
 type Stretch = import('./motionScript').Stretch;
 type CharacterDef = (typeof CHARACTERS)[number];
 type AttackDef = CharacterDef['combo'][number];
 type Rig = import('./ApprovedRig').ApprovedRig;
 type Overlay = import('./motionLayer').Overlay;
 
-function fighterRig(def: CharacterDef, options = {}): Rig {
-  return buildApprovedRig({ ...subjectById(def.id), palette: def.palette }, def.proportions.height, options);
+type RigOptions = import('./ApprovedRig').ApprovedRigOptions;
+
+/** A rig as the fight draws it: turned toward the camera, unless the options set its stance. */
+function fightRig(subject: Parameters<typeof buildApprovedRig>[0], height: number, options: RigOptions = {}): Rig {
+  const rig = buildApprovedRig(subject, height, options);
+  if (options.stance === undefined) rig.useFightStance();
+  return rig;
+}
+
+function fighterRig(def: CharacterDef, options: RigOptions = {}): Rig {
+  return fightRig({ ...subjectById(def.id), palette: def.palette }, def.proportions.height, options);
 }
 
 /** Draws a script frame by frame as the fight does; `each` sees the rig after every frame. */
@@ -33,6 +42,7 @@ function play(rig: Rig, script: Stretch[], each: (name: string, frame: number) =
   rig.update(1);
   for (const stretch of script) {
     const frames = Math.max(1, Math.round(stretch.seconds / FRAME));
+    rig.setFacing(stretch.facing ?? 1);
     for (let frame = 0; frame < frames; frame += 1) {
       const t = frame * FRAME;
       const pose = stretch.pose(t);
@@ -76,7 +86,7 @@ test('no pose of any rig is ever non-finite, at any time or speed', () => {
   const kinds = ['ready', 'run', 'jump', 'fall', 'landing', 'hit', 'tumble', 'ko', 'attack', 'windup', 'recover', 'victory', 'goodSport'] as const;
   const times = [-2, -0.5, -0.01, 0, 1e-6, 0.016, 0.1, 0.35, 1, 7.5, 600];
   for (const subject of SUBJECTS) {
-    const rig = buildApprovedRig(subject, subject.family === 'boss' ? 4.2 : 2.1);
+    const rig = fightRig(subject, subject.family === 'boss' ? 4.2 : 2.1);
     try {
       for (const kind of kinds) {
         for (const time of times) {
@@ -137,6 +147,9 @@ test('feet stay on the floor standing, running, skidding and landing', () => {
   }
 });
 
+/** How far from side-on (radians) a strike may still be drawn on its first active frame. */
+const PROFILE_TURN = 0.02;
+
 test('the striking part is inside the hitbox on the first active frame', () => {
   // Which part of the body lands each move; weapons land with the weapon itself.
   const striker: Record<string, readonly ('foreArmL' | 'foreArmR' | 'shinL' | 'shinR')[]> = {
@@ -163,6 +176,8 @@ test('the striking part is inside the hitbox on the first active frame', () => {
           rig.update(FRAME);
         }
         rig.root.updateMatrixWorld(true);
+        // A turned body swings back side-on to strike: the blow lands on the line the fight measures.
+        assert.ok(rig.drawnTurn < PROFILE_TURN, `${def.id} ${weapon?.id ?? attack.poseId}: still turned ${rig.drawnTurn.toFixed(3)} rad toward the camera on frame ${firstActive}`);
         const box = new THREE.Box3();
         if (model) meshBounds(model, box);
         else for (const part of striker[attack.poseId] ?? ['foreArmR']) meshBounds(rig.joints[part], box);
@@ -215,9 +230,9 @@ type Subject = { id: string; build: () => Rig; height: number; script: Stretch[]
 function everySubject(): Subject[] {
   return [
     ...CHARACTERS.map(def => ({ id: def.id, build: () => fighterRig(def), height: def.proportions.height, script: fightScript(def), family: 'fighter' as const })),
-    ...BOSSES.map(def => ({ id: def.id, build: () => buildApprovedRig(subjectById(def.id), 1.8 * def.scale), height: 1.8 * def.scale,
+    ...BOSSES.map(def => ({ id: def.id, build: () => fightRig(subjectById(def.id), 1.8 * def.scale), height: 1.8 * def.scale,
       script: bossScript(def.id), family: 'boss' as const })),
-    ...ENEMIES.filter(def => def.id !== 'trainingBag').map(def => ({ id: def.id, build: () => buildApprovedRig(subjectById(def.id), def.proportions.height),
+    ...ENEMIES.filter(def => def.id !== 'trainingBag').map(def => ({ id: def.id, build: () => fightRig(subjectById(def.id), def.proportions.height),
       height: def.proportions.height, script: enemyScript(def), family: 'enemy' as const })),
   ];
 }
@@ -414,21 +429,28 @@ test('a boss\'s striking part is inside its hitbox on the first active frame', (
     const def = BOSSES.find(b => b.id === c.boss)!;
     const height = 1.8 * def.scale;
     const halfW = 0.42 * bulk[c.boss]!;
-    const rig = buildApprovedRig(subjectById(c.boss), height);
+    const rig = fightRig(subjectById(c.boss), height);
+    // Where the striking part rests standing side-on, the line a strike's reach is measured along.
+    const side = buildApprovedRig(subjectById(c.boss), height, { stance: 0 });
     try {
       const script = bossStretches(c.boss, c.move);
       const upTo = script.findIndex(s => s.name === c.stretch);
       let checked = false;
       let standing = 0;
+      play(side, script.slice(0, 1), () => {
+        const box = new THREE.Box3();
+        for (const part of c.parts) meshBounds(side.joints[part], box);
+        standing = box.max.x;
+      });
       let first = 0;
       let furthest = -Infinity;
       play(rig, script.slice(0, upTo + 1), (name, frame) => {
         const box = new THREE.Box3();
         for (const part of c.parts) meshBounds(rig.joints[part], box);
-        if (name === 'idle') standing = box.max.x;
         if (name !== c.stretch) return;
         furthest = Math.max(furthest, box.max.x);
         if (frame !== 0) return;
+        assert.ok(rig.drawnTurn < PROFILE_TURN, `${c.boss} ${c.stretch}: still turned ${rig.drawnTurn.toFixed(3)} rad toward the camera on its first active frame`);
         first = box.max.x;
         const x = c.reach === null ? 0 : halfW + c.reach;
         const y = height * c.lift;
@@ -444,6 +466,39 @@ test('a boss\'s striking part is inside its hitbox on the first active frame', (
         const share = (first - standing) / (furthest - standing);
         assert.ok(share >= 0.6, `${c.boss} ${c.stretch}: on the first active frame the strike is ${share.toFixed(2)} of its way out`);
       }
+    } finally { rig.dispose(); side.dispose(); }
+  }
+});
+
+test('an enemy\'s striking part is inside its hitbox on the first active frame', () => {
+  // Arms strike where there are arms; a body without them strikes with all of itself.
+  const striker: Record<string, readonly ('foreArmL' | 'foreArmR' | 'root')[]> = {
+    poke: ['foreArmL', 'foreArmR'], slam: ['foreArmR', 'foreArmL'], lunge: ['root'], swoop: ['root'],
+  };
+  let checked = 0;
+  for (const def of ENEMIES) {
+    const attack = def.attack;
+    if (attack.projectile || attack.hitbox.w <= 0) continue;
+    const rig = fightRig(subjectById(def.id), def.proportions.height);
+    try {
+      const armed = !rig.joints.foreArmR.name.startsWith('approved-unused');
+      const parts = armed ? striker[attack.poseId] ?? ['foreArmR'] : ['root'] as const;
+      const firstActive = Math.ceil(attack.windup * 60 - 1e-9);
+      let seen = false;
+      play(rig, enemyStretches(def, 'attack').slice(0, 3), (name, frame) => {
+        if (name !== attack.poseId || frame !== firstActive) return;
+        assert.ok(rig.drawnTurn < PROFILE_TURN, `${def.id} ${attack.poseId}: still turned ${rig.drawnTurn.toFixed(3)} rad toward the camera on its first active frame`);
+        const box = new THREE.Box3();
+        for (const part of parts) meshBounds(rig.joints[part], box);
+        const hb = attack.hitbox;
+        const inside = box.max.x >= hb.x - hb.w / 2 && box.min.x <= hb.x + hb.w / 2
+          && box.max.y >= hb.y - hb.h / 2 && box.min.y <= hb.y + hb.h / 2;
+        assert.ok(inside, `${def.id} ${attack.poseId}: ${parts.join(' and ')} x ${box.min.x.toFixed(2)} to ${box.max.x.toFixed(2)}, y ${box.min.y.toFixed(2)} to ${box.max.y.toFixed(2)} miss the hitbox`);
+        seen = true;
+      });
+      assert.ok(seen, `${def.id} ${attack.poseId} never drawn`);
+      checked += 1;
     } finally { rig.dispose(); }
   }
+  assert.ok(checked >= 8, `only ${checked} enemy attacks checked`);
 });

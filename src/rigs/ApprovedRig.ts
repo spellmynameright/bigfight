@@ -10,10 +10,11 @@ import type { ConceptMotion, ConceptRig, ConceptStyle, ConceptSubject } from '..
 import type { Rig } from './FighterRig';
 import type { JointName, JointRotation, Pose } from './poses';
 import { approvedStyleFor } from './approvedStyles';
+import { stanceTurn } from './stance';
 import { FlashGate } from '../render/fx/flashGate';
 import {
   clamp01, computeOverlay, defeatOnFloor, ease, emptyInput, emptyOverlay, personaFor, studyDrive,
-  type MotionInput, type Overlay, type Persona, type StudyDrive,
+  type Face, type MotionInput, type Overlay, type Persona, type StudyDrive,
 } from './motionLayer';
 
 type Motion = NonNullable<Pose['motion']>;
@@ -40,6 +41,8 @@ const FOLLOWERS: readonly [RegExp, number][] = [
   [/^(antenna-(left|right)|ear-\d+)$/, 0.55],
 ];
 const EYE = /^eye-(left|right|\d+)$/;
+const BROW = /^brow[LR](-\d+)?$/;
+const MOUTH = /^mouth(-\d+)?$/;
 /** Joints drawn bigger than the study when the layer asks for more (`Overlay.boost`). */
 const BOOSTED: readonly JointName[] = ['torso', 'head', 'armL', 'armR', 'foreArmL', 'foreArmR'];
 const HIT_KINDS: ReadonlySet<Motion['kind']> = new Set(['hit', 'tumble', 'ko']);
@@ -55,6 +58,46 @@ const Z = new THREE.Vector3(0, 0, 1);
 export interface ApprovedRigOptions {
   /** Draw only the approved studies, as before the motion layer (the Character Lab's old column). */
   legacy?: boolean;
+  /**
+   * How far the body turns toward the camera, in radians. By default 0: side-on, as
+   * menus and portraits pose it; the fight switches on its kind's turn (`useFightStance`).
+   */
+  stance?: number;
+}
+
+/** How fast the body turns between its stance and side-on, per second. */
+const TURN_RATE = 12;
+/**
+ * How much a sole counts toward where a body stands, by how far it is over the
+ * lowest sole (`lift`, for a body `height` tall): whole while it rocks on the floor
+ * (up to 1% of the height), nothing once it is lifted clear (5%), smooth between.
+ */
+export function soleWeight(lift: number, height: number): number {
+  const t = Math.min(1, Math.max(0, (lift / height - 0.01) / 0.04));
+  return 1 - t * t * (3 - 2 * t);
+}
+
+/** Visual phase a swing starts turning side-on: the first half of a windup glares at the camera. */
+const TURN_IN = 0.15;
+
+/**
+ * The share of the stance turn a swing may keep at visual phase `v`: it
+ * gathers still turned toward the camera, turns side-on through the second
+ * half of the windup (fully by the first active frame), stays side-on while
+ * it strikes and turns back out through the recovery. A swing whose windup
+ * twists the chest toward the camera on its own (a sweep) turns side-on from
+ * its first frame (`from` 0): turned as well, its coil would face the camera
+ * flat and the sword drawn back would hide behind the body.
+ */
+export function swingTurnShare(v: number, from = TURN_IN): number {
+  if (v < 0.3) return 1 - smooth((v - from) / (0.3 - from));
+  if (v < 0.65) return 0;
+  return smooth((v - 0.65) / 0.35);
+}
+
+function smooth(v: number): number {
+  const x = clamp(v, 0, 1);
+  return x * x * (3 - 2 * x);
 }
 
 /**
@@ -96,6 +139,14 @@ export class ApprovedRig implements Rig {
   readonly joints: Record<JointName, THREE.Object3D>;
   private readonly concept: ConceptRig;
   private readonly style: ConceptStyle;
+  /** Turns the drawn body toward the camera; the root keeps only the facing. */
+  private readonly stanceNode = new THREE.Group();
+  /** A footless body's rigid parts, whose middle it turns about. */
+  private massParts: MassPart[] = [];
+  /** The spot the body turns about this frame, in the unturned body's frame. */
+  private readonly stanceCentre = new THREE.Vector3();
+  private readonly stanceInverse = new THREE.Matrix4();
+  private readonly legged: boolean;
   private readonly poseRoot = new THREE.Group();
   private readonly nativeMount = new THREE.Group();
   private readonly hipsControl = new THREE.Group();
@@ -119,6 +170,14 @@ export class ApprovedRig implements Rig {
   private shadowAirborne = 0;
   private facingTarget: 1 | -1 = 1;
   private facingAngle = 0;
+  /** How far the body turns toward the camera (radians), and the share of it drawn now. */
+  private stance: number;
+  private fightStance = false;
+  private turnShare = 1;
+  /** The share the current pose asks for, and the most it allows this frame (a swing's side-on frames). */
+  private turnGoal = 1;
+  private turnCap = 1;
+  private drawnYaw = 0;
   private angry = false;
   private clock = 0;
   private lastMotionKind: Motion['kind'] | null = null;
@@ -130,17 +189,50 @@ export class ApprovedRig implements Rig {
   private readonly drive: StudyDrive = { study: 'ready', phase: null, time: 0 };
   private readonly followers: { node: THREE.Object3D; gain: number; sign: number }[] = [];
   private readonly eyes: THREE.Object3D[] = [];
+  /** Which side of the face each eye is on (-1 or 1; 0 for an eye that is one shape, which never slants). */
+  private readonly eyeSides: number[] = [];
+  /** Each eye's height at rest. */
+  private readonly eyeRest: number[] = [];
+  /** Brows and mouths, with their side of the face, their size and their ready values. */
+  private readonly faceParts: FacePart[] = [];
+  /** No eyes, brows or mouth to move: the head carries the face. */
+  private faceless = false;
+  /** The eyes, brows and mouths as this frame draws them, kept out of the pose smoothing. */
+  private readonly faceFrame: { node: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
   private wrist: THREE.Object3D | null = null;
   /** Every node the layer turns or scales, with its ready values: put back before each frame's study. */
   private readonly layered: { node: THREE.Object3D; quaternion: THREE.Quaternion; scaleY: number }[] = [];
   /** The parts that stand on the floor at rest (feet, a slime's base), as corners of their boxes. */
   private readonly grounders: { mesh: THREE.Object3D; corners: THREE.Vector3[] }[] = [];
+  private feet: readonly { mesh: THREE.Object3D; corners: THREE.Vector3[] }[] = [];
+  /**
+   * Each node's place in the stance node's frame (the floor, unturned) as posed,
+   * kept for the nodes from the pose root down to the standing parts and to the
+   * parts that place a footless body's middle: worked out once a pose, parents
+   * first, instead of along each part's whole line of parents in turn.
+   */
+  private readonly inStance = new Map<THREE.Object3D, THREE.Matrix4>();
+  private groundChain: THREE.Object3D[] = [];
+  /** The nodes down to a footless body's parts that are not on the way to its standing parts. */
+  private massChain: THREE.Object3D[] = [];
+  /** For each of `massParts`, the frame it is placed from: its own, or its parent's (`own`: then its own place, turn and size go on top). */
+  private massFrames: { frame: THREE.Matrix4; own: boolean }[] = [];
+  /** Whether the standing parts' places in the stance frame are this pose's. */
+  private groundFresh = false;
+  /** Legs that hang straight from the chest joint, with where they hang at rest. */
+  private legsOnTorso: { node: THREE.Object3D; position: THREE.Vector3 }[] = [];
+  /** Where those legs meet the chest (the chest's own frame): the chest bends about it. */
+  private readonly waist = new THREE.Vector3();
+  private readonly scratchTwist = new THREE.Quaternion();
+  private readonly scratchWaist = new THREE.Vector3();
   private readonly scratchPoint = new THREE.Vector3();
+  private readonly scratchCorners: number[] = [];
   /** This frame's pose stands on the floor. */
   private grounded = false;
   private readonly scratchInverse = new THREE.Matrix4();
   private calibration: Calibration | null = null;
   private readonly scratchAngles = { x: 0, y: 0, z: 0 };
+  private readonly scratchBox = new THREE.Box3();
   private readonly scratchDelta = new THREE.Quaternion();
   /** What the layer remembers between frames: only to know when a state began. */
   private lifeKind: Motion['kind'] | null = null;
@@ -156,6 +248,7 @@ export class ApprovedRig implements Rig {
 
   constructor(private readonly subject: ConceptSubject, private readonly height: number, options: ApprovedRigOptions = {}) {
     this.legacy = options.legacy === true;
+    this.stance = Math.max(0, options.stance ?? 0);
     if (!(height > 0) || !Number.isFinite(height)) throw new Error(`Invalid approved rig height: ${height}`);
     this.style = approvedStyleFor(subject.id);
     this.persona = personaFor(subject.id, motionProfile(subject).weight);
@@ -185,7 +278,9 @@ export class ApprovedRig implements Rig {
     const hipOrigin = new THREE.Group();
     hipOrigin.name = 'approved-hip-origin';
     hipOrigin.position.y = -this.hipsControl.position.y;
-    this.root.add(this.poseRoot);
+    this.stanceNode.name = 'approved-stance';
+    this.root.add(this.stanceNode);
+    this.stanceNode.add(this.poseRoot);
     this.poseRoot.add(this.nativeMount);
     this.nativeMount.add(floor);
     floor.add(this.hipsControl);
@@ -251,6 +346,10 @@ export class ApprovedRig implements Rig {
     this.root.updateMatrixWorld(true);
     const socketScale = this.weaponSocket.getWorldScale(new THREE.Vector3());
     this.weaponSocket.scale.set(1 / socketScale.x, 1 / socketScale.y, 1 / socketScale.z);
+    // A body on legs keeps its feet in place as it turns; one without turns about its middle.
+    this.legged = !joints.shinL.name.startsWith('approved-unused') && !joints.shinR.name.startsWith('approved-unused');
+    // Built at the origin unturned, so world space is the root's frame here.
+    if (!this.legged) this.massParts = surfaceParts(this.concept.root, `${this.style}:${subject.id}`);
 
     const materials = new Set<THREE.MeshStandardMaterial>();
     this.concept.root.traverse(node => {
@@ -269,6 +368,23 @@ export class ApprovedRig implements Rig {
     }
 
     if (!this.legacy) this.prepareLayer(hand);
+    // A blink or a grin never moves where the body turns.
+    if (this.massParts.length > 0 && this.faceFrame.length > 0) {
+      const face = new Set<THREE.Object3D>();
+      for (const { node } of this.faceFrame) node.traverse(child => face.add(child));
+      this.massParts = this.massParts.filter(part => !face.has(part.mesh));
+    }
+    // The nodes down to the standing parts are worked out for the feet already: only the
+    // rest are left. A part with nothing under it is placed from its parent's frame and its
+    // own place, turn and size, without a frame of its own.
+    const ground = new Set(this.groundChain);
+    const chain = this.chainTo(this.massParts.map(part => part.mesh)).filter(node => !ground.has(node));
+    const parents = new Set(chain.map(node => node.parent));
+    const framed = new Set([...ground, ...chain.filter(node => parents.has(node) || !node.matrixAutoUpdate)]);
+    this.massChain = chain.filter(node => framed.has(node) || !this.massParts.some(part => part.mesh === node));
+    this.massFrames = this.massParts.map(({ mesh }) => framed.has(mesh)
+      ? { frame: this.inStance.get(mesh)!, own: false }
+      : { frame: this.inStance.get(mesh.parent!)!, own: true });
 
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0x172338, transparent: true, opacity: 0.28, depthWrite: false }));
     this.shadow.name = 'approved-ground-shadow';
@@ -285,6 +401,7 @@ export class ApprovedRig implements Rig {
 
   setPose(pose: Pose, blend: number): void {
     if (this.disposed) return;
+    this.groundFresh = false;
     const amount = clamp(blend, 0, 1);
     for (const entry of this.poseNodes) {
       entry.position.copy(entry.node.position);
@@ -297,6 +414,7 @@ export class ApprovedRig implements Rig {
       this.poseRoot.position.set(0, 0, 0);
       this.poseRoot.scale.set(1, 1, 1);
     }
+    this.aimTurn(pose.motion);
     // The old studies have no good-sport move: a legacy rig bows from the joint values.
     const motion = this.legacy && pose.motion?.kind === 'goodSport' ? undefined : pose.motion;
     if (motion) {
@@ -319,10 +437,22 @@ export class ApprovedRig implements Rig {
       }
     }
     if (amount < 1) {
+      // A face is its own smooth curve (a blink lasts eight frames): smoothing would blunt it.
+      const face = motion && !this.legacy ? this.faceFrame : [];
+      for (const entry of face) {
+        entry.position.copy(entry.node.position);
+        entry.quaternion.copy(entry.node.quaternion);
+        entry.scale.copy(entry.node.scale);
+      }
       for (const entry of this.poseNodes) {
         entry.node.position.lerp(entry.position, 1 - amount);
         entry.node.quaternion.slerp(entry.quaternion, 1 - amount);
         entry.node.scale.lerp(entry.scale, 1 - amount);
+      }
+      for (const entry of face) {
+        entry.node.position.copy(entry.position);
+        entry.node.quaternion.copy(entry.quaternion);
+        entry.node.scale.copy(entry.scale);
       }
     }
     // On the body as drawn, after the smoothing: halfway between two poses can dip too.
@@ -330,6 +460,7 @@ export class ApprovedRig implements Rig {
       if (this.plantMode !== 'none') this.plant(this.plantMode === 'body');
       else if (this.grounded) this.keepFeetDown();
     }
+    if (this.stance > 0) this.aimStanceSpot();
     this.refreshColors();
     this.refreshEquipment();
   }
@@ -443,8 +574,18 @@ export class ApprovedRig implements Rig {
     const j = this.joints;
     if (o.boost !== 1) for (const name of BOOSTED) this.exaggerate(j[name], o.boost);
     const yaw = this.facingTarget;
-    turn(j.torso, cal.torso[0] * o.torso.pitch, cal.torso[1] * yaw * o.torso.yaw, cal.torso[2] * o.torso.roll);
-    turn(j.head, cal.head[0] * o.head.pitch, cal.head[1] * yaw * o.head.yaw, cal.head[2] * o.head.roll);
+    const chest = { x: cal.torso[0] * o.torso.pitch, y: cal.torso[1] * yaw * o.torso.yaw, z: cal.torso[2] * o.torso.roll };
+    if (this.legsOnTorso.length > 0 && (chest.x || chest.y || chest.z)) this.bendAtWaist(chest.x, chest.y, chest.z);
+    else turn(j.torso, chest.x, chest.y, chest.z);
+    let pitch = o.head.pitch;
+    let roll = o.head.roll;
+    if (this.faceless) {
+      // Chin down to glare, back and tilted to wince, up to gape, tilted happy, down and beaten.
+      const f = o.face;
+      pitch += 0.22 * f.glare - 0.12 * f.wince - 0.16 * f.wide - 0.1 * f.happy + 0.28 * f.shut;
+      roll += 0.2 * f.wince + 0.14 * f.happy;
+    }
+    turn(j.head, cal.head[0] * pitch, cal.head[1] * yaw * o.head.yaw, cal.head[2] * roll);
     for (let i = 0; i < 2; i += 1) {
       const arm = o.arms[i]!;
       if (arm.swing) (i === 0 ? j.armL : j.armR).rotateX(cal.swing[i]! * arm.swing);
@@ -455,8 +596,10 @@ export class ApprovedRig implements Rig {
     }
     if (o.wrist && this.wrist) this.wrist.rotateX(cal.wrist * o.wrist);
     if (o.follow) for (const f of this.followers) f.node.rotateX(f.sign * f.gain * clampAngle(o.follow));
+    // The layer draws the face whole: a study's own blink or squint would come on top of it.
     const eye = Math.max(0.05, o.eye);
-    for (const node of this.eyes) node.scale.y *= eye;
+    for (let i = 0; i < this.eyes.length; i += 1) this.eyes[i]!.scale.y = this.eyeRest[i]! * eye;
+    if (!this.faceless) this.drawFace(o.face);
     this.hipsControl.rotation.y = o.twirl;
     // Lean pivots on the feet, a spin on the middle of the body (forward = the top goes forward).
     const lean = -o.lean;
@@ -472,6 +615,59 @@ export class ApprovedRig implements Rig {
     const sx = Math.max(0.5, o.sx);
     const root = Math.sqrt(sy);
     this.poseRoot.scale.set(sx / root, sy, 1 / (sx * root));
+  }
+
+  /**
+   * Some builds hang the legs from a chest that turns about the floor: turned
+   * there, a bow would tip the feet onto their toes and a twist would swivel them
+   * on the floor. These bend the chest about the waist instead, as every other
+   * body does, and the legs stay where they stand.
+   */
+  private bendAtWaist(x: number, y: number, z: number): void {
+    const torso = this.joints.torso;
+    const bend = this.scratchTwist.setFromEuler(this.scratchEuler.set(x, y, z, 'XYZ'));
+    // The chest turns by `bend` about the waist: shift it by what the turn moves the waist.
+    const moved = this.scratchWaist.copy(this.waist).applyQuaternion(bend).sub(this.waist).applyQuaternion(torso.quaternion);
+    torso.position.sub(moved);
+    torso.quaternion.multiply(bend);
+    // The legs turn back by as much about the same point.
+    const back = bend.invert();
+    for (const { node } of this.legsOnTorso) {
+      node.quaternion.premultiply(back);
+      node.position.sub(this.waist).applyQuaternion(back).add(this.waist);
+    }
+  }
+
+  /**
+   * The face with the parts it has: the eyes slant (inner corners down to
+   * glare, up to wince), the brows rise, fall and tilt the same way, and the
+   * mouth opens or widens, each from its ready pose (a study's own brow and
+   * mouth moves give way to these). Sizes are the brow's own height over its eye.
+   */
+  private drawFace(f: Face): void {
+    const slant = 0.3 * f.glare - 0.25 * f.wince;
+    if (slant !== 0) {
+      for (let i = 0; i < this.eyes.length; i += 1) {
+        const side = this.eyeSides[i]!;
+        if (side !== 0) this.eyes[i]!.rotateZ(side * slant);
+      }
+    }
+    const raise = 0.3 * f.wide + 0.25 * f.wince + 0.2 * f.happy - 0.25 * f.glare - 0.12 * f.shut;
+    const tilt = 0.35 * f.glare - 0.3 * f.wince;
+    const tall = 1 + 0.9 * f.wide + 0.6 * f.wince + 0.5 * f.happy - 0.3 * f.shut - 0.15 * f.glare;
+    const wide = 1 + 0.25 * f.happy - 0.15 * f.wince - 0.1 * f.wide + 0.1 * f.glare;
+    for (const part of this.faceParts) {
+      part.node.position.copy(part.position);
+      part.node.quaternion.copy(part.quaternion);
+      part.node.scale.copy(part.scale);
+      if (part.kind === 'brow') {
+        part.node.position.y += part.size * raise;
+        if (tilt !== 0) part.node.rotateZ(part.side * tilt);
+      } else {
+        part.node.scale.y *= tall;
+        part.node.scale.x *= wide;
+      }
+    }
   }
 
   /** Draws a joint's turn away from its ready pose `k` times as large. */
@@ -500,9 +696,29 @@ export class ApprovedRig implements Rig {
         return;
       }
       if (EYE.test(node.name)) this.eyes.push(node);
+      const brow = BROW.test(node.name);
+      if (brow || MOUTH.test(node.name)) {
+        this.faceParts.push({ node, kind: brow ? 'brow' : 'mouth', side: Math.sign(node.position.x), size: 0,
+          position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone() });
+      }
       for (const [pattern, gain] of FOLLOWERS) if (pattern.test(node.name)) this.followers.push({ node, gain, sign: 1 });
     });
     if (hand && hand.name !== 'approved-wrist-right') this.wrist = hand;
+    // An eye slants only when it is a group of shapes on one side of the face.
+    for (const eye of this.eyes) {
+      this.eyeSides.push(eye instanceof THREE.Mesh ? 0 : Math.sign(eye.position.x));
+      this.eyeRest.push(eye.scale.y);
+    }
+    for (const part of this.faceParts) {
+      if (part.kind !== 'brow') continue;
+      // The brow's height over the eye on its side (a fifth of the head's width when it has none).
+      const eye = this.eyes.find((e, i) => e.parent === part.node.parent && this.eyeSides[i] === part.side);
+      part.size = eye ? Math.abs(part.node.position.y - eye.position.y) : 0.2;
+    }
+    this.faceless = this.eyes.length === 0 && this.faceParts.length === 0;
+    for (const node of [...this.eyes, ...this.faceParts.map(part => part.node)]) {
+      this.faceFrame.push({ node, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() });
+    }
     this.root.updateMatrixWorld(true);
     const j = this.joints;
     const h = this.height;
@@ -545,6 +761,32 @@ export class ApprovedRig implements Rig {
       for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
       this.grounders.push({ mesh: node, corners });
     });
+    // What the stance turns about: the standing parts that hang from the legs (not a wing tip or a tail on the floor).
+    const legs = [j.legL, j.legR, j.shinL, j.shinR];
+    if (this.legged) {
+      this.legsOnTorso = [j.legL, j.legR]
+        .filter(leg => leg.parent === j.torso)
+        .map(node => ({ node, position: node.position.clone() }));
+      for (const leg of this.legsOnTorso) this.waist.addScaledVector(leg.position, 1 / this.legsOnTorso.length);
+    }
+    const onLegs = (node: THREE.Object3D) => {
+      for (let at: THREE.Object3D | null = node; at; at = at.parent) if (legs.includes(at)) return true;
+      return false;
+    };
+    const feet = this.grounders.filter(part => onLegs(part.mesh));
+    // The stance turns about the soles: each foot's four lowest corners at rest. A
+    // lean rocks the body about the floor, so the soles stay put while the tops of
+    // the feet swing with it; counting the tops would move the turn's middle with
+    // every breath, and at a steady turn that move is a slide of the whole body.
+    this.feet = (feet.length > 0 ? feet : this.grounders).map(({ mesh, corners }) => ({
+      mesh,
+      corners: corners
+        .map(corner => ({ corner, y: corner.clone().applyMatrix4(mesh.matrixWorld).y }))
+        .sort((a, b) => a.y - b.y)
+        .slice(0, 4)
+        .map(({ corner }) => corner),
+    }));
+    this.groundChain = this.chainTo(this.grounders.map(part => part.mesh));
   }
 
   /**
@@ -553,16 +795,7 @@ export class ApprovedRig implements Rig {
    */
   private keepFeetDown(): void {
     if (this.grounders.length === 0) return;
-    this.root.updateWorldMatrix(true, false);
-    const toRoot = this.scratchInverse.copy(this.root.matrixWorld).invert();
-    let low = Infinity;
-    for (const { mesh, corners } of this.grounders) {
-      mesh.updateWorldMatrix(true, false);
-      for (const corner of corners) {
-        const y = this.scratchPoint.copy(corner).applyMatrix4(mesh.matrixWorld).applyMatrix4(toRoot).y;
-        if (y < low) low = y;
-      }
-    }
+    const low = this.groundLow();
     if (low < 0) this.poseRoot.position.y -= low;
   }
 
@@ -574,18 +807,153 @@ export class ApprovedRig implements Rig {
   private plant(wholeBody: boolean): void {
     const parts = wholeBody ? this.bodyParts() : this.grounders;
     if (parts.length === 0) return;
-    this.root.updateWorldMatrix(true, false);
-    const toRoot = this.scratchInverse.copy(this.root.matrixWorld).invert();
+    const low = wholeBody ? this.lowestPoint(parts) : this.groundLow();
+    if (Number.isFinite(low)) this.poseRoot.position.y -= low;
+  }
+
+  /** The nodes from the pose root down to `parts`, parents first, each once. */
+  private chainTo(parts: readonly THREE.Object3D[]): THREE.Object3D[] {
+    const order: THREE.Object3D[] = [];
+    const seen = new Set<THREE.Object3D>();
+    for (const part of parts) {
+      const path: THREE.Object3D[] = [];
+      let at: THREE.Object3D | null = part;
+      for (; at && !seen.has(at); at = at.parent) {
+        path.push(at);
+        if (at === this.poseRoot) break;
+      }
+      // A part not under the pose root is never posed: leave it out.
+      if (!at) continue;
+      for (let i = path.length - 1; i >= 0; i -= 1) {
+        const node = path[i]!;
+        seen.add(node);
+        order.push(node);
+        if (!this.inStance.has(node)) this.inStance.set(node, new THREE.Matrix4());
+      }
+    }
+    return order;
+  }
+
+  /** Works out each node of `chain` in the stance node's frame, as posed now. */
+  private frameChain(chain: readonly THREE.Object3D[]): void {
+    for (const node of chain) {
+      if (node.matrixAutoUpdate) node.updateMatrix();
+      const frame = this.inStance.get(node)!;
+      if (node === this.poseRoot) frame.copy(node.matrix);
+      else frame.multiplyMatrices(this.inStance.get(node.parent!)!, node.matrix);
+    }
+  }
+
+  /** The standing parts in the stance frame, worked out once a pose (a lift of the whole body after it changes only heights, all alike). */
+  private frameGround(): void {
+    if (this.groundFresh) return;
+    this.frameChain(this.groundChain);
+    this.groundFresh = true;
+  }
+
+  /** The height of the lowest corner of the standing parts over the floor. */
+  private groundLow(): number {
+    this.frameGround();
+    let low = Infinity;
+    for (const { mesh, corners } of this.grounders) {
+      if (!mesh.visible) continue;
+      const e = this.inStance.get(mesh)!.elements;
+      for (const c of corners) {
+        const y = e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]!;
+        if (y < low) low = y;
+      }
+    }
+    return low;
+  }
+
+  /** The height of the lowest corner of `parts` over the floor. */
+  private lowestPoint(parts: readonly { mesh: THREE.Object3D; corners: THREE.Vector3[] }[]): number {
+    // The stance node only turns about the vertical, so heights in its frame are heights over the floor.
+    this.stanceNode.updateWorldMatrix(true, false);
+    const toStance = this.scratchInverse.copy(this.stanceNode.matrixWorld).invert();
     let low = Infinity;
     for (const { mesh, corners } of parts) {
       if (!mesh.visible) continue;
       mesh.updateWorldMatrix(true, false);
       for (const corner of corners) {
-        const y = this.scratchPoint.copy(corner).applyMatrix4(mesh.matrixWorld).applyMatrix4(toRoot).y;
+        const y = this.scratchPoint.copy(corner).applyMatrix4(mesh.matrixWorld).applyMatrix4(toStance).y;
         if (y < low) low = y;
       }
     }
-    if (Number.isFinite(low)) this.poseRoot.position.y -= low;
+    return low;
+  }
+
+  /**
+   * Where the body turns about this frame, as posed: the footprint of a body
+   * on legs (in the air too, so it lands with its feet where it turns), the
+   * middle of a body without. Both move smoothly with the pose: the body never jumps.
+   */
+  private aimStanceSpot(): void {
+    if (this.legged && this.feet.length > 0) this.findFootprint();
+    else if (this.legged) {
+      // The old studies (the Lab's before column) have no layer to know their feet by: they turn about the hips.
+      this.stanceNode.updateWorldMatrix(true, false);
+      const toStance = this.stanceInverse.copy(this.stanceNode.matrixWorld).invert();
+      this.hipsControl.updateWorldMatrix(true, false);
+      this.stanceCentre.setFromMatrixPosition(this.hipsControl.matrixWorld).applyMatrix4(toStance);
+    } else this.findMiddle();
+  }
+
+  /** The middle of a footless body as posed, in the unturned body's frame: its parts' middles, weighted by their surface. */
+  private findMiddle(): void {
+    // The standing parts' frames may be from before this pose's lift: a lift moves
+    // everything up alike, and only the middle's place across the floor is used.
+    this.frameGround();
+    this.frameChain(this.massChain);
+    let x = 0, z = 0, total = 0;
+    const point = this.scratchPoint;
+    for (let i = 0; i < this.massParts.length; i += 1) {
+      const { mesh, centre, area } = this.massParts[i]!;
+      if (!mesh.visible) continue;
+      const { frame, own } = this.massFrames[i]!;
+      if (own) point.copy(centre).multiply(mesh.scale).applyQuaternion(mesh.quaternion).add(mesh.position);
+      else point.copy(centre);
+      const e = frame.elements;
+      x += area * (e[0]! * point.x + e[4]! * point.y + e[8]! * point.z + e[12]!);
+      z += area * (e[2]! * point.x + e[6]! * point.y + e[10]! * point.z + e[14]!);
+      total += area;
+    }
+    if (total > 0) this.stanceCentre.set(x / total, 0, z / total);
+  }
+
+  /**
+   * Where the feet stand, in the unturned body's frame: the middle of each sole,
+   * each counted by how near the floor that sole is, so a foot lifted in a step or
+   * a windup lets go of the spot bit by bit and the body comes to turn over the foot
+   * it stands on. A sole counts whole whichever end of it touches, so a body rocking
+   * on its toes or heels, or from foot to foot, does not move the spot: at a steady
+   * turn any move of it is a slide of the whole body (the turn of it times the move).
+   */
+  private findFootprint(): void {
+    this.frameGround();
+    const soles = this.scratchCorners;
+    let count = 0;
+    let low = Infinity;
+    for (const { mesh, corners } of this.feet) {
+      if (!mesh.visible) continue;
+      const e = this.inStance.get(mesh)!.elements;
+      let x = 0, z = 0, bottom = Infinity;
+      for (const c of corners) {
+        x += e[0]! * c.x + e[4]! * c.y + e[8]! * c.z + e[12]!;
+        z += e[2]! * c.x + e[6]! * c.y + e[10]! * c.z + e[14]!;
+        bottom = Math.min(bottom, e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]!);
+      }
+      if (soles.length < (count + 1) * 3) soles.push(0, 0, 0);
+      soles[count * 3] = x / corners.length; soles[count * 3 + 1] = bottom; soles[count * 3 + 2] = z / corners.length;
+      low = Math.min(low, bottom);
+      count += 1;
+    }
+    let x = 0, z = 0, total = 0;
+    for (let i = 0; i < count; i += 1) {
+      const weight = soleWeight(soles[i * 3 + 1]! - low, this.height);
+      x += soles[i * 3]! * weight; z += soles[i * 3 + 2]! * weight; total += weight;
+    }
+    if (total > 0) this.stanceCentre.set(x / total, 0, z / total);
   }
 
   /** The box corners of every rigid part of the body (made once, when a defeat is first drawn). */
@@ -609,6 +977,12 @@ export class ApprovedRig implements Rig {
     for (const entry of this.layered) {
       entry.node.quaternion.copy(entry.quaternion);
       entry.node.scale.y = entry.scaleY;
+    }
+    for (const leg of this.legsOnTorso) leg.node.position.copy(leg.position);
+    for (const part of this.faceParts) {
+      part.node.position.copy(part.position);
+      part.node.quaternion.copy(part.quaternion);
+      part.node.scale.copy(part.scale);
     }
   }
 
@@ -737,6 +1111,87 @@ export class ApprovedRig implements Rig {
 
   setFacing(facing: 1 | -1): void { this.facingTarget = facing; }
 
+  /** Turns the body toward the camera as the fight draws it: its kind's `STANCE_TURN`. */
+  useFightStance(): void {
+    if (this.fightStance) return;
+    this.fightStance = true;
+    this.setStance(stanceTurn(this.subject.family, this.subject.id));
+  }
+
+  /** How far the body turns toward the camera (radians; 0 draws it side-on). The Character Lab switches it. */
+  get stanceAngle(): number { return this.stance; }
+
+  /** How far the body turns toward the camera (radians; 0 draws it side-on). */
+  setStance(radians: number): void {
+    const next = Math.max(0, radians);
+    // A body facing left sits at -pi when turned and at +pi side-on: the same way round, so no spin.
+    if ((next > 0) !== (this.stance > 0) && Math.abs(this.facingAngle) > HALF_PI) this.facingAngle = -this.facingAngle;
+    this.stance = next;
+  }
+
+  /**
+   * How far the drawn body is turned from side-on toward the camera this
+   * frame, in radians (0 side-on, up to the stance's turn; a turn-around
+   * passes through facing the camera, about pi / 2).
+   */
+  get drawnTurn(): number {
+    const side = this.facingAngle > -HALF_PI && this.facingAngle < HALF_PI ? 0 : this.facingAngle < 0 ? -Math.PI : Math.PI;
+    return Math.abs(this.drawnYaw - side);
+  }
+
+  /**
+   * Where the face is in the world as drawn now, for a camera to look at: the
+   * middle of the eyes, brows and mouth the layer moves, or of the head for a body
+   * with none, or a little over the middle of the body for one with no head either.
+   */
+  facePoint(out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    const box = this.scratchBox.makeEmpty();
+    const face = this.faceFrame.length > 0 ? this.faceFrame.map(entry => entry.node) : [this.joints.head];
+    for (const node of face) box.expandByObject(node);
+    if (!box.isEmpty() && box.getSize(out).y > this.height * 0.02) return box.getCenter(out);
+    box.makeEmpty().expandByObject(this.poseRoot);
+    box.getCenter(out);
+    out.y = box.min.y + (box.max.y - box.min.y) * 0.68;
+    return out;
+  }
+
+  /**
+   * Turns the drawn body by `turn` about the middle of what it stands on (the
+   * footprint of a body on legs, the middle of one without), so that spot
+   * stays exactly where it is side-on: the feet do not slide. The ground
+   * shadow, a child of the root, never turns.
+   */
+  private turnStance(turn: number): void {
+    // Exactly 0 side-on (never -0), so a side-on body is drawn bit for bit as before the turn.
+    this.stanceNode.rotation.y = turn || 0;
+    if (turn === 0) {
+      this.stanceNode.position.set(0, 0, 0);
+      return;
+    }
+    // Rotation about +Y takes (x, z) to (c x + s z, -s x + c z): move the spot back onto itself.
+    const c = Math.cos(turn), s = Math.sin(turn);
+    const { x, z } = this.stanceCentre;
+    this.stanceNode.position.set(x - (c * x + s * z), 0, z - (-s * x + c * z));
+  }
+
+  /** What share of the stance turn this pose asks for (a swing turns side-on to strike). */
+  private aimTurn(motion: Pose['motion']): void {
+    const kind = motion?.kind;
+    if (kind === 'attack') {
+      this.turnCap = swingTurnShare(motion!.phase ?? 0, motion!.poseId === 'slash' ? 0 : TURN_IN);
+      this.turnGoal = this.turnCap;
+    } else if (kind === 'windup') {
+      // A telegraph squares halfway up to its target: the glare still shows, and the swing
+      // that follows from the coil finishes the turn without a jump.
+      this.turnCap = 1;
+      this.turnGoal = 0.5;
+    } else {
+      this.turnCap = 1;
+      this.turnGoal = 1;
+    }
+  }
+
   setShadow(groundLocalY: number | null, airborneT: number): void {
     this.shadow.visible = groundLocalY !== null;
     if (groundLocalY === null) return;
@@ -781,8 +1236,14 @@ export class ApprovedRig implements Rig {
     if (this.disposed) return;
     const step = Math.max(0, dt);
     this.clock += step;
-    this.facingAngle = damp(this.facingAngle, this.facingTarget === 1 ? 0 : Math.PI, 28, step);
+    // Turned, a turn-around goes round through the camera's side (0 to -pi); side-on, it keeps the old way round.
+    this.facingAngle = damp(this.facingAngle, this.facingTarget === 1 ? 0 : this.stance > 0 ? -Math.PI : Math.PI, 28, step);
+    this.turnShare = damp(this.turnShare, this.turnGoal, TURN_RATE, step);
+    const share = Math.min(this.turnShare, this.turnCap);
+    // Toward the camera (+z) from either side: -turn facing right, +turn facing left, none mid turn-around.
+    this.drawnYaw = this.facingAngle - this.stance * share * Math.cos(this.facingAngle);
     this.root.rotation.y = this.facingAngle;
+    this.turnStance(this.drawnYaw - this.facingAngle);
     this.flashTimer = Math.max(0, this.flashTimer - step);
     this.refreshColors();
     this.refreshEquipment();
@@ -861,3 +1322,70 @@ export function buildApprovedRig(subject: ConceptSubject, height: number, option
   dressCharacter(rig.root);
   return rig;
 }
+
+interface FacePart {
+  node: THREE.Object3D;
+  kind: 'brow' | 'mouth';
+  /** -1 or 1 across the face; 0 in its middle. */
+  side: number;
+  /** How far the brow moves for a whole expression. */
+  size: number;
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  scale: THREE.Vector3;
+}
+
+interface MassPart { mesh: THREE.Mesh; centre: THREE.Vector3; area: number }
+
+/**
+ * The rigid parts of a model, each with the middle of its surface (its own
+ * frame) and its area: together they place the middle of the body's surface
+ * exactly as it moves, for one point a part each frame.
+ */
+function surfaceParts(model: THREE.Object3D, key: string): MassPart[] {
+  const meshes: THREE.Mesh[] = [];
+  model.traverse(node => {
+    if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || !node.visible) return;
+    if (node.userData.outlineHull || node.userData.outlineEdge || !node.geometry.getAttribute('position')) return;
+    meshes.push(node);
+  });
+  // Every copy of a body is built the same: measure its surface once, not at every spawn.
+  let measured = SURFACES.get(key);
+  if (!measured || measured.length !== meshes.length) {
+    measured = meshes.map(surfaceOf);
+    SURFACES.set(key, measured);
+  }
+  const parts: MassPart[] = [];
+  meshes.forEach((mesh, i) => {
+    const { centre, area } = measured![i]!;
+    // Weighted by the surface as built (scale included), so a big shell outweighs a small eye.
+    const scale = mesh.getWorldScale(new THREE.Vector3());
+    if (area > 0) parts.push({ mesh, centre, area: area * Math.abs(scale.x * scale.y + scale.y * scale.z + scale.z * scale.x) / 3 });
+  });
+  return parts;
+}
+
+/** The middle of a mesh's surface in its own frame, each triangle weighted by its area, and that area. */
+function surfaceOf(node: THREE.Mesh): { centre: THREE.Vector3; area: number } {
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const ab = new THREE.Vector3(), ac = new THREE.Vector3();
+  const position = node.geometry.getAttribute('position');
+  const index = node.geometry.getIndex();
+  const centre = new THREE.Vector3();
+  let area = 0;
+  const triangles = (index ? index.count : position.count) / 3;
+  for (let t = 0; t < triangles; t += 1) {
+    a.fromBufferAttribute(position, index ? index.getX(t * 3) : t * 3);
+    b.fromBufferAttribute(position, index ? index.getX(t * 3 + 1) : t * 3 + 1);
+    c.fromBufferAttribute(position, index ? index.getX(t * 3 + 2) : t * 3 + 2);
+    const piece = ab.subVectors(b, a).cross(ac.subVectors(c, a)).length() / 2;
+    centre.x += piece * (a.x + b.x + c.x) / 3;
+    centre.y += piece * (a.y + b.y + c.y) / 3;
+    centre.z += piece * (a.z + b.z + c.z) / 3;
+    area += piece;
+  }
+  return { centre: area > 0 ? centre.multiplyScalar(1 / area) : centre, area };
+}
+
+/** Each footless body's measured surface, part by part, by style and subject. */
+const SURFACES = new Map<string, { centre: THREE.Vector3; area: number }[]>();

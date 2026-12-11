@@ -61,12 +61,15 @@ export interface Persona {
   defeat: Defeat;
   /** The hand the good-sport gesture is made with: 0 the free hand, 1 the weapon hand. */
   sportHand: 0 | 1;
+  /** A cast is a charge held to the end of its warning (the ghost's beam), not a throw. */
+  charge: boolean;
 }
 
 const base = (heavy: number, seed: number): Persona => ({
   heavy, breath: 0.42 - heavy * 0.12, bounce: 0, bounceRate: 2, hover: 0, stance: 0.04, fidget: 'none',
   every: 4, run: { lean: 0.2, bob: 1, drive: 1, twist: 0.1 }, attack: 1.2, flips: heavy < 0.5,
   win: 'pump', sport: 'nod', blink: 3.6, seed, life: 'none', liveliness: 1, tell: 1, stagger: 1, defeat: 'sit', sportHand: 1,
+  charge: false,
 });
 /** Enemies tell their swing more than a fighter, bosses most. */
 const enemy = (heavy: number, seed: number): Persona => ({ ...base(heavy, seed), tell: 1.6, stagger: 1.2 });
@@ -121,7 +124,7 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
   miniDragon: { ...base(0.3, 0.26), hover: 0.06, fidget: 'paw', every: 3.4 },
   ghostBuddy: { ...base(0.1, 0.48), hover: 0.1 },
   skeletonKing: { ...boss(0.85, 0.35), breath: 0.26, stance: 0.06, fidget: 'roll', every: 3.6, attack: 1.3, win: 'roar', life: 'rattle', defeat: 'topple' },
-  giantGhost: { ...boss(0.8, 0.82), breath: 0.22, hover: 0.18, fidget: 'float', every: 4.5, attack: 1.25, life: 'drift', defeat: 'fade' },
+  giantGhost: { ...boss(0.8, 0.82), breath: 0.22, hover: 0.18, fidget: 'float', every: 4.5, attack: 1.25, life: 'drift', defeat: 'fade', charge: true },
   giantEagle: { ...boss(0.75, 0.19), breath: 0.3, stance: 0.08, fidget: 'none', every: 3.2, attack: 1.25, life: 'ruffle', defeat: 'flop' },
   lavaGolem: { ...boss(1, 0.57), breath: 0.2, stance: 0.05, fidget: 'none', every: 4.2, attack: 1.3, win: 'roar', life: 'heave', defeat: 'crumble' },
 };
@@ -170,6 +173,23 @@ export function emptyInput(): MotionInput {
 }
 
 export interface Arm { swing: number; bend: number }
+/**
+ * What the face shows, each 0 to 1. The rig draws it with the parts the model
+ * already has (brows, mouth, the slant of the eyes), or with the head where it
+ * has none of them.
+ */
+export interface Face {
+  /** Brows down and in, eyes slanted: the windup. */
+  glare: number;
+  /** Brows up and in, mouth open: struck. */
+  wince: number;
+  /** Brows high, mouth round: flying. */
+  wide: number;
+  /** Brows up, mouth wide: the win. */
+  happy: number;
+  /** Brows low, mouth small: beaten. */
+  shut: number;
+}
 /** `lift` + brings the thigh forward and up, `bend` + folds the knee. */
 export interface Leg { lift: number; bend: number }
 export interface Overlay {
@@ -190,8 +210,9 @@ export interface Overlay {
   /** Draws the study's own arm, chest and head angles this much bigger (1 = as authored). */
   boost: number;
   follow: number;
-  /** Eye height (1 open, 0 shut, above 1 wide). */
+  /** Eye height (1 open, 0 shut, above 1 wide): the layer draws the eyes, the study does not. */
   eye: number;
+  face: Face;
   /** The weapon hand cocks back (+) and snaps through (-). */
   wrist: number;
 }
@@ -199,7 +220,8 @@ export interface Overlay {
 export function emptyOverlay(): Overlay {
   return { lean: 0, lift: 0, sy: 1, sx: 1, spin: 0, twirl: 0, torso: { pitch: 0, yaw: 0, roll: 0 },
     head: { pitch: 0, yaw: 0, roll: 0 }, arms: [{ swing: 0, bend: 0 }, { swing: 0, bend: 0 }],
-    legs: [{ lift: 0, bend: 0 }, { lift: 0, bend: 0 }], boost: 1, follow: 0, eye: 1, wrist: 0 };
+    legs: [{ lift: 0, bend: 0 }, { lift: 0, bend: 0 }], boost: 1, follow: 0, eye: 1, wrist: 0,
+    face: { glare: 0, wince: 0, wide: 0, happy: 0, shut: 0 } };
 }
 
 const TAU = Math.PI * 2;
@@ -380,6 +402,8 @@ function reset(o: Overlay): void {
   for (const arm of o.arms) { arm.swing = 0; arm.bend = 0; }
   for (const leg of o.legs) { leg.lift = 0; leg.bend = 0; }
   o.boost = 1; o.follow = 0; o.eye = 1; o.wrist = 0;
+  const f = o.face;
+  f.glare = 0; f.wince = 0; f.wide = 0; f.happy = 0; f.shut = 0;
 }
 
 function idle(o: Overlay, p: Persona, time: number, input: MotionInput): void {
@@ -388,6 +412,18 @@ function idle(o: Overlay, p: Persona, time: number, input: MotionInput): void {
   o.torso.pitch -= breath * 0.035 * (0.6 + p.heavy);
   o.sy *= 1 + breath * 0.012;
   o.lean += p.stance + Math.sin(TAU * 0.23 * t) * 0.025;
+  // Never still: a small quick loop under the breath (down and forward, up and back),
+  // pivoting on the feet. In any quarter second it goes more than a third of the way round,
+  // so the head always travels and the slow sways above cannot flatten it into a pause. A
+  // fighter with a ready bob gets the loop on that bob's own beat and phase: two loops at
+  // nearby beats would cancel each other now and then, and the body would stop.
+  const pulse = p.life === 'pulse';
+  const loopAngle = pulse ? TAU * pulseRate(p) * (time + p.seed * 11) : TAU * 2 * t;
+  const loop = (pulse ? 0.006 : 0.022) + 0.012 * p.heavy;
+  o.lean += loop * Math.sin(loopAngle + (pulse ? PULSE_LEAD : Math.PI / 2));
+  o.torso.pitch += 2.2 * loop * Math.sin(loopAngle);
+  // A floating body has no feet to rock on: it bobs in the same loop instead.
+  if (p.hover > 0) o.lift += 0.25 * p.hover * Math.sin(loopAngle);
   if (p.bounce > 0) {
     const hop = Math.abs(Math.sin(Math.PI * p.bounceRate * t));
     o.lift += p.bounce * hop;
@@ -463,6 +499,14 @@ function idle(o: Overlay, p: Persona, time: number, input: MotionInput): void {
   landing(o, p, input.landed);
 }
 
+/** A ready bob's beat (per second): heavy bodies bob slower. */
+function pulseRate(p: Persona): number {
+  return 1.5 - 0.35 * p.heavy;
+}
+
+/** How far a ready bob's rock leads its rise and fall (radians), which makes the bob a small loop. */
+const PULSE_LEAD = 1.1;
+
 /** The standing life drawn `weight` strong (1 standing; less under a swing or a stagger). */
 function life(o: Overlay, p: Persona, time: number, weight: number): void {
   if (p.life === 'none' || weight <= 0) return;
@@ -471,9 +515,9 @@ function life(o: Overlay, p: Persona, time: number, weight: number): void {
   switch (p.life) {
     case 'pulse': {
       // A fighter's ready bob: weight rocks on the feet, the guard hands bob, cloth sways.
-      const rate = 1.5 - 0.35 * p.heavy;
+      const rate = pulseRate(p);
       const b = Math.sin(TAU * rate * t);
-      const c = Math.sin(TAU * rate * t + 1.1);
+      const c = Math.sin(TAU * rate * t + PULSE_LEAD);
       o.sy *= 1 + 0.02 * b * k;
       o.lean += 0.03 * c * k;
       o.torso.pitch += 0.05 * c * k;
@@ -667,6 +711,8 @@ function jump(o: Overlay, p: Persona, input: MotionInput): void {
   const apex = 1 - clamp01(Math.abs(input.vy) / 4);
   o.sy *= (1 + 0.12 * up * (1 - p.heavy * 0.5)) * (1 - 0.04 * apex);
   o.head.pitch -= 0.1 * up;
+  // Brows up in the air.
+  o.face.wide = 0.3;
   if (input.airJump) {
     if (p.flips) {
       // A full forward flip, tucked, over the second jump's rise.
@@ -704,6 +750,7 @@ function fall(o: Overlay, p: Persona, input: MotionInput): void {
   o.head.pitch += 0.12 * down;
   o.arms[0].swing += 0.25 * down;
   o.arms[1].swing += 0.25 * down;
+  o.face.wide = 0.3 + 0.2 * down;
 }
 
 /**
@@ -742,6 +789,7 @@ function recover(o: Overlay, p: Persona, t: number): void {
     o.legs[i]!.bend += 0.3 * slump;
   }
   o.eye = 1 - 0.35 * slump;
+  o.face.shut = 0.35 * slump;
   life(o, p, t, 0.4);
 }
 
@@ -758,6 +806,7 @@ function hit(o: Overlay, p: Persona, input: MotionInput): void {
   o.head.pitch += dir * 0.32 * (0.4 + power) * kick(a - 0.02, 16, 7);
   o.boost = 1 + 0.5 * power * Math.max(0, env);
   o.eye = 0.25 + 0.75 * ease(a / 0.3);
+  o.face.wince = 1 - ease((a - 0.12) / 0.4);
   o.follow -= dir * 0.5 * (0.4 + power) * env;
   skid(o, input.vx, 2.5);
 }
@@ -780,6 +829,8 @@ function tumble(o: Overlay, p: Persona, input: MotionInput): void {
   o.sy *= 1.05;
   o.boost = 1.35;
   o.eye = 1.3;
+  o.face.wince = 1 - ease(a / 0.15);
+  o.face.wide = ease(a / 0.15);
   o.follow += 0.5 * Math.sin(a * 22);
 }
 
@@ -900,6 +951,8 @@ function defeat(o: Overlay, p: Persona, age: number): void {
       break;
     }
   }
+  // The face goes as the eyes close.
+  o.face.shut = clamp01((1 - o.eye) / 0.9);
 }
 
 /**
@@ -939,9 +992,74 @@ function attack(o: Overlay, p: Persona, v0: number, time: number, poseId: string
   o.head.pitch -= o.lean * 0.5 + 0.06 * tell;
   o.wrist += 0.55 * wind - 0.4 * strike + 0.18 * after;
   o.follow += 0.3 * strike - 0.25 * after;
+  // The rest of the body lets go of its windup over the last fifth of it, so the strike starts clean.
+  const pre = v < 0.3 ? wind * (1 - ease((w - 0.8) / 0.2)) : 0;
+  wholeBody(o, p, v, pre, strike, r, poseId, time);
   o.eye = p.tell > 1 ? 1 + 0.25 * Math.min(1, tell) - 0.2 * strike : 1 - 0.3 * Math.max(wind, strike);
+  o.face.glare = Math.max(wind, 0.5 * strike);
   // A floating body keeps drifting through its swings; a walker's life quietens under them.
   life(o, p, time, (p.hover > 0 ? 1 : 0.5) * (1 - strike));
+}
+
+/**
+ * The rest of the body joins a swing in one line. A walker sinks onto loaded
+ * knees in the windup (heavier bodies squash and sit back more) and drives off
+ * them into the strike, front knee bent and back leg long, leaning into the
+ * hit; the free arm swings against the striking one. The bosses' slowest
+ * warnings each get their own shape: the eagle sinks low and leans at its
+ * target, the king coils its shoulders away from the sweep, and a held charge keeps
+ * its arms out and shakes harder to the last frame.
+ */
+function wholeBody(o: Overlay, p: Persona, v: number, pre: number, strike: number, r: number, poseId: string, time: number): void {
+  const spin = poseId === 'spin';
+  const drive = strike * (1 - ease(r * 1.4));
+  if (p.hover === 0) {
+    const load = (0.2 + 0.18 * p.heavy) * pre * (spin ? 0.5 : 1);
+    const [front, back] = o.legs;
+    front.lift += load + 0.3 * drive;
+    front.bend += 2 * load + 0.3 * drive;
+    back.lift += load - 0.3 * drive;
+    back.bend += 2 * load + 0.05 * drive;
+    o.sy *= 1 - 0.06 * p.heavy * pre;
+    o.lean += -0.06 * p.heavy * pre + 0.08 * (0.5 + p.heavy) * drive;
+  }
+  // Two-handed and spinning swings have no free arm.
+  if (!spin && poseId !== 'slam' && poseId !== 'cast') {
+    o.arms[0].swing += 0.3 * pre - 0.35 * drive;
+    o.arms[0].bend += 0.3 * pre + 0.2 * drive;
+  }
+  if (p.tell <= 1) return;
+  const tell = Math.min(1, p.tell - 1) * pre;
+  switch (poseId) {
+    case 'swoop': {
+      // Sinks low on its legs, head down and leaning at its target, before the dive;
+      // then stretches out long and head first into the dive itself.
+      const dive = Math.min(1, p.tell - 1) * drive;
+      o.sy *= (1 - 0.1 * tell) * (1 + 0.06 * dive);
+      o.lean += 0.1 * tell + 0.16 * dive;
+      o.head.pitch += 0.2 * tell + 0.12 * dive;
+      break;
+    }
+    case 'slash':
+      // Shoulders wound away from the sweep, the sword arm drawn back low.
+      o.torso.yaw -= 0.3 * tell;
+      o.arms[1].swing -= 0.5 * tell;
+      o.lean -= 0.05 * tell;
+      break;
+    case 'cast':
+      if (p.charge) {
+        // The warning runs the whole cast past where the hover holds it (0.22): from there the
+        // arms stay out and the shake grows to the last frame instead of throwing and recovering.
+        const held = ease((v - 0.22) / 0.12);
+        const grow = ease((v - 0.22) / 0.78);
+        o.arms[0].swing += 0.4 * held; o.arms[1].swing += 0.4 * held;
+        o.torso.roll += 0.07 * grow * Math.sin(TAU * 11 * time);
+        o.head.roll += 0.05 * grow * Math.sin(TAU * 11 * time + 1.3);
+        o.sy *= 1 + 0.06 * grow;
+        o.lean -= 0.1 * held;
+      }
+      break;
+  }
 }
 
 function victory(o: Overlay, p: Persona, t: number): void {
@@ -949,6 +1067,7 @@ function victory(o: Overlay, p: Persona, t: number): void {
   // The study's own celebrate envelope (build, hold, settle) over its 2.8 s loop.
   const on = cycle < 0.32 ? ease((cycle - 0.04) / 0.28) : cycle < 0.68 ? 1 : 1 - ease((cycle - 0.68) / 0.28);
   o.eye = 1 - 0.2 * on;
+  o.face.happy = on;
   switch (p.win) {
     case 'pump':
       o.arms[1].swing += 0.45 * Math.sin(TAU * 2 * t) ** 2 * on;
@@ -1042,4 +1161,5 @@ function goodSport(o: Overlay, p: Persona, t: number): void {
       break;
   }
   o.eye = 1 - 0.25 * on;
+  o.face.happy = 0.7 * on;
 }

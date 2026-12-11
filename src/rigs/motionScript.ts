@@ -11,7 +11,7 @@ import {
   fromCoil, poseAttack, poseFall, poseGoodSport, poseHit, poseIdle, poseJump, poseKO, poseLanding, poseRecover,
   poseRun, poseTumble, poseWindup, withBody, type Pose, type PoseMotion,
 } from './poses';
-import { defeatSeconds } from './motionLayer';
+import { computeOverlay, defeatSeconds, emptyInput, emptyOverlay, personaFor } from './motionLayer';
 
 export const FRAME = 1 / 60;
 /** The fight's own pose smoothing (Fighter.updateVisuals): locomotion, and twice as fast for swings. */
@@ -60,20 +60,59 @@ export interface Stretch {
   blend?: (frame: number, pose: Pose) => number;
   /** Height of the feet above the floor (default: on the floor). */
   y?: (t: number) => number;
+  /** Which way the body faces through the stretch (default: right). */
+  facing?: 1 | -1;
 }
 
 export type MoveId =
-  | 'idle' | 'run' | 'skid' | 'turn' | 'jump' | 'doubleJump' | 'land'
-  | 'attack1' | 'attack2' | 'attack3' | 'hit' | 'hitBehind' | 'launched' | 'ko' | 'win' | 'goodSport';
+  | 'idle' | 'run' | 'skid' | 'turn' | 'turnAround' | 'jump' | 'doubleJump' | 'land'
+  | 'attack1' | 'attack2' | 'attack3' | 'hit' | 'hitBehind' | 'launched' | 'ko' | 'win' | 'goodSport' | 'faces';
 
 export const MOVES: readonly { id: MoveId; label: string }[] = [
   { id: 'idle', label: 'Stand' }, { id: 'run', label: 'Run' }, { id: 'skid', label: 'Stop' },
-  { id: 'turn', label: 'Turn' }, { id: 'jump', label: 'Jump' }, { id: 'doubleJump', label: 'Double jump' },
+  { id: 'turn', label: 'Turn' }, { id: 'turnAround', label: 'Turn around' }, { id: 'jump', label: 'Jump' }, { id: 'doubleJump', label: 'Double jump' },
   { id: 'land', label: 'Land' }, { id: 'attack1', label: 'Hit 1' }, { id: 'attack2', label: 'Hit 2' },
   { id: 'attack3', label: 'Hit 3' }, { id: 'hit', label: 'Get hit' }, { id: 'hitBehind', label: 'Hit from behind' },
   { id: 'launched', label: 'Knocked flying' }, { id: 'ko', label: 'Beaten' }, { id: 'win', label: 'Win' },
-  { id: 'goodSport', label: 'Good sport' },
+  { id: 'goodSport', label: 'Good sport' }, { id: 'faces', label: 'Faces' },
 ];
+
+/**
+ * The faces in the order `faceStretches` shows them: the stretch each is in and
+ * how far into it the face is at its fullest (seconds, or the first blink, or
+ * the stretch's last frame).
+ */
+export const FACES: readonly { stretch: string; label: string; at: number | 'blink' | 'end' }[] = [
+  { stretch: 'blink', label: 'Blink', at: 'blink' }, { stretch: 'glare', label: 'Glare', at: 0.7 },
+  { stretch: 'wince', label: 'Wince', at: 3 * FRAME }, { stretch: 'wide', label: 'Wide eyes', at: 0.5 },
+  { stretch: 'happy', label: 'Happy', at: 1.3 }, { stretch: 'beaten', label: 'Beaten', at: 'end' },
+];
+
+/** The frame of `faceStretches(id)` at which `face` is at its fullest. */
+export function facePeak(id: string, script: readonly Stretch[], face: (typeof FACES)[number]): number {
+  let start = 0;
+  for (const stretch of script) {
+    const n = Math.max(1, Math.round(stretch.seconds / FRAME));
+    if (stretch.name === face.stretch) {
+      if (face.at === 'end') return start + n - 1;
+      if (face.at !== 'blink') return start + Math.min(n - 1, Math.round(face.at / FRAME));
+      // The middle of the first blink: the persona blinks on its own clock.
+      const o = emptyOverlay();
+      const input = emptyInput();
+      const persona = personaFor(id);
+      let best = 0;
+      let shut = Infinity;
+      for (let i = 0; i < n; i += 1) {
+        input.time = i * FRAME;
+        const eye = computeOverlay(o, persona, input).eye;
+        if (eye < shut - 1e-6) { shut = eye; best = i; }
+      }
+      return start + best;
+    }
+    start += n;
+  }
+  throw new Error(`no ${face.stretch} in the faces of ${id}`);
+}
 
 const idle = (seconds: number): Stretch => ({ name: 'idle', seconds, pose: t => withBody(poseIdle(t), 0, 0) });
 
@@ -134,6 +173,29 @@ function beaten(id: string): Stretch {
     pose: t => withBody(poseKO(t), 0, 0) };
 }
 
+/**
+ * Each face in turn, held long enough to read: standing through a blink, the
+ * glare of a windup, the wince of a hit, wide eyes flying, the win's happy
+ * squint, and struck down and beaten.
+ */
+export function faceStretches(id: string): Stretch[] {
+  const [tumble, landing] = launched();
+  return [
+    { ...idle(personaFor(id).blink + 0.4), name: 'blink' },
+    { name: 'glare', seconds: 0.9, pose: t => withBody(poseWindup('slam', t), 0, 0) },
+    idle(0.3),
+    { ...struck(0.35, -3), name: 'wince' },
+    idle(0.3),
+    { ...tumble!, name: 'wide' },
+    landing!,
+    idle(0.3),
+    { name: 'happy', seconds: 1.6, blend: () => 1, pose: t => ({ motion: { kind: 'victory', time: t } }) },
+    idle(0.4),
+    struck(0.35, -3),
+    { ...beaten(id), name: 'beaten' },
+  ];
+}
+
 /** The frames of one move, with a little standing before and after so its joins show too. */
 export function moveStretches(def: CharacterDef, move: MoveId): Stretch[] {
   const speed = def.speed;
@@ -149,6 +211,8 @@ export function moveStretches(def: CharacterDef, move: MoveId): Stretch[] {
       { name: 'turn', seconds: 0.4, pose: t => withBody(poseRun(t, 1), Math.min(speed, -speed + 45 * t), 0) },
       { name: 'run', seconds: 0.4, pose: t => withBody(poseRun(t, 1), speed, 0) },
     ];
+    // Standing, the body turns to face left and back: the way round a turn goes.
+    case 'turnAround': return [idle(0.4), { ...idle(0.9), facing: -1 }, idle(0.9)];
     case 'jump': return [idle(0.3), ...flight(def, 2), { name: 'land', seconds: 0.6, pose: t => withBody(poseIdle(t), 0, 0) }];
     case 'doubleJump': return [idle(0.3), ...flight(def, 0, 0.25), { name: 'land', seconds: 0.6, pose: t => withBody(poseIdle(t), 0, 0) }];
     case 'land': return [...flight(def, 0).slice(1), { name: 'land', seconds: 0.8, pose: t => withBody(poseIdle(t), 0, 0) }];
@@ -160,6 +224,7 @@ export function moveStretches(def: CharacterDef, move: MoveId): Stretch[] {
     case 'ko': return [idle(0.3), struck(0.35, -3), beaten(def.id)];
     case 'win': return [{ name: 'win', seconds: 5.6, blend: () => 1, pose: t => ({ motion: { kind: 'victory', time: t } }) }];
     case 'goodSport': return [{ name: 'good sport', seconds: 3, blend: () => 1, pose: t => poseGoodSport(t) }];
+    case 'faces': return faceStretches(def.id);
   }
 }
 
@@ -201,13 +266,13 @@ const recoverStretch = (join: BossPoseJoin, seconds: number) => bossStretch(join
 export const BOSS_MOVES: Readonly<Record<string, readonly BossMove[]>> = {
   lavaGolem: [{ id: 'idle', label: 'Stand' }, { id: 'punch', label: 'Punch' }, { id: 'volley', label: 'Lava volley' },
     { id: 'erupt', label: 'Erupt' }, { id: 'rampage', label: 'Rampage' }, { id: 'hitLight', label: 'Light hit' },
-    { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }],
+    { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }, { id: 'faces', label: 'Faces' }],
   skeletonKing: [{ id: 'idle', label: 'Stand' }, { id: 'combo', label: 'Slam, sweep, leap' }, { id: 'hitLight', label: 'Light hit' },
-    { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }],
+    { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }, { id: 'faces', label: 'Faces' }],
   giantGhost: [{ id: 'idle', label: 'Hover' }, { id: 'beam', label: 'Beam' }, { id: 'descend', label: 'Sink and rest' },
-    { id: 'hitLight', label: 'Light hit' }, { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }],
+    { id: 'hitLight', label: 'Light hit' }, { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }, { id: 'faces', label: 'Faces' }],
   giantEagle: [{ id: 'idle', label: 'Perch' }, { id: 'fan', label: 'Feather fan' }, { id: 'swoop', label: 'Screech and swoop' },
-    { id: 'hitLight', label: 'Light hit' }, { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }],
+    { id: 'hitLight', label: 'Light hit' }, { id: 'hitHeavy', label: 'Heavy hit' }, { id: 'ko', label: 'Beaten' }, { id: 'faces', label: 'Faces' }],
 };
 
 /** A boss's hitstun is cut to 0.35 s at most (Boss.onHit); a light tap is 0.1 s. */
@@ -227,6 +292,7 @@ export function bossStretches(id: string, move: string): Stretch[] {
     if (move === 'ko') return [own(stand(0.3)), own(bossHit(0.35, -4.8)), own(beaten(id))];
     return null;
   };
+  if (move === 'faces') return faceStretches(id).map(own);
   const shared = hitMoves();
   if (shared) return id === 'giantGhost' ? [ghostHover(0.3), ...shared.slice(1)] : shared;
   switch (id) {
@@ -279,14 +345,14 @@ export function bossStretches(id: string, move: string): Stretch[] {
   return [own(stand(4))];
 }
 
-/** Every boss move in a row, for the rig tests. */
+/** Every boss move in a row, for the rig tests (the faces on their own: a beaten body never stands again). */
 export function bossScript(id: string): Stretch[] {
-  return (BOSS_MOVES[id] ?? []).flatMap(move => bossStretches(id, move.id));
+  return (BOSS_MOVES[id] ?? []).filter(move => move.id !== 'faces').flatMap(move => bossStretches(id, move.id));
 }
 
 export const ENEMY_MOVES: readonly BossMove[] = [
   { id: 'idle', label: 'Stand' }, { id: 'attack', label: 'Telegraph and attack' }, { id: 'hit', label: 'Get hit' },
-  { id: 'launched', label: 'Knocked flying' }, { id: 'ko', label: 'Beaten' },
+  { id: 'launched', label: 'Knocked flying' }, { id: 'ko', label: 'Beaten' }, { id: 'faces', label: 'Faces' },
 ];
 
 /** An enemy's frames as Mob draws them: its telegraph coils, the swing starts from the coil. */
@@ -304,10 +370,11 @@ export function enemyStretches(def: EnemyDef, move: string): Stretch[] {
     case 'hit': return [stand(0.3), struck(0.3, -3), stand(0.6)];
     case 'launched': return [stand(0.3), ...launched(), stand(0.8)];
     case 'ko': return [stand(0.3), struck(0.3, -3), beaten(def.id)];
+    case 'faces': return faceStretches(def.id);
     default: return [stand(4)];
   }
 }
 
 export function enemyScript(def: EnemyDef): Stretch[] {
-  return ENEMY_MOVES.flatMap(move => enemyStretches(def, move.id));
+  return ENEMY_MOVES.filter(move => move.id !== 'faces').flatMap(move => enemyStretches(def, move.id));
 }
