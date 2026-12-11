@@ -1557,7 +1557,7 @@ async function prepare({ phone, selected, diagnostics, buttonSize }) {
             pass: Boolean(finish && distance >= minimum && distance <= maximum
               && compare(countdown, [3, 2, 1]) && compare(launchCalls, ['ann_3', 'ann_2', 'ann_1', 'ann_go']) && phases.has('go') && phases.has('flight') && phases.has('result')
               && stand?.visible && metrics.sky > 0 && metrics.farLine > 0
-              && metrics.fighter >= (phone ? .22 : .18) && metrics.bag >= (phone ? .10 : .07)
+              && metrics.fighter >= (phone ? .22 : .18) && metrics.bag >= .15
               && metrics.digits >= (phone ? 60 : innerWidth >= 1920 ? 120 : 60) && !misses.length
               && best?.visible && Math.abs(bestPole - 27) < 1
               && (name === 'short' || lastPole > 40)
