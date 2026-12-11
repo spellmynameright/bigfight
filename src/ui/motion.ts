@@ -245,7 +245,7 @@ export function countUp(
  * itself. Calm skips the wobble and keeps the words.
  */
 export function lockedPress(node: HTMLElement, reason: string): void {
-  events.emit('ui', { kind: 'error' });
+  events.emit('ui', { kind: 'locked' });
   if (!calm()) {
     node.classList.remove('bf-wobble');
     void node.offsetWidth;
