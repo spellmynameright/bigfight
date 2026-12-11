@@ -8,6 +8,7 @@ import { subjectById } from '../mockup/styles/catalog';
 import { LAB_LOOKS } from '../mockup/styles/labLooks';
 import { buildRelic } from '../mockup/styles/relic';
 import { VOLT_NEW_EYE, VOLT_NEW_INK, VOLT_NEW_LOOK, buildVoltNew } from '../mockup/styles/voltLook';
+import { VOLT_MODELLED_LOOK, VOLT_MODELLED_PIECES, VOLT_MODELLED_URL, buildVoltModelled, setVoltModelled, voltModelledLoaded } from '../mockup/styles/voltModelled';
 import { OutlineHull } from '../render/outline';
 import { approvedStyleFor } from './approvedStyles';
 import { buildApprovedRig } from './ApprovedRig';
@@ -47,6 +48,7 @@ test('the game still builds today\'s Volt: the approved Relic sentinel, never th
   const next = buildApprovedRig(subject, volt.proportions.height, { look: VOLT_NEW_LOOK });
   try {
     assert.equal(game.root.name, 'approved-volt');
+    game.root.traverse((node) => assert.ok(!node.name.startsWith('volt-modelled'), `the game's Volt has no modelled part (${node.name})`));
     assert.deepEqual(partSignature(game.root), partSignature(today.root), 'the game\'s Volt is the approved rig as the Lab builds it');
     assert.equal(partSignature(game.root).length, partSignature(fresh).length, 'part for part the Relic sentinel');
     assert.notDeepEqual(partSignature(game.root), partSignature(next.root), 'the NEW look is a different model');
@@ -105,6 +107,107 @@ test('the NEW look draws its own ink width, and only its own', () => {
   }
 });
 
+/** The modelled look's file, read as the Lab reads it. */
+async function readModelled(): Promise<void> {
+  const bytes = readFileSync(new URL(VOLT_MODELLED_URL));
+  await setVoltModelled(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+}
+
+/** Every drawn part under `root` that is not ink. */
+function drawn(root: THREE.Object3D): THREE.Mesh[] {
+  const found: THREE.Mesh[] = [];
+  root.traverse((node) => {
+    if (node instanceof THREE.Mesh && !node.userData.outlineHull && !node.userData.outlineEdge && node.name !== 'approved-ground-shadow') found.push(node);
+  });
+  return found;
+}
+
+test('the modelled look hangs its Blender pieces on today\'s skeleton, each on its own joint', async () => {
+  if (!voltModelledLoaded()) assert.throws(() => buildVoltModelled(subject), /not loaded/);
+  await readModelled();
+  const today = buildRelic(subject);
+  const next = buildVoltModelled(subject);
+  const joints = (root: THREE.Object3D) => {
+    const found: string[] = [];
+    root.updateMatrixWorld(true);
+    root.traverse((node) => {
+      if (!node.name.startsWith('relic.')) return;
+      const at = new THREE.Vector3().setFromMatrixPosition(node.matrixWorld);
+      found.push(`${node.name} ${at.x.toFixed(4)} ${at.y.toFixed(4)} ${at.z.toFixed(4)} ${node.rotation.x.toFixed(4)} ${node.rotation.z.toFixed(4)}`);
+    });
+    return found;
+  };
+  try {
+    assert.deepEqual(joints(next.root), joints(today.root), 'the same joints at the same places');
+    for (const time of [0.2, 0.55, 0.9]) {
+      today.animate(time, 'attack');
+      next.animate(time, 'attack');
+      assert.deepEqual(joints(next.root), joints(today.root), `attack at ${time} s`);
+    }
+    const parts = drawn(next.root);
+    for (const part of parts) assert.match(part.name, /^volt-modelled\./, `only modelled parts are drawn (${part.name})`);
+    for (const piece of Object.keys(VOLT_MODELLED_PIECES)) {
+      assert.ok(parts.some((part) => `m${part.name.split('.')[1]}` === piece), `${piece} is drawn`);
+    }
+    // Each joint carries the modelled parts that stand where today's Volt draws that joint's parts, so every
+    // pose moves the same limb (a forearm hung on the shoulder would swing stiff, a hand left on the hip would trail).
+    // The joints are read from today's rig, never from the modelled look's own map, so a piece mapped wrong is caught.
+    const pivots = new Set<string>();
+    today.root.traverse((node) => { if (/^relic\.[a-z]+(\.[LR])?\.\d+$/i.test(node.name)) pivots.add(node.name); });
+    assert.equal(pivots.size, 14, 'today\'s Volt has fourteen joints');
+    const carried = (root: THREE.Object3D, joint: string) => {
+      const box = new THREE.Box3();
+      for (const part of drawn(root)) {
+        let at = part.parent;
+        while (at && !pivots.has(at.name)) at = at.parent;
+        if (at?.name === joint) box.expandByObject(part);
+      }
+      return box;
+    };
+    for (const joint of pivots) {
+      const was = carried(today.root, joint);
+      if (was.isEmpty()) continue;
+      const now = carried(next.root, joint);
+      assert.ok(!now.isEmpty(), `${joint} carries a modelled part`);
+      const off = now.getCenter(new THREE.Vector3()).distanceTo(was.getCenter(new THREE.Vector3()));
+      assert.ok(off < 0.15, `${joint}'s parts stand where today's do (${off.toFixed(3)} off)`);
+    }
+    const triangles = parts.reduce((sum, part) => sum + (part.geometry.index?.count ?? part.geometry.getAttribute('position').count) / 3, 0);
+    assert.ok(triangles < 6000, `under 6,000 triangles (${triangles})`);
+    // Two round eyes that blink on their own, one each side of the face; the chest light never blinks.
+    const eyes = parts.filter((part) => part.userData.eye);
+    assert.equal(eyes.length, 2);
+    assert.ok(eyes.every((eye) => eye.parent?.name === 'relic.head.0' && eye.userData.noOutline));
+    assert.deepEqual(eyes.map((eye) => Math.sign(eye.position.x)).sort(), [-1, 1]);
+    // Same height and footing as today's, so it stands as big as the fighter it replaces.
+    today.animate(0, 'ready');
+    next.animate(0, 'ready');
+    const was = new THREE.Box3().setFromObject(today.root);
+    const now = new THREE.Box3().setFromObject(next.root);
+    assert.ok(Math.abs(now.min.y - was.min.y) < 0.02, `feet on today's floor (${now.min.y.toFixed(3)} against ${was.min.y.toFixed(3)})`);
+    assert.ok(Math.abs((now.max.y - now.min.y) / (was.max.y - was.min.y) - 1) < 0.02, 'within 2% of today\'s height');
+  } finally {
+    today.dispose();
+    next.dispose();
+  }
+});
+
+test('the modelled look moves as today\'s does: every joint turns the same way', async () => {
+  await readModelled();
+  const today = buildApprovedRig(subject, volt.proportions.height);
+  const next = buildApprovedRig(subject, volt.proportions.height, { look: VOLT_MODELLED_LOOK });
+  try {
+    assert.equal(next.root.name, 'approved-volt.modelled');
+    assert.equal(hullOf(next.root).inkScale, VOLT_NEW_INK);
+    const calibration = (rig: object) => (rig as unknown as { calibration: unknown }).calibration;
+    assert.ok(calibration(today), 'today\'s rig has measured its turns');
+    assert.deepEqual(calibration(next), calibration(today));
+  } finally {
+    today.dispose();
+    next.dispose();
+  }
+});
+
 test('nothing outside the Character Lab reads the looks awaiting sign-off', () => {
   assert.deepEqual(Object.keys(LAB_LOOKS), ['volt']);
   const src = join(import.meta.dirname, '..');
@@ -115,7 +218,7 @@ test('nothing outside the Character Lab reads the looks awaiting sign-off', () =
       if (statSync(path).isDirectory()) { walk(path); continue; }
       const file = relative(src, path);
       if (!/\.ts$/.test(name) || /\.test\.ts$/.test(name) || file.startsWith('mockup/') || file === 'mockup.ts') continue;
-      if (/from\s+['"][^'"]*(voltLook|labLooks)['"]/.test(readFileSync(path, 'utf8'))) offenders.push(file);
+      if (/from\s+['"][^'"]*(voltLook|voltModelled|labLooks)['"]/.test(readFileSync(path, 'utf8'))) offenders.push(file);
     }
   };
   walk(src);
