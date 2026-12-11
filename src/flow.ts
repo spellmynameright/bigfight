@@ -1,4 +1,3 @@
-import { events } from './core/events';
 import type { Game } from './Game';
 import { LEVELS, levelById } from './data/levels';
 import { applyFight } from './progress/apply';
@@ -12,6 +11,7 @@ import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { PauseOverlay } from './screens/PauseOverlay';
 import { ReplayLabScreen } from './screens/ReplayLabScreen';
 import { ResultsScreen } from './screens/ResultsScreen';
+import { registerModeRoute } from './ui/modeRoutes';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TitleScreen } from './screens/TitleScreen';
 import { WeaponSelectScreen } from './screens/WeaponSelectScreen';
@@ -29,17 +29,20 @@ export function goTitle(game: Game): void {
   game.screens.replace(new TitleScreen(() => goModeSelect(game)));
 }
 
+// The hub draws a card only for a mode with a route here.
+registerModeRoute('campaign', (game) => goLevelMap(game));
+registerModeRoute('online', (game) => startOnlineFlow(game, () => goModeSelect(game)));
+
 export function goModeSelect(game: Game): void {
   game.screens.replace(
     new ModeSelectScreen({
-      onCampaign: () => goLevelMap(game),
-      onOnline: () => startOnlineFlow(game, () => goModeSelect(game)),
       onBack: () => goTitle(game),
+      onMarket: () => game.screens.replace(new MarketScreen(() => goModeSelect(game))),
       onSettings: () =>
         game.screens.push(
           new SettingsScreen(
             () => game.screens.pop(),
-            // After a reset the roster showcase below is stale — rebuild it.
+            // After a load or a reset the hub below shows the old save: rebuild it.
             () => goModeSelect(game),
           ),
         ),
@@ -61,15 +64,15 @@ export function goLevelMap(game: Game): void {
   );
 }
 
-export function goCharacterSelect(game: Game, levelId: number): void {
+export function goCharacterSelect(game: Game, levelId: number, characterId?: string): void {
   // The backdrop decodes while fighter and weapon are picked. A failed load
   // only leaves the painted stand-in, so it is not an error here.
   void preloadStage(levelById(levelId).stageId).catch(() => undefined);
   game.screens.replace(
     new CharacterSelectScreen({
-      onPick: (characterId) => goWeaponSelect(game, levelId, characterId),
+      onPick: (picked) => goWeaponSelect(game, levelId, picked),
       onBack: () => goLevelMap(game),
-    }),
+    }, { levelId, characterId }),
   );
 }
 
@@ -77,8 +80,8 @@ export function goWeaponSelect(game: Game, levelId: number, characterId: string)
   game.screens.replace(
     new WeaponSelectScreen({
       onPick: (weaponId) => startLevel(game, levelId, characterId, weaponId),
-      onBack: () => goCharacterSelect(game, levelId),
-    }),
+      onBack: () => goCharacterSelect(game, levelId, characterId),
+    }, { levelId, characterId }),
   );
 }
 
@@ -159,21 +162,19 @@ function handleLevelEnd(
       ...(mine ?? {}),
     },
   });
-  const firstClear = payouts.some((payout) => payout.kind === 'clear');
   game.persist();
 
-  const unlocks = firstClear ? levelById(result.levelId).unlocks : undefined;
-
+  // The results screen plays what the fight paid, beat by beat, with its own sounds.
+  const won = result.won;
+  const hasNext = won && result.levelId < LEVELS.length;
   game.screens.replace(
-    new ResultsScreen(result, unlocks, {
-      onMarket: () => game.screens.replace(new MarketScreen(() => goLevelMap(game))),
-      onContinue: () => {
-        // After a win, Continue takes you toward the next level if there is one.
-        if (result.won && result.levelId < LEVELS.length) goCharacterSelect(game, result.levelId + 1);
-        else goLevelMap(game);
-      },
+    new ResultsScreen({
+      header: { won, characterId, mode: 'campaign', levelId: result.levelId },
+      payouts,
+      onNext: hasNext ? () => goCharacterSelect(game, result.levelId + 1, characterId) : undefined,
       onRetry: () => startLevel(game, result.levelId, characterId, weaponId),
+      onMap: () => goLevelMap(game),
+      onMarket: () => game.screens.replace(new MarketScreen(() => goLevelMap(game))),
     }),
   );
-  if (firstClear) events.emit('ui', { kind: 'levelUp' });
 }
