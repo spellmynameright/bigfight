@@ -376,7 +376,12 @@ export class MotionReview {
 
   close(): void {
     if (this.cast) {
-      location.assign(location.pathname);
+      const lab = new URL(location.href);
+      lab.searchParams.delete('motion');
+      lab.searchParams.delete('cast');
+      lab.searchParams.delete('close');
+      if (this.subject.group !== 'Fighters') lab.searchParams.delete('fighter');
+      location.assign(lab.href);
       return;
     }
     this.open = false;

@@ -170,9 +170,8 @@ motionLink.addEventListener('click', (event) => {
 });
 presentationBar.appendChild(motionLink);
 const castLink = document.createElement('a');
-castLink.href = '?motion&cast';
 castLink.textContent = 'NEW MODELS';
-presentationBar.appendChild(castLink);
+presentationTitle.after(castLink);
 presentationBar.appendChild(newLookLink);
 const galleryLink = document.createElement('a');
 galleryLink.textContent = 'ASSET GALLERY';
@@ -183,6 +182,11 @@ document.body.appendChild(presentationBar);
 function syncReviewLinks(): void {
   const currentURL = new URL(window.location.href);
   currentURL.searchParams.set('fighter', chr);
+  const models = new URL(currentURL);
+  models.searchParams.set('motion', '');
+  models.searchParams.set('cast', '');
+  models.searchParams.delete('look');
+  castLink.href = models.href;
   window.history.replaceState(null, '', currentURL);
   for (const { link, look } of lookLinks) {
     const url = new URL(currentURL);
