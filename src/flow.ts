@@ -10,6 +10,7 @@ import { LessonOfferScreen } from './screens/LessonOfferScreen';
 import { ModeSetupScreen, ROAD_DIFFICULTY, type SetupPicks } from './screens/ModeSetupScreen';
 import { TrophyBoardScreen } from './screens/TrophyBoardScreen';
 import { el } from './ui/dom';
+import { rememberHero } from './ui/heroMemory';
 import { HUB_MODES } from './ui/hubModes';
 import { modeAccess, modeResultsHeader, wildChoices, type OfflineMode } from './ui/modePages';
 import { isModeUnlocked } from './progression';
@@ -81,6 +82,7 @@ function startFromMenu(game: Game, open: () => Promise<void>, onError: (from: ob
 }
 
 function loadout(game: Game, characterId: string, weaponId: string): ModeRequest {
+  rememberHero(characterId, weaponId);
   return {
     characterId, weaponId, skin: game.save.skins[characterId],
     access: modeAccess(game.save),
@@ -195,6 +197,7 @@ export function goModeSelect(game: Game): void {
       onStars: () => goLevelMap(game),
       onTrophies: () => game.screens.replace(new TrophyBoardScreen(() => goModeSelect(game))),
       onFighters: () => goFighterBoard(game),
+      onFighter: (id) => game.screens.replace(new FighterPageScreen(id, () => goModeSelect(game))),
       onSettings: () =>
         game.screens.push(
           new SettingsScreen(
@@ -272,6 +275,7 @@ function openLevel(
   characterId: string,
   weaponId: string,
 ): void {
+  rememberHero(characterId, weaponId);
   game.screens.replace(
     new GameplayScreen({
       levelId,

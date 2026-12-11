@@ -188,24 +188,6 @@
 @media (pointer: coarse) {
   .bf-arena .bf-hud-corner { top: calc(var(--safe-t) + 8px); bottom: auto; transform: scale(0.85); transform-origin: top left; }
 }
-@media (max-height: 500px) and (min-width: 520px) {
-  .bf-arena .bf-online-results .bf-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(170px, 1fr);
-    column-gap: 22px;
-    width: min(680px, calc(100vw - 32px));
-    max-width: none;
-    max-height: calc(100dvh - 24px);
-    padding: 16px 20px;
-  }
-  .bf-arena .bf-online-results .bf-title { grid-column: 1 / -1; font-size: 34px; margin-bottom: 10px; }
-  .bf-arena .bf-online-results .bf-loot { grid-row: 2 / 4; margin: 0; gap: 6px; }
-  .bf-arena .bf-online-results .bf-loot-row { min-height: 38px; padding: 6px 8px; gap: 8px; font-size: 12px; }
-  .bf-arena .bf-online-results .bf-loot-icon { font-size: 21px; }
-  .bf-arena .bf-online-results .bf-hint { align-self: end; font-size: 14px; margin: 4px 0 12px; }
-  .bf-arena .bf-online-results .bf-button-col { gap: 10px; align-self: start; }
-  .bf-arena .bf-online-results .bf-button { padding: 12px 10px; font-size: 13px; }
-}
 @media (max-height: 500px) and (min-width: 640px) {
   .bf-arena .bf-controls-panel { padding: 10px 12px; }
   .bf-arena .bf-controls-panel .bf-title { font-size: 24px; margin-bottom: 6px; }
