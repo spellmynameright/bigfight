@@ -1,8 +1,10 @@
 /**
- * The showmanship around a fight: the opening card and wide shot, the big
- * 3-2-1-GO!, a boss's name plate and the camera's look at it, wave words,
- * pickup names that fly to the fighter who took them, "2 LEFT" when a stock
- * is lost, the last KO's word, burst and camera look, and the winner's moment.
+ * The showmanship around a fight: the opening splash and wide shot, the big
+ * 3-2-1-GO!, a boss's arrival, name plate and the camera's look at it, wave
+ * words, pickup names that fly to the fighter who took them, "2 LEFT" when a
+ * stock is lost, the last KO's word, burst and camera look, the winner's
+ * moment (line, card and confetti) and a lost fight's kind words. Each moment
+ * sends a `showCue` as it lands, a place for its sound.
  *
  * View only. The fight screen builds it and calls `update` once per displayed
  * sim step with what the fight holds (`ShowFeed`), after the fight camera has
@@ -12,12 +14,13 @@
  * Nothing here changes the sim, reads a clock or slows the game.
  *
  * Words are page elements that are written only when they visibly change, so
- * a quiet fight costs no page work; the burst is one quad in the scene.
+ * a quiet fight costs no page work; the burst is one quad and the confetti one
+ * set of points in the scene.
  */
 import * as THREE from 'three';
-import { events as globalEvents, type EventBus, type GameEvents } from '../core/events';
+import { events as globalEvents, type EventBus, type GameEvents, type ShowCueId } from '../core/events';
 import type { LevelDef, PowerupId } from '../data/types';
-import { MODE_TUNING, MODES, type FightMode } from '../data/modes';
+import { MODE_TUNING, type FightMode } from '../data/modes';
 import { endlessStockBonus, waveTier } from '../match/waves';
 import type { MatchModeId } from '../match/MatchConfig';
 import { steadyTarget, type CameraStage } from '../render/CameraRig';
@@ -33,16 +36,17 @@ import {
   PICKUP_WORDS,
   slotColor,
   teamColor,
-  teamName,
   winnerLine,
   type EndKind,
   type LossKind,
   type WinnerLine,
 } from './copy';
 import { free, held, holdBox, keep, placeBox, RectList, type Held, type Placement } from './layout';
-import { showBow, showRaise, showReady, showVictory, RAISE_TIME } from './poses';
+import { arrivalWeight, bossArrival, BOSS_ARRIVALS, BOSS_FLIES, showBow, showRaise, showReady, showVictory, RAISE_TIME } from './poses';
+import { Confetti, CONFETTI_SECONDS, type ConfettiState } from './confetti';
+import { Splash, splashSpec, type SplashBox } from './splash';
 import { BURST_Z, ShowBurst, type BurstState } from './ShowBurst';
-import { blendToward, lookToward, winnerShot, type CamPos, type ShotSubject } from './shots';
+import { blendToward, lookToward, subjectsFit, winnerShot, type CamPos, type ShotSubject } from './shots';
 import { Sprite } from './sprite';
 import { SeeThrough } from './thumbs';
 import {
@@ -50,9 +54,6 @@ import {
   bossPlateLook,
   BOSS_PLATE_SECONDS,
   BURST_SECONDS,
-  cardLook,
-  CARD_GONE,
-  CARD_OUT,
   COUNT_END,
   COUNT_MARKS,
   countIndex,
@@ -63,14 +64,18 @@ import {
   livesLeftText,
   look,
   lossLook,
+  lossPanelLook,
   pickupLook,
   pickupTravel,
   PICKUP_SECONDS,
+  PLATE_AT,
   readyPoseTime,
+  SPLASH_GONE,
   waveLook,
   WAVE_SECONDS,
   wideShotWeight,
   WINNER_AT,
+  winnerPanelLook,
   winnerPlateLook,
   WORD_OUT,
   winnerShotWeight,
@@ -87,7 +92,12 @@ export interface ShowFighter extends ShotSubject {
 }
 
 export interface ShowBoss extends ShotSubject {
+  readonly bossId: string;
   readonly bossDef: { readonly name: string; readonly title: string; readonly palette: { readonly glow: number } };
+  /** The boss's own state (`Fighter.state`): its arrival is posed only while it is not fighting yet. */
+  readonly state: string;
+  readonly body: ShotSubject['body'] & { readonly grounded: boolean };
+  readonly rig: { setPose(pose: Pose, blend: number): void };
 }
 
 export interface ShowSlot {
@@ -103,7 +113,7 @@ export interface ShowFeed {
   /** The fight has ended (won or lost). */
   ended: boolean;
   won: boolean;
-  /** Seconds left of the end beat after a win. */
+  /** Seconds left of the end beat, after a win or a loss. */
   endBeatLeft: number;
   timeUp: boolean;
   placements: readonly number[];
@@ -141,6 +151,8 @@ export interface ShowOptions {
   localSlot: number;
   mode: MatchModeId;
   fightMode?: FightMode;
+  /** The fight's own name for its opening (a wild fight's), else the mode's or level's is used. */
+  title?: string;
   level: LevelDef | null;
   fighters: readonly ShowFighterSetup[];
   /** Waves in the level, 0 when there is no last wave. */
@@ -158,7 +170,10 @@ export interface ShowOptions {
 }
 
 export interface ShowDeps {
-  portrait: (characterId: string) => string;
+  /** A full-body picture of a fighter, photographed from the live model. */
+  fighterShot: (characterId: string) => string;
+  /** A full-body picture of a boss, photographed from the live model. */
+  bossShot: (bossId: string) => string;
   characterName: (characterId: string) => string;
 }
 
@@ -170,6 +185,18 @@ const GAP = 10;
 const POP_STEP = 0.02;
 /** Seconds a boss plate is up before a taken spot makes it leave rather than move. */
 const PLATE_READ = 1.2;
+/** Frames late a moment may first be seen and still send its cue. */
+const CUE_LATE = 30;
+/** When the splash lands (its panels meet), and when the end beat's line lands, for their cues. */
+const SPLASH_CUE = 10;
+const LOSS_CUE = 0.1;
+const DROP_KEYS = ['drop0', 'drop1', 'drop2', 'drop3'];
+/** The boss states an arrival may pose: not yet fighting. */
+const ARRIVAL_STATES: ReadonlySet<string> = new Set(['idle', 'fall', 'jump', 'landing']);
+/** How far right of the middle the winner shot puts the winners, as a share of half the view. */
+const CARD_ROOM = 0.34;
+/** Share of the view's width a long line may take before it is scaled down to fit. */
+const LINE_ROOM = 0.94;
 
 interface Word {
   sprite: Sprite;
@@ -182,12 +209,16 @@ interface Word {
   /** Untransformed size in CSS pixels, measured after the text or the view changes. */
   w: number;
   h: number;
+  /** Scale that keeps a long line inside the view (1 for words that never need it). */
+  fit: number;
+  /** The word may be scaled down to fit the view's width. */
+  fits: boolean;
   dirty: boolean;
   /** Where the word sits while it is up. */
   held: Held;
 }
 
-const MODS = ['is-end', 'is-wave', 'is-wait', 'is-go'] as const;
+const MODS = ['is-end', 'is-wave', 'is-wait', 'is-go', 'is-over'] as const;
 
 /** Take a word off screen; it picks a fresh spot the next time it shows. */
 function hide(word: Word): void {
@@ -214,10 +245,16 @@ export class ShowDirector {
   private readonly seeThrough: SeeThrough | null;
   private readonly unsubs: (() => void)[] = [];
 
-  private readonly card: Word;
+  private readonly splash: Splash;
   private readonly count: Word;
   private readonly word: Word;
+  /** The big line of the end beat: the winner ("YOU WIN!") or a lost fight's kind words. */
   private readonly plate: Word;
+  /** The end beat's pictures: the winner's (a team's) or the player's, one card per fighter. */
+  private readonly winPanel: Word;
+  private readonly winCards: HTMLElement[] = [];
+  private readonly confetti: Confetti;
+  private readonly confettiState: ConfettiState = { age: -1, x: 0, y: 0, spread: 1, color: 0xffffff, moving: true };
   private readonly bossPlate: Word;
   private readonly pickup: Word;
   private readonly lifeTags: Word[] = [];
@@ -235,6 +272,8 @@ export class ShowDirector {
   private localRect = -1;
   private readonly hudRects = new RectList();
   private readonly fighterRects = new RectList();
+  /** The opening splash is up this frame. */
+  private splashUp = false;
   private readonly v = new THREE.Vector3();
   private readonly pos: CamPos = { x: 0, y: 0, z: 0 };
   private readonly target: CamPos = { x: 0, y: 0, z: 0 };
@@ -257,7 +296,8 @@ export class ShowDirector {
   private waveFrame = -1;
   private waveText = '';
   private waveSub = '';
-  private lossFrame = -1;
+  /** The fight frame the boss first stood on the ground after arriving, or -1. */
+  private bossLanded = -1;
   private burstStarted = false;
   private burstStrength = 0;
   private pickupNow: Pickup | null = null;
@@ -275,10 +315,21 @@ export class ShowDirector {
     this.root.setAttribute('aria-hidden', 'true');
     parent?.appendChild(this.root);
 
-    this.card = this.buildCard();
+    // The opening's pictures are made here, once, before the countdown starts.
+    this.splash = new Splash(this.root, splashSpec({
+      mode: opts.mode,
+      fightMode: opts.fightMode,
+      title: opts.title,
+      level: opts.level,
+      stageName: opts.stage.name,
+      fighters: opts.fighters,
+      localSlot: opts.localSlot,
+    }, { fighter: deps.fighterShot, boss: deps.bossShot, name: deps.characterName }));
     this.count = this.makeWord('sh-count');
     this.word = this.makeWord('sh-word');
     this.plate = this.makeWord('sh-plate');
+    this.plate.fits = true;
+    this.winPanel = this.buildWinPanel();
     this.bossPlate = this.makeWord('sh-boss');
     this.pickup = this.makeWord('sh-pick');
     for (let i = 0; i < opts.fighters.length; i += 1) {
@@ -295,6 +346,7 @@ export class ShowDirector {
     }
 
     this.burst = new ShowBurst(opts.scene);
+    this.confetti = new Confetti(opts.scene);
     this.seeThrough = opts.touch ? new SeeThrough() : null;
     this.unsubs.push(this.bus.on('powerup', (e) => this.onPowerup(e)));
     this.resize();
@@ -305,6 +357,7 @@ export class ShowDirector {
     this.unsubs.length = 0;
     this.seeThrough?.dispose();
     this.burst.dispose();
+    this.confetti.dispose();
     this.root.remove();
   }
 
@@ -323,19 +376,20 @@ export class ShowDirector {
     // A boss that arrives during the countdown gets its plate once GO! is gone: one big word at a time.
     const plateFrom = Math.max(this.bossFrame, COUNT_END);
     const plateAge = this.bossFrame < 0 || frame < plateFrom ? -1 : (frame - plateFrom) * FRAME;
-    const winAge = feed.ended && feed.won ? Math.max(0, this.opts.endBeat - feed.endBeatLeft) : -1;
-    if (!feed.ended || feed.won) this.lossFrame = -1;
-    else if (this.lossFrame < 0) this.lossFrame = frame;
-    const lossAge = this.lossFrame < 0 ? -1 : (frame - this.lossFrame) * FRAME;
+    // The end beat's clock is the fight's own (`endBeatLeft`), for a win and for a loss.
+    // Whole fight frames: the beat's timer counts down in float steps that drift off the frame.
+    const endAge = feed.ended ? Math.max(0, Math.round((this.opts.endBeat - feed.endBeatLeft) * 60) / 60) : -1;
+    const winAge = feed.won ? endAge : -1;
+    const lossAge = feed.won ? -1 : endAge;
     this.trackWaves(feed);
     this.trackPickup(feed);
 
     // Camera first, so everything placed on the page matches this frame's view.
     this.shoot(feed, frame, bossAge, winAge, cameraMoves);
     this.projectFighters(feed);
-    this.poses(feed, frame, winAge, lossAge);
+    this.poses(feed, frame, winAge, lossAge, bossAge);
 
-    const anyUp = frame < CARD_GONE + 90 || plateAge >= 0 && plateAge < BOSS_PLATE_SECONDS || winAge >= 0 || lossAge >= 0
+    const anyUp = frame < SPLASH_GONE + 90 || plateAge >= 0 && plateAge < BOSS_PLATE_SECONDS || endAge >= 0
       || this.waveFrame >= 0 || this.pickupNow !== null || this.anyLifeTag(feed, frame);
     this.hudAge += 1;
     if (anyUp && this.hudAge > 20) this.readHud();
@@ -348,7 +402,51 @@ export class ShowDirector {
     this.drawPickup(feed, frame, reduced);
     this.drawLives(feed, frame);
     this.drawBurst(feed, winAge, reduced, settings.flashes);
+    this.drawConfetti(feed, winAge, reduced);
+    // A button over the splash goes see-through too, so the splash reads whole on a phone.
+    if (this.splashUp) {
+      const b = this.splashBox;
+      this.fighterRects.push(b.l, b.t, b.r, b.b);
+    }
     this.seeThrough?.update(this.fighterRects, this.width, this.height);
+    this.cues(frame, bossAge, winAge, lossAge);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Places for sound
+  // ---------------------------------------------------------------------------
+
+  /** The cause frame each cue was last sent for (per fighter for drop-ins), so each moment sends once. */
+  private readonly cued = new Map<string, number>();
+
+  /**
+   * One `showCue` for each moment as it lands. A moment is known by the fight
+   * frame its cause began, so the same moment seen again (a rolled-back fight
+   * shown again) never sends twice; one first seen late still sends, up to
+   * half a second after it began.
+   */
+  private cues(frame: number, bossAge: number, winAge: number, lossAge: number): void {
+    this.cue('splash', 'splash', SPLASH_CUE, frame);
+    this.cue('slam', 'go', COUNT_MARKS[COUNT_MARKS.length - 1]!.at, frame);
+    if (winAge >= 0) {
+      const start = frame - Math.round(winAge * 60);
+      this.cue('slam', 'end', start, frame);
+      this.cue('winner', 'winner', start + Math.round(PLATE_AT * 60), frame);
+    }
+    if (lossAge >= 0) this.cue('loss', 'loss', frame - Math.round(lossAge * 60) + Math.round(LOSS_CUE * 60), frame);
+    if (this.waveFrame >= 0) this.cue('word', 'wave', this.waveFrame, frame);
+    if (this.pickupNow) this.cue('word', 'pickup', this.pickupNow.frame, frame);
+    if (bossAge >= 0) this.cue('bossArrive', 'boss', this.bossFrame, frame);
+    for (let i = 0; i < this.backFrame.length; i += 1) {
+      const back = this.backFrame[i]!;
+      if (back >= 0) this.cue('dropIn', DROP_KEYS[i] ?? `drop${i}`, back, frame);
+    }
+  }
+
+  private cue(id: ShowCueId, key: string, start: number, frame: number): void {
+    if (frame < start || frame - start > CUE_LATE || this.cued.get(key) === start) return;
+    this.cued.set(key, start);
+    this.bus.emit('showCue', { id });
   }
 
   // ---------------------------------------------------------------------------
@@ -500,6 +598,7 @@ export class ShowDirector {
       const ww = winnerShotWeight(winAge);
       if (ww > 0 && this.collectWinners(feed) > 0
         && winnerShot(this.target, this.winners, this.opts.stage, fov, aspect, this.opts.touch)) {
+        this.roomForCard(this.target, fov, aspect);
         blendToward(pos, this.target, ww);
       }
     }
@@ -508,6 +607,19 @@ export class ShowDirector {
       camera.position.set(pos.x, pos.y, pos.z);
     }
     camera.updateMatrixWorld();
+  }
+
+  /** The winner shot slides the winners right of the middle, as far as they still fit, so their card has the left. */
+  private roomForCard(t: CamPos, fov: number, aspect: number): void {
+    const halfW = Math.tan((fov * Math.PI) / 360) * t.z * aspect;
+    const x0 = t.x;
+    for (let k = 1; k > 0.01; k -= 0.25) {
+      const x = x0 - halfW * CARD_ROOM * k;
+      if (subjectsFit(this.winners, x, t.y, t.z, fov, aspect)) {
+        t.x = x;
+        return;
+      }
+    }
   }
 
   private readonly koScratch = { x: 0, y: 0 };
@@ -578,12 +690,14 @@ export class ShowDirector {
   // Poses
   // ---------------------------------------------------------------------------
 
-  private poses(feed: ShowFeed, frame: number, winAge: number, lossAge: number): void {
+  private poses(feed: ShowFeed, frame: number, winAge: number, lossAge: number, bossAge: number): void {
+    this.poseBoss(feed, frame, bossAge);
     const players = feed.players;
     for (let i = 0; i < players.length; i += 1) {
       const p = players[i]!;
-      // A fighter dropping back in starts clean, not mid tumble.
-      if (p.alive && !this.wasAlive[i] && frame > 1) {
+      // A fighter dropping back in starts clean, not mid tumble. A respawn always comes back
+      // invulnerable; a fighter back because its knockout was rolled back is not dropping in.
+      if (p.alive && !this.wasAlive[i] && p.isInvulnerable && frame > 1) {
         this.backFrame[i] = frame;
         p.rig.setPose(showReady(0), 1);
       }
@@ -609,6 +723,26 @@ export class ShowDirector {
     }
   }
 
+  /**
+   * A boss that has just arrived plays its arrival, from the moment it touches down (a boss that
+   * flies, from its arrival), and hands back to its own moves before its first attack can come.
+   * Never while it is fighting: an attack or a hit always shows as the boss plays it.
+   */
+  private poseBoss(feed: ShowFeed, frame: number, bossAge: number): void {
+    const boss = feed.boss;
+    if (!boss || !boss.alive || bossAge < 0) {
+      this.bossLanded = -1;
+      return;
+    }
+    const flies = BOSS_FLIES.has(boss.bossId);
+    if (!flies && !boss.body.grounded) this.bossLanded = -1;
+    else if (this.bossLanded < 0) this.bossLanded = flies ? this.bossFrame : frame;
+    const w = arrivalWeight(bossAge);
+    if (w <= 0 || !ARRIVAL_STATES.has(boss.state)) return;
+    const landed = this.bossLanded >= 0 ? (frame - this.bossLanded) * FRAME : -1;
+    boss.rig.setPose(bossArrival(BOSS_ARRIVALS[boss.bossId] ?? 'drop', landed), w);
+  }
+
   // ---------------------------------------------------------------------------
   // Page layer
   // ---------------------------------------------------------------------------
@@ -622,36 +756,12 @@ export class ShowDirector {
       if (frame - mark.at < 30) this.bus.emit('announce', { id: mark.voice });
     }
 
-    const lk = cardLook(this.look, frame, reduced);
-    const cardUp = lk.opacity > 0;
-    if (cardUp) {
-      const card = this.card;
-      if (card.dirty) this.measure(card);
-      const y = this.compact ? this.height * 0.6 : this.height * 0.56;
-      this.avoidFor(true);
-      if (frame >= CARD_OUT && card.held.on) {
-        // On its way out: it stays where it is rather than move.
-        this.place.x = card.held.x;
-        this.place.y = card.held.y;
-        this.place.scale = card.held.scale;
-        this.place.clear = true;
-      } else {
-        holdBox(this.place, card.held, this.width / 2, card.w + GAP, card.h + GAP, y, this.top, this.bottom, this.avoid, reduced, GAP, this.width - GAP);
-      }
-      if (!this.place.clear) this.settleCrowded(card, card.w + GAP, card.h + GAP, y, GAP, this.width - GAP);
-      const scale = this.place.scale;
-      const cy = this.place.y + lk.lift * card.h * 0.3;
-      const cx = this.place.x;
-      card.sprite.place(lk.opacity, cx, cy, lk.scale * scale);
-      const hw = (card.w * scale) / 2;
-      const hh = (card.h * scale) / 2;
-      this.cardBox.l = cx - hw;
-      this.cardBox.r = cx + hw;
-      this.cardBox.t = cy - hh;
-      this.cardBox.b = cy + hh;
-      this.taken.push(this.cardBox.l - GAP / 2, this.cardBox.t - GAP / 2, this.cardBox.r + GAP / 2, this.cardBox.b + GAP / 2);
-    } else {
-      hide(this.card);
+    // The splash covers the middle of the view while it is up: the count stands clear of it.
+    const splashUp = this.splash.draw(frame, reduced, this.width, this.height, this.compact, this.splashBox);
+    this.splashUp = splashUp;
+    if (splashUp) {
+      const b = this.splashBox;
+      this.taken.push(b.l, b.t, b.r, b.b);
     }
 
     const i = countIndex(frame);
@@ -662,8 +772,9 @@ export class ShowDirector {
       return;
     }
     const go = i === COUNT_MARKS.length - 1;
-    this.setWord(count, COUNT_MARKS[i]!.text, '', go ? 'is-go' : '');
-    this.drawCentred(count, clk.opacity, clk.scale, this.height * 0.36, 0, reduced, cardUp);
+    // A phone has little room over the splash: the numbers said over it stand smaller.
+    this.setWord(count, COUNT_MARKS[i]!.text, '', go ? 'is-go' : splashUp && this.compact ? 'is-over' : '');
+    this.drawCentred(count, clk.opacity, clk.scale, this.height * 0.36, 0, reduced, splashUp);
   }
 
   /** The last KO's word, a wave's word, or a lost fight's kind words. */
@@ -689,9 +800,14 @@ export class ShowDirector {
     this.drawCentred(word, lk.opacity, lk.scale, this.height * 0.34, lk.lift, reduced, false, winAge < WORD_OUT);
   }
 
-  /** The winner's plate after a win, or the kind words after a loss. */
+  /**
+   * The end beat: after a win the winner's line across the top ("YOU WIN!") and their picture card,
+   * in their colour; after a loss the kind words and the player's own card. The card stands beside
+   * the line, clear of the player's fighter, the HUD and the other words.
+   */
   private drawPlate(feed: ShowFeed, winAge: number, lossAge: number, reduced: boolean): void {
     const plate = this.plate;
+    const panel = this.winPanel;
     let lk: Look;
     if (winAge >= 0) {
       lk = winnerPlateLook(this.look, winAge, reduced);
@@ -704,11 +820,72 @@ export class ShowDirector {
     }
     if (lk.opacity <= 0) {
       hide(plate);
+      hide(panel);
       return;
     }
     plate.sprite.color(this.line.color);
-    this.setWord(plate, this.line.text, this.line.sub, '');
-    this.drawCentred(plate, lk.opacity, lk.scale, this.height * 0.3, 0, reduced);
+    this.setWord(plate, this.line.text, this.line.sub, lossAge >= 0 ? 'is-wait' : '');
+    this.drawCentred(plate, lk.opacity, lk.scale, this.height * 0.2, 0, reduced);
+
+    const plk = winAge >= 0 ? winnerPanelLook(this.look, winAge, reduced) : lossPanelLook(this.look, lossAge, reduced);
+    if (plk.opacity <= 0 || !this.showCards(feed, winAge >= 0)) {
+      hide(panel);
+      return;
+    }
+    if (panel.dirty) this.measure(panel);
+    // Beside the winners: the winner shot leaves the left of the view for the card.
+    this.avoidFor(true);
+    const w = panel.w + GAP;
+    const h = panel.h + GAP;
+    const preferY = this.compact ? this.height * 0.62 : this.height * 0.6;
+    holdBox(this.place, panel.held, this.width * 0.26, w, h, preferY, this.top, this.bottom, this.avoid, reduced, GAP, this.width - GAP);
+    if (!this.place.clear) this.settleCrowded(panel, w, h, preferY, GAP, this.width - GAP);
+    const slide = reduced ? 0 : plk.lift * this.width * 0.3;
+    panel.sprite.place(plk.opacity, this.place.x + slide, this.place.y, plk.scale * this.place.scale);
+    this.claim(this.place.x, this.place.y, w * this.place.scale, h * this.place.scale);
+  }
+
+  /** Shows the cards of the winners (after a win) or of the player (after a loss); false when there are none. */
+  private showCards(feed: ShowFeed, won: boolean): boolean {
+    let any = false;
+    for (let i = 0; i < this.winCards.length; i += 1) {
+      const on = won ? this.isWinner(feed, i) && this.opts.fighters[i] !== undefined && (this.versus || i === this.opts.localSlot)
+        : i === this.opts.localSlot;
+      const card = this.winCards[i]!;
+      if (card.hidden === on) {
+        card.hidden = !on;
+        this.winPanel.dirty = true;
+      }
+      any ||= on;
+    }
+    return any;
+  }
+
+  /** The winner's confetti, in their colour, over the winners as the winner's moment starts. */
+  private drawConfetti(feed: ShowFeed, winAge: number, reduced: boolean): void {
+    const state = this.confettiState;
+    const age = winAge - WINNER_AT;
+    if (winAge < 0 || age < 0 || age >= CONFETTI_SECONDS || this.collectWinners(feed) === 0) {
+      state.age = -1;
+      this.confetti.update(state);
+      return;
+    }
+    let x = 0;
+    let top = Number.NEGATIVE_INFINITY;
+    let tall = 0;
+    for (let i = 0; i < this.winners.length; i += 1) {
+      const b = this.winners[i]!.body;
+      x += b.pos.x;
+      top = Math.max(top, b.pos.y + b.height);
+      tall = Math.max(tall, b.height);
+    }
+    state.age = age;
+    state.x = x / this.winners.length;
+    state.y = top + 0.3;
+    state.spread = Math.max(1.6, tall * 1.5);
+    state.color = colorNumber(this.line.color);
+    state.moving = !reduced;
+    this.confetti.update(state);
   }
 
   private winnerText(feed: ShowFeed): void {
@@ -917,18 +1094,19 @@ export class ShowDirector {
   /**
    * Place a word in the middle of the screen (beside the middle when it has no room) at the free
    * height nearest `preferY`, clear of the words already drawn. It is placed by its settled size, so
-   * its pop in and out never moves it. `card`: the opening card is up, and a word on it jumps off
-   * rather than slide across it. Words drawn after it keep clear of its box unless `claim` is false.
+   * its pop in and out never moves it. `splash`: the opening splash is up, and a word on it jumps
+   * off rather than slide across it. Words drawn after it keep clear of its box unless `claim` is false.
    */
-  private drawCentred(word: Word, opacity: number, scale: number, preferY: number, lift: number, reduced: boolean, card = false, claim = true): void {
+  private drawCentred(word: Word, opacity: number, scale: number, preferY: number, lift: number, reduced: boolean, splash = false, claim = true): void {
     if (word.dirty) this.measure(word);
-    const w = word.w + GAP;
-    const h = word.h + GAP;
+    const fit = word.fit;
+    const w = (word.w + GAP) * fit;
+    const h = (word.h + GAP) * fit;
     this.avoidFor(true);
     let snap = reduced;
-    if (card) {
-      // Words never slide across each other: off the card in one step.
-      const c = this.cardBox;
+    if (splash) {
+      // Words never slide across each other: off the splash in one step.
+      const c = this.splashBox;
       const held = word.held;
       const hw = (w * held.scale) / 2;
       const hh = (h * held.scale) / 2;
@@ -937,9 +1115,9 @@ export class ShowDirector {
     }
     holdBox(this.place, word.held, this.width / 2, w, h, preferY, this.top, this.bottom, this.avoid, snap, GAP, this.width - GAP);
     if (!this.place.clear) this.settleCrowded(word, w, h, preferY, GAP, this.width - GAP);
-    const y = this.place.y + lift * word.h;
+    const y = this.place.y + lift * word.h * fit;
     const pop = scale > 1 ? this.trimPop(word, this.place.x, y, scale, this.place.clear) : scale;
-    word.sprite.place(opacity, this.place.x, y, pop * this.place.scale);
+    word.sprite.place(opacity, this.place.x, y, pop * this.place.scale * fit);
     if (claim) this.claim(this.place.x, this.place.y, w * this.place.scale, h * this.place.scale);
   }
 
@@ -951,7 +1129,7 @@ export class ShowDirector {
   private trimPop(word: Word, x: number, y: number, scale: number, fighters: boolean): number {
     this.avoidFor(fighters);
     if (!fighters) this.avoidFighter(this.localRect);
-    const k = this.place.scale;
+    const k = this.place.scale * word.fit;
     for (let s = scale; s > 1; s -= POP_STEP) {
       const w = word.w * k * s;
       const h = word.h * k * s;
@@ -1059,8 +1237,8 @@ export class ShowDirector {
     }
   }
 
-  /** Where the opening card sits this frame, so the countdown keeps clear of it. */
-  private readonly cardBox = { l: 0, t: 0, r: 0, b: 0 };
+  /** Where the opening splash sits this frame, so the countdown keeps clear of it. */
+  private readonly splashBox: SplashBox = { l: 0, t: 0, r: 0, b: 0 };
   private readonly hudCard = { l: 0, t: 0, r: 0, b: 0 };
 
   /** The fighter's HUD card on the page, or null. */
@@ -1090,7 +1268,7 @@ export class ShowDirector {
     this.top = 0;
     this.bottom = height;
     this.hudAge = Number.POSITIVE_INFINITY;
-    for (const word of [this.card, this.count, this.word, this.plate, this.bossPlate, this.pickup, ...this.lifeTags, ...this.cardTags]) {
+    for (const word of [this.count, this.word, this.plate, this.winPanel, this.bossPlate, this.pickup, ...this.lifeTags, ...this.cardTags]) {
       word.dirty = true;
     }
   }
@@ -1120,6 +1298,7 @@ export class ShowDirector {
     const el = word.sprite.el;
     word.w = el.offsetWidth || 1;
     word.h = el.offsetHeight || 1;
+    word.fit = word.fits ? Math.min(1, (this.width * LINE_ROOM) / word.w) : 1;
   }
 
   private makeWord(className: string): Word {
@@ -1136,87 +1315,48 @@ export class ShowDirector {
     return wordOf(new Sprite(el), text, sub);
   }
 
-  private buildCard(): Word {
-    const opts = this.opts;
+  /** The end beat's picture cards, one per fighter, shown for the winners or the player. */
+  private buildWinPanel(): Word {
     const el = document.createElement('div');
-    el.className = 'sh-sprite sh-card';
+    el.className = 'sh-sprite sh-winpanel';
     this.root.appendChild(el);
-    const text = document.createElement('div');
-    text.className = 'sh-text';
-    const sub = document.createElement('div');
-    sub.className = 'sh-sub';
-    if (this.versus) {
-      el.classList.add('is-versus');
-      const row = document.createElement('div');
-      row.className = 'sh-faces';
-      el.appendChild(row);
-      const teams = opts.mode === 'teams';
-      const order = [...opts.fighters].sort((a, b) => (teams ? a.teamId - b.teamId : 0) || a.slot - b.slot);
-      for (let i = 0; i < order.length; i += 1) {
-        const f = order[i]!;
-        const prev = order[i - 1];
-        if (prev && (!teams || prev.teamId !== f.teamId)) {
-          const vs = document.createElement('div');
-          vs.className = 'sh-vs';
-          vs.textContent = 'VS';
-          row.appendChild(vs);
-        }
-        row.appendChild(this.face(f, i >= order.length / 2));
-      }
-      text.textContent = teams ? `${teamName(1)} VS ${teamName(2)}` : '';
-      if (!teams) text.hidden = true;
-      sub.textContent = this.cardSub();
-    } else {
-      const level = opts.level;
-      const mode = opts.fightMode && opts.fightMode !== 'campaign' ? MODES[opts.fightMode].name.toUpperCase() : '';
-      text.textContent = mode || (level && level.id > 0 ? levelLine(level.id) : opts.stage.name.toUpperCase());
-      const where = level?.name ? level.name.toUpperCase() : opts.stage.name.toUpperCase();
-      sub.textContent = level?.bossId ? `${where} - BOSS FIGHT!` : where;
-    }
-    el.appendChild(text);
-    el.appendChild(sub);
-    sub.hidden = sub.textContent === '';
-    return wordOf(new Sprite(el), text, sub);
-  }
-
-  private cardSub(): string {
-    const mode = this.opts.fightMode;
-    const where = this.opts.stage.name.toUpperCase();
-    if (mode && mode !== 'campaign') return `${MODES[mode].name.toUpperCase()} - ${where}`;
-    return where;
-  }
-
-  private face(f: ShowFighterSetup, right: boolean): HTMLElement {
     const teams = this.opts.mode === 'teams';
-    const face = document.createElement('div');
-    face.className = `sh-face${right ? ' is-right' : ''}`;
-    face.style.setProperty('--sc', teams ? teamColor(f.teamId) : slotColor(f.slot));
-    const pic = document.createElement('div');
-    pic.className = 'sh-face-pic';
-    const img = document.createElement('img');
-    img.alt = '';
-    img.src = this.deps.portrait(f.characterId);
-    pic.appendChild(img);
-    face.appendChild(pic);
-    const name = document.createElement('div');
-    name.className = 'sh-face-name';
-    name.textContent = this.deps.characterName(f.characterId).toUpperCase();
-    face.appendChild(name);
-    if (f.slot === this.opts.localSlot) {
-      const you = document.createElement('div');
-      you.className = 'sh-you';
-      you.textContent = 'YOU';
-      face.appendChild(you);
-    } else if (f.cpuLevel !== undefined) {
-      const cpu = document.createElement('div');
-      cpu.className = 'sh-cpu';
-      cpu.textContent = 'CPU';
-      face.appendChild(cpu);
+    for (const f of this.opts.fighters) {
+      const card = document.createElement('div');
+      card.className = 'sh-wincard';
+      card.hidden = true;
+      card.style.setProperty('--sc', teams ? teamColor(f.teamId) : slotColor(f.slot));
+      const pic = document.createElement('div');
+      pic.className = 'sh-wincard-pic';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = this.deps.fighterShot(f.characterId);
+      pic.appendChild(img);
+      card.appendChild(pic);
+      const name = document.createElement('div');
+      name.className = 'sh-wincard-name';
+      name.textContent = this.deps.characterName(f.characterId).toUpperCase();
+      card.appendChild(name);
+      el.appendChild(card);
+      this.winCards.push(card);
     }
-    return face;
+    const text = document.createElement('div');
+    const sub = document.createElement('div');
+    text.hidden = true;
+    sub.hidden = true;
+    return wordOf(new Sprite(el), text, sub);
   }
 }
 
+/** A CSS hex colour ("#ffd84d") as a number. */
+function colorNumber(css: string): number {
+  const n = Number.parseInt(css.slice(1), 16);
+  return Number.isNaN(n) ? 0xffd84d : n;
+}
+
 function wordOf(sprite: Sprite, text: HTMLElement, sub: HTMLElement): Word {
-  return { sprite, text, sub, shownText: text.textContent ?? '', shownSub: sub.textContent ?? '', mod: '', w: 1, h: 1, dirty: true, held: held() };
+  return {
+    sprite, text, sub, shownText: text.textContent ?? '', shownSub: sub.textContent ?? '', mod: '', w: 1, h: 1, fit: 1, fits: false,
+    dirty: true, held: held(),
+  };
 }

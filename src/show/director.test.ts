@@ -42,6 +42,7 @@ class FakeElement {
   constructor(readonly tagName: string) {
     const target: Record<string, unknown> = {
       setProperty: (key: string, value: string) => { wrote(`${this.name} style ${key}`); this.styles.set(key, value); },
+      removeProperty: (key: string) => { wrote(`${this.name} style -${key}`); this.styles.delete(key); },
     };
     this.style = new Proxy(target, {
       set: (t, key, value) => {
@@ -50,7 +51,7 @@ class FakeElement {
         t[key as string] = value;
         return true;
       },
-      get: (t, key) => (key === 'setProperty' ? t.setProperty : this.styles.get(String(key)) ?? ''),
+      get: (t, key) => (key === 'setProperty' || key === 'removeProperty' ? t[key] : this.styles.get(String(key)) ?? ''),
     });
   }
 
@@ -80,6 +81,7 @@ class FakeElement {
     return this.isHidden;
   }
   set src(_v: string) { wrote(`${this.name} src`); }
+  set innerHTML(_v: string) { wrote(`${this.name} html`); }
   set alt(_v: string) { wrote(`${this.name} alt`); }
   /** Sizes for layout: 40 px per letter of its longest line, 120 px a line. */
   get offsetWidth(): number {
@@ -136,7 +138,7 @@ const { DEFAULT_FX_SETTINGS } = await import('../render/fx/viewSettings');
 const { events } = await import('../core/events');
 const { TOUCH_SEE_THROUGH } = await import('../input/touch');
 const { showReady } = await import('./poses');
-const { COUNT_END } = await import('./timeline');
+const { COUNT_END, PLATE_AT, WINNER_AT } = await import('./timeline');
 
 type Settings = typeof DEFAULT_FX_SETTINGS;
 
@@ -181,7 +183,7 @@ function setup(opts: { settings?: Partial<Settings>; touch?: boolean; mode?: 'ff
     level: null, fighters: players.map((_, slot) => ({ slot, characterId: 'volt', nickname: '', teamId: slot + 1 })),
     totalWaves: 3, endless: false, endBeat: 2.2, respawnOffsetX: () => 0, parent: uiRoot as unknown as HTMLElement,
     viewport: () => ({ width: 1920, height: 1080 }),
-  }, { portrait: () => 'p.png', characterName: () => 'Volt' });
+  }, { fighterShot: () => 'f.png', bossShot: () => 'b.png', characterName: () => 'Volt' });
   const feed = emptyFeed();
   feed.players = players as never;
   feed.slots = players.map(() => ({ eliminated: false, eliminationFrame: -1, respawnTimer: 0 }));
@@ -427,7 +429,7 @@ test('the winner plate takes its own spot as the last KO word lifts away, not on
     first ||= /translate\(([-\d.]+px, [-\d.]+px)\)/.exec(plate.styles.get('transform') ?? '')?.[1] ?? '';
   }
   assert.ok(both > 3, `the plate came in while the word was still lifting away (${both} frames)`);
-  assert.equal(first, `960px, ${Math.round(1080 * 0.3)}px`, 'where the plate wants to be');
+  assert.equal(first, `960px, ${Math.round(1080 * 0.2)}px`, 'where the line wants to be: across the top, with the card under it');
   t.director.dispose();
 });
 
@@ -497,6 +499,7 @@ test('a fighter dropping back in after a lost life starts in the ready stance, n
   for (let i = 0; i < 30; i += 1) t.step();
   assert.equal(calls.length, 0, 'nothing is posed while the fighter is out');
   p.alive = true;
+  p.isInvulnerable = true;
   const back = t.feed.frame;
   t.step();
   assert.equal(calls.length, 1, `posed once, on the frame it is back (${calls.length})`);
@@ -505,6 +508,13 @@ test('a fighter dropping back in after a lost life starts in the ready stance, n
   assert.equal(calls[0]!.blend, 1, 'all at once, so no tumble frame shows');
   for (let i = 0; i < 30; i += 1) t.step();
   assert.equal(calls.length, 1, 'then the fight animates it as usual');
+  // Back because its knockout was rolled back, not respawned: it keeps the pose it had.
+  p.alive = false;
+  p.isInvulnerable = false;
+  t.step();
+  p.alive = true;
+  t.step();
+  assert.equal(calls.length, 1, 'a rolled back knockout is not a drop-in');
   t.director.dispose();
 });
 
@@ -534,7 +544,10 @@ test('a life tag waiting for the drop-in steps clear of the HUD', () => {
   t.director.dispose();
 });
 
-for (const crowded of [false, true]) test(`the countdown never covers the opening card${crowded ? ', even with no spot clear of the fighters' : ''}`, () => {
+/** The splash's box at 1920 x 1080: 4% in from each side, from 27% to 84% down. */
+const SPLASH_BOX = { l: 1920 * 0.04, r: 1920 * 0.96, t: 1080 * 0.27, b: 1080 * 0.84 };
+
+for (const crowded of [false, true]) test(`the countdown never lands on the opening splash${crowded ? ', even with no spot clear of the fighters' : ''}`, () => {
   clearDom();
   // A steady camera and fighters big enough to stand in every spot the number could take.
   const t = setup(crowded ? { settings: { camera: 'steady' } } : {});
@@ -556,41 +569,54 @@ for (const crowded of [false, true]) test(`the countdown never covers the openin
   let both = 0;
   for (let i = 0; i < 175; i += 1) {
     t.step();
-    const card = t.word('sh-card');
+    const splash = t.word('sh-splash');
     const count = t.word('sh-count');
-    if (card.styles.get('visibility') !== 'visible' || count.styles.get('visibility') !== 'visible') continue;
+    if (splash.styles.get('visibility') !== 'visible' || count.styles.get('visibility') !== 'visible') continue;
     both += 1;
-    const a = box(card);
     const b = box(count);
+    const a = SPLASH_BOX;
     if (a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t) hits.push(`${t.feed.frame - 1}`);
   }
-  assert.ok(both > 60, `the number and the card were up together (${both} frames)`);
-  assert.deepEqual(hits, [], `the number covered the card on frames ${hits.join(', ')}`);
+  assert.ok(both > 60, `the number and the splash were up together (${both} frames)`);
+  assert.deepEqual(hits, [], `the number covered the splash on frames ${hits.join(', ')}`);
   t.director.dispose();
 });
 
-test('an opening card with no room in the middle steps beside it rather than cover a button', () => {
+test('the splash is built once with its pictures, is up from the start and gone before "1", and is never drawn again', () => {
   clearDom();
   const t = setup();
-  // A button down the whole middle of the view, as the attack button is on a small phone.
-  const block = new FakeElement('button');
-  block.box = { left: 760, top: 0, right: 1160, bottom: 1080, width: 400, height: 1080 };
-  hudBlocks = [block];
-  const hits: string[] = [];
-  let up = 0;
-  for (let i = 0; i < 140; i += 1) {
+  const splash = t.word('sh-splash');
+  const shown: number[] = [];
+  log.length = 0;
+  for (let i = 0; i < 400; i += 1) {
     t.step();
-    const card = t.word('sh-card');
-    if (card.styles.get('visibility') !== 'visible') continue;
-    up += 1;
-    const m = /translate\(([-\d.]+)px, ([-\d.]+)px\).*scale\(([-\d.]+)\)/.exec(card.styles.get('transform') ?? '')!;
-    const x = Number(m[1]);
-    const half = (card.offsetWidth * Number(m[3])) / 2;
-    if (x + half > block.box.left && x - half < block.box.right) hits.push(`${t.feed.frame - 1} at ${x}`);
+    if (splash.styles.get('visibility') === 'visible') shown.push(t.feed.frame - 1);
   }
-  hudBlocks = [];
-  assert.ok(up > 60, `the card was up (${up} frames)`);
-  assert.deepEqual(hits, [], `the card covered the button on frames ${hits.slice(0, 4).join(', ')}`);
+  assert.equal(shown[0], 2, 'up on the first frame of the opening');
+  assert.equal(shown[shown.length - 1], 101, 'gone at frame 102, before "1" at 114');
+  assert.equal(shown.length, 100, 'up the whole time between');
+  assert.deepEqual(log.filter((w) => w.includes(' src') || w.includes(' append')), [], 'no picture is made and nothing is built once the fight is running');
+  t.director.dispose();
+});
+
+test("the splash's middle lines shrink where they stand as they leave, never rising into the count over them", () => {
+  clearDom();
+  const t = setup();
+  const splash = t.word('sh-splash');
+  const all = (el: FakeElement): FakeElement[] => [el, ...el.children.flatMap(all)];
+  const moved: string[] = [];
+  let shrank = false;
+  for (let i = 0; i < 120; i += 1) {
+    t.step();
+    for (const el of all(splash)) {
+      const look = el.styles.get('transform') ?? '';
+      if (!look.startsWith('scale(')) continue;
+      if (look !== /^scale\([\d.]+\)$/.exec(look)?.[0]) moved.push(`${t.feed.frame - 1} ${look}`);
+      if (t.feed.frame > 90 && Number(/scale\(([\d.]+)\)/.exec(look)![1]) < 1) shrank = true;
+    }
+  }
+  assert.deepEqual(moved, [], 'a middle line moved as it left');
+  assert.ok(shrank, 'the middle lines shrink as they leave');
   t.director.dispose();
 });
 
@@ -872,6 +898,233 @@ test('a phone button goes see-through only while a fighter is behind it, writing
   p.body.pos.x = 4;
   t.step();
   assert.equal(attack.classes.has(TOUCH_SEE_THROUGH), false, 'solid again the frame they leave');
+  t.director.dispose();
+  touchButtons = [];
+});
+
+/** Every show cue heard, with the fight frame it was sent on. */
+function listenCues(t: () => ReturnType<typeof setup>) {
+  const heard: [string, number][] = [];
+  const off = events.on('showCue', ({ id }) => heard.push([id, t().feed.frame]));
+  return { heard, off };
+}
+
+/** Steps through a fight's end beat, `frames` view frames of it, from `from` frames in. */
+function runBeat(t: ReturnType<typeof setup>, frames: number, from = 0): void {
+  for (let i = from; i < from + frames; i += 1) {
+    t.feed.endBeatLeft = Math.max(0, 2.2 - i / 60);
+    t.step();
+  }
+}
+
+test('every show moment sends its cue once, on the frame it lands', () => {
+  clearDom();
+  let t!: ReturnType<typeof setup>;
+  const cues = listenCues(() => t);
+  t = setup();
+  while (t.feed.frame < 300) t.step();
+  t.feed.wavesCleared = 1;
+  while (t.feed.frame < 400) t.step();
+  const lost = t.players[1]!;
+  lost.alive = false;
+  lost.stocks = 2;
+  while (t.feed.frame < 420) t.step();
+  lost.alive = true;
+  lost.isInvulnerable = true;
+  while (t.feed.frame < 500) t.step();
+  t.feed.boss = lavaGolem(7) as never;
+  while (t.feed.frame < 600) t.step();
+  t.feed.boss = null;
+  endFight(t);
+  runBeat(t, 140);
+  cues.off();
+  assert.deepEqual(cues.heard, [
+    ['splash', 10],
+    ['slam', 168],
+    ['word', 300],
+    ['dropIn', 420],
+    ['bossArrive', 500],
+    ['slam', 600],
+    ['winner', 600 + Math.round(PLATE_AT * 60)],
+  ]);
+  t.director.dispose();
+});
+
+test('a moment rolled back and played again on the same frame is not cued twice; one moved to a new frame is', () => {
+  clearDom();
+  let t!: ReturnType<typeof setup>;
+  t = setup();
+  while (t.feed.frame < 300) t.step();
+  const cues = listenCues(() => t);
+  endFight(t);
+  runBeat(t, 20);
+  // The rollback: the KO is undone for a frame, then the replay brings it back on the frame it had.
+  undoEnd(t);
+  t.step();
+  endFight(t);
+  runBeat(t, 40, 21);
+  const replayed = [...cues.heard];
+  // A replay that lands the KO on a later frame is a new moment.
+  undoEnd(t);
+  t.step();
+  endFight(t);
+  runBeat(t, 10);
+  cues.off();
+  assert.deepEqual(replayed, [['slam', 300]], 'the same KO is cued once');
+  assert.deepEqual(cues.heard, [['slam', 300], ['slam', 362]]);
+  t.director.dispose();
+});
+
+test('cues go through the event bus, so a resim (the bus muted) sends none', () => {
+  clearDom();
+  let t!: ReturnType<typeof setup>;
+  const cues = listenCues(() => t);
+  t = setup();
+  events.setSuppressed(true);
+  try {
+    while (t.feed.frame < 300) t.step();
+    endFight(t);
+    runBeat(t, 140);
+  } finally {
+    events.setSuppressed(false);
+  }
+  cues.off();
+  assert.deepEqual(cues.heard, []);
+  t.director.dispose();
+});
+
+test('a lost fight gets its beat: kind words, the player\'s own card, and one loss cue', () => {
+  clearDom();
+  let t!: ReturnType<typeof setup>;
+  t = setup({ mode: 'campaign' });
+  while (t.feed.frame < 300) t.step();
+  const cues = listenCues(() => t);
+  t.players[0]!.alive = false;
+  t.players[0]!.stocks = 0;
+  t.feed.ended = true;
+  t.feed.won = false;
+  runBeat(t, 132);
+  cues.off();
+  const plate = t.word('sh-plate');
+  assert.equal(plate.styles.get('visibility'), 'visible');
+  assert.equal(plate.children[0]!.textContent, 'SO CLOSE!');
+  assert.equal(plate.children[1]!.textContent, 'YOU KEEP YOUR LOOT');
+  assert.ok(plate.classes.has('is-wait'), 'drawn as the kind words, not a win');
+  const panel = t.word('sh-winpanel');
+  assert.equal(panel.styles.get('visibility'), 'visible', 'the player\'s card is up');
+  assert.deepEqual(panel.children.map((c) => c.hidden), [false]);
+  assert.deepEqual(cues.heard, [['loss', 306]]);
+  t.director.dispose();
+});
+
+test('the winner gets a card and confetti in their colour, both gone by the end of the beat', () => {
+  clearDom();
+  const t = setup();
+  while (t.feed.frame < 300) t.step();
+  endFight(t);
+  const confetti = t.director['confetti'].points;
+  let live = 0;
+  let first = -1;
+  for (let i = 0; i < 132; i += 1) {
+    runBeat(t, 1, i);
+    if (confetti.position.y > -1000) {
+      live += 1;
+      if (first < 0) first = i;
+    }
+  }
+  assert.equal(first, Math.round(WINNER_AT * 60), 'the confetti starts with the winner\'s moment');
+  assert.ok(live >= 60, `the confetti flies for a beat (${live} frames)`);
+  assert.equal(confetti.position.y, -1e4, 'and is gone when the beat ends');
+  assert.equal(confetti.material.uniforms.uColor!.value.getHex(), 0x28c7fa, 'in player 1\'s colour');
+  const panel = t.word('sh-winpanel');
+  assert.equal(panel.styles.get('visibility'), 'visible');
+  assert.deepEqual(panel.children.map((c) => c.hidden), [false, true], 'the winner\'s card only');
+  t.director.dispose();
+});
+
+test('with reduced motion the confetti still shows, standing still', () => {
+  clearDom();
+  const t = setup({ settings: { reducedMotion: true } });
+  while (t.feed.frame < 300) t.step();
+  endFight(t);
+  runBeat(t, Math.round(WINNER_AT * 60) + 20);
+  const confetti = t.director['confetti'].points;
+  assert.ok(confetti.position.y > -1000, 'shown');
+  assert.equal(confetti.material.uniforms.uMoving!.value, 0, 'not flying');
+  t.director.dispose();
+});
+
+/** A boss whose rig records the arrival poses the show puts on it, by fight frame. */
+function arrivingBoss(bossId: string, grounded: boolean, t: () => ReturnType<typeof setup>) {
+  const poses: [number, string, number][] = [];
+  return {
+    ...lavaGolem(0),
+    bossId,
+    state: grounded ? 'idle' : 'fall',
+    body: { pos: { x: 0, y: 0 }, vel: { x: 0, y: 0 }, height: 2.4, halfW: 1, grounded },
+    rig: {
+      setPose: (pose: { motion?: { kind: string } }, blend: number) => {
+        poses.push([t().feed.frame, pose.motion?.kind ?? '', blend]);
+      },
+    },
+    poses,
+  };
+}
+
+test('a boss plays its arrival from the moment it lands, and is back to its own moves before it can attack', () => {
+  clearDom();
+  let t!: ReturnType<typeof setup>;
+  t = setup({ mode: 'campaign' });
+  t.feed.frame = 400;
+  const boss = arrivingBoss('lavaGolem', false, () => t);
+  t.feed.boss = boss as never;
+  for (let i = 0; i < 20; i += 1) t.step();
+  boss.body.grounded = true;
+  boss.state = 'landing';
+  for (let i = 0; i < 100; i += 1) t.step();
+  const kinds = new Set(boss.poses.filter(([f]) => f >= 420).map(([, k]) => k));
+  assert.deepEqual([...kinds], ['attack'], 'the golem raises its fist (the windup, held)');
+  const last = Math.max(...boss.poses.map(([f]) => f));
+  assert.ok(last < 400 + 60, `the arrival is over by 1.0 s after the boss appeared (last at ${last})`);
+  assert.ok(boss.poses.filter(([f]) => f > 400 + 48).every(([, , w]) => w < 1), 'handed back over its last part');
+  t.director.dispose();
+});
+
+test('a flying boss arrives from the moment it appears; a boss already fighting is never posed', () => {
+  clearDom();
+  let t!: ReturnType<typeof setup>;
+  t = setup({ mode: 'campaign' });
+  t.feed.frame = 400;
+  const ghost = arrivingBoss('giantGhost', false, () => t);
+  t.feed.boss = ghost as never;
+  t.step();
+  assert.deepEqual(ghost.poses[0], [400, 'victory', 1], 'the ghost throws its arms out at once, in the air');
+  for (let i = 0; i < 20; i += 1) t.step();
+  const before = ghost.poses.length;
+  ghost.state = 'attack';
+  for (let i = 0; i < 20; i += 1) t.step();
+  assert.equal(ghost.poses.length, before, 'an attack always shows as the boss plays it');
+  t.director.dispose();
+});
+
+test('on a phone, a button over the splash goes see-through while it is up, and "3" and "2" stand smaller over it', () => {
+  clearDom();
+  attack.box = { left: 1600, top: 760, right: 1800, bottom: 960, width: 200, height: 200 };
+  touchButtons = [attack];
+  const t = setup({ touch: true });
+  const seen = new Map<number, boolean>();
+  const over = new Map<number, boolean>();
+  for (let i = 0; i < 200; i += 1) {
+    t.step();
+    const frame = t.feed.frame - 1;
+    seen.set(frame, attack.classes.has(TOUCH_SEE_THROUGH));
+    over.set(frame, t.word('sh-count').classes.has('is-over'));
+  }
+  assert.equal(seen.get(40), true, 'see-through while the splash is up');
+  assert.equal(seen.get(130), false, 'solid once it has gone');
+  assert.equal(over.get(30), true, '"3" stands smaller over the splash');
+  assert.equal(over.get(80), true, '"2" too');
+  assert.equal(over.get(140), false, '"1" is full size');
   t.director.dispose();
   touchButtons = [];
 });

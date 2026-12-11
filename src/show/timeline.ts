@@ -100,19 +100,10 @@ export function countLook(out: Look, frame: number, reduced: boolean): Look {
   return look(out, clamp01(age / 3) * (1 - outT), landing * leaving);
 }
 
-/** The card that names the fight: in, held over the wide shot, gone well before "1". */
-export const CARD_IN = 2;
-export const CARD_OUT = 84;
-export const CARD_GONE = 102;
-
-export function cardLook(out: Look, frame: number, reduced: boolean): Look {
-  if (frame >= CARD_GONE) return look(out, 0);
-  const shown = window01(frame, CARD_IN - 1, CARD_IN + 12, CARD_OUT, CARD_GONE);
-  if (reduced) return look(out, shown);
-  const rise = (1 - easeOutBack((frame - CARD_IN) / 16)) * 0.6;
-  const leave = frame > CARD_OUT ? -0.4 * smooth((frame - CARD_OUT) / (CARD_GONE - CARD_OUT)) : 0;
-  return look(out, shown, 1 - 0.08 * (1 - shown), rise + leave);
-}
+/** The opening splash that names the fight: in, held over the wide shot, gone well before "1". */
+export const SPLASH_IN = 2;
+export const SPLASH_OUT = 84;
+export const SPLASH_GONE = 102;
 
 /** How much of the opening's wide stage shot is in the camera (1 = all of it). */
 export function wideShotWeight(frame: number): number {
@@ -213,6 +204,23 @@ export function winnerPlateLook(out: Look, age: number, reduced: boolean): Look 
   const shown = smooth((age - PLATE_AT) / 0.14);
   if (reduced) return look(out, shown);
   return look(out, shown, 1 + 0.4 * (1 - easeOutBack((age - PLATE_AT) / 0.2)));
+}
+
+/** The winner's picture card: slides in from the left just after the line lands. `lift` is the slide (-1 to 0). */
+export function winnerPanelLook(out: Look, age: number, reduced: boolean): Look {
+  return panelLook(out, age - (PLATE_AT + 0.05), reduced);
+}
+
+/** The player's card after a lost fight, just after the kind words. */
+export function lossPanelLook(out: Look, age: number, reduced: boolean): Look {
+  return panelLook(out, age < 0 ? -1 : age - 0.22, reduced);
+}
+
+function panelLook(out: Look, t: number, reduced: boolean): Look {
+  if (t < 0) return look(out, 0);
+  const shown = smooth(t / 0.12);
+  if (reduced) return look(out, shown);
+  return look(out, shown, 1, -(1 - easeOutBack(t / 0.3)));
 }
 
 /** The camera's one hard look at the last KO. */

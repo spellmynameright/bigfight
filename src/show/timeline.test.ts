@@ -6,8 +6,6 @@ import {
   bossPlateLook,
   BOSS_PLATE_SECONDS,
   BURST_SECONDS,
-  cardLook,
-  CARD_GONE,
   COUNT_MARKS,
   countIndex,
   countLook,
@@ -16,20 +14,24 @@ import {
   koLookWeight,
   livesLeftText,
   lossLook,
+  lossPanelLook,
   pickupLook,
   pickupTravel,
   PICKUP_SECONDS,
   readyPoseTime,
+  SPLASH_GONE,
   waveLook,
   WAVE_SECONDS,
   wideShotWeight,
   WINNER_AT,
+  winnerPanelLook,
   winnerPlateLook,
   winnerShotWeight,
   WORD_GONE,
   type Look,
 } from './timeline';
 import { RAISE_TIME } from './poses';
+import { splashOpacity } from './splash';
 
 /** The fight's end beat after a win (GameplayScreen's CLEAR_BEAT_SECONDS). */
 const END_BEAT = 2.2;
@@ -50,10 +52,13 @@ test('the countdown keeps its voice frames and ends on the frame the fight start
   assert.equal(countIndex(168), 3);
 });
 
-test('the opening is over by "1": card gone, camera settled, ready moves done before GO!', () => {
+test('the opening is over by "1": splash gone, camera settled, ready moves done before GO!', () => {
   const one = COUNT_MARKS[2]!.at;
-  assert.ok(CARD_GONE <= one, `card gone at ${CARD_GONE}, "1" at ${one}`);
-  for (let f = CARD_GONE; f <= MATCH_COUNTDOWN_FRAMES; f += 1) assert.equal(cardLook(look(), f, false).opacity, 0, `card at ${f}`);
+  assert.ok(SPLASH_GONE <= one, `splash gone at ${SPLASH_GONE}, "1" at ${one}`);
+  for (const reduced of [false, true]) {
+    assert.ok(splashOpacity(20, reduced) === 1, 'the splash is up while "3" is called');
+    for (let f = SPLASH_GONE; f <= MATCH_COUNTDOWN_FRAMES + 600; f += 1) assert.equal(splashOpacity(f, reduced), 0, `splash at ${f}`);
+  }
   assert.equal(wideShotWeight(0), 1);
   assert.equal(wideShotWeight(one), 0, 'the wide shot has given the camera back by "1"');
   for (let slot = 0; slot < 4; slot += 1) {
@@ -90,6 +95,10 @@ test('the last KO and the winner fit inside the end beat, in order', () => {
   assert.ok(WINNER_AT < END_BEAT - 0.5, 'the victory pose plays for at least half a second');
   assert.equal(winnerPlateLook(look(), 1.0, false).opacity, 0);
   assert.equal(winnerPlateLook(look(), END_BEAT, false).opacity, 1);
+  assert.equal(winnerPanelLook(look(), 1.0, false).opacity, 0, 'the card comes after the line');
+  assert.equal(winnerPanelLook(look(), END_BEAT, false).opacity, 1, 'and is up when the beat ends');
+  assert.equal(lossPanelLook(look(), 0, false).opacity, 0);
+  assert.equal(lossPanelLook(look(), END_BEAT, false).opacity, 1, 'a lost fight shows the player\'s card too');
 });
 
 test('wave words and pickup names are big for a beat, then out of the way', () => {
@@ -104,13 +113,14 @@ test('with reduced motion every moment only fades: no growing, shrinking or drif
   const ages = Array.from({ length: 200 }, (_, i) => i * 0.02 - 0.1);
   const fns: [string, (l: Look, t: number) => Look][] = [
     ['count', (l, t) => countLook(l, Math.round(t * 60), true)],
-    ['card', (l, t) => cardLook(l, Math.round(t * 60), true)],
     ['boss', (l, t) => bossPlateLook(l, t, true)],
     ['wave', (l, t) => waveLook(l, t, true)],
     ['pickup', (l, t) => pickupLook(l, t, true)],
     ['end', (l, t) => endWordLook(l, t, true)],
     ['plate', (l, t) => winnerPlateLook(l, t, true)],
     ['loss', (l, t) => lossLook(l, t, true)],
+    ['winner card', (l, t) => winnerPanelLook(l, t, true)],
+    ['loss card', (l, t) => lossPanelLook(l, t, true)],
   ];
   for (const [name, fn] of fns) {
     for (const t of ages) {

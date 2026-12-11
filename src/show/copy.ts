@@ -89,7 +89,7 @@ export function endlessWaveSub(bigGroup: boolean, lifeBonus: boolean, tougher = 
   return '';
 }
 
-/** The opening card's top line for a fight that is not a versus fight. */
+/** The opening splash's title for a campaign level. */
 export function levelLine(levelId: number): string {
   return `LEVEL ${levelId}`;
 }

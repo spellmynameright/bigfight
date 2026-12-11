@@ -1,15 +1,17 @@
 import { characterById } from '../data/characters';
-import { characterPortrait } from '../ui/portraits';
+import type { BossId } from '../data/types';
+import { bossShot, fighterShot } from '../ui/portraits';
 import { ShowDirector, type ShowOptions } from './ShowDirector';
 import './show.css';
 
 export { emptyFeed, type ShowFeed } from './ShowDirector';
 
-/** The fight's show layer (see `show/ShowDirector.ts`), with the game's photographed portraits. */
+/** The fight's show layer (see `show/ShowDirector.ts`), with pictures photographed from the live models. */
 export class Show extends ShowDirector {
   constructor(opts: ShowOptions) {
     super(opts, {
-      portrait: characterPortrait,
+      fighterShot,
+      bossShot: (id) => bossShot(id as BossId),
       characterName: (id) => characterById(id).name,
     });
   }
