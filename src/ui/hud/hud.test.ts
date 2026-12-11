@@ -223,3 +223,23 @@ test('the wave pips count a cleared last wave', () => {
   assert.ok(pipWrites.length > 0, 'the last pip turns done');
   hud.dispose();
 });
+
+test('the wave is shown once: the mode readout drops its wave count when the wave chip is up', () => {
+  const items = [
+    { label: 'Time left', value: '2:59' },
+    { label: 'Wave', value: '4' },
+  ];
+  const withChip = makeHud();
+  withChip.setWaves(4, 0);
+  log.length = 0;
+  withChip.setReadout(items);
+  assert.ok(log.some((line) => line.includes('text "Time left"')), 'the clock is drawn');
+  assert.ok(!log.some((line) => line.includes('text "Wave"')), 'no second wave count');
+  withChip.dispose();
+
+  const noChip = makeHud();
+  log.length = 0;
+  noChip.setReadout(items);
+  assert.ok(log.some((line) => line.includes('text "Wave"')), 'with no wave chip the readout keeps its count');
+  noChip.dispose();
+});
