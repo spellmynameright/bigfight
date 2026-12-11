@@ -282,7 +282,7 @@ function openLevel(
         game.screens.push(
           new PauseOverlay({
             onRestart: () => startLevel(game, levelId, characterId, weaponId),
-            onQuit: () => goModeSelect(game),
+            onQuit: () => goLevelMap(game),
           }),
         ),
     }),
