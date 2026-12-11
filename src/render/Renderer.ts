@@ -27,7 +27,7 @@ import {
   configurePresentationRenderer, forgetPresentationEnvironment,
 } from './presentation';
 import { blobShown, fitShadowCamera, receiverBounds } from './shadows';
-import { warmUp } from './warmup';
+import { compileSettled, warmUp } from './warmup';
 
 /** Window over which frame time is averaged for the auto-downgrade check. */
 const SAMPLE_WINDOW_S = 5;
@@ -161,7 +161,13 @@ export class Renderer implements IRenderer {
       },
       getRenderTarget: () => renderer.getRenderTarget(),
       setRenderTarget: (target: THREE.WebGLRenderTarget | null) => renderer.setRenderTarget(target),
-    } : renderer;
+    } : {
+      // A fight can be left while its programs are still compiling: wait in a
+      // way that lets a disposed material go instead of throwing.
+      compileAsync: (scene: THREE.Object3D, camera: THREE.Camera) => compileSettled(renderer, scene, camera),
+      getRenderTarget: () => renderer.getRenderTarget(),
+      setRenderTarget: (target: THREE.WebGLRenderTarget | null) => renderer.setRenderTarget(target),
+    };
     return warmUp(compiler, this.scene, this.camera, this.bloom?.sceneTarget ?? null, () => this.draw(), [this.glowProbe]);
   }
 

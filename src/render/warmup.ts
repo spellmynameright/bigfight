@@ -10,6 +10,41 @@
  */
 import type * as THREE from 'three';
 
+/** The part of three's renderer the settled compile reads. */
+export interface CompilingRenderer {
+  compile(scene: THREE.Object3D, camera: THREE.Camera): Set<THREE.Material>;
+  /** three types this map's entries as unknown; an entry carries the material's program once it has one. */
+  properties: { get(material: THREE.Material): unknown };
+  extensions: { get(name: string): unknown };
+}
+
+/**
+ * Compiles like the renderer's own `compileAsync`, and waits the same way,
+ * but lets go of a material that was disposed before its program was ready.
+ * The renderer's own wait throws from its timer in that case (a fight left
+ * while it was still warming up), and its promise then never settles.
+ */
+export function compileSettled(
+  renderer: CompilingRenderer,
+  scene: THREE.Object3D,
+  camera: THREE.Camera,
+  later: (check: () => void) => void = (check) => { setTimeout(check, 10); },
+): Promise<THREE.Object3D> {
+  const waiting = renderer.compile(scene, camera);
+  return new Promise((resolve) => {
+    const check = (): void => {
+      for (const material of [...waiting]) {
+        const program = (renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+        if (!program || program.isReady()) waiting.delete(material);
+      }
+      if (waiting.size === 0) resolve(scene);
+      else later(check);
+    };
+    if (renderer.extensions.get('KHR_parallel_shader_compile') !== null) check();
+    else later(check);
+  });
+}
+
 export interface WarmupRenderer {
   compileAsync(scene: THREE.Object3D, camera: THREE.Camera): Promise<THREE.Object3D>;
   getRenderTarget(): THREE.WebGLRenderTarget | null;
