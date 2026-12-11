@@ -33,7 +33,7 @@ export interface CoopResultsContent {
 /** The team's moment holds this long before the prize comes to them. */
 const INTRO_SECONDS = 1.0;
 /** Each fighter's plinth against the full plinth: smaller, so the team stands taller. */
-const PLINTH = 0.78;
+const PLINTH = 0.6;
 
 /**
  * The end of an online co-op level. The whole team stands large in the
@@ -76,9 +76,10 @@ export class CoopResultsScreen implements Screen {
     stageHost.setAttribute('aria-hidden', 'true');
     this.stageHost = stageHost;
     const fighters = content.players.filter((player) => player.characterId);
-    // Side by side, each plinth just clear of the next, the team in the middle; the camera fits them all.
-    const gap = 2.15 * PLINTH + 0.25;
-    this.stage = new MenuStage(stageHost, { calm: this.calm, span: Math.max(2.2, fighters.length * gap), fitStand: true, drawsPast: true });
+    // Side by side, each plinth just clear of the next; the camera fits them all, with every weapon
+    // held out through the victory, and moves over before it makes the team smaller.
+    const gap = 2.15 * PLINTH + 0.1;
+    this.stage = new MenuStage(stageHost, { calm: this.calm, span: Math.max(2.2, fighters.length * gap), fitStand: true, drawsPast: true, weaponsInside: true });
     const names = el('ol', 'bf-coop-names', box);
     fighters.forEach((player, index) => {
       const x = (index - (fighters.length - 1) / 2) * gap;
