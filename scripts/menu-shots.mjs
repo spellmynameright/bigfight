@@ -3923,7 +3923,7 @@ async function installShowSampler(page) {
           o: Math.round(opacity * 100) / 100,
           m: isMoving(node),
           l: Boolean(node.closest('[data-leaves]')),
-          kind: node.matches('.bf-rs-chip') ? 'chip' : node.matches('button') ? 'button' : node.closest('.bf-rs-beat') ? 'beat' : node.closest('.bf-rs-head') ? 'head' : node.matches('.bf-results-purse') ? 'purse' : 'other',
+          kind: node.matches('.bf-rs-chip') ? 'chip' : node.matches('button') ? 'button' : node.closest('.bf-rs-beat') ? 'beat' : node.closest('.bf-rs-head') ? 'head' : node.matches('.bf-results-purse') ? 'purse' : node.matches('.bf-results-skip') ? 'skip' : 'other',
         });
       }
       const on = top.on;
@@ -4132,12 +4132,12 @@ function showMotionFaults(frames, { size, calm, budget, doneAt }) {
       if (starts[i].f - starts[i - 1].f < 3) out.push(`two things start ${starts[i].f - starts[i - 1].f} frames apart at frame ${starts[i].f}: ${starts[i - 1].what}, ${starts[i].what}`);
     }
   }
-  // A beat on stage never covers the head, the purse, a chip or a button.
+  // A beat on stage never covers the head, the purse, a chip, a button or the hint to skip.
   const overlap = (a, b) => Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]) > 2 && Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]) > 2;
   const covered = new Set();
   frames.forEach((frame, f) => {
     const beat = frame.items.filter((item) => item.kind === 'beat' && item.shown && !item.l && !item.up);
-    const others = frame.items.filter((item) => item.shown && ['head', 'purse', 'chip', 'button'].includes(item.kind));
+    const others = frame.items.filter((item) => item.shown && ['head', 'purse', 'chip', 'button', 'skip'].includes(item.kind));
     for (const a of beat) for (const b of others) {
       const key = `${a.name}/${b.name}`;
       if (!covered.has(key) && overlap(a.r, b.r)) {
