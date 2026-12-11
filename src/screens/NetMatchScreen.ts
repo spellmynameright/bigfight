@@ -1,7 +1,7 @@
 import { addAudioControls } from '../audio/controls';
 import { events } from '../core/events';
 import type { Game } from '../Game';
-import type { MatchConfig } from '../match/MatchConfig';
+import { assertOnlineConfig, type MatchConfig } from '../match/MatchConfig';
 import { FrameClock } from '../net/FrameClock';
 import { NetIntentSource } from '../net/inputCodec';
 import { estimateFrameLead, MatchPacer, type PacerStats } from '../net/pacing';
@@ -61,6 +61,7 @@ export class NetMatchScreen implements Screen {
   constructor(private readonly opts: NetMatchScreenOptions) {}
 
   enter(game: Game): void {
+    assertOnlineConfig(this.opts.match);
     this.game = game;
     simPhase.netMode = true;
     const playerCount = this.opts.match.players.length;

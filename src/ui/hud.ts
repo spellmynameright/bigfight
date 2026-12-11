@@ -133,7 +133,8 @@ export class Hud {
 
     this.unsubs.push(
       events.on('waveCleared', ({ wave, totalWaves }) => {
-        if (wave < totalWaves) this.banner(`WAVE ${wave + 1} / ${totalWaves}`);
+        if (totalWaves === 0) this.banner(`WAVE ${wave + 1}`);
+        else if (wave < totalWaves) this.banner(`WAVE ${wave + 1} / ${totalWaves}`);
       }),
       events.on('bossSpawned', ({ name, title }) => {
         this.banner(`${name.toUpperCase()} — ${title}`, 2600);
