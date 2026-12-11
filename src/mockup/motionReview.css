@@ -56,6 +56,10 @@
 
 .motion-review-tags span:last-child { background: #f4bd43; }
 
+.motion-review .motion-review-new-look { color: #14253c; background: #f4bd43; border-color: #f4bd43; }
+.motion-review .motion-review-new-look[aria-pressed='true'] { background: #eaf4ff; border-color: #eaf4ff; }
+.motion-review .motion-review-new-look[hidden] { display: none; }
+
 .motion-review-note {
   grid-row: 2;
   grid-column: 1;

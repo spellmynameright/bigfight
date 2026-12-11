@@ -16,6 +16,10 @@
  * beside it turned toward the camera as the fight draws it (`both`, the
  * start), or the old animation beside the new, both turned (`turned`) or both
  * side-on (`side`, the game before the turn).
+ *
+ * ★ NEW LOOK (`&newlook`, `setNewLook(on)`) shows, for a fighter with a look
+ * awaiting sign-off (`styles/labLooks.ts`), the game's look beside the new one,
+ * both turned as the fight draws them, playing the same move.
  */
 import * as THREE from 'three';
 import { CHARACTERS } from '../data/characters';
@@ -29,6 +33,8 @@ import {
   BLEND, BOSS_MOVES, ENEMY_MOVES, FRAME, MOVES, bossStretches, enemyStretches, moveStretches, type MoveId, type Stretch,
 } from '../rigs/motionScript';
 import { subjectById } from './styles/catalog';
+import { labLookFor } from './styles/labLooks';
+import type { LabLook } from './styles/types';
 import './motionReview.css';
 
 /** Left and right of the stage for a fighter's size, in fight units. */
@@ -36,7 +42,7 @@ const SPREAD = 1.75;
 /** Quiet frames between two plays of a move, so its start reads. */
 const REST_FRAMES = 30;
 
-interface Side { rig: ApprovedRig; legacy: boolean }
+interface Side { rig: ApprovedRig; legacy: boolean; look?: LabLook }
 
 /** What the two columns show: side-on beside turned, or old beside new in one stance. */
 export type StanceView = 'both' | 'turned' | 'side';
@@ -88,6 +94,9 @@ export class MotionReview {
   private readonly slowButton = document.createElement('button');
   private readonly stanceButton = document.createElement('button');
   private readonly closeButton = document.createElement('button');
+  private readonly lookButton = document.createElement('button');
+  /** The game's look beside the one awaiting sign-off, when the subject has one. */
+  private newLook = false;
   /** Framed on the faces, for the expressions. */
   private closeUp = false;
   private readonly tags: HTMLSpanElement[] = [];
@@ -127,7 +136,7 @@ export class MotionReview {
       for (const subject of SUBJECTS.filter(s => s.group === group)) {
         const option = document.createElement('option');
         option.value = subject.id;
-        option.textContent = subject.name.toUpperCase();
+        option.textContent = subject.name.toUpperCase() + (labLookFor(subject.id) ? ' ★ NEW LOOK' : '');
         optgroup.appendChild(option);
       }
       this.fighterSelect.appendChild(optgroup);
@@ -150,6 +159,10 @@ export class MotionReview {
     this.closeButton.setAttribute('aria-pressed', 'false');
     this.closeButton.addEventListener('click', () => this.setCloseUp(!this.closeUp));
     bar.appendChild(this.closeButton);
+    this.lookButton.type = 'button';
+    this.lookButton.className = 'motion-review-new-look';
+    this.lookButton.addEventListener('click', () => this.setNewLook(!this.newLook));
+    bar.appendChild(this.lookButton);
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = '◀ BACK TO LAB';
@@ -169,6 +182,7 @@ export class MotionReview {
     const asked = new URLSearchParams(window.location.search).get('stance');
     if (asked && (STANCE_VIEWS as readonly string[]).includes(asked)) this.stanceView = asked as StanceView;
     if (new URLSearchParams(window.location.search).has('close')) this.setCloseUp(true);
+    this.newLook = new URLSearchParams(window.location.search).has('newlook');
     this.showStance();
 
     this.note.className = 'motion-review-note';
@@ -228,16 +242,20 @@ export class MotionReview {
     if (!subject.moves.some(m => m.id === this.move)) this.move = subject.moves[0]?.id ?? 'idle';
     for (const side of this.sides) side.rig.dispose();
     const look = subject.palette ? { ...subjectById(subject.id), palette: subject.palette } : subjectById(subject.id);
-    // Left column, then right: [old animation?, turned toward the camera?].
-    const columns: readonly [boolean, boolean][] = this.stanceView === 'both' ? [[false, false], [false, true]]
-      : this.stanceView === 'turned' ? [[true, true], [false, true]] : [[true, false], [false, false]];
-    this.sides = columns.map(([legacy, turned]) => {
-      const rig = buildApprovedRig(look, subject.height, { legacy, stance: turned ? stanceTurn(look.family, look.id) : 0 });
+    const labLook = labLookFor(subject.id);
+    this.lookButton.hidden = !labLook;
+    this.showStance();
+    // Left column, then right: [old animation?, turned toward the camera?, the look awaiting sign-off?].
+    const columns: readonly [boolean, boolean, LabLook | undefined][] = this.newLook && labLook ? [[false, true, undefined], [false, true, labLook]]
+      : this.stanceView === 'both' ? [[false, false, undefined], [false, true, undefined]]
+      : this.stanceView === 'turned' ? [[true, true, undefined], [false, true, undefined]] : [[true, false, undefined], [false, false, undefined]];
+    this.sides = columns.map(([legacy, turned, lookAsked]) => {
+      const rig = buildApprovedRig(look, subject.height, { legacy, stance: turned ? stanceTurn(look.family, look.id) : 0, look: lookAsked });
       applyPresentation(rig.root, 'fighter');
       rig.setFacing(1);
       rig.update(1);
       this.scene.add(rig.root);
-      return { rig, legacy };
+      return { rig, legacy, look: lookAsked };
     });
     // A boss needs a wider floor (and depth to fall on).
     const size = this.spread() / SPREAD;
@@ -265,9 +283,24 @@ export class MotionReview {
     if (this.sides.length > 0) this.pick(this.subject.id);
   }
 
+  /** Shows the game's look beside the one awaiting sign-off (for a subject that has one), or the stance columns. */
+  setNewLook(on: boolean): void {
+    this.newLook = on;
+    const url = new URL(window.location.href);
+    if (on) url.searchParams.set('newlook', '');
+    else url.searchParams.delete('newlook');
+    window.history.replaceState(null, '', url);
+    this.showStance();
+    if (this.sides.length > 0) this.pick(this.subject.id);
+  }
+
   private showStance(): void {
     this.stanceButton.textContent = STANCE_LABELS[this.stanceView];
-    const [left, right] = this.stanceView === 'both' ? ['SIDE-ON', 'TURNED'] : ['OLD', 'NEW'];
+    const looking = this.newLook && !!labLookFor(this.subject.id);
+    this.lookButton.textContent = looking ? '★ NEW LOOK: SHOWN' : '★ NEW LOOK';
+    this.lookButton.setAttribute('aria-pressed', String(looking));
+    this.stanceButton.disabled = looking;
+    const [left, right] = looking ? ['TODAY', '★ NEW, NEEDS YOUR OK!'] : this.stanceView === 'both' ? ['SIDE-ON', 'TURNED'] : ['OLD', 'NEW'];
     this.tags[0]!.textContent = left;
     this.tags[1]!.textContent = right;
   }

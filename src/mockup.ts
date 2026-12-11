@@ -10,6 +10,7 @@ import { toonRamp } from './render/toon';
 import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
 import { PedestalRoom } from './mockup/PedestalRoom';
 import { MotionReview } from './mockup/motionReview';
+import { labLookFor } from './mockup/styles/labLooks';
 import { ALL_CHARS, buildMockRig, type CharId, type MockRig } from './mockup/rigs';
 import { castLight } from './render/castFinish';
 import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from './render/presentation';
@@ -148,6 +149,18 @@ function openMotionReview(move?: string): MotionReview {
   }
   return motionReview;
 }
+// A look awaiting sign-off (Volt's NEW look): the motion review shows it beside today's.
+const newLookLink = document.createElement('a');
+newLookLink.className = 'lab-new-look';
+newLookLink.textContent = '★ NEW VOLT LOOK';
+newLookLink.href = '?motion&fighter=volt&newlook';
+newLookLink.addEventListener('click', (event) => {
+  event.preventDefault();
+  chr = 'volt';
+  syncChrSelect();
+  show();
+  openMotionReview().setNewLook(true);
+});
 const motionLink = document.createElement('a');
 motionLink.textContent = 'MOTION REVIEW';
 motionLink.href = '?motion';
@@ -156,6 +169,7 @@ motionLink.addEventListener('click', (event) => {
   openMotionReview();
 });
 presentationBar.appendChild(motionLink);
+presentationBar.appendChild(newLookLink);
 const galleryLink = document.createElement('a');
 galleryLink.textContent = 'ASSET GALLERY';
 galleryLink.href = `${import.meta.env.BASE_URL}assets.html?look=${ARENA_PRESENTATION ? 'arena' : 'classic'}`;
@@ -179,7 +193,8 @@ const NEW_CHARS: readonly CharId[] = ['rex', 'frost'];
 function labelFor(id: CharId): string {
   const def = CHARACTERS.find((c) => c.id === id);
   const name = (def?.name ?? id).toUpperCase();
-  const flair = NEW_CHARS.includes(id) ? ' · ★ NEW — NEEDS YOUR OK!' : '';
+  const flair = NEW_CHARS.includes(id) ? ' · ★ NEW — NEEDS YOUR OK!'
+    : labLookFor(id) ? ' · ★ NEW LOOK, NEEDS YOUR OK! (MOTION REVIEW)' : '';
   if (id === 'comet') return `${name} · SPACE CADET · SIGNATURE PREVIEW: METEOR DIVE`;
   return def ? `${name} · ${def.tagline.toUpperCase()}${flair}` : name;
 }
@@ -205,7 +220,7 @@ for (const id of ALL_CHARS) {
   const opt = document.createElement('option');
   const def = CHARACTERS.find((c) => c.id === id);
   opt.value = id;
-  opt.textContent = (def?.name ?? id).toUpperCase() + (NEW_CHARS.includes(id) ? ' ★ NEW' : '');
+  opt.textContent = (def?.name ?? id).toUpperCase() + (NEW_CHARS.includes(id) ? ' ★ NEW' : labLookFor(id) ? ' ★ NEW LOOK' : '');
   chrSelect.appendChild(opt);
 }
 function syncChrSelect(): void {
@@ -495,12 +510,13 @@ document.getElementById('spinBtn')!.addEventListener('click', function (this: HT
 // ---------------------------------------------------------------------------
 let last = performance.now();
 // Manual stepping for design review from an occluded window (rAF pauses).
-(window as unknown as { lab: { step: (n?: number) => void; pick: (c: CharId) => void; attack: () => void; signature: () => void; motion: (move?: string) => MotionReview } }).lab = {
+(window as unknown as { lab: { step: (n?: number) => void; pick: (c: CharId) => void; attack: () => void; signature: () => void; motion: (move?: string) => MotionReview; newLook: (on?: boolean) => MotionReview } }).lab = {
   step: (n = 1) => { for (let i = 0; i < n; i += 1) tick(1 / 60); renderer.render(scene, camera); },
   pick: (c) => { chr = c; syncChrSelect(); show(); },
   attack: () => document.getElementById('jab')!.click(),
   signature: () => document.getElementById('signature')!.click(),
   motion: (move) => openMotionReview(move),
+  newLook: (on = true) => { const review = openMotionReview(); review.setNewLook(on); return review; },
 };
 const motionParam = new URLSearchParams(window.location.search).get('motion');
 if (motionParam !== null) openMotionReview(motionParam || undefined);

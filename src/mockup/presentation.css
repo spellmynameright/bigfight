@@ -47,6 +47,8 @@
   letter-spacing: 0.6px;
 }
 
+.lab-presentation a.lab-new-look { color: #f4bd43; border-color: #f4bd43; }
+
 .lab-presentation a:hover { border-color: #fff; }
 .lab-presentation a:focus-visible { outline: 3px solid #f4bd43; outline-offset: 3px; }
 .presentation-lab .panel.top { top: calc(68px + env(safe-area-inset-top, 0px)); }

@@ -3,10 +3,10 @@ import { characterById } from '../../data/characters';
 import type { ConceptMotion, ConceptRig, ConceptSubject } from './types';
 import { gait, motionProfile, pulse, sampleMotion, smooth, twoBone } from './motion';
 
-type V3 = readonly [number, number, number];
-type Face = readonly [number, number];
+export type V3 = readonly [number, number, number];
+export type Face = readonly [number, number];
 type MotionPart = 'body' | 'chest' | 'head' | 'jaw' | 'armL' | 'armR' | 'elbowL' | 'elbowR' | 'legL' | 'legR' | 'kneeL' | 'kneeR' | 'ankleL' | 'ankleR' | 'wingL' | 'wingR' | 'tail' | 'orbit' | 'float' | 'vent';
-type Finish = 'stone' | 'dark' | 'ivory' | 'metal' | 'accent' | 'light' | 'eye';
+export type Finish = 'stone' | 'dark' | 'ivory' | 'metal' | 'accent' | 'light' | 'eye';
 
 interface Joint {
   node: THREE.Group;
@@ -26,8 +26,11 @@ interface LimbChain {
   end?: THREE.Group;
 }
 
-/** Each sculpture is authored from volumes, cut planes, and suspended segments. */
-class Sculpture {
+/**
+ * Each sculpture is authored from volumes, cut planes, and suspended segments.
+ * Exported for the Lab's looks awaiting sign-off, which extend it (`voltLook.ts`).
+ */
+export class Sculpture {
   readonly root = new THREE.Group();
   readonly body: THREE.Group;
   readonly joints: Joint[] = [];
