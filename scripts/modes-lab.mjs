@@ -825,7 +825,6 @@ async function prepare({ phone, selected }) {
         }
         media.players[0].group.visible = false;
         media.hud.root.style.visibility = 'hidden';
-        media.readout.root.style.visibility = 'hidden';
         game.renderer.camera.position.set(0.3, 2.4, phone ? 10 : 11);
         game.renderer.camera.lookAt(0.3, 1, 0);
       } else {
