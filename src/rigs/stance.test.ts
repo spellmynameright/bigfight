@@ -242,6 +242,44 @@ test('a fighter fights side-on: it turns toward the camera only standing still, 
   }
 });
 
+test('a fighter with a reason to stay side-on (its shot flying, another fighter beside it) stays side-on standing still, and turns a moment after the reason ends', () => {
+  for (const subject of fightSubjects().filter(subject => subject.family === 'fighter')) {
+    const rig = fightRig(subject);
+    try {
+      for (const facing of [1, -1] as const) {
+        rig.setFacing(facing);
+        // A shot leaves it side-on; then it stands still a long while, with the reason.
+        rig.setPose(poseAttack('shoot', 0.9), 1);
+        rig.update(FRAME);
+        for (let t = 0; t < 1.5; t += FRAME) {
+          const pose = poseIdle(t);
+          pose.motion!.sideOn = true;
+          rig.setPose(pose, 1);
+          rig.update(FRAME);
+          assert.ok(rig.drawnTurn < 1e-9, `${subject.id}, facing ${facing}: turned at ${t.toFixed(2)} s with a reason to stay side-on`);
+        }
+        // The reason ends: still side-on for the usual moment, then easing round.
+        let turnedAt = -1;
+        for (let t = 1.5; t < 3; t += FRAME) {
+          rig.setPose(poseIdle(t), 1);
+          rig.update(FRAME);
+          if (turnedAt < 0 && rig.drawnTurn > 1e-9) turnedAt = t - 1.5;
+        }
+        assert.ok(turnedAt >= STILL_TURN_AFTER - FRAME - 1e-9 && turnedAt <= STILL_TURN_AFTER + 2 * FRAME, `${subject.id}: turned ${turnedAt.toFixed(3)} s after the reason ended`);
+        assert.ok(Math.abs(rig.drawnTurn - rig.stanceAngle) < 0.01, `${subject.id} never eased round once alone`);
+        // A reason that comes while it is turned takes it back to side-on.
+        for (let t = 3; t < 4; t += FRAME) {
+          const pose = poseIdle(t);
+          pose.motion!.sideOn = true;
+          rig.setPose(pose, 1);
+          rig.update(FRAME);
+        }
+        assert.ok(rig.drawnTurn < 0.01, `${subject.id} stayed turned beside another fighter (${rig.drawnTurn.toFixed(3)})`);
+      }
+    } finally { rig.dispose(); }
+  }
+});
+
 test('side-on, a body is drawn exactly as before the turn: the old way round, no turn at all', () => {
   for (const subject of fightSubjects()) {
     const rig = buildApprovedRig(subject, HEIGHT, { stance: 0 });

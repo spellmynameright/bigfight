@@ -15,6 +15,7 @@ const { EventBus } = await import('../core/events');
 const { CameraRig } = await import('./CameraRig');
 const { FxDirector, HAPTIC_GAP } = await import('./fx/FxDirector');
 const { DEFAULT_FX_SETTINGS } = await import('./fx/viewSettings');
+const { COLOR_ON_PLAYER, COLOR_ON_MOB } = await import('../combat/DamageNumbers');
 
 const DT = 1 / 60;
 const rooftop = STAGES.find((stage) => stage.id === 'rooftop')!;
@@ -68,6 +69,26 @@ test('damage numbers follow the setting, live', () => {
   fx.update(DT);
   assert.equal(fx.numbers.liveDigits(0.04), 2, 'a number was shown with damage numbers off');
   fx.dispose();
+});
+
+test('a number on any fighter is red, on a mob orange, and a ring-out gold on either', () => {
+  const fill = (hex: number) => new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
+  const drawn = (over: Partial<HitEvent>) => {
+    const { bus, fx } = setup();
+    bus.emit('hit', hit({ damage: 7, ...over }));
+    fx.update(DT);
+    const c = fx.numbers.mesh.geometry.getAttribute('iColor');
+    const out = new THREE.Color(c.getX(0), c.getY(0), c.getZ(0));
+    fx.dispose();
+    return out;
+  };
+  const same = (a: THREE.Color, b: THREE.Color, what: string) =>
+    assert.ok(Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) < 1e-4, `${what}: drew ${a.getHexString()}, want ${b.getHexString()}`);
+  same(drawn({ victimIsPlayer: true, victimSlot: 1 }), fill(COLOR_ON_PLAYER), 'a hit on the other fighter');
+  same(drawn({ victimIsPlayer: true, victimSlot: 0, attackerSlot: 1 }), fill(COLOR_ON_PLAYER), 'a hit on this device\'s fighter');
+  same(drawn({ victimIsPlayer: false, victimSlot: -1 }), fill(COLOR_ON_MOB), 'a hit on a mob');
+  const gold = drawn({ victimIsPlayer: false, victimSlot: -1, tier: 3 });
+  assert.ok(gold.r > 0.9 && gold.g > 0.5 && gold.b < 0.1, `a ring-out hit drew ${gold.getHexString()}`);
 });
 
 test('the phone buzzes for big hits and its own KO only, never twice within 120 ms, and only when allowed', () => {

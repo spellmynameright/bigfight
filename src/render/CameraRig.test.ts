@@ -5,7 +5,7 @@ import { CAM_FOV } from '../config';
 import { STAGES } from '../data/stages';
 import type { SaveSettings } from '../data/types';
 import { thumbZones, touchLayout } from '../input/touchLayout';
-import { BELOW_FLOOR_MAX, CAM_FAR, CAM_NEAR, CameraRig, FEET_DESK, FEET_TOUCH, floorLine, SHAKE_REST_DIST, viewHeight, type CameraSubject } from './CameraRig';
+import { BELOW_FLOOR_MAX, CAM_FAR, CAM_NEAR, CameraRig, FEET_DESK, FEET_LOW_DESK, FEET_LOW_TOUCH, FEET_TOUCH, floorLine, liveDistance, SHAKE_REST_DIST, viewHeight, type CameraSubject } from './CameraRig';
 import { DEFAULT_FX_SETTINGS, type FxSettings } from './fx/viewSettings';
 
 const rooftop = STAGES.find((stage) => stage.id === 'rooftop')!;
@@ -94,21 +94,82 @@ test('a fighter is about the same size on screen in every set-up, and never smal
   }
 });
 
-test('beside a boss on a high platform the camera lowers the feet before it stands back, so the player stays big', () => {
-  // The Skeleton King stands on a platform 5.2 up and is 4.5 tall. The live game showed the player 13.6% of the screen.
+/** The live game's camera at rest for these feet points (the first the local player's): its distance and the middle of its view. */
+function liveView(points: readonly { x: number; y: number }[], aspect: number): { dist: number; x: number; y: number } {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const dist = liveDistance(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), CAM_FOV, aspect);
+  let w = 0, cx = 0, cy = 0;
+  points.forEach((p, i) => { const k = i === 0 ? 2 : 1; w += k; cx += p.x * k; cy += p.y * k; });
+  return { dist, x: cx / w, y: (cy / w) * 0.6 + 2 };
+}
+
+test('beside a boss on a high platform the player is at least as big as in the live game, its feet clear of the cards', () => {
+  // The Skeleton King stands on a platform 5.2 up and is 4.5 tall.
+  for (const [aspect, touch] of [[16 / 9, false], [844 / 390, true]] as const) {
+    const cam = camera(aspect);
+    const r = rig(cam, {}, touch);
+    const player = fighter(0);
+    const boss: CameraSubject = { alive: true, body: { pos: { x: 2, y: 5.2 }, height: 4.5, halfW: 1.4 } };
+    for (let i = 0; i < 240; i += 1) {
+      r.follow([player], boss, []);
+      r.update(DT);
+    }
+    const live = liveView([player.body.pos, boss.body.pos], aspect);
+    const liveH = viewHeight(live.dist, CAM_FOV);
+    const feet = screen(cam, 0, 0).y;
+    const share = screen(cam, 0, 1.8).y - feet;
+    const where = touch ? 'phone' : 'desktop';
+    assert.ok(share >= 1.8 / liveH - 1e-9, `${where}: the player is ${(share * 100).toFixed(1)}% of the screen, ${(1.8 / liveH * 100).toFixed(1)}% in the live game`);
+    assert.ok(feet >= (touch ? FEET_LOW_TOUCH : FEET_LOW_DESK) - 1e-6, `${where}: feet at ${(feet * 100).toFixed(1)}%, down among the cards`);
+    const head = screen(cam, 2, 9.7).y;
+    const liveHead = 0.5 + (9.7 - live.y) / liveH;
+    assert.ok(head <= Math.max(0.92, liveHead) + 1e-6, `${where}: the boss's head at ${(head * 100).toFixed(1)}%, the live game's at ${(liveHead * 100).toFixed(1)}%`);
+  }
+});
+
+test('a fighter dropping back in from the sky eases the view out to it: no jump, and the one standing stays clear of the cards', () => {
+  for (const [aspect, touch] of [[16 / 9, false], [844 / 390, true]] as const) {
+    const cam = camera(aspect);
+    const r = rig(cam, {}, touch);
+    const stander = fighter(3);
+    const back = { ...fighter(-6, 0), alive: false };
+    run(r, [stander, back], 120);
+    // Back in high over the stage, falling slowly at first.
+    back.alive = true;
+    back.body.pos.y = 13;
+    let last = cam.position.clone();
+    let most = 0;
+    for (let i = 0; i < 120; i += 1) {
+      back.body.pos.y = Math.max(0, back.body.pos.y - 0.05 - i * 0.004);
+      run(r, [stander, back], 1);
+      const h = viewHeight(last.z, CAM_FOV);
+      most = Math.max(most, Math.hypot(cam.position.x - last.x, cam.position.y - last.y) / h, Math.abs(cam.position.z - last.z) / last.z);
+      last = cam.position.clone();
+      const feet = screen(cam, stander.body.pos.x, 0).y;
+      assert.ok(feet >= (touch ? FEET_LOW_TOUCH : FEET_LOW_DESK) - 1e-6, `frame ${i}: the standing fighter's feet at ${(feet * 100).toFixed(1)}%, among the cards`);
+    }
+    assert.ok(most <= 0.04, `${touch ? 'phone' : 'desktop'}: the view moved ${(most * 100).toFixed(1)}% of itself in one frame`);
+  }
+});
+
+test('an enemy flying high never brings the floor down, and one standing far off that the live game showed stays in view', () => {
   const cam = camera();
   const r = rig(cam);
-  const player = fighter(0);
-  const boss: CameraSubject = { alive: true, body: { pos: { x: 2, y: 5.2 }, height: 4.5, halfW: 1.4 } };
+  const player = fighter(4);
+  // A skeleton standing 13 away (out of the camera's own reach) and a ghost high over the player.
+  const skeleton: CameraSubject = { alive: true, body: { pos: { x: -9, y: 0 }, height: 1.6, halfW: 0.5 } };
+  const ghost: CameraSubject = { alive: true, body: { pos: { x: 5, y: 11 }, height: 1.4, halfW: 0.6 } };
   for (let i = 0; i < 240; i += 1) {
-    r.follow([player], boss, []);
+    r.follow([player], null, [skeleton, ghost]);
     r.update(DT);
   }
-  const feet = screen(cam, 0, 0).y;
-  const share = screen(cam, 0, 1.8).y - feet;
-  assert.ok(share >= 0.12, `the player is ${(share * 100).toFixed(1)}% of the screen`);
-  assert.ok(feet >= 0.185, `feet at ${(feet * 100).toFixed(1)}%, down among the cards`);
-  assert.ok(screen(cam, 2, 9.7).y <= 0.845, `the boss's head at ${(screen(cam, 2, 9.7).y * 100).toFixed(1)}%`);
+  const feet = screen(cam, 4, 0).y;
+  assert.ok(feet >= FEET_DESK - 1e-6, `the floor came down to ${(feet * 100).toFixed(1)}% for an enemy in the sky`);
+  const left = screen(cam, -9.5, 0).x;
+  assert.ok(left >= 0, `the standing skeleton is off the left edge (${left.toFixed(3)})`);
+  const live = liveView([player.body.pos, skeleton.body.pos, ghost.body.pos], 16 / 9);
+  assert.ok(cam.position.z <= live.dist + 1e-6, `stood back to ${cam.position.z.toFixed(2)}, the live game to ${live.dist.toFixed(2)}`);
 });
 
 test('on a phone the camera moves the player out from under the buttons, keeping everyone in view', () => {

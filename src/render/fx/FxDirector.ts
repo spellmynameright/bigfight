@@ -74,7 +74,7 @@ const KO_LAUNCH_SECONDS = 3;
 export interface FxDirectorOptions {
   camera: CameraRig;
   settings?: () => FxSettings;
-  /** The match slot this device plays (haptics, number colour). */
+  /** The match slot this device plays (haptics). */
   localSlot: number;
   bus?: EventBus;
   /** Seeds the spread of sparks and debris, so stepped captures repeat. */
@@ -533,7 +533,7 @@ export class FxDirector {
         amount: h.damage,
         tier,
         dirX: h.dir.x,
-        onLocalPlayer: h.victimSlot === local && h.victimIsPlayer,
+        onPlayer: h.victimIsPlayer,
         viewHeight: view,
       }, now);
     }

@@ -2,12 +2,15 @@
  * Follow camera for the battle. It dollies (the field of view never changes)
  * so a standing fighter is about 18% of the screen when the fight is close (a
  * fifth on a phone), and pulls back only as far as it must to fit spread-out
- * fighters, up to a far limit. It frames the living match fighters, the boss,
- * and the few mobs nearest a player, keeps the platform under them in frame,
- * and on touch devices keeps feet clear of the thumbs. It zooms out and back
- * in at the same rate. `steady` shows the whole stage and
- * never moves. Shake (the sim's jolts, `fx/shake.ts`) rides on top of the
- * framed position and leaves it untouched.
+ * fighters, never farther than the live game's camera stood for the same fight.
+ * It frames the living match fighters, the boss, and the mobs nearest a player
+ * (always the two nearest the player holding this screen, as the live game
+ * did), keeps the platform under them in frame, and never lets a standing
+ * fighter's feet down among the fighter cards (on touch devices, the thumbs):
+ * what does not fit leaves by the top. It zooms out and back in at the same
+ * rate and never changes the view in one frame. `steady` shows the whole
+ * stage and never moves. Shake (the sim's jolts, `fx/shake.ts`) rides on top
+ * of the framed position and leaves it untouched.
  */
 import * as THREE from 'three';
 import { clamp, damp, degToRad } from '../core/math';
@@ -35,14 +38,20 @@ const PAD_X = 0.09;
 export const FEET_DESK = 0.34;
 export const FEET_TOUCH = 0.34;
 /**
- * A box too tall for the nearest view (a boss on a high platform) lowers the feet to as little as
- * this before the camera stands back, so the player stays as big as it can: still clear of the
- * cards on a desk, and of the thumbs on a phone.
+ * The lowest a standing fighter's feet ever sit: on a desk clear of the fighter cards and their tags
+ * along the bottom (they reach 16% of the height at 1920x1080), on a phone clear of the thumbs.
  */
-const FEET_TALL_DESK = 0.19;
-const FEET_TALL_TOUCH = 0.24;
+export const FEET_LOW_DESK = 0.21;
+export const FEET_LOW_TOUCH = 0.24;
 /** Highest head may sit no higher than this share of the view height. */
 const HEAD_MAX = 0.84;
+/**
+ * Fighters too tall together for the nearest view (a boss on a high platform, a fighter dropping
+ * back in from the sky) may run their heads up to here before the feet come down or the camera
+ * stands back: on a desk just under the boss's bar, on a phone under the cards along the top.
+ */
+const HEAD_TALL_DESK = 0.92;
+const HEAD_TALL_TOUCH = HEAD_MAX;
 const LESSON_HEAD_MAX = 0.70;
 const LAUNCH_HEAD_MAX = 0.59;
 const LAUNCH_FAR = 22;
@@ -67,15 +76,28 @@ const THUMB_PAD = 0.02;
 /** How much further back (a share of its distance) the camera may stand to clear the player from under a thumb, and in how many steps. */
 const THUMB_BACK = 0.3;
 const THUMB_BACK_STEPS = 6;
-/** Mobs farther than this from every player are left to the edges of the screen. */
+/** Mobs farther than this from every player are left to the edges of the screen, but for the two nearest the local player. */
 const MOB_REACH = 10;
 const MAX_MOB_SUBJECTS = 3;
+const NEAREST_MOBS = 2;
+/**
+ * The live game's camera: it framed the feet of the same subjects with this margin (world units) all
+ * round, between these distances. The camera never stands farther back than it did.
+ */
+const LIVE_MARGIN = 4;
+const LIVE_NEAR = 16;
+const LIVE_FAR = 30;
 
 /** Smoothing rates (per second): out and back in alike, pan quickly when someone nears an edge. */
 const RATE_OUT = 6;
 const RATE_IN = 6;
 const RATE_PAN = 5;
 const RATE_PAN_EDGE = 14;
+/**
+ * The most the smoothing moves the view in a sixtieth of a second, as a share of its height (and the
+ * most it changes the distance, as a share of it): a new framing far off is eased to, never jumped to.
+ */
+const MAX_VIEW_STEP = 0.025;
 /** A subject this close to an edge (share of the view) makes the camera hurry. */
 const EDGE_ZONE = 0.1;
 /**
@@ -128,8 +150,10 @@ export interface FrameBox {
   maxX: number;
   /** Lowest feet. */
   feetY: number;
-  /** Highest head. */
+  /** Highest head of the fighters and the boss. */
   topY: number;
+  /** Highest head of the mobs framed with them, when higher: they get room only by the camera standing back. */
+  reachY?: number;
   /** Top of the platform under the action, or null over a pit. */
   floorY: number | null;
 }
@@ -155,7 +179,9 @@ export function viewHeight(dist: number, fovDeg: number): number {
 /**
  * Where the camera should sit to show `box`: the nearest dolly that fits it
  * with padding, the floor kept in frame, then clamped to the stage's blast
- * lines so nothing past them shows.
+ * lines so nothing past them shows. A box too tall runs its top up to
+ * `headTall`, then brings the feet down, never below the cards (or thumbs),
+ * then stands back; what still does not fit at `far` leaves by the top.
  */
 export function frameTarget(
   box: FrameBox,
@@ -166,31 +192,34 @@ export function frameTarget(
   near = CAM_NEAR,
   far = CAM_FAR,
   headMax = HEAD_MAX,
+  headTall = headMax,
 ): FrameTarget {
   const k = 2 * Math.tan(degToRad(fovDeg) / 2);
   const floorFront = box.floorY === null ? null : box.floorY - FLOOR_FACE;
+  const feetHigh = touch ? FEET_TOUCH : FEET_DESK;
+  const feetLow = Math.min(feetHigh, touch ? FEET_LOW_TOUCH : FEET_LOW_DESK);
+  const span = box.topY - box.feetY;
+  const reach = Math.max(span, (box.reachY ?? box.topY) - box.feetY);
 
   let h = near * k;
   h = Math.max(h, (box.maxX - box.minX) / (1 - 2 * PAD_X) / aspect);
-  // Lower the feet only as far as the view the width already needs can hold the height.
-  const span = box.topY - box.feetY;
-  const feetHigh = touch ? FEET_TOUCH : FEET_DESK;
-  const feetMin = clamp(headMax - span / h, touch ? FEET_TALL_TOUCH : FEET_TALL_DESK, feetHigh);
-  h = Math.max(h, span / (headMax - feetMin));
-  if (floorFront !== null) h = Math.max(h, (box.topY - floorFront) / (headMax - FLOOR_MIN));
-  const dist = clamp(h / k, near, far);
+  let fit = shares(span, h, feetHigh, feetLow, headMax, headTall);
+  h = Math.max(h, span / (fit.head - fit.feet));
+  // Mobs higher still only make the camera stand back: they never bring the feet down.
+  h = Math.max(h, reach / (fit.head - fit.feet));
+  if (floorFront !== null) h = Math.max(h, (box.topY - floorFront) / (fit.head - FLOOR_MIN));
+  const dist = clamp(h / k, near, Math.max(near, far));
   h = dist * k;
+  fit = shares(span, h, feetHigh, feetLow, headMax, headTall);
   const w = h * aspect;
 
   // Highest bottom edge that still shows the feet (and the floor's front);
   // lowest that still shows the top head.
-  const feetBottom = box.feetY - feetMin * h;
+  const feetBottom = box.feetY - fit.feet * h;
   let bottom = floorFront === null ? feetBottom : Math.min(feetBottom, floorFront - FLOOR_MIN * h);
-  const headBottom = box.topY - headMax * h;
-  if (bottom < headBottom) {
-    // Too tall to fit even at the far limit: give up the floor first, then split the difference.
-    bottom = feetBottom >= headBottom ? feetBottom : (feetBottom + headBottom) / 2;
-  }
+  const headBottom = box.topY - fit.head * h;
+  // Too tall to show the floor's front too: give that up first, and then the top, never the feet.
+  if (bottom < headBottom) bottom = Math.min(feetBottom, headBottom);
   if (blast) bottom = Math.max(bottom, blast.bottom);
 
   let x = (box.minX + box.maxX) / 2;
@@ -200,6 +229,24 @@ export function frameTarget(
     x = lo <= hi ? clamp(x, lo, hi) : (blast.left + blast.right) / 2;
   }
   return { x, y: bottom + h / 2, dist };
+}
+
+/**
+ * Where the feet and the top head of a box `span` tall sit in a view `h` tall: the feet at `feetHigh`
+ * and the head under `headMax` when it fits; else the head runs up to `headTall`, then the feet come
+ * down to `feetLow`.
+ */
+function shares(span: number, h: number, feetHigh: number, feetLow: number, headMax: number, headTall: number): { feet: number; head: number } {
+  const head = clamp(feetHigh + span / h, headMax, Math.max(headMax, headTall));
+  return { feet: clamp(head - span / h, feetLow, feetHigh), head };
+}
+
+/** How far back the live game's camera stood for subjects whose feet span `spreadX` by `spreadY`. */
+export function liveDistance(spreadX: number, spreadY: number, fovDeg: number, aspect: number): number {
+  const tanV = Math.tan(degToRad(fovDeg) / 2);
+  const needY = (spreadY / 2 + LIVE_MARGIN) / tanV;
+  const needX = (spreadX / 2 + LIVE_MARGIN) / (tanV * aspect);
+  return clamp(Math.max(needX, needY), LIVE_NEAR, LIVE_FAR);
 }
 
 /** The steady view: every platform with room above for jumps, as close as that allows. */
@@ -245,10 +292,16 @@ export class CameraRig {
   private baseY: number;
   private baseZ: number;
 
-  // Living fighters and the boss, kept in frame no matter what.
+  // Living fighters and the boss, kept in frame no matter what once they are in it.
   private readonly keep: CameraSubject[] = [];
+  /** Which of them the last frame showed whole: only those are held in. */
+  private readonly shown = new Set<CameraSubject>();
   private readonly mobPick: (CameraSubject | null)[] = [null, null, null];
   private readonly mobPickD: number[] = [0, 0, 0];
+  private readonly nearLocal: (CameraSubject | null)[] = [null, null];
+  private readonly nearLocalD: number[] = [0, 0];
+  /** The farthest the live game's camera would stand for this frame's subjects. */
+  private liveFar = CAM_FAR;
 
   private readonly view: ViewRect = { left: 0, right: 0, bottom: 0, top: 0 };
 
@@ -268,6 +321,7 @@ export class CameraRig {
 
   dispose(): void {
     this.keep.length = 0;
+    this.shown.clear();
     this.stage = null;
   }
 
@@ -318,7 +372,7 @@ export class CameraRig {
       return out;
     }
     let sx = clamp((x - v.left) / w, SAFE_SIDE, 1 - SAFE_SIDE);
-    let sy = clamp((y - v.bottom) / h, this.touch ? FEET_TALL_TOUCH : FEET_TALL_DESK, HEAD_MAX);
+    let sy = clamp((y - v.bottom) / h, this.touch ? FEET_LOW_TOUCH : FEET_LOW_DESK, HEAD_MAX);
     const zones = this.thumbs?.();
     if (zones) {
       // Out of a corner the short way: up over it, or sideways into the middle.
@@ -337,8 +391,9 @@ export class CameraRig {
   }
 
   /**
-   * Choose what to frame: every living match fighter, the boss, and up to
-   * three living mobs nearest a player (and near enough to matter).
+   * Choose what to frame: every living match fighter, the boss, up to three
+   * living mobs nearest a player (and near enough to matter), and always the
+   * two living mobs nearest the local player, as the live game did.
    */
   follow(
     players: readonly CameraSubject[],
@@ -352,7 +407,11 @@ export class CameraRig {
 
     const pick = this.mobPick;
     const pickD = this.mobPickD;
+    const near = this.nearLocal;
+    const nearD = this.nearLocalD;
     pick[0] = pick[1] = pick[2] = null;
+    near[0] = near[1] = null;
+    const local = players[this.localIndex] ?? players[0];
     if (keep.length > 0) {
       for (let m = 0; m < mobs.length; m += 1) {
         const mob = mobs[m]!;
@@ -365,17 +424,11 @@ export class CameraRig {
           const dy = mob.body.pos.y - player.body.pos.y;
           d = Math.min(d, dx * dx + dy * dy);
         }
-        if (d > MOB_REACH * MOB_REACH) continue;
-        for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) {
-          if (pick[s] === null || d < pickD[s]!) {
-            for (let t = MAX_MOB_SUBJECTS - 1; t > s; t -= 1) {
-              pick[t] = pick[t - 1]!;
-              pickD[t] = pickD[t - 1]!;
-            }
-            pick[s] = mob;
-            pickD[s] = d;
-            break;
-          }
+        if (d <= MOB_REACH * MOB_REACH) insertNearest(pick, pickD, MAX_MOB_SUBJECTS, mob, d);
+        if (local?.alive) {
+          const dx = mob.body.pos.x - local.body.pos.x;
+          const dy = mob.body.pos.y - local.body.pos.y;
+          insertNearest(near, nearD, NEAREST_MOBS, mob, dx * dx + dy * dy);
         }
       }
     }
@@ -390,8 +443,14 @@ export class CameraRig {
       addSubject(box, keep[i]!, this.floorLine);
       sumX += keep[i]!.body.pos.x;
     }
-    for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) if (pick[s]) addSubject(box, pick[s]!, this.floorLine);
     if (!Number.isFinite(box.minX)) return; // nobody to frame: hold the last view
+    const keptTop = box.topY;
+    for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) if (pick[s]) addSubject(box, pick[s]!, this.floorLine);
+    for (let s = 0; s < NEAREST_MOBS; s += 1) if (near[s]) addSubject(box, near[s]!, this.floorLine);
+    // Mobs widen the view and reach for room above, but the top the feet may come down for is the fighters' and the boss's.
+    box.reachY = box.topY;
+    box.topY = keptTop;
+    this.liveFar = this.liveReach(keep, near);
 
     box.floorY = null;
     const stage = this.stage;
@@ -406,6 +465,7 @@ export class CameraRig {
         if (right - box.maxX < LEDGE_REACH) box.maxX = Math.max(box.maxX, right + 0.6);
       }
     }
+    const lesson = this.coachHeadroom;
     this.target = frameTarget(
       box,
       this.camera.fov,
@@ -413,12 +473,30 @@ export class CameraRig {
       this.touch,
       stage?.blast ?? null,
       this.touch ? CAM_NEAR_TOUCH : CAM_NEAR,
-      CAM_FAR,
-      this.coachHeadroom ? LESSON_HEAD_MAX : HEAD_MAX,
+      Math.min(CAM_FAR, this.liveFar),
+      lesson ? LESSON_HEAD_MAX : HEAD_MAX,
+      lesson ? LESSON_HEAD_MAX : this.touch ? HEAD_TALL_TOUCH : HEAD_TALL_DESK,
     );
     if (this.coachHeadroom && this.touch) this.target.x += .85;
     this.clearThumbs(players[this.localIndex]);
     this.hasTarget = true;
+  }
+
+  /** How far back the live game's camera stood for the same fight: the feet of the fighters, the boss and the two mobs nearest the local player. */
+  private liveReach(keep: readonly CameraSubject[], near: readonly (CameraSubject | null)[]): number {
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const add = (s: CameraSubject): void => {
+      minX = Math.min(minX, s.body.pos.x);
+      maxX = Math.max(maxX, s.body.pos.x);
+      minY = Math.min(minY, s.body.pos.y);
+      maxY = Math.max(maxY, s.body.pos.y);
+    };
+    for (let i = 0; i < keep.length; i += 1) add(keep[i]!);
+    for (let i = 0; i < near.length; i += 1) if (near[i]) add(near[i]!);
+    return liveDistance(maxX - minX, maxY - minY, this.camera.fov, this.camera.aspect || 1);
   }
 
   /**
@@ -543,11 +621,15 @@ export class CameraRig {
         this.snapNext = false;
       } else {
         const zRate = target.dist > this.baseZ ? (this.launchView ? 10 : RATE_OUT) : RATE_IN;
-        this.baseZ = damp(this.baseZ, target.dist, zRate, dt);
         const panRate = this.nearEdge(fov, aspect) ? RATE_PAN_EDGE : this.launchView ? (this.launchFlight ? 15 : 10) : RATE_PAN;
-        this.baseX = damp(this.baseX, target.x, panRate, dt);
-        this.baseY = damp(this.baseY, target.y, panRate, dt);
+        const most = this.launchView ? Number.POSITIVE_INFINITY : MAX_VIEW_STEP * dt * 60;
+        const span = viewHeight(this.baseZ, fov) * most;
+        this.baseZ = this.baseZ + clamp(damp(this.baseZ, target.dist, zRate, dt) - this.baseZ, -this.baseZ * most, this.baseZ * most);
+        this.baseX = this.baseX + clamp(damp(this.baseX, target.x, panRate, dt) - this.baseX, -span, span);
+        this.baseY = this.baseY + clamp(damp(this.baseY, target.y, panRate, dt) - this.baseY, -span, span);
         this.keepInFrame(fov, aspect);
+        // However the smoothing moves, a fighter standing on the stage never has its feet down among the cards.
+        if (!this.launchView) this.baseY = Math.min(this.baseY, this.feetCeiling(viewHeight(this.baseZ, fov)));
       }
       // Never more than a little below the floor line, so the pan back up starts from there.
       if (this.floorLine !== null && !this.launchView) this.baseY = Math.max(this.baseY, lowestCentre(this.floorLine, viewHeight(this.baseZ, fov)));
@@ -558,6 +640,40 @@ export class CameraRig {
     const near = Math.min(1, this.baseZ / SHAKE_REST_DIST);
     const o = this.jolt.update(dt, calm ? 0 : shakeStrength(settings) * near, this.offset);
     this.place(this.baseX, this.baseY, this.baseZ, o.x, o.y);
+    this.noteShown(fov, aspect);
+  }
+
+  /** The highest the middle of a view `h` tall may sit with every kept fighter at or over the floor line no lower than the cards (or thumbs). */
+  private feetCeiling(h: number): number {
+    let low = Number.POSITIVE_INFINITY;
+    const floor = this.floorLine;
+    for (let i = 0; i < this.keep.length; i += 1) {
+      const y = this.keep[i]!.body.pos.y;
+      if (floor === null || y >= floor - 0.05) low = Math.min(low, y);
+    }
+    return low + h / 2 - (this.touch ? FEET_LOW_TOUCH : FEET_LOW_DESK) * h;
+  }
+
+  /** Remember which kept subjects this frame shows whole (inside the hard margin): the next frame holds them in. */
+  private noteShown(fov: number, aspect: number): void {
+    this.shown.clear();
+    const h = viewHeight(this.baseZ, fov) / 2;
+    const w = h * aspect;
+    const mx = 2 * w * HARD_MARGIN;
+    const my = 2 * h * HARD_MARGIN;
+    for (let i = 0; i < this.keep.length; i += 1) {
+      const s = this.keep[i]!;
+      const b = s.body;
+      const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
+      if (
+        b.pos.x - b.halfW >= this.baseX - w + mx - 1e-6 &&
+        b.pos.x + b.halfW <= this.baseX + w - mx + 1e-6 &&
+        feet >= this.baseY - h + my - 1e-6 &&
+        feet + b.height <= this.baseY + h - my + 1e-6
+      ) {
+        this.shown.add(s);
+      }
+    }
   }
 
   private place(x: number, y: number, z: number, kx: number, ky: number): void {
@@ -578,6 +694,8 @@ export class CameraRig {
     const mx = 2 * w * EDGE_ZONE;
     const my = 2 * h * EDGE_ZONE;
     for (let i = 0; i < this.keep.length; i += 1) {
+      // One not yet in view (a respawn in the sky) is eased in, not hurried to.
+      if (!this.shown.has(this.keep[i]!)) continue;
       const b = this.keep[i]!.body;
       const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
       if (
@@ -592,7 +710,13 @@ export class CameraRig {
     return false;
   }
 
-  /** Shift (and if needed pull back) so no living fighter is cut off. */
+  /**
+   * Shift (and if needed pull back) so no fighter the last frame showed whole is cut off. One that comes
+   * into the fight out of view (a respawn high in the sky) is brought in by the smoothing instead, so the
+   * view never jumps to it. Holding a fighter in never takes the camera farther back than the live game's
+   * stood, nor puts a standing fighter's feet down among the cards: a fighter going higher than that
+   * leaves by the top.
+   */
   private keepInFrame(fov: number, aspect: number): void {
     const keep = this.keep;
     if (keep.length === 0) return;
@@ -601,19 +725,22 @@ export class CameraRig {
     let minY = Number.POSITIVE_INFINITY;
     let maxY = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < keep.length; i += 1) {
+      if (!this.shown.has(keep[i]!)) continue;
       const b = keep[i]!.body;
+      const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
       minX = Math.min(minX, b.pos.x - b.halfW);
       maxX = Math.max(maxX, b.pos.x + b.halfW);
-      const feet = framedFeet(b.pos.y, this.launchView ? null : this.floorLine);
       minY = Math.min(minY, feet);
       maxY = Math.max(maxY, feet + b.height);
     }
+    if (!Number.isFinite(minX)) return;
     const k = 2 * Math.tan(degToRad(fov) / 2);
     const scale = 1 - 2 * HARD_MARGIN;
     const headMax = this.launchFlight ? LAUNCH_HEAD_MAX : this.coachHeadroom ? LESSON_HEAD_MAX : 1 - HARD_MARGIN;
     const coachScale = this.launchFlight || this.coachHeadroom ? headMax - HARD_MARGIN : scale;
     const needH = Math.max((maxY - minY) / coachScale, (maxX - minX) / scale / aspect);
-    if (needH > this.baseZ * k) this.baseZ = Math.min(this.launchView ? (this.launchFlight ? LAUNCH_FAR : this.touch ? 9.4 : 11.5) : CAM_FAR, needH / k);
+    const far = this.launchView ? (this.launchFlight ? LAUNCH_FAR : this.touch ? 9.4 : 11.5) : Math.min(CAM_FAR, Math.max(this.liveFar, this.target.dist));
+    if (needH > this.baseZ * k) this.baseZ = Math.max(this.baseZ, Math.min(far, needH / k));
     const h = (this.baseZ * k) / 2;
     const w = h * aspect;
     const mx = 2 * w * HARD_MARGIN;
@@ -625,7 +752,12 @@ export class CameraRig {
     const topMargin = this.launchFlight || this.coachHeadroom ? 2 * h * (1 - headMax) : my;
     if (maxY - minY <= (this.launchFlight || this.coachHeadroom ? 2 * h - my - topMargin : 2 * (h - my))) {
       if (minY < this.baseY - h + my) this.baseY = minY + h - my;
-      if (maxY > this.baseY + h - topMargin) this.baseY = maxY - h + topMargin;
+      if (maxY > this.baseY + h - topMargin) {
+        let y = maxY - h + topMargin;
+        // Up only as far as keeps the lowest feet clear of the cards (or thumbs).
+        if (!this.launchView) y = Math.min(y, Math.max(this.baseY, this.feetCeiling(2 * h)));
+        this.baseY = y;
+      }
     }
   }
 
@@ -647,6 +779,21 @@ export class CameraRig {
       }
     }
     return true;
+  }
+}
+
+/** Put `s` at distance `d` into the nearest-first list `list` of length `n` (null for an empty place), if it is near enough. */
+function insertNearest(list: (CameraSubject | null)[], dists: number[], n: number, s: CameraSubject, d: number): void {
+  for (let i = 0; i < n; i += 1) {
+    if (list[i] === null || d < dists[i]!) {
+      for (let j = n - 1; j > i; j -= 1) {
+        list[j] = list[j - 1]!;
+        dists[j] = dists[j - 1]!;
+      }
+      list[i] = s;
+      dists[i] = d;
+      return;
+    }
   }
 }
 

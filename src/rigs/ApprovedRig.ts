@@ -77,7 +77,10 @@ export function soleWeight(lift: number, height: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
-/** A fighter standing still this long (seconds) turns toward the camera; any action turns it side-on at once. */
+/**
+ * A fighter standing still this long (seconds) turns toward the camera, counted from when it last had a reason
+ * to stay side-on (its shot still flying, another fighter beside it); any action turns it side-on at once.
+ */
 export const STILL_TURN_AFTER = 0.25;
 
 /** Visual phase a swing starts turning side-on: the first half of a windup glares at the camera. */
@@ -168,6 +171,8 @@ export class ApprovedRig implements Rig {
   private flashDuration = 1;
   /** Seconds the flash stays at full before it starts to fade. */
   private flashHold = 0;
+  /** The rig's clock when the fighter last had a reason to stay side-on. */
+  private sideOnAt = Number.NEGATIVE_INFINITY;
   /** 1 for a full flash, less for the soft tint shown when flashes are off. */
   private flashStrength = 1;
   private readonly flashGate = new FlashGate();
@@ -1186,8 +1191,9 @@ export class ApprovedRig implements Rig {
     if (this.sideOnFighter() && kind !== 'victory' && kind !== 'goodSport') {
       // A fighter fights side-on: it turns toward the camera only standing still on the
       // ground, easing in after a moment, and is side-on again on the frame it acts.
+      if (motion?.sideOn) this.sideOnAt = this.clock;
       this.turnCap = kind === 'ready' ? 1 : 0;
-      this.turnGoal = kind === 'ready' && (motion!.time ?? 0) >= STILL_TURN_AFTER ? 1 : 0;
+      this.turnGoal = kind === 'ready' && (motion!.time ?? 0) >= STILL_TURN_AFTER && this.clock - this.sideOnAt >= STILL_TURN_AFTER ? 1 : 0;
       // Acting drops the turn outright, so standing still again eases in from side-on.
       if (this.turnCap === 0) this.turnShare = 0;
       return;

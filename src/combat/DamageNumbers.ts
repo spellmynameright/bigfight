@@ -26,8 +26,13 @@ export const NUMBER_SCREEN_SHARE = [0.068, 0.071, 0.078, 0.09] as const;
 export const NUMBER_POP = 1.45;
 const FONT = 'italic 900 80px "Barlow Condensed", "Arial Narrow", sans-serif';
 
-const COLOR_PLAIN = 0xffffff;
-const COLOR_ON_YOU = 0xff6b5e;
+/**
+ * Fills, chosen by colour as well as lightness so the figure parts from pale skies and dark caves alike: red on a
+ * fighter (any player, as in the live game), orange on a mob or boss. Both differ from the backdrop behind them by
+ * more than the live game's numbers on every stage, and the dark rim holds the edge.
+ */
+export const COLOR_ON_PLAYER = 0xff3838;
+export const COLOR_ON_MOB = 0xff9a2e;
 const COLOR_RINGOUT = 0xffd23e;
 const OUTLINE = 0x1b2440;
 
@@ -51,7 +56,8 @@ void main() {
   float pop = age < 0.12 ? mix(${NUMBER_POP.toFixed(2)}, 1.0, age / 0.12) : mix(1.0, 0.85, (age - 0.12) / 0.88);
   float h = iPos.w * pop;
   float w = h * ${GLYPH_ASPECT.toFixed(4)};
-  float rise = (1.0 - (1.0 - age) * (1.0 - age)) * iPos.w * 1.6;
+  // A steady rise: an eased one slows to a stop and reads as the number caught on whatever is above it.
+  float rise = age * iPos.w * 1.6;
   vec2 p = vec2(iPos.x + iGlyph.z * iPos.w * 0.9 * age, iPos.y + rise);
   p.x += iGlyph.y * w * ${ADVANCE.toFixed(2)};
   vec2 world = p + position.xy * vec2(w, h);
@@ -118,7 +124,8 @@ export interface NumberSpawn {
   tier: 0 | 1 | 2 | 3;
   /** Horizontal direction of the hit; the number drifts along it. */
   dirX: number;
-  onLocalPlayer: boolean;
+  /** The victim is a fighter (any player), not a mob or boss. */
+  onPlayer: boolean;
   /** View height at the fight plane right now (world units). */
   viewHeight: number;
 }
@@ -186,7 +193,7 @@ export class DamageNumbers {
     if (amount <= 0) return;
     const digits = amount >= 100 ? 3 : amount >= 10 ? 2 : 1;
     const height = n.viewHeight * NUMBER_SCREEN_SHARE[n.tier];
-    const hex = n.onLocalPlayer ? COLOR_ON_YOU : n.tier === 3 ? COLOR_RINGOUT : COLOR_PLAIN;
+    const hex = n.tier === 3 ? COLOR_RINGOUT : n.onPlayer ? COLOR_ON_PLAYER : COLOR_ON_MOB;
     this.tmp.setHex(hex, THREE.SRGBColorSpace);
     const drift = n.dirX > 0.2 ? 1 : n.dirX < -0.2 ? -1 : 0;
     const nearX = n.viewHeight * .10;

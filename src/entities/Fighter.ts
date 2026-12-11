@@ -53,6 +53,9 @@ const POSE_DAMPING = 24;
 const HIT_FOLD_BLEND = 0.5;
 /** The colour a fighter flashes when its hit lands. */
 const STRIKE_FLASH = 0xfff04a;
+/** Another fighter whose body is within this many of this one's body widths keeps it side-on while it stands still. */
+const SIDE_BY_SIDE_WIDTHS = 2;
+const NO_FIGHTERS: readonly Fighter[] = [];
 
 /** Stable numeric ids for FighterStateName — replay digests + net snapshots. */
 const STATE_IDS: Record<FighterStateName, number> = {
@@ -900,6 +903,7 @@ export class Fighter extends Entity {
     // locomotion.
     const rate = this.state === 'attack' || this.state === 'weaponAbility' ? POSE_DAMPING * 2.2 : POSE_DAMPING;
     const pose = this.selectPose(this.stateTime);
+    if (pose.motion) pose.motion.sideOn = this.staysSideOn(ctx);
     const blend = this.poseBlend(pose, 1 - Math.exp(-rate * dt)); // det-ok: view-only pose blending
     this.syncGroupToBody();
     // View only: the fight draws its bodies turned toward the camera.
@@ -911,6 +915,26 @@ export class Fighter extends Entity {
     this.rig.setPose(pose, blend);
     this.updateShadow(ctx);
     this.rig.update(dt);
+  }
+
+  /**
+   * View only: a reason to stay side-on while standing still. Its shot is still flying (it holds the
+   * shooting stance until the shot lands), or another fighter stands within about two body widths
+   * (two bodies turned to the camera side by side read as one wide shape).
+   */
+  private staysSideOn(ctx: WorldCtx): boolean {
+    if (this.slotIndex >= 0 && ctx.shotInFlight?.(this.slotIndex)) return true;
+    const b = this.body;
+    // A world built for a view test may carry no fighter list: then nobody stands beside it.
+    const players = ctx.players ?? NO_FIGHTERS;
+    for (let i = 0; i < players.length; i += 1) {
+      const other = players[i]!;
+      if (other === this || !other.alive) continue;
+      const o = other.body;
+      if (Math.abs(o.pos.y - b.pos.y) > Math.max(b.height, o.height)) continue;
+      if (Math.abs(o.pos.x - b.pos.x) - b.halfW - o.halfW <= SIDE_BY_SIDE_WIDTHS * 2 * b.halfW) return true;
+    }
+    return false;
   }
 
   /** Blob shadow: project down to the highest platform top under our feet. */

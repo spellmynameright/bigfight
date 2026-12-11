@@ -28,6 +28,8 @@ export interface PoseMotion {
   vy?: number;
   /** The jump was made in the air. */
   airJump?: boolean;
+  /** A fighter standing still has a reason to stay side-on: its shot is still flying, or another fighter stands beside it. */
+  sideOn?: boolean;
 }
 export type Pose = Partial<Record<JointName, JointRotation>> & { motion?: PoseMotion };
 
