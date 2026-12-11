@@ -551,6 +551,7 @@ export class GameplayScreen implements Screen {
       endless: rules?.endless === true,
       endBeat: CLEAR_BEAT_SECONDS,
       respawnOffsetX: (slot) => this.respawnOffsetX(slot),
+      cameraView: () => this.cameraRig?.viewRect() ?? null,
     });
     // Everything the fight starts with is in the scene: grade, fit shadows, compile under the countdown.
     game.renderer.setStageTheme(stageDef.theme);

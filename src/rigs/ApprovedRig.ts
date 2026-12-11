@@ -11,7 +11,7 @@ import type { Rig } from './FighterRig';
 import type { JointName, JointRotation, Pose } from './poses';
 import { approvedStyleFor } from './approvedStyles';
 import { stanceTurn } from './stance';
-import { FlashGate } from '../render/fx/flashGate';
+import { FlashGate, warningStrength, warningTint } from '../render/fx/flashGate';
 import {
   clamp01, computeOverlay, defeatOnFloor, ease, emptyInput, emptyOverlay, personaFor, studyDrive,
   type Face, type MotionInput, type Overlay, type Persona, type StudyDrive,
@@ -1233,6 +1233,19 @@ export class ApprovedRig implements Rig {
     if (strength <= 0) return;
     this.flash.setHex(color, THREE.SRGBColorSpace);
     this.flashStrength = strength * Math.min(1, Math.max(0, most));
+    this.flashTimer = Math.max(0, seconds);
+    this.flashDuration = Math.max(0.0001, seconds);
+    this.flashHold = 0;
+    this.refreshColors();
+  }
+
+  /**
+   * A warning (an enemy winding up): a light tint of `color` at full strength whatever flashed just before
+   * it, fading over `seconds`. It never asks the flash cap, which still holds every hit flash.
+   */
+  warnColor(color: number, seconds: number): void {
+    warningTint(this.flash, color);
+    this.flashStrength = warningStrength();
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
     this.flashHold = 0;

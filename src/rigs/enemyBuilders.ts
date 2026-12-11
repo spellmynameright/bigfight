@@ -6,7 +6,7 @@ import { ARENA_PRESENTATION, applyPresentation } from '../render/presentation';
 import { buildApprovedRig } from './ApprovedRig';
 import { subjectById } from '../mockup/styles/catalog';
 import { dressCharacter } from '../render/dress';
-import { FlashGate } from '../render/fx/flashGate';
+import { FlashGate, warningStrength, warningTint } from '../render/fx/flashGate';
 import { motionReduced, fxSettings } from '../render/fx/viewSettings';
 import { FighterRig, type Rig } from './FighterRig';
 import type { JointName, Pose } from './poses';
@@ -19,6 +19,8 @@ export interface MobRig {
   setShadow(groundLocalY: number | null, airborneT: number): void;
   /** `most`: the most of the colour the body takes, where the rig can hold it back (1, all of it, by default). */
   flashColor(color: number, seconds: number, most?: number): void;
+  /** A warning (winding up): a light tint of `color`, never held back by the flash cap (rigs that can). */
+  warnColor?(color: number, seconds: number): void;
   setGhostOpacity(a: number): void;
   update(dt: number): void;
   dispose(): void;
@@ -201,6 +203,8 @@ class GarnishedRig implements MobRig {
   private readonly flash = new THREE.Color(0xffffff);
   private flashTimer = 0;
   private flashDuration = 0;
+  /** How much of the flash's colour the tinted parts take at its start: all of it, less for a soft warning. */
+  private flashMix = 1;
   private ghostAlpha = 1;
 
   constructor(private readonly base: FighterRig) {
@@ -230,10 +234,22 @@ class GarnishedRig implements MobRig {
   flashColor(color: number, seconds: number): void {
     this.base.flashColor(color, seconds);
     this.flash.setHex(color, THREE.SRGBColorSpace);
+    this.startTint(seconds, 1);
+  }
+
+  warnColor(color: number, seconds: number): void {
+    this.base.warnColor(color, seconds);
+    warningTint(this.flash, color);
+    this.startTint(seconds, warningStrength());
+  }
+
+  private startTint(seconds: number, mix: number): void {
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
+    this.flashMix = mix;
     for (let i = 0; i < this.tintMaterials.length; i += 1) {
-      this.tintMaterials[i]!.material.color.copy(this.flash);
+      const entry = this.tintMaterials[i]!;
+      entry.material.color.copy(entry.base).lerp(this.flash, mix);
     }
   }
 
@@ -255,7 +271,7 @@ class GarnishedRig implements MobRig {
       const t = 1 - this.flashTimer / this.flashDuration;
       for (let i = 0; i < this.tintMaterials.length; i += 1) {
         const entry = this.tintMaterials[i]!;
-        entry.material.color.copy(this.flash).lerp(entry.base, t);
+        entry.material.color.copy(entry.base).lerp(this.flash, this.flashMix * (1 - t));
       }
       return;
     }
@@ -289,6 +305,8 @@ abstract class CustomMobRig implements MobRig {
   private readonly baseShadowOpacity: number;
   private flashTimer = 0;
   private flashDuration = 0;
+  /** How much of the flash's colour the tinted parts take at its start: all of it, less for a soft warning. */
+  private flashMix = 1;
   private facingTarget: 1 | -1 = 1;
   private facingAngle = 0;
   private ghostAlpha = 1;
@@ -352,10 +370,21 @@ abstract class CustomMobRig implements MobRig {
 
   flashColor(color: number, seconds: number): void {
     this.flash.setHex(color, THREE.SRGBColorSpace);
+    this.startTint(seconds, 1);
+  }
+
+  warnColor(color: number, seconds: number): void {
+    warningTint(this.flash, color);
+    this.startTint(seconds, warningStrength());
+  }
+
+  private startTint(seconds: number, mix: number): void {
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
+    this.flashMix = mix;
     for (let i = 0; i < this.tintMaterials.length; i += 1) {
-      this.tintMaterials[i]!.material.color.copy(this.flash);
+      const entry = this.tintMaterials[i]!;
+      entry.material.color.copy(entry.base).lerp(this.flash, mix);
     }
   }
 
@@ -383,7 +412,7 @@ abstract class CustomMobRig implements MobRig {
       const t = 1 - this.flashTimer / this.flashDuration;
       for (let i = 0; i < this.tintMaterials.length; i += 1) {
         const entry = this.tintMaterials[i]!;
-        entry.material.color.copy(this.flash).lerp(entry.base, t);
+        entry.material.color.copy(entry.base).lerp(this.flash, this.flashMix * (1 - t));
       }
       return;
     }

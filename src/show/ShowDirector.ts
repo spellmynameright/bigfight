@@ -23,7 +23,7 @@ import type { LevelDef, PlatformDef, PowerupId } from '../data/types';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { endlessStockBonus, waveTier } from '../match/waves';
 import type { MatchModeId } from '../match/MatchConfig';
-import { steadyTarget, type CameraStage } from '../render/CameraRig';
+import { steadyTarget, type CameraStage, type ViewRect } from '../render/CameraRig';
 import { waveBanner } from '../ui/hud/readouts';
 import { FlashGate } from '../render/fx/flashGate';
 import { motionReduced, type FxSettings } from '../render/fx/viewSettings';
@@ -213,6 +213,11 @@ export interface ShowOptions {
   parent?: HTMLElement | null;
   /** CSS-pixel size of the view (default the window). */
   viewport?: () => { width: number; height: number };
+  /**
+   * The fight camera's view of the fight plane this frame, without its shake: the show's moves are
+   * eased against it, so the shake is never held back. Without it the camera's position stands in.
+   */
+  cameraView?: () => ViewRect | null;
 }
 
 export interface ShowDeps {

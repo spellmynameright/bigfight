@@ -3,7 +3,7 @@ import { clamp, damp } from '../core/math';
 import { makeToonMaterial } from '../render/toon';
 import type { Palette, Proportions } from '../data/types';
 import type { JointName, Pose } from './poses';
-import { FlashGate } from '../render/fx/flashGate';
+import { FlashGate, warningStrength, warningTint } from '../render/fx/flashGate';
 
 /**
  * Bright-cartoon (Fall Guys style) fighter rig: chunky rounded primitives,
@@ -29,6 +29,11 @@ export interface Rig {
   setFacing(f: 1 | -1): void;
   setShadow(groundLocalY: number | null, airborneT: number): void;
   flashColor(color: number, seconds: number): void;
+  /**
+   * A warning (an enemy winding up): a light tint of `color` that fades over `seconds`, never held back by
+   * the flash cap (rigs that can; the others take `flashColor`).
+   */
+  warnColor?(color: number, seconds: number): void;
   /** Keeps a flash that has just started at full for `seconds` before it fades (rigs that can). */
   holdFlash?(seconds: number): void;
   setGhostOpacity(alpha: number): void;
@@ -244,6 +249,14 @@ export class FighterRig {
     this.flashTimer = Math.max(0, seconds);
     this.flashDuration = Math.max(0.0001, seconds);
     for (const entry of this.tintMaterials) entry.material.color.copy(entry.base).lerp(this.flash, strength);
+  }
+
+  warnColor(color: number, seconds: number): void {
+    warningTint(this.flash, color);
+    this.flashStrength = warningStrength();
+    this.flashTimer = Math.max(0, seconds);
+    this.flashDuration = Math.max(0.0001, seconds);
+    for (const entry of this.tintMaterials) entry.material.color.copy(entry.base).lerp(this.flash, this.flashStrength);
   }
 
   setGhostOpacity(alpha: number): void {

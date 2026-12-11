@@ -35,6 +35,9 @@ export function setMobAttackTokens(count: number): void {
 
 const BRAIN_STATES: readonly MobBrainState[] = ['idle', 'approach', 'windup', 'attack', 'recover'];
 
+/** The colour an enemy's wind-up warns in. The rig draws it as a warning: a light tint no hit flash weakens. View only. */
+export const WINDUP_TINT_COLOR = 0xff5a5a;
+
 const RETREAT_MIN = 0.45;
 const RETREAT_MAX = 0.75;
 const RETARGET_INTERVAL = 1.0;
@@ -402,7 +405,11 @@ export class MobBrain {
   private tryEnterWindup(): void {
     if (!this.acquireAttackToken()) return;
     this.enterState('windup');
-    if (!simPhase.resimulating) this.mob.rig.flashColor(0xff5a5a, this.mob.enemyDef.brain.telegraphTime);
+    if (!simPhase.resimulating) {
+      const rig = this.mob.rig;
+      if (rig.warnColor) rig.warnColor(WINDUP_TINT_COLOR, this.mob.enemyDef.brain.telegraphTime);
+      else rig.flashColor(WINDUP_TINT_COLOR, this.mob.enemyDef.brain.telegraphTime);
+    }
     this.mob.body.vel.x *= 0.25;
   }
 
