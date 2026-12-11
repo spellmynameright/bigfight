@@ -393,7 +393,8 @@ export class CameraRig {
   /**
    * On a phone, slide the framing sideways so the player's own fighter is not
    * under the stick or the buttons, when that keeps everyone in view and the
-   * stage's blast lines allow it. When sliding alone cannot keep everyone in
+   * stage's blast lines allow it (the view may run past a blast line only by
+   * the strip of the screen the controls on that side cover). When sliding alone cannot keep everyone in
    * view, the camera also stands back a little (up to `THUMB_BACK` more), as
    * little as clears the fighter. Nothing changes in the steady view.
    */
@@ -424,8 +425,10 @@ export class CameraRig {
       }
       let x = t.x + shift;
       if (blast) {
-        const lo = blast.left + w / 2;
-        const hi = blast.right - w / 2;
+        // The view may hang past a blast line by the strip the controls stand over on that side, and no
+        // more: a fighter spawned by the line (Slime Cavern's four-way) comes out from under the stick.
+        const lo = blast.left + w / 2 - zones.left.right * w;
+        const hi = blast.right - w / 2 + (1 - zones.right.left) * w;
         x = lo <= hi ? clamp(x, lo, hi) : t.x;
       }
       if (x === t.x + shift && this.fits(x, t.y, dist, fov, aspect)) {

@@ -17,9 +17,11 @@ import {
   AUTO_QUALITY_FRAME_MS,
 } from '../config';
 import { Bloom } from './Bloom';
+import { drawOverlay } from './overlay';
 import { ContextLossCard } from './contextLoss';
 import { attachGlow } from './GlowSprites';
 import { gradeFor } from './grade';
+import { setShownTier } from './shownColor';
 import {
   ARENA_BACKGROUND, ARENA_PRESENTATION, KEY_LIGHT_NAME, addPresentationEnvironment, addPresentationLights,
   configurePresentationRenderer, forgetPresentationEnvironment,
@@ -195,6 +197,8 @@ export class Renderer implements IRenderer {
     blobShown.value = this.shadowsLive ? 0 : 1;
     if (this._tier === 'high' && this.bloom) this.bloom.render();
     else this.renderer.render(this.scene, this.camera);
+    // The warnings' ink and the rings on shots, over the finished picture.
+    drawOverlay(this.renderer, this.scene, this.camera);
     blobShown.value = 1;
   }
 
@@ -229,6 +233,7 @@ export class Renderer implements IRenderer {
       this.bloom.dispose();
       this.bloom = null;
     }
+    setShownTier(features.postChain, this.renderer.toneMappingExposure);
     this.renderer.shadowMap.enabled = features.shadowMap;
     this.fitShadows();
   }

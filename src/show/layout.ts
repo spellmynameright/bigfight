@@ -143,8 +143,9 @@ export const GLIDE = 0.3;
 /**
  * Like `placeBox`, but a word that is already up keeps its spot while the spot
  * is free, and moves `GLIDE` of the way to a new one per frame when it is not
- * (all at once when `snap`, or when the way there is not clear). `hold` is
- * updated to where the word is drawn.
+ * (all at once when `snap`, or when the way there is not clear). A `pinned`
+ * word does not keep a free spot: it goes to the one it asks for the same way.
+ * `hold` is updated to where the word is drawn.
  */
 export function holdBox(
   out: Placement,
@@ -159,9 +160,10 @@ export function holdBox(
   snap: boolean,
   left = x,
   right = x,
+  pinned = false,
 ): Placement {
   const same = hold.on && hold.ask === x;
-  if (same && free(hold.x, hold.y, w * hold.scale, h * hold.scale, avoid)) {
+  if (same && !pinned && free(hold.x, hold.y, w * hold.scale, h * hold.scale, avoid)) {
     return done(out, hold.x, hold.y, hold.scale, true);
   }
   placeBox(out, x, w, h, preferY, top, bottom, avoid, left, right);

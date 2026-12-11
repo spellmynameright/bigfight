@@ -174,3 +174,74 @@ test('hit effects build up by tier: sparks in front, rings and bursts only behin
   }
   assert.ok(counts[3]!.back > counts[2]!.back && counts[2]!.back > 0, `back layer ${counts[2]!.back}, ${counts[3]!.back}`);
 });
+
+test('a ring-out has body: smoke thrown back toward the stage, a scorch that stays after, all sized by the launch', async () => {
+  const { Shape } = await import('./fx/FxField');
+  const { fxTime } = await import('./fx/fxClock');
+  const burst = (kb: number | null) => {
+    const { bus, fx } = setup();
+    const made: { shape: number; x: number; vx: number; w1: number; life: number; color: number }[] = [];
+    const spawn = fx.back.spawn.bind(fx.back);
+    fx.back.spawn = (spec, now) => {
+      made.push({ shape: spec.shape, x: spec.x, vx: spec.vx, w1: Math.abs(spec.w1), life: spec.life, color: spec.color });
+      spawn(spec, now);
+    };
+    if (kb !== null) bus.emit('hit', hit({ victimSlot: 1, kb, launched: true }));
+    bus.emit('ko', ko({ slot: 1, dir: { x: 1, y: 0 } }));
+    const puffs = made.filter((m) => m.shape === Shape.Dust);
+    const jagged = made.filter((m) => m.shape === Shape.Jagged);
+    const scorch = jagged.reduce((a, m) => (m.life > a.life ? m : a));
+    const ring = made.find((m) => m.shape === Shape.Ring)!;
+    return { fx, puffs, scorch, others: made.filter((m) => m !== scorch), ring, now: fxTime() };
+  };
+  const soft = burst(16);
+  const hard = burst(40);
+  const fell = burst(null);
+  // Smoke puffs, every one moving back into the stage (the KO went right, so they move left).
+  assert.ok(hard.puffs.length >= 7, `${hard.puffs.length} puffs`);
+  for (const p of hard.puffs) assert.ok(p.vx < 0, `a puff moving ${p.vx}`);
+  // A harder launch: more smoke, a wider ring, a bigger scorch.
+  assert.ok(hard.puffs.length > soft.puffs.length, `${hard.puffs.length} puffs against ${soft.puffs.length}`);
+  assert.ok(hard.ring.w1 > soft.ring.w1 * 1.5, `ring ${hard.ring.w1} against ${soft.ring.w1}`);
+  assert.ok(hard.scorch.w1 > soft.scorch.w1 * 1.5, `scorch ${hard.scorch.w1} against ${soft.scorch.w1}`);
+  // Out with no launch (a fall): between the two.
+  assert.ok(fell.ring.w1 > soft.ring.w1 && fell.ring.w1 < hard.ring.w1, `fall ring ${fell.ring.w1}`);
+  // The scorch is dark and outlasts everything else the burst made.
+  const longest = Math.max(...hard.others.map((m) => m.life));
+  assert.ok(hard.scorch.life >= longest + 0.5, `scorch ${hard.scorch.life}s, the rest at most ${longest}s`);
+  assert.ok(new THREE.Color(hard.scorch.color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.2, 'the scorch is dark');
+  // The burst starts on the view's edge; the scorch lies inside it, toward the stage, where it shows.
+  assert.ok(hard.scorch.x < hard.ring.x - 0.5, `scorch at ${hard.scorch.x}, the edge at ${hard.ring.x}`);
+  // After the rest has gone the scorch is still there, then it goes too.
+  for (let t = 0; t < longest + 0.05; t += DT) hard.fx.update(DT);
+  assert.ok(hard.fx.back.liveCount(fxTime()) >= 1, 'the scorch stays after the rest');
+  for (let t = 0; t < hard.scorch.life; t += DT) hard.fx.update(DT);
+  assert.equal(hard.fx.back.liveCount(fxTime()), 0, 'then it has gone');
+  for (const b of [soft, hard, fell]) b.fx.dispose();
+});
+
+test('a hit is a bold colour as the eye sees it, even from a pale team colour, so it holds on a snowy sky', async () => {
+  const { Shape } = await import('./fx/FxField');
+  const { bus, fx } = setup();
+  const made: { shape: number; color: number }[] = [];
+  for (const field of [fx.front, fx.back]) {
+    const spawn = field.spawn.bind(field);
+    field.spawn = (spec, now) => {
+      made.push({ shape: spec.shape, color: spec.color });
+      spawn(spec, now);
+    };
+  }
+  // A pale sky blue, a pale pink and a deep navy: each drawn at a mid lightness, strongly coloured.
+  for (const color of [0x9fdcff, 0xffc4d8, 0x10205a]) {
+    made.length = 0;
+    bus.emit('hit', hit({ tier: 3, color }));
+    const shapes = made.filter((m) => m.shape === Shape.Star || m.shape === Shape.Ring);
+    assert.ok(shapes.length >= 2, 'a burst and a ring');
+    for (const m of shapes) {
+      const hsl = new THREE.Color(m.color).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+      assert.ok(hsl.l >= 0.44 && hsl.l <= 0.59, `${color.toString(16)}: lightness ${hsl.l.toFixed(2)} on screen`);
+      assert.ok(hsl.s >= 0.84, `${color.toString(16)}: saturation ${hsl.s.toFixed(2)} on screen`);
+    }
+  }
+  fx.dispose();
+});

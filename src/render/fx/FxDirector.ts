@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { DamageNumbers, NUMBER_POP, NUMBER_SCREEN_SHARE } from '../../combat/DamageNumbers';
-import { CAM_FOV } from '../../config';
+import { CAM_FOV, LAUNCH_THRESHOLD } from '../../config';
 import { clamp, mulberry32 } from '../../core/math';
 import { events as globalEvents, type EventBus, type GameEvents, type HitEvent, type KoEvent } from '../../core/events';
 import type { Vec2 } from '../../data/types';
@@ -57,6 +57,18 @@ const ENEMY_SHOT = 0xff4a5e;
 /** How far a hit's spikes lean the way it went, by tier. */
 const HIT_LEAN = [0.55, 0.7, 0.85, 1] as const;
 const SHIELD = 0x8ff6ff;
+/** The scorch a ring-out leaves at the edge it went out by. */
+const SCORCH = 0x2a1c30;
+/**
+ * How hard a ring-out was: the launch speed of the fighter's last launching hit, from just launched
+ * (`LAUNCH_THRESHOLD`) to `KO_KB_FULL`, gives a burst from `KO_STRENGTH_MIN` to `KO_STRENGTH_MAX` its size.
+ */
+const KO_KB_FULL = 40;
+const KO_STRENGTH_MIN = 0.7;
+const KO_STRENGTH_MAX = 1.3;
+/** A fighter out with no launch this recent (walked or fell off) gets this. */
+const KO_STRENGTH_FALL = 0.85;
+const KO_LAUNCH_SECONDS = 3;
 
 export interface FxDirectorOptions {
   camera: CameraRig;
@@ -91,6 +103,8 @@ export class FxDirector {
   private readonly expectedShakes: number[] = [];
   private lastBuzz = Number.NEGATIVE_INFINITY;
   private readonly origin = { x: 0, y: 0 };
+  /** Each fighter's last launch: its speed and when (fx time). */
+  private readonly launches = new Map<number, { kb: number; at: number }>();
 
   constructor(scene: THREE.Scene, options: FxDirectorOptions) {
     this.camera = options.camera;
@@ -151,21 +165,33 @@ export class FxDirector {
     driveFxClock(null);
   }
 
+  /** How hard fighter `slot` went out: from its last launch, if recent. */
+  koStrength(slot: number): number {
+    const last = this.launches.get(slot);
+    if (!last || fxTime() - last.at > KO_LAUNCH_SECONDS) return KO_STRENGTH_FALL;
+    const t = clamp((last.kb - LAUNCH_THRESHOLD) / (KO_KB_FULL - LAUNCH_THRESHOLD), 0, 1);
+    return KO_STRENGTH_MIN + (KO_STRENGTH_MAX - KO_STRENGTH_MIN) * t;
+  }
+
   /**
    * A ring-out burst at the edge of the screen pointing back into the stage
-   * along -dir. `size` is 0 for a mob, 1 for a match fighter, 2 for a last stock.
+   * along -dir. `size` is 0 for a mob, 1 for a match fighter, 2 for a last stock;
+   * `strength` (about 0.7 to 1.3) is how hard the launch was. It has body: streaks
+   * and inked smoke puffs thrown back toward the stage, a ring, a jagged burst,
+   * chunks, and a dark scorch left at the edge for a moment after.
    */
-  koBurst(pos: Vec2, dir: Vec2, color: number, size: 0 | 1 | 2): void {
+  koBurst(pos: Vec2, dir: Vec2, color: number, size: 0 | 1 | 2, strength = 1): void {
     const now = fxTime();
     const o = this.edgePoint(pos, dir);
     const back = Math.atan2(-dir.y, -dir.x);
     color = vivid(color);
     const reach = this.reach();
+    const k = strength;
     const white = this.flashGate.admit(now) > 0 ? 1 : 0;
     const s = this.spec;
 
     const columns = size === 2 ? 7 : size === 1 ? 5 : 3;
-    const length = (size === 2 ? 10 : size === 1 ? 7 : 4) * reach;
+    const length = (size === 2 ? 10 : size === 1 ? 7 : 4) * reach * k;
     for (let i = 0; i < columns; i += 1) {
       const spread = (i / (columns - 1) - 0.5) * 1.15;
       const a = back + spread + (this.rand() - 0.5) * 0.12;
@@ -186,7 +212,7 @@ export class FxDirector {
 
     reset(s, Shape.Ring, o.x, o.y);
     s.w0 = s.h0 = 1.2 * reach;
-    s.w1 = s.h1 = (size === 2 ? 9 : size === 1 ? 7 : 4.5) * reach;
+    s.w1 = s.h1 = (size === 2 ? 9 : size === 1 ? 7 : 4.5) * reach * k;
     s.life = 0.42;
     s.color = color;
     s.color2 = WHITE;
@@ -198,12 +224,52 @@ export class FxDirector {
     reset(s, Shape.Jagged, o.x, o.y);
     s.rot = this.rand() * Math.PI * 2;
     s.w0 = s.h0 = 1.6 * reach;
-    s.w1 = s.h1 = (size === 2 ? 5.2 : size === 1 ? 4 : 2.6) * reach;
+    s.w1 = s.h1 = (size === 2 ? 5.2 : size === 1 ? 4 : 2.6) * reach * k;
     s.life = 0.45;
     s.color = color;
     s.color2 = DARK_ACCENT;
     s.white = white;
     s.param = 11;
+    s.seed = this.rand();
+    this.back.spawn(s, now);
+
+    // Smoke: inked puffs thrown back toward the stage, slowing and rising as they spread.
+    const puffs = Math.round((size === 2 ? 9 : size === 1 ? 7 : 4) * k);
+    for (let i = 0; i < puffs; i += 1) {
+      const a = back + (i / Math.max(1, puffs - 1) - 0.5) * 1.5 + (this.rand() - 0.5) * 0.25;
+      const speed = (2.2 + this.rand() * 3.2) * k * Math.sqrt(reach);
+      const along = (0.4 + this.rand() * 0.9) * reach;
+      reset(s, Shape.Dust, o.x + Math.cos(a) * along, o.y + Math.sin(a) * along);
+      s.vx = Math.cos(a) * speed;
+      s.vy = Math.sin(a) * speed;
+      s.gravity = -1.6;
+      const big = (size === 0 ? 0.65 : 1) * reach * k;
+      s.w0 = (0.55 + this.rand() * 0.25) * big;
+      s.h0 = s.w0 * 0.8;
+      s.w1 = (1.5 + this.rand() * 0.7) * big;
+      s.h1 = s.w1 * 0.8;
+      s.life = 0.7 + this.rand() * 0.35;
+      s.color = DUST;
+      s.color2 = DUST_SHADE;
+      s.white = 0;
+      s.seed = this.rand();
+      this.back.spawn(s, now);
+    }
+
+    // The scorch: a dark jagged mark where it went out, held a moment after the rest has gone. The edge
+    // point is on the view's border, so it sits its own size further in, where all of it shows.
+    const scorch = (size === 2 ? 2.6 : size === 1 ? 2.1 : 1.3) * reach * k;
+    const inward = scorch * 0.6;
+    const d = Math.hypot(dir.x, dir.y) || 1;
+    reset(s, Shape.Jagged, o.x - (dir.x / d) * inward, o.y - (dir.y / d) * inward);
+    s.rot = this.rand() * Math.PI * 2;
+    s.w0 = s.h0 = scorch;
+    s.w1 = s.h1 = s.w0 * 1.08;
+    s.life = size === 0 ? 1.1 : 1.7;
+    s.color = SCORCH;
+    s.color2 = DARK_ACCENT;
+    s.white = 0;
+    s.param = 9;
     s.seed = this.rand();
     this.back.spawn(s, now);
 
@@ -330,6 +396,15 @@ export class FxDirector {
       return;
     }
     if (h.kb > 10) this.expectedShakes.push(h.kb * 0.02);
+    if (h.launched && h.victimSlot >= 0) {
+      const last = this.launches.get(h.victimSlot);
+      if (last) {
+        last.kb = h.kb;
+        last.at = now;
+      } else {
+        this.launches.set(h.victimSlot, { kb: h.kb, at: now });
+      }
+    }
 
     const tier = h.tier;
     const white = this.flashGate.admit(now) > 0 ? 1 : 0;
@@ -449,7 +524,7 @@ export class FxDirector {
     const fighter = k.slot >= 0;
     this.expectedShakes.push(fighter ? KO_SHAKE_FIGHTER : KO_SHAKE_MOB);
     const size: 0 | 1 | 2 = !fighter ? 0 : k.stocksLeft === 0 ? 2 : 1;
-    this.koBurst(k.pos, k.dir, k.color, size);
+    this.koBurst(k.pos, k.dir, k.color, size, fighter ? this.koStrength(k.slot) : 1);
     this.camera.addTrauma(size === 2 ? KO_TRAUMA_LAST_STOCK : size === 1 ? KO_TRAUMA_FIGHTER : KO_TRAUMA_MOB);
     this.camera.kick(-k.dir.x, -k.dir.y, size === 0 ? 0.4 : 1);
     if (fighter && k.slot === this.localSlot) this.buzz(HAPTIC_MAX_MS);
@@ -634,12 +709,16 @@ function darken(hex: number, k: number): number {
   return scratch.setHex(hex).multiplyScalar(1 - k).getHex();
 }
 
-/** The same hue, saturated and at a mid value, so an effect reads on pale and dark skies alike. */
+/**
+ * The same hue, saturated and at a mid value, so an effect reads on pale and dark skies alike.
+ * Lightness is judged as the eye sees it (sRGB): in the renderer's linear space a "mid" value
+ * comes out pale, and a hit on a snowy sky washed out to pastel.
+ */
 function vivid(hex: number): number {
-  scratch.setHex(hex).getHSL(hsl);
+  scratch.setHex(hex).getHSL(hsl, THREE.SRGBColorSpace);
   // Greys and whites have no hue to saturate: keep them, just not too pale.
-  if (hsl.s < 0.08) return scratch.setHSL(hsl.h, hsl.s, Math.min(hsl.l, 0.86)).getHex();
-  return scratch.setHSL(hsl.h, Math.max(hsl.s, 0.85), clamp(hsl.l, 0.48, 0.62)).getHex();
+  if (hsl.s < 0.08) return scratch.setHSL(hsl.h, hsl.s, Math.min(hsl.l, 0.86), THREE.SRGBColorSpace).getHex();
+  return scratch.setHSL(hsl.h, Math.max(hsl.s, 0.85), clamp(hsl.l, 0.45, 0.58), THREE.SRGBColorSpace).getHex();
 }
 
 function lighten(hex: number, k: number): number {

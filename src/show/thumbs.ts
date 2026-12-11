@@ -1,11 +1,12 @@
 /**
- * Phone thumbs: a fighter standing behind the attack, jump or weapon button,
- * or behind the resting stick, is hidden by it. While any fighter's body, or
- * the ledge the player's own fighter stands on, is behind one, it is drawn
- * see-through (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back when they
- * leave. The camera keeps the player clear of them where the stage allows;
- * this covers where it cannot (a far start on a wide stage). Drawing only:
- * the hit areas never change.
+ * Phone thumbs: anything behind the attack, jump or weapon button, or behind
+ * the resting stick, is hidden by it. While a fighter, an enemy, any part of
+ * the boss, a shot, a warning mark or the ledge the player's own fighter
+ * stands on is behind one, it fades to about a quarter
+ * (`TOUCH_SEE_THROUGH` in input/touch.ts) and comes back when they leave or
+ * while it is pressed. The camera keeps the player clear of them where the
+ * stage allows; this covers where it cannot (a far start on a wide stage).
+ * Drawing only: the hit areas never change.
  */
 import { TOUCH_QUIET, TOUCH_SEE_THROUGH } from '../input/touch';
 import type { Rect, RectList } from './layout';
@@ -41,22 +42,22 @@ export class SeeThrough {
   private w = 0;
   private h = 0;
 
-  /** `fighters` are the bodies on screen this frame and `ledge` the player's footing, in CSS pixels. */
-  update(fighters: RectList, width: number, height: number, ledge: Rect | null = null): void {
+  /** `behind` is everything on screen a control could hide this frame and `ledge` the player's footing, in CSS pixels. */
+  update(behind: RectList, width: number, height: number, ledge: Rect | null = null): void {
     this.age += 1;
     if (this.age >= READ_EVERY || width !== this.w || height !== this.h) this.read(width, height);
     for (let b = 0; b < this.buttons.length; b += 1) {
       const button = this.buttons[b]!;
-      let behind = false;
+      let under = false;
       if (button.r > 0) {
-        for (let i = 0; i < fighters.count && !behind; i += 1) {
-          behind = circleHitsRect(button.cx, button.cy, button.r - RIM, fighters.items[i]!);
+        for (let i = 0; i < behind.count && !under; i += 1) {
+          under = circleHitsRect(button.cx, button.cy, button.r - RIM, behind.items[i]!);
         }
-        if (!behind && ledge) behind = circleHitsRect(button.cx, button.cy, button.r - RIM, ledge);
+        if (!under && ledge) under = circleHitsRect(button.cx, button.cy, button.r - RIM, ledge);
       }
-      if (behind !== button.on) {
-        button.on = behind;
-        button.el.classList.toggle(TOUCH_SEE_THROUGH, behind);
+      if (under !== button.on) {
+        button.on = under;
+        button.el.classList.toggle(TOUCH_SEE_THROUGH, under);
       }
     }
   }

@@ -411,8 +411,8 @@ const TOUCH_CSS = `
   font: italic 900 calc(13px * var(--tc-s)) 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; color: #fff;
   -webkit-text-stroke: 3px #0b1224; paint-order: stroke fill; }
 .tc-stick:not(.is-active) .tc-knob { opacity: 0.8; }
-/* A fighter behind the resting stick shows through it: a faint ring, its name kept. */
-.tc-stick.is-see-through:not(.is-active) { opacity: 0.45; background: none; box-shadow: 0 0 0 2px #0b122459; }
+/* Anything behind the resting stick shows through it: the ring fades to about a quarter, its name kept. */
+.tc-stick.is-see-through:not(.is-active) { opacity: 0.25; background: none; box-shadow: 0 0 0 2px #0b122459; transition: opacity 180ms ease; }
 .tc-stick.is-see-through:not(.is-active) .tc-knob { opacity: 0.3; }
 .tc-stick.is-active { transition: none; }
 /* See-through, so the fighter under the thumb still shows. */
@@ -422,9 +422,7 @@ const TOUCH_CSS = `
 #touch.tc-dim .tc-btn, #touch.tc-dim .tc-stick { opacity: 0.3; }
 #touch.tc-quiet .tc-btn, #touch.tc-quiet .tc-stick { opacity: 0; }
 #touch.tc-out .tc-btn:not(.tc-pause), #touch.tc-out .tc-stick, #touch.tc-over .tc-btn, #touch.tc-over .tc-stick { opacity: 0; visibility: hidden; }
-.tc-btn.is-see-through { background: radial-gradient(circle, #0b122400 0 58%, #0b122438 100%); box-shadow: 0 0 0 2px #0b122459; opacity: 0.9; }
-.tc-btn.is-see-through .tc-icon, .tc-btn.is-see-through .tc-label { opacity: 0.85; filter: drop-shadow(0 1px 1px #0b1224) drop-shadow(0 0 2px #0b1224); }
-.tc-btn.is-see-through .tc-sweep { opacity: 0.35; }
-.tc-btn.is-see-through.is-down { background: radial-gradient(circle, #ffffff1f 0 58%, #0b122438 100%); }
+/* Anything behind a button shows through it: the button fades to about a quarter and comes back while pressed. */
+.tc-btn.is-see-through:not(.is-down) { opacity: 0.25; transition: transform 60ms ease-out, box-shadow 60ms ease-out, opacity 180ms ease; }
 @media (prefers-reduced-motion: reduce) { .tc-btn, .tc-stick { transition: none; } }
 `;

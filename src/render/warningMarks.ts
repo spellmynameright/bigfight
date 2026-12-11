@@ -5,10 +5,17 @@
  * shapes are read from sim state every frame and nothing here is read by the
  * sim, so a rollback simply redraws.
  *
- * Every mark has a thin light line outside, a thick near-black ink edge and a
- * solid colour rim inside it.
- * A box the hit covers fills with arrows that run the way the hit goes and
- * speed up as it nears, and snaps solid (with a small pop) in its last moment.
+ * Every boss mark has a thin light line outside, a thick near-black ink edge
+ * and a solid colour rim inside it; a ring on a shot is a light band between
+ * two ink lines. The lines are drawn in the frame's last pass (`overlay.ts`),
+ * after the glow and the colour grade, so a boss's glow never washes the ink
+ * out and the red stays the game's danger red; a ring on a shot is drawn after
+ * every boss mark, so a lane never covers one.
+ * A box the hit covers is filled with the danger red and pale arrows that run
+ * the way the hit goes and speed up as it nears, and snaps solid (with a small
+ * pop) in its last moment. The fill is drawn in the scene just behind the
+ * fighters, so it can be strong on the palest stage and still never hide one,
+ * and it leaves an ink-edged window of sky round every ringed shot crossing it.
  * A landing is a hot cracked patch lying on the ground with a ring closing on
  * it. A safe place is a solid green pad with a tick badge over it, green on
  * any sky.
@@ -19,6 +26,7 @@ import { CHARACTERS } from '../data/characters';
 import type { BlastZone } from '../data/types';
 import type { StageColliders } from '../physics/collision';
 import { inkScale } from './inkScale';
+import { addOverlay, OVERLAY_LAYER, removeOverlay } from './overlay';
 
 export type WarningKind =
   /** A box the hit will cover. `dir` points the way it travels (0: it lands in place). */
@@ -79,7 +87,7 @@ export class WarningList {
 }
 
 /** The danger colours: a red fill, its near-black ink, and the hot highlight for arrows and glow. */
-export const DANGER = { fill: 0xff3048, ink: 0x2e0008, light: 0xffe08a } as const;
+export const DANGER = { fill: 0xff3048, ink: 0x120004, light: 0xffe08a } as const;
 /** The safe colours: a green as solid on an orange sky as on a blue one, its ink, and the tick's white. */
 export const SAFE = { fill: 0x2fd86a, ink: 0x00230f, light: 0xffffff } as const;
 
@@ -118,6 +126,22 @@ export interface MarkLook {
   /** The quad's scale: a short pop just before the hit, 1 otherwise and always with reduced motion. */
   pop: number;
 }
+
+/** A ring round a shot: its ink lines as a share of `INK_PX`, and how far its band is from the hot colour toward the light one. */
+export const SHOT_INK = 1.0;
+export const SHOT_BAND_LIGHT = 0.7;
+/** Where a shot's ring is drawn, as a share of its radius. */
+const SHOT_RING_AT = 0.82;
+/** The window a box's fill leaves round a shot's ring: the ring's band and ink, and a few pixels of sky past them, then the box's ink. */
+const WINDOW_PX = 12;
+/** Shots whose rings get a window at once. */
+const MAX_WINDOWS = 12;
+/** A box's red fill: its strength before and once the hit has filled it, and its arrows'. */
+export const FILL_ALPHA = 0.72;
+export const FILLED_STEP = 0.16;
+export const ARROW_ALPHA = 0.94;
+/** How far behind the mark its fill is tested for depth: behind every fighter's body, in front of the stage. */
+export const FILL_BACK = 0.8;
 
 /** The last share of a warning in which it snaps. */
 export const SNAP_FROM = 0.86;
@@ -177,10 +201,19 @@ export function safeBadge(safeWidth: number): number {
 }
 
 const VERTEX = /* glsl */ `
+  uniform float uBack;
   varying vec2 vUv;
+  varying vec2 vWorld;
   void main() {
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vWorld = (modelMatrix * vec4(position, 1.0)).xy;
+    vec4 view = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * view;
+    // Drawn where the mark is, but tested for depth as if uBack further away: behind the fighters.
+    if (uBack > 0.0) {
+      vec4 back = projectionMatrix * vec4(view.xy, view.z - uBack, 1.0);
+      gl_Position.z = back.z / back.w * gl_Position.w;
+    }
   }
 `;
 
@@ -195,6 +228,12 @@ const FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uFillAlpha;
   uniform float uScale;
+  // 0 the whole mark; 1 only a box's fill and arrows (the scene pass); 2 only its lines (the last pass).
+  uniform float uPass;
+  // The rings on shots this frame (x, y, the ring's radius): a box's fill stays clear round each.
+  uniform vec3 uWindows[${MAX_WINDOWS}];
+  uniform float uWindowCount;
+  varying vec2 vWorld;
   uniform vec3 uFill;
   uniform vec3 uInk;
   uniform vec3 uLight;
@@ -227,6 +266,7 @@ const FRAGMENT = /* glsl */ `
     float ink = ${INK_PX.toFixed(1)} * uScale * perPx;
     float rim = ${RIM_PX.toFixed(1)} * uScale * perPx;
     float halo = max(${HALO_PX.toFixed(1)} * uScale, ${HALO_MIN_PX.toFixed(1)}) * perPx;
+    float worldPx = max(length(vec2(dFdx(vWorld.x), dFdy(vWorld.x))), length(vec2(dFdx(vWorld.y), dFdy(vWorld.y))));
     vec3 edge = vec3(1.0);
     vec3 hot = mix(uFill, uLight, 0.65);
     vec3 color = uFill;
@@ -313,11 +353,18 @@ const FRAGMENT = /* glsl */ `
       // A ring: closing in on a charge's point, or round a shot in flight. Colour in the middle, ink both sides.
       float radius = 0.5 * uSize.x;
       bool charge = uKind < 2.5;
-      float rr = charge ? mix(radius - 2.0 * ink - halo, radius * 0.22, uProgress) : radius * 0.82 - ink * 0.2 - halo;
+      float rr = charge ? mix(radius - 2.0 * ink - halo, radius * 0.22, uProgress) : radius * ${SHOT_RING_AT.toFixed(2)} - ink * 0.2;
       float band = charge ? rim * 1.2 : rim * 0.9;
       float q = abs(length(p) - rr);
-      if (q < band) {
-        color = charge ? mix(hot, uLight, uSnap) : hot;
+      if (!charge) {
+        // Round a shot: ink on both edges and a light band between, no light line outside. The shot
+        // and the sky meet the ink, which reads on a pale sky; the band reads on a dark one.
+        if (q < band) color = mix(hot, uLight, ${SHOT_BAND_LIGHT.toFixed(2)});
+        else if (q < band + ink * ${SHOT_INK.toFixed(2)}) color = uInk;
+        else discard;
+        alpha = 1.0;
+      } else if (q < band) {
+        color = mix(hot, uLight, uSnap);
         alpha = 1.0;
       } else if (q < band + ink) {
         color = uInk;
@@ -325,9 +372,9 @@ const FRAGMENT = /* glsl */ `
       } else if (q < band + ink + halo) {
         color = edge;
         alpha = 1.0;
-      } else if (charge && length(p) < radius * 0.1 + ink) {
-        // The point it closes on.
-        color = length(p) < radius * 0.1 ? hot : length(p) < radius * 0.1 + ink - halo ? uInk : edge;
+      } else if (length(p) < radius * 0.1 + ink + halo) {
+        // The point it closes on, with the same full ink line and light line as the ring.
+        color = length(p) < radius * 0.1 ? hot : length(p) < radius * 0.1 + ink ? uInk : edge;
         alpha = 1.0;
       } else {
         discard;
@@ -354,13 +401,25 @@ const FRAGMENT = /* glsl */ `
       }
       float inside = -d;
       if (inside < 0.0) discard;
+      bool line = inside < halo + ink + rim;
+      if ((uPass > 1.5 && !line) || (uPass > 0.5 && uPass < 1.5 && line)) discard;
       if (inside < halo + ink) {
         color = inside < halo ? edge : uInk;
         alpha = 1.0;
-      } else if (inside < halo + ink + rim) {
+      } else if (line) {
         color = uFill;
         alpha = 1.0;
       } else {
+        // A shot crossing the box keeps a window of open sky round its ring, edged in the box's ink,
+        // so the ring's ink meets the sky and not the red.
+        float pane = 1e9;
+        for (int i = 0; i < ${MAX_WINDOWS}; i += 1) {
+          if (float(i) >= uWindowCount) break;
+          vec3 w = uWindows[i];
+          pane = min(pane, length(vWorld - w.xy) - w.z - ${WINDOW_PX.toFixed(1)} * uScale * worldPx);
+        }
+        if (pane < 0.0) discard;
+        float paneInk = ${INK_PX.toFixed(1)} * uScale * worldPx;
         float across = uKind < 0.5 && abs(uDir) > 0.5 ? uShape.y : uShape.x;
         float period = clamp(across * 0.9, 0.55, 1.5);
         // Arrows run the way the hit goes and speed up as it nears.
@@ -369,11 +428,16 @@ const FRAGMENT = /* glsl */ `
         float arrow = step(s, 0.34);
         float along = 0.5 + q.x / max(len, 1e-3);
         float filled = step(along, uProgress);
-        color = mix(uFill, hot, arrow * 0.85);
-        alpha = 0.3 + 0.16 * filled + arrow * 0.42;
-        color = mix(color, hot, uSnap * 0.6);
-        alpha = mix(alpha, 0.92, uSnap);
+        // The danger red itself, deeper where the hit has filled it, with pale arrows standing out of it.
+        color = mix(uFill * mix(0.86, 1.0, filled), uLight, arrow);
+        alpha = mix(${FILL_ALPHA.toFixed(2)} + ${FILLED_STEP.toFixed(2)} * filled, ${ARROW_ALPHA.toFixed(2)}, arrow);
+        color = mix(color, mix(uFill, uLight, arrow * 0.6 + 0.25), uSnap * 0.7);
+        alpha = mix(alpha, 0.95, uSnap);
         alpha *= uFillAlpha;
+        if (pane < paneInk) {
+          color = uInk;
+          alpha = 1.0;
+        }
       }
     }
     gl_FragColor = vec4(color, alpha);
@@ -382,6 +446,30 @@ const FRAGMENT = /* glsl */ `
 `;
 
 const PLANE = new THREE.PlaneGeometry(1, 1);
+
+/** Shared by every mark's material: the shot rings drawn this frame, set by `setShotWindows`. */
+const SHOT_WINDOWS = { value: Array.from({ length: MAX_WINDOWS }, () => new THREE.Vector3()) };
+const SHOT_WINDOW_COUNT = { value: 0 };
+
+/**
+ * The rings round shots this frame, so a box's fill leaves a window of sky round each: a ring's
+ * ink on the danger red is dark on dark. Rings past `MAX_WINDOWS` sit on the red as before.
+ */
+export function setShotWindows(list: WarningList): void {
+  let n = 0;
+  for (let i = 0; i < list.count && n < MAX_WINDOWS; i += 1) {
+    const shape = list.items[i]!;
+    if (shape.kind !== 'ring') continue;
+    SHOT_WINDOWS.value[n]!.set(shape.x, shape.y, 0.5 * shape.w * SHOT_RING_AT);
+    n += 1;
+  }
+  SHOT_WINDOW_COUNT.value = n;
+}
+
+/** Clears the windows (no shots in flight). */
+export function clearShotWindows(): void {
+  SHOT_WINDOW_COUNT.value = 0;
+}
 
 function material(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -398,6 +486,10 @@ function material(): THREE.ShaderMaterial {
       uFill: { value: new THREE.Color() },
       uInk: { value: new THREE.Color() },
       uLight: { value: new THREE.Color() },
+      uPass: { value: 0 },
+      uBack: { value: 0 },
+      uWindows: SHOT_WINDOWS,
+      uWindowCount: SHOT_WINDOW_COUNT,
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
@@ -407,20 +499,59 @@ function material(): THREE.ShaderMaterial {
   });
 }
 
-/** In front of the fight, so a mark is never hidden by a platform's front face. */
-const MARK_Z = 0.9;
-/** Over the stage and the fighters, under the show layer's burst. */
+/** The fight's own plane, where the bodies and hitboxes are, so a mark is drawn exactly over the reach it shows. */
+export const MARK_Z = 0;
+/** The order of the lines inside their layer's last pass. */
 const MARK_ORDER = 8;
+/** A box's fill draws among the scene's see-through things before the rest, so effects and fighters fall on top. */
+const FILL_ORDER = -1;
+/** The boss's own marks draw first in the last pass; the rings on shots after them, so a lane never covers a ring. */
+export const BOSS_MARKS_ORDER = 0;
+export const SHOT_RINGS_ORDER = 1;
 
-/** Draws a list of warning shapes; one small quad per shape, made as needed and kept. */
+/** Kinds whose fill and arrows are drawn in the scene behind the fighters (the boxes and round areas a hit covers). */
+function fillsBehind(kind: WarningKind): boolean {
+  return kind === 'zone' || kind === 'spot';
+}
+
+type MarkMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+
+/** Where a mark is drawn this frame, world units: its centre and the half size of its upright bounds. */
+export interface DrawnMark {
+  x: number;
+  y: number;
+  hw: number;
+  hh: number;
+}
+
+/** Layers with marks up this frame. */
+const drawnLayers = new Set<WarningLayer>();
+
+/**
+ * Calls `fn` with every warning mark drawn this frame (a boss's warnings, safe spots and the
+ * rings on shots): the phone's controls go see-through over them.
+ */
+export function forEachDrawnMark(fn: (mark: Readonly<DrawnMark>) => void): void {
+  for (const layer of drawnLayers) layer.eachDrawn(fn);
+}
+
+/**
+ * Draws a list of warning shapes; one small quad per shape, made as needed and kept. Each quad is
+ * the mark's lines, drawn in the last pass; a box's fill is its child, drawn in the scene, so
+ * hiding the mark hides both.
+ */
 export class WarningLayer {
   readonly group = new THREE.Group();
-  private readonly meshes: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
+  private readonly meshes: MarkMesh[] = [];
+  private readonly fills: MarkMesh[] = [];
   private readonly look: MarkLook = { x: 0, y: 0, w: 1, h: 1, shapeW: 1, shapeH: 1, snap: 0, pop: 1 };
+  private readonly drawn: DrawnMark[] = [];
+  private drawnCount = 0;
   private time = 0;
 
-  constructor(name: string) {
+  constructor(name: string, order = BOSS_MARKS_ORDER) {
     this.group.name = name;
+    addOverlay(this.group, order);
   }
 
   /** Draws `list`, hiding the rest. `motion` false holds the arrows and the badge still, and drops the pop. */
@@ -433,8 +564,18 @@ export class WarningLayer {
       const look = markLook(shape, motion, this.look);
       mesh.visible = true;
       mesh.position.set(look.x, look.y, MARK_Z);
+      const behind = fillsBehind(shape.kind);
+      this.fills[i]!.visible = behind;
+      u.uPass!.value = behind ? 2 : 0;
       mesh.rotation.set(0, 0, shape.angle);
       mesh.scale.set(look.w * look.pop, look.h * look.pop, 1);
+      const box = this.drawn[i] ?? (this.drawn[i] = { x: 0, y: 0, hw: 0, hh: 0 });
+      const cos = Math.abs(Math.cos(shape.angle));
+      const sin = Math.abs(Math.sin(shape.angle));
+      box.x = look.x;
+      box.y = look.y;
+      box.hw = (look.w * cos + look.h * sin) * look.pop * 0.5;
+      box.hh = (look.w * sin + look.h * cos) * look.pop * 0.5;
       (u.uSize!.value as THREE.Vector2).set(look.w, look.h);
       (u.uShape!.value as THREE.Vector2).set(look.shapeW, look.shapeH);
       u.uKind!.value = KIND_IDS[shape.kind];
@@ -450,28 +591,64 @@ export class WarningLayer {
       u.uFillAlpha!.value = Math.min(1, 0.35 + shape.progress * 6.5);
     }
     for (let i = list.count; i < this.meshes.length; i += 1) this.meshes[i]!.visible = false;
+    this.drawnCount = list.count;
+    if (list.count > 0) drawnLayers.add(this);
+    else drawnLayers.delete(this);
   }
 
   hide(): void {
     for (const mesh of this.meshes) mesh.visible = false;
+    this.drawnCount = 0;
+    drawnLayers.delete(this);
+  }
+
+  /** Calls `fn` with each mark drawn now. */
+  eachDrawn(fn: (mark: Readonly<DrawnMark>) => void): void {
+    for (let i = 0; i < this.drawnCount; i += 1) fn(this.drawn[i]!);
   }
 
   dispose(): void {
+    this.hide();
+    removeOverlay(this.group);
     this.group.removeFromParent();
     for (const mesh of this.meshes) mesh.material.dispose();
+    for (const mesh of this.fills) mesh.material.dispose();
     this.meshes.length = 0;
+    this.fills.length = 0;
   }
 
-  private make(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  private make(): MarkMesh {
     const mesh = new THREE.Mesh(PLANE, material());
     mesh.renderOrder = MARK_ORDER;
     mesh.frustumCulled = false;
     mesh.userData.warningMark = true;
     mesh.raycast = () => {};
+    mesh.layers.set(OVERLAY_LAYER);
     // Lines keep their width in screen pixels: 5 and 3 at 1080 rows, scaled with the drawing buffer.
     mesh.onBeforeRender = (renderer) => {
       mesh.material.uniforms.uScale!.value = inkScale(renderer);
     };
+    // The fill shares every uniform but the pass, and is tested for depth behind the fighters.
+    const lines = mesh.material;
+    const fillMaterial = new THREE.ShaderMaterial({
+      uniforms: { ...lines.uniforms, uPass: { value: 1 }, uBack: { value: FILL_BACK } },
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      depthTest: true,
+      depthWrite: true,
+    });
+    const fill = new THREE.Mesh(PLANE, fillMaterial);
+    fill.name = 'warning-fill';
+    fill.renderOrder = FILL_ORDER;
+    fill.frustumCulled = false;
+    fill.raycast = () => {};
+    fill.visible = false;
+    fill.onBeforeRender = (renderer) => {
+      fillMaterial.uniforms.uScale!.value = inkScale(renderer);
+    };
+    mesh.add(fill);
+    this.fills.push(fill);
     this.group.add(mesh);
     this.meshes.push(mesh);
     return mesh;

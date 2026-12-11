@@ -7,7 +7,7 @@
  */
 import type * as THREE from 'three';
 import type { ProjectileThreat } from '../entities/Projectile';
-import { WarningLayer, WarningList, predictLanding, type Landing, type LandingStage } from './warningMarks';
+import { clearShotWindows, setShotWindows, SHOT_RINGS_ORDER, WarningLayer, WarningList, predictLanding, type Landing, type LandingStage } from './warningMarks';
 
 /** Bosses and wave enemies fight on team 0. */
 const ENEMY_TEAM = 0;
@@ -17,7 +17,7 @@ const LANDING_LEAD = 1.2;
 const FALLING = 0.5;
 
 export class ThreatMarks {
-  private readonly layer = new WarningLayer('threat-marks');
+  private readonly layer = new WarningLayer('threat-marks', SHOT_RINGS_ORDER);
   private readonly list = new WarningList();
   private readonly landing: Landing = { x: 0, y: 0, seconds: 0, cx: 0, cy: 0 };
 
@@ -39,14 +39,17 @@ export class ThreatMarks {
         this.list.add('ring', shot.x, shot.y, size, size);
       }
     }
+    setShotWindows(this.list);
     this.layer.draw(this.list, dt, motion);
   }
 
   hide(): void {
+    clearShotWindows();
     this.layer.hide();
   }
 
   dispose(): void {
+    clearShotWindows();
     this.layer.dispose();
   }
 }

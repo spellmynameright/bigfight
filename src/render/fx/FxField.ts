@@ -295,13 +295,15 @@ void main() {
   float alpha = cover(d) * clamp(edge * 40.0, 0.0, 1.0) * fade;
   if (alpha < 0.01) discard;
 
-  // White only for the first quarter of life, then the colour.
-  float flash = vWhite * uFlash * (1.0 - smoothstep(0.0, 0.25, vAge));
-  // Light and shade in hard bands, as a drawn shape has them.
+  // A white pop for the first quarter of life, never all white: a shape keeps its colour under it,
+  // so on a pale sky it still reads as a colour and not only as its ink.
+  float flash = vWhite * uFlash * (1.0 - smoothstep(0.0, 0.25, vAge)) * 0.55;
+  // Light and shade in hard bands, as a drawn shape has them: white only at the very heart.
   float shade = step(0.5, darkRim);
   float c = clamp(core, 0.0, 1.0);
-  float light = (c > 0.8 ? 0.85 : c > 0.45 ? 0.42 : 0.0) * (1.0 - vAge);
-  if (shape == 2) light = c > 0.7 ? 0.45 * (1.0 - vAge) : 0.0;
+  float light = (c > 0.88 ? 0.8 : c > 0.5 ? 0.3 : 0.0) * (1.0 - vAge);
+  // A ring is a thin band: a pale stripe down its middle is most of it, so keep that stripe faint.
+  if (shape == 2) light = c > 0.7 ? 0.18 * (1.0 - vAge) : 0.0;
   vec3 body = mix(vColor, vColor2, shade * 0.85);
   vec3 lit = mix(body, vec3(1.0), light);
   vec3 col = mix(lit, vec3(1.0), flash);

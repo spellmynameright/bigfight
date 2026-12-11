@@ -13,8 +13,11 @@ export const MIN_TARGET = 78;
 
 /** Drawn diameters at normal size, CSS pixels. */
 export const BUTTON_DIAMETERS: Readonly<Record<TouchButtonId, number>> = { attack: 104, jump: 84, weapon: 76, pause: 44 };
-/** Gaps from the screen edges and between buttons at normal size. */
-const EDGE = 20;
+/**
+ * Gaps from the safe edges of the screen (inside the notch and home-bar insets) and between buttons at
+ * normal size: the controls sit as low and as far out as a thumb reaches, off the fight.
+ */
+const EDGE = 8;
 const GAP = 16;
 /** Knob diameter at normal size. */
 const KNOB = 58;
@@ -67,8 +70,9 @@ export function touchLayout(screen: TouchScreen): TouchLayout {
     weapon: BUTTON_DIAMETERS.weapon * scale,
     pause: BUTTON_DIAMETERS.pause,
   };
-  const jump = { x: w - safe.right - EDGE - d.jump / 2, y: h - safe.bottom - EDGE - 4 - d.jump / 2 };
-  const attack = { x: jump.x - d.jump / 2 - GAP * scale - d.attack / 2, y: h - safe.bottom - EDGE + 4 - d.attack / 2 };
+  // Attack, the big one, lowest; jump a little higher in the corner, so the two follow the thumb's arc.
+  const jump = { x: w - safe.right - EDGE - d.jump / 2, y: h - safe.bottom - EDGE - 8 - d.jump / 2 };
+  const attack = { x: jump.x - d.jump / 2 - GAP * scale - d.attack / 2, y: h - safe.bottom - EDGE - d.attack / 2 };
   const weapon = { x: (attack.x + jump.x) / 2, y: attack.y - d.attack / 2 - GAP * scale - d.weapon / 2 - 2 };
   const pause = { x: w - safe.right - 8 - MIN_TARGET / 2, y: safe.top + 6 + MIN_TARGET / 2 };
   const place = (id: TouchButtonId, c: { x: number; y: number }, size: number): PlacedButton => ({
@@ -96,8 +100,8 @@ export function touchLayout(screen: TouchScreen): TouchLayout {
       radius,
       baseSize,
       knob: KNOB * scale,
-      homeX: safe.left + EDGE + 10 + half,
-      homeY: h - safe.bottom - EDGE - 6 - half,
+      homeX: safe.left + EDGE + half,
+      homeY: h - safe.bottom - EDGE - half,
       zone: { left: safe.left + half, top: statusBottom + half, right: split - half * 0.5, bottom: h - safe.bottom - half },
       split,
     },

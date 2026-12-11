@@ -139,6 +139,33 @@ test('a word glides to its new spot when the way there is clear, and jumps when 
   assert.ok(Math.abs(out.x - (sx + (500 - sx) * GLIDE)) < 1e-9, `first frame moves ${GLIDE} of the way (${out.x} from ${sx} toward 500)`);
 });
 
+test('a pinned word leaves a free spot for the one it asks for, gliding there', () => {
+  const out: Placement = { x: 0, y: 0, scale: 1, clear: true };
+  const avoid = new RectList();
+  const hold = held();
+  // Up low, as it was before the camera made room over the fighter.
+  avoid.push(0, 0, 1000, 400);
+  holdBox(out, hold, 500, 200, 100, 300, 0, 1000, avoid, false);
+  const low = out.y;
+  assert.ok(low - 50 >= 400, `below it (${low})`);
+  avoid.clear();
+  // Unpinned, the free spot is kept.
+  holdBox(out, hold, 500, 200, 100, 300, 0, 1000, avoid, false);
+  assert.equal(out.y, low);
+  // Pinned, it glides to the spot it asks for and stays there.
+  holdBox(out, hold, 500, 200, 100, 300, 0, 1000, avoid, false, 500, 500, true);
+  assert.ok(Math.abs(out.y - (low + (300 - low) * GLIDE)) < 1e-9, `first frame moves ${GLIDE} of the way (${out.y})`);
+  for (let i = 0; i < 60; i += 1) holdBox(out, hold, 500, 200, 100, 300, 0, 1000, avoid, false, 500, 500, true);
+  assert.equal(out.y, 300);
+  // Snapped (reduced motion), it goes in one step.
+  const snapped = held();
+  avoid.push(0, 0, 1000, 400);
+  holdBox(out, snapped, 500, 200, 100, 300, 0, 1000, avoid, false);
+  avoid.clear();
+  holdBox(out, snapped, 500, 200, 100, 300, 0, 1000, avoid, true, 500, 500, true);
+  assert.equal(out.y, 300);
+});
+
 test('a button counts a body behind it only when they really overlap', () => {
   const body = setRect(rect(), 100, 100, 140, 200);
   assert.equal(circleHitsRect(120, 150, 30, body), true, 'centre on the body');

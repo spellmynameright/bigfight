@@ -103,10 +103,22 @@ const CLOSE_SIDE = 0.7;
 /**
  * The end beat's close shot: the fighters given (the winners, or the player
  * after a lost fight) standing large in the world, up to half the view tall,
- * centred, inside `band`: the words above it, the HUD below. False when none
- * of them is in the fight.
+ * centred, inside `band`: the words above it, the HUD below. `tops`, one per
+ * subject, is how high each reaches above its body (a raised hand or weapon).
+ * `depth`: how far in front of the fight's plane they stand (a lost fight's
+ * player stood back on the stage), so the band holds them there and their
+ * feet are not lost under the bottom of the view.
+ * False when none of them is in the fight.
  */
-export function closeShot(out: CamPos, subjects: readonly ShotSubject[], fovDeg: number, aspect: number, band: Readonly<CloseBand> = CLOSE_BAND): boolean {
+export function closeShot(
+  out: CamPos,
+  subjects: readonly ShotSubject[],
+  fovDeg: number,
+  aspect: number,
+  band: Readonly<CloseBand> = CLOSE_BAND,
+  tops?: readonly number[],
+  depth = 0,
+): boolean {
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let feet = Number.POSITIVE_INFINITY;
@@ -118,18 +130,19 @@ export function closeShot(out: CamPos, subjects: readonly ShotSubject[], fovDeg:
     minX = Math.min(minX, b.pos.x - b.halfW - CLOSE_SIDE);
     maxX = Math.max(maxX, b.pos.x + b.halfW + CLOSE_SIDE);
     feet = Math.min(feet, b.pos.y);
-    top = Math.max(top, b.pos.y + b.height);
+    top = Math.max(top, b.pos.y + b.height, tops?.[i] ?? Number.NEGATIVE_INFINITY);
   }
   if (!Number.isFinite(minX)) return false;
   const k = 2 * Math.tan(degToRad(fovDeg) / 2);
   // As tall as the band allows (CLOSE_FILL at most, a little head room kept), and wide enough for all of them with 10% each side.
   const fill = Math.min(CLOSE_FILL, Math.max(CLOSE_FILL_MIN, (band.bottom - band.top) * 0.94));
   const h = Math.max((top - feet) / fill, (maxX - minX) / (0.8 * aspect), CLOSE_NEAR * k);
-  const dist = Math.min(CAM_FAR, h / k);
+  // Distance from the plane they stand in; the camera never goes past its far limit.
+  const dist = Math.min(CAM_FAR - depth, h / k);
   const view = dist * k;
   out.x = (minX + maxX) / 2;
   out.y = feet - (1 - band.bottom) * view + view / 2;
-  out.z = dist;
+  out.z = depth + dist;
   return true;
 }
 

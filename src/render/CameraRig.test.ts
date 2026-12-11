@@ -109,6 +109,43 @@ test('on a phone, when sliding alone would push someone out of view, the camera 
   assert.ok(found, 'some spread needs the camera to stand back');
 });
 
+test('on a phone, a player spawned by the blast line comes out from under the stick, the view past the line no wider than the stick', () => {
+  const cavern = STAGES.find((stage) => stage.id === 'cavern')!;
+  // Phones with a notch and home bar, with their landscape insets. (On a 667 by 375 phone the four
+  // spread across the stage already need the far limit, so there the stick fades instead.)
+  for (const [width, height, side, bottom] of [[844, 390, 47, 21], [932, 430, 59, 21]] as const) {
+    const zones = thumbZones(touchLayout({ width, height, safe: { left: side, top: 0, right: side, bottom }, scale: 1, statusBottom: 0 }), width, height);
+    const frame = (withThumbs: boolean) => {
+      const cam = camera(width / height);
+      const r = new CameraRig(cam, { settings: () => DEFAULT_FX_SETTINGS, touch: true, seed: 7, ...(withThumbs ? { thumbs: () => zones, localIndex: 0 } : {}) });
+      r.setStage(cavern);
+      // The four-way spawns, the player's first.
+      const players = cavern.versusSpawns!.map((s) => fighter(s.x, 0));
+      run(r, players, 300);
+      const ends = players.map((p) => [screen(cam, p.body.pos.x - 0.42, 0).x, screen(cam, p.body.pos.x + 0.42, 0).x]);
+      return { left: ends[0]![0]!, ends, blast: screen(cam, cavern.blast.left, 0).x };
+    };
+    const plain = frame(false);
+    assert.ok(plain.left < zones.left.right, `${width}x${height}: without it the player starts under the stick: ${JSON.stringify(plain)}`);
+    const moved = frame(true);
+    assert.ok(moved.left >= zones.left.right, `${width}x${height}: the player is clear of the stick: ${JSON.stringify({ zones: zones.left, moved })}`);
+    for (const [l, r] of moved.ends) assert.ok(l! >= 0 && r! <= 1, `${width}x${height}: everyone in view: ${JSON.stringify(moved.ends)}`);
+    assert.ok(moved.blast <= zones.left.right + 1e-6, `${width}x${height}: past the blast line by ${moved.blast}, the stick covers ${zones.left.right}`);
+    // A player standing by the line itself: the view hangs past the line, under the stick, to clear them.
+    {
+      const cam = camera(width / height);
+      const r = new CameraRig(cam, { settings: () => DEFAULT_FX_SETTINGS, touch: true, seed: 7, thumbs: () => zones, localIndex: 0 });
+      r.setStage(cavern);
+      const pair = [fighter(cavern.blast.left + 1.5, 0), fighter(cavern.blast.left + 8, 0)];
+      run(r, pair, 300);
+      const left = screen(cam, pair[0]!.body.pos.x - 0.42, 0).x;
+      const line = screen(cam, cavern.blast.left, 0).x;
+      assert.ok(left >= zones.left.right, `${width}x${height}: by the line, the player is clear of the stick: ${left} against ${zones.left.right}`);
+      assert.ok(line > 0 && line <= zones.left.right + 1e-6, `${width}x${height}: the line in view at ${line}, no further in than the stick's ${zones.left.right}`);
+    }
+  }
+});
+
 test('spread-out fighters are all kept in frame, and the dolly never passes the far limit', () => {
   for (const aspect of [16 / 9, 844 / 390]) {
     const cam = camera(aspect);
