@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { HitEvent } from '../core/events';
 import { Announcer } from './announcer';
 import { AudioEngine } from './AudioEngine';
-import { seamlessLoop, trackFor } from './music';
+import { CACHE_SECONDS, LOOP_IN, LOOP_SECONDS, Music, seamlessLoop, trackFor, type Track } from './music';
 import { hitPlayback, projectileSound, stereoPosition, weaponStart } from './sfx';
 import { SfxVoices, SFX_LIMIT } from './voices';
 import { WEAPONS } from '../data/weapons';
@@ -13,6 +13,8 @@ class Param {
   cancelAndHoldAtTime(): void {}
   cancelScheduledValues(): void {}
   linearRampToValueAtTime(value: number): void { this.value = value; }
+  exponentialRampToValueAtTime(value: number): void { this.value = value; }
+  setTargetAtTime(value: number): void { this.value = value; }
   setValueAtTime(value: number): void { this.value = value; }
 }
 class Node {
@@ -31,9 +33,13 @@ class Node {
   disconnected = false;
   onended: (() => void) | null = null;
   buffer: AudioBuffer | null = null;
+  loop = false;
+  loopStart = 0;
+  loopEnd = 0;
+  offset: number | undefined;
   connect(to: Node): Node { return to; }
   disconnect(): void { this.disconnected = true; }
-  start(at = 0): void { this.startAt = at; }
+  start(at = 0, offset?: number): void { this.startAt = at; this.offset = offset; }
   stop(at = 0): void { this.stopped = at; }
 }
 class Buffer {
@@ -41,6 +47,7 @@ class Buffer {
   constructor(readonly numberOfChannels: number, readonly length: number, readonly sampleRate: number) {
     this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
   }
+  get duration(): number { return this.length / this.sampleRate; }
   getChannelData(channel: number): Float32Array { return this.channels[channel]!; }
 }
 class Context extends EventTarget {
@@ -207,3 +214,74 @@ test('audio unlock is gesture-bound, reapplied after interruption, and honors li
     }
   }
 });
+
+function withWindow<T>(run: () => Promise<T>): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { setInterval: () => 0, setTimeout: () => 0 } });
+  return run().finally(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+}
+
+function musicRig(seconds: (name: string) => number) {
+  const ctx = new Context();
+  ctx.state = 'running';
+  const requested: string[] = [];
+  const music = new Music(ctx as unknown as AudioContext, node(), async (_ctx, name) => {
+    requested.push(name);
+    return new Buffer(1, Math.round(seconds(name) * 100), 100) as unknown as AudioBuffer;
+  });
+  const drain = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+  return { ctx, music, requested, drain };
+}
+
+test('music downloads only the track each screen asks for, when it asks', () => withWindow(async () => {
+  const { ctx, music, requested, drain } = musicRig(name => LOOP_SECONDS[name as Track] ?? 3.5);
+  await drain();
+  assert.deepEqual(requested, []);
+  music.setMood({ mood: 'menu' });
+  await drain();
+  assert.deepEqual(requested, ['menu']);
+  music.setMood({ mood: 'battle', theme: 'cavern' });
+  await drain();
+  assert.deepEqual(requested, ['menu', 'cavern']);
+  music.setMood({ mood: 'victory' });
+  await drain();
+  music.setMood({ mood: 'results' });
+  await drain();
+  assert.deepEqual(requested, ['menu', 'cavern', 'victory', 'results']);
+  ctx.sources[ctx.sources.length - 1]?.onended?.();
+  music.setMood({ mood: 'menu' });
+  await drain();
+  assert.deepEqual(requested, ['menu', 'cavern', 'victory', 'results']);
+}));
+
+test('long tracks loop between fixed points inside their file', () => withWindow(async () => {
+  const stages: Track[] = ['rooftop', 'volcano', 'ice', 'cavern', 'graveyard', 'ghostship', 'peak', 'finale', 'menu', 'boss'];
+  for (const track of stages) {
+    assert.ok((LOOP_SECONDS[track] ?? 0) >= 60 && (LOOP_SECONDS[track] ?? 0) <= 80, track);
+  }
+  const { ctx, music, drain } = musicRig(name => (LOOP_SECONDS[name as Track] ?? 24) + 0.4);
+  music.setMood({ mood: 'battle', theme: 'ice' });
+  await drain();
+  const source = ctx.sources[ctx.sources.length - 1]!;
+  assert.equal(source.loop, true);
+  assert.equal(source.offset, LOOP_IN);
+  assert.equal(source.loopStart, LOOP_IN);
+  assert.equal(source.loopEnd, LOOP_IN + LOOP_SECONDS.ice!);
+  assert.ok(source.loopEnd < source.buffer!.duration);
+}));
+
+test('decoded music stays inside its budget and keeps the menu', () => withWindow(async () => {
+  const { music, requested, drain } = musicRig(name => LOOP_SECONDS[name as Track] ?? (name === 'results' ? 24 : 3.5));
+  for (const mood of [{ mood: 'menu' }, { mood: 'battle', theme: 'peak' }, { mood: 'boss' }, { mood: 'menu' },
+    { mood: 'battle', theme: 'peak' }] as const) {
+    music.setMood(mood);
+    await drain();
+  }
+  assert.deepEqual(requested, ['menu', 'peak', 'boss', 'peak']);
+  const cached = (music as unknown as { buffers: Map<Track, AudioBuffer> }).buffers;
+  assert.deepEqual([...cached.keys()].sort(), ['menu', 'peak']);
+  assert.ok([...cached.values()].reduce((sum, buffer) => sum + buffer.duration, 0) <= CACHE_SECONDS);
+}));

@@ -3,11 +3,32 @@ import { hold, loadAudio } from './assets';
 import { Sequencer } from './sequencer';
 
 type MusicEvent = GameEvents['music'];
-type Track = Exclude<MusicEvent['mood'], 'battle' | 'off'> | NonNullable<MusicEvent['theme']>;
+export type Track = Exclude<MusicEvent['mood'], 'battle' | 'off'> | NonNullable<MusicEvent['theme']>;
 const STINGS = new Set<Track>(['victory', 'defeat']);
 const TRANSITION = 0.26;
-const TRACK_CACHE_SIZE = 4;
 const FALLBACK_GAIN = 5;
+/** Decoded music kept for reuse, in seconds of audio. Two long tracks and the short ones fit; menu is kept first. */
+export const CACHE_SECONDS = 150;
+/** Long tracks loop from here, past any decoder priming at the head of the file. */
+export const LOOP_IN = 0.05;
+/**
+ * Loop length of each long track in seconds. Its file holds the loop and then a copy of the loop's first 0.3 s,
+ * so the audio on both sides of the loop point is the same.
+ */
+export const LOOP_SECONDS: Partial<Record<Track, number>> = {
+  menu: 64.795465,
+  rooftop: 72.000363,
+  volcano: 66.462086,
+  ice: 67.995283,
+  cavern: 60.520295,
+  graveyard: 69.146735,
+  ghostship: 67.499274,
+  peak: 63.528685,
+  finale: 64.547188,
+  boss: 65.60381,
+};
+
+type Loader = (ctx: AudioContext, name: string) => Promise<AudioBuffer>;
 
 export function trackFor({ mood, theme }: MusicEvent): Track | 'off' {
   return mood === 'battle' ? theme ?? 'rooftop' : mood;
@@ -54,7 +75,7 @@ export class Music {
   private duckUntil = 0;
   private duckLevel = 1;
 
-  constructor(private readonly ctx: AudioContext, readonly bus: GainNode) {
+  constructor(private readonly ctx: AudioContext, readonly bus: GainNode, private readonly fetchTrack: Loader = loadAudio) {
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'highpass';
     this.filter.frequency.value = 26;
@@ -131,20 +152,26 @@ export class Music {
   private load(key: Track): void {
     if (this.buffers.has(key) || this.loading.has(key) || this.ctx.currentTime < (this.retryAt.get(key) ?? -1)) return;
     this.loading.add(key);
-    void loadAudio(this.ctx, key).then(buffer => {
-      this.buffers.set(key, STINGS.has(key) ? buffer : seamlessLoop(this.ctx, buffer));
-      if (this.buffers.size > TRACK_CACHE_SIZE) {
-        for (const cached of this.buffers.keys()) {
-          if (cached === this.key || cached === key) continue;
-          this.buffers.delete(cached);
-          break;
-        }
-      }
+    void this.fetchTrack(this.ctx, key).then(buffer => {
+      this.buffers.set(key, STINGS.has(key) || LOOP_SECONDS[key] ? buffer : seamlessLoop(this.ctx, buffer));
+      this.trimCache(key);
       if (this.key === key) this.refresh();
     }).catch(() => {
       this.retryAt.set(key, this.ctx.currentTime + 4);
       if (this.key === key && this.queuedResults) this.finishSting();
     }).finally(() => this.loading.delete(key));
+  }
+
+  /** Drops the least recently played tracks past the budget, never the one playing, just loaded, or the menu. */
+  private trimCache(loaded: Track): void {
+    let total = 0;
+    for (const buffer of this.buffers.values()) total += buffer.duration;
+    for (const cached of [...this.buffers.keys()]) {
+      if (total <= CACHE_SECONDS) return;
+      if (cached === this.key || cached === loaded || cached === 'menu') continue;
+      total -= this.buffers.get(cached)!.duration;
+      this.buffers.delete(cached);
+    }
   }
 
   private setFallback(mood: MusicEvent['mood'], level: number): void {
@@ -158,7 +185,8 @@ export class Music {
     const now = this.ctx.currentTime;
     this.played = true;
     const loop = !STINGS.has(key);
-    const offset = loop ? 0 : Math.max(0, now - this.requestedAt - 0.22);
+    const loopSeconds = LOOP_SECONDS[key];
+    const offset = loopSeconds ? LOOP_IN : loop ? 0 : Math.max(0, now - this.requestedAt - 0.22);
     if (offset >= buffer.duration) {
       this.finishSting();
       return;
@@ -166,6 +194,10 @@ export class Music {
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = loop;
+    if (loopSeconds) {
+      source.loopStart = LOOP_IN;
+      source.loopEnd = LOOP_IN + loopSeconds;
+    }
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(1, now + (loop ? TRANSITION : 0.035));
