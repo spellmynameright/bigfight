@@ -278,6 +278,23 @@ test('rolling back the last KO takes the word, the plate, the burst and the came
   t.director.dispose();
 });
 
+test('rolling back a cleared wave takes its word away on that frame', () => {
+  clearDom();
+  const t = setup({ mode: 'campaign' });
+  t.feed.frame = 400;
+  for (let i = 0; i < 20; i += 1) t.step();
+  t.feed.wavesCleared = 1;
+  for (let i = 0; i < 20; i += 1) t.step();
+  assert.equal(t.word('sh-word').styles.get('visibility'), 'visible', 'the wave word is up');
+  assert.equal(t.word('sh-word').children[0]!.textContent, 'WAVE 2 OF 3');
+
+  // The rollback: the wave is not cleared after all.
+  t.feed.wavesCleared = 0;
+  t.step();
+  assert.notEqual(t.word('sh-word').styles.get('visibility'), 'visible', 'the wave word is gone');
+  t.director.dispose();
+});
+
 test('the winner plate names the winner in their colour inside the end beat', () => {
   clearDom();
   const t = setup();
