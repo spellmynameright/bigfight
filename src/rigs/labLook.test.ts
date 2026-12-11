@@ -192,6 +192,55 @@ test('the modelled look hangs its Blender pieces on today\'s skeleton, each on i
   }
 });
 
+/** The signed volume of each separate piece of `geometry` (welded by position), about the piece's own middle. */
+function pieceVolumes(geometry: THREE.BufferGeometry): number[] {
+  const position = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const vertex = (i: number) => (index ? index.getX(i) : i);
+  const key = (v: number) => `${position.getX(v).toFixed(4)},${position.getY(v).toFixed(4)},${position.getZ(v).toFixed(4)}`;
+  const root = new Map<string, string>();
+  const find = (k: string): string => {
+    let at = k;
+    while (root.get(at) !== at) at = root.get(at)!;
+    root.set(k, at);
+    return at;
+  };
+  for (let i = 0; i < count; i += 3) {
+    const keys = [key(vertex(i)), key(vertex(i + 1)), key(vertex(i + 2))];
+    for (const k of keys) if (!root.has(k)) root.set(k, k);
+    root.set(find(keys[0]!), find(keys[1]!));
+    root.set(find(keys[0]!), find(keys[2]!));
+  }
+  const pieces = new Map<string, number[]>();
+  for (let i = 0; i < count; i += 3) {
+    const k = find(key(vertex(i)));
+    pieces.set(k, [...(pieces.get(k) ?? []), i]);
+  }
+  const at = (i: number) => new THREE.Vector3().fromBufferAttribute(position, vertex(i));
+  return [...pieces.values()].map((triangles) => {
+    const middle = new THREE.Vector3();
+    for (const i of triangles) middle.add(at(i)).add(at(i + 1)).add(at(i + 2));
+    middle.divideScalar(triangles.length * 3);
+    return triangles.reduce((sum, i) => {
+      const [a, b, c] = [at(i).sub(middle), at(i + 1).sub(middle), at(i + 2).sub(middle)];
+      return sum + a.dot(b.cross(c)) / 6;
+    }, 0);
+  });
+}
+
+test('every piece of the modelled look faces outward, so none is culled away (an eye drawn inside out vanishes)', async () => {
+  await readModelled();
+  const rig = buildVoltModelled(subject);
+  try {
+    for (const part of drawn(rig.root)) {
+      pieceVolumes(part.geometry).forEach((volume, i) => assert.ok(volume > 0, `${part.name} piece ${i} faces outward (${volume.toFixed(5)})`));
+    }
+  } finally {
+    rig.dispose();
+  }
+});
+
 test('the modelled look moves as today\'s does: every joint turns the same way', async () => {
   await readModelled();
   const today = buildApprovedRig(subject, volt.proportions.height);
