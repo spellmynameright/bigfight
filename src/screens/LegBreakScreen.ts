@@ -6,19 +6,33 @@ import type { StageTheme } from '../data/types';
 import type { Game } from '../Game';
 import type { LegInfo } from '../flowModes';
 import { el } from '../ui/dom';
-import { menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { icon } from '../ui/icons';
+import { calmMotion, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { MenuStage } from '../ui/menuStage';
 import { ROAD_PLACES } from '../ui/modePages';
-import { bossFootprint, fighterFootprint, heartRow, standing } from '../ui/pageScene';
-import { bossShot, fighterShot } from '../ui/portraits';
+import { MOTION } from '../ui/motion';
+import { bossFootprint, fighterFootprint, heartRow } from '../ui/pageScene';
+import { bossShot, fighterShot, photoInto, SHOW_SIZE } from '../ui/portraits';
 import type { Screen } from './Screen';
 import '../ui/pages.css';
 
+/** How tall the stage draws every fighter, in its own units (see menuStage). */
+const STAGE_TALL = 2.35 * 0.72;
+
 /**
- * Between two fights of a run: your fighter facing the next foe in the place
- * the next fight happens, the lives you start it with, and one button.
+ * Between two fights of a run, a face-off: your fighter big and alive in
+ * their look on the left, the next foe across from them at its real size
+ * to yours (a boss towers over you, rising from below the screen), the
+ * run's stops as a path of medals over the top, your lives as hearts at
+ * your feet, and one button where a thumb expects it.
  */
 export class LegBreakScreen implements Screen {
   private root: HTMLElement | null = null;
+  private stage: MenuStage | null = null;
+  private timers: number[] = [];
+  /** Lays the foe out again from where the stage draws your fighter. */
+  private placeFoe: (() => void) | undefined;
+  private placed = false;
 
   constructor(
     private readonly info: LegInfo,
@@ -29,6 +43,7 @@ export class LegBreakScreen implements Screen {
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
     const { info } = this;
+    const calm = calmMotion(game);
     const boss = info.nextBoss;
     const bossStage = boss ? LEVELS.find(({ bossId }) => bossId === boss)?.stageId : undefined;
     const theme: StageTheme = bossStage ? stageById(bossStage).theme
@@ -37,42 +52,98 @@ export class LegBreakScreen implements Screen {
     topBar(root, { title: MODES[info.mode].name, onBack: this.onBack });
 
     const body = el('div', 'bf-break-body', root);
-    const words = el('div', 'bf-break-words', body);
-    el('h2', 'bf-break-call', words).textContent = info.retry ? 'Rematch!' : info.mode === 'road' ? 'Fight won!' : 'Boss beaten!';
-    const nextFight = boss ? bossById(boss).name : `Fight ${info.nextLeg} of ${info.totalLegs}`;
-    el('p', 'bf-setup-line', words).textContent = info.retry ? `Try ${nextFight} again.` : `Up next: ${nextFight}`;
-    const lives = el('div', 'bf-scene-badge bf-break-lives', words);
-    el('span', 'bf-scene-badge-value', lives).textContent = `Start with ${info.stocks} ${info.stocks === 1 ? 'life' : 'lives'}`;
-    heartRow(lives, info.stocks);
+    body.dataset.scene = '';
 
-    // You on the left, facing the next foe; fighters still to meet are dark.
-    // A boss keeps its size to yours up to a little under twice your height,
-    // so you stay big enough to see beside the biggest one.
-    const scene = el('div', 'bf-break-scene', body);
-    scene.dataset.scene = '';
-    const leg = info.mode === 'road' ? MODE_TUNING.road.legs[info.nextLeg - 1] : undefined;
-    const foes = boss ? 1 : leg && (leg.kind === 'ffa' || leg.kind === 'team') ? 2 : 1;
-    const you = fighterFootprint(info.previous.characterId);
-    const foe = boss ? bossFootprint(boss) : fighterFootprint('grim');
-    const grow = Math.min(1, (you.height * 1.7) / foe.height);
-    const tallest = Math.max(you.height, foe.height * grow);
-    const across = you.side + foe.side * grow * foes + 0.8;
-    scene.style.setProperty('--unit', `min(calc(80cqh / ${tallest.toFixed(3)}), calc(90cqw / ${across.toFixed(3)}))`);
-    standing(scene, () => fighterShot(info.previous.characterId), you, 'var(--unit)', 'bf-break-you');
-    el('b', 'bf-setup-vs bf-break-vs', scene).textContent = 'VS';
-    const side = el('span', 'bf-break-foes', scene);
-    for (let index = 0; index < foes; index += 1) {
-      const figure = standing(side, () => boss ? bossShot(boss) : fighterShot('grim'), foe, `calc(var(--unit) * ${grow.toFixed(3)})`, boss ? 'bf-break-boss' : 'bf-break-unknown');
-      if (!boss) el('b', 'bf-setup-cpu-mark bf-break-mark', figure).textContent = '?';
+    // The run so far: a medal for each stop, won, next and still to come.
+    const path = el('ol', 'bf-break-path', body);
+    path.setAttribute('aria-label', `Fight ${info.nextLeg} of ${info.totalLegs}`);
+    for (let leg = 1; leg <= info.totalLegs; leg += 1) {
+      const state = leg < info.nextLeg ? 'won' : leg === info.nextLeg ? 'next' : 'ahead';
+      const medal = el('li', `bf-break-medal bf-break-medal-${state}`, path);
+      medal.setAttribute('aria-label', `Fight ${leg}: ${state === 'won' ? 'won' : state === 'next' ? 'next' : 'to come'}`);
+      const face = el('span', 'bf-break-medal-face', medal);
+      if (state === 'won') icon('check', 'bf-break-medal-icon', face);
+      else el('b', '', face).textContent = String(leg);
+      if (state === 'next') el('span', 'bf-break-medal-tag', medal).textContent = 'NEXT';
     }
+
+    // You: live, in your look, idling and now and then flexing.
+    const youId = info.previous.characterId;
+    const hero = el('div', 'bf-break-hero', body);
+    hero.setAttribute('aria-hidden', 'true');
+    const stage = this.stage = new MenuStage(hero, { calm, span: 1.2 });
+    stage.fighter(youId, { pose: 'idle', fidget: true, ring: true, turn: -0.6, skin: game.save.skins[youId] });
+    const lives = el('div', 'bf-scene-badge bf-break-lives', body);
+    heartRow(lives, info.stocks);
+    el('span', 'bf-scene-badge-value', lives).textContent = `Start with ${info.stocks} ${info.stocks === 1 ? 'life' : 'lives'}`;
+
+    // The foe across from you, at its real size to yours.
+    const leg = info.mode === 'road' ? MODE_TUNING.road.legs[info.nextLeg - 1] : undefined;
+    const count = boss ? 1 : leg && (leg.kind === 'ffa' || leg.kind === 'team') ? 2 : 1;
+    const you = fighterFootprint(youId);
+    const print = boss ? bossFootprint(boss) : fighterFootprint('grim');
+    const foes = el('div', `bf-break-foes${boss ? ' bf-break-foes-boss' : ''}`, body);
+    foes.dataset.scene = '';
+    for (let index = 0; index < count; index += 1) {
+      const foe = el('img', `bf-break-foe${boss ? '' : ' bf-break-unknown'}`, foes);
+      foe.alt = boss ? bossById(boss).name : 'A fighter you have not met yet';
+      foe.draggable = false;
+      photoInto(foe, () => boss ? bossShot(boss, SHOW_SIZE) : fighterShot('grim'));
+      if (!boss) el('b', 'bf-setup-cpu-mark bf-break-mark', foes).textContent = '?';
+    }
+    // Sized from where the stage stands your fighter: one world unit is the
+    // same number of pixels for both of you.
+    this.placeFoe = () => {
+      stage.measure();
+      const feet = stage.project(0, 0);
+      const head = stage.project(0, STAGE_TALL);
+      if (!feet || !head) return;
+      const unit = (feet.y - head.y) / you.height;
+      const box = hero.getBoundingClientRect();
+      const page = body.getBoundingClientRect();
+      body.style.setProperty('--foe-side', `${(print.side * unit).toFixed(1)}px`);
+      body.style.setProperty('--foe-under', `${(print.under * unit).toFixed(1)}px`);
+      body.style.setProperty('--feet', `${(box.top - page.top + feet.y).toFixed(1)}px`);
+      body.style.setProperty('--you-x', `${(box.left - page.left + feet.x).toFixed(1)}px`);
+    };
+    this.placeFoe();
+
+    // The call lands with a slam, then moves up out of the way.
+    const words = el('div', 'bf-break-words', body);
+    const call = el('h2', 'bf-break-call', words);
+    call.textContent = info.retry ? 'Rematch!' : info.mode === 'road' ? 'Fight won!' : 'Boss beaten!';
+    const nextFight = boss ? bossById(boss).name : `Fight ${info.nextLeg} of ${info.totalLegs}`;
+    el('p', 'bf-break-next', words).textContent = info.retry ? `Try ${nextFight} again.` : `Up next: ${nextFight}`;
+    if (calm) words.classList.add('bf-break-words-rest');
+    else this.timers.push(window.setTimeout(() => words.classList.add('bf-break-words-rest'), MOTION.enter + MOTION.say));
 
     const actions = el('div', 'bf-page-actions bf-break-actions', root);
     const next = menuButton(info.retry ? 'TRY AGAIN ▶' : 'NEXT FIGHT ▶', () => {
       next.disabled = true;
       this.proceed();
     }, { tone: 'go', size: 'xl', parent: actions });
+    next.dataset.menuFirst = '';
   }
 
-  exit(): void { this.root?.remove(); this.root = null; }
-  update(): void {}
+  onResize(): void { this.placeFoe?.(); }
+
+  exit(): void {
+    for (const timer of this.timers) window.clearTimeout(timer);
+    this.timers = [];
+    this.placeFoe = undefined;
+    this.stage?.dispose();
+    this.stage = null;
+    this.root?.remove();
+    this.root = null;
+  }
+
+  update(_game: Game, dt: number): void { this.stage?.update(dt); }
+  render(): void {
+    this.stage?.render();
+    // Once more after the first frame, when the page's fonts and sizes have settled.
+    if (!this.placed && this.placeFoe) {
+      this.placed = true;
+      this.placeFoe();
+    }
+  }
 }

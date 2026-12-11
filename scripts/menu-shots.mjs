@@ -1021,6 +1021,162 @@ async function measureScene(page, size) {
 }
 
 /**
+ * Read off the pixels of the pages of the offline modes, the trophy room, the
+ * fighter page, the breaks, How To Play, pause, settings and the lesson offer:
+ *   - every word that is not outlined has 4.5 to 1 contrast with the pixels
+ *     drawn behind it (a picture of the page with every word made clear is
+ *     sampled under the middle of each line of words, where the letters
+ *     are; 90% of those pixels must pass);
+ *   - no stretch of the window over 20% of it shows only the world behind the
+ *     page: the page is pictured as it is and with all of it hidden but the
+ *     world, and the largest rectangle where the two match is measured (on
+ *     pause, what shows behind is the stopped fight, so it is not judged).
+ * Animations are held still for both pictures so the world matches itself.
+ */
+async function pagePixels(page) {
+  const mine = await page.evaluate(() => {
+    const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
+    if (!root?.matches('.bf-setup, .bf-trophy-room, .bf-fighter-page, .bf-leg-break, .bf-controls-page, .bf-pause, .bf-settings-screen, .bf-lesson-offer')) return false;
+    root.dataset.pixels = '';
+    return true;
+  });
+  if (!mine) return null;
+  const hold = await page.addStyleTag({ content: '*, *::before, *::after { animation-play-state: paused !important; transition: none !important; }' });
+  const shot = async (css) => {
+    const tag = css ? await page.addStyleTag({ content: css }) : null;
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const picture = (await page.screenshot()).toString('base64');
+    await tag?.evaluate((node) => node.remove());
+    return picture;
+  };
+  const top = '#ui > [data-pixels]';
+  const whole = await shot(null);
+  const clear = await shot(`${top} * { -webkit-text-fill-color: transparent !important; -webkit-text-stroke-color: transparent !important; text-shadow: none !important; }`);
+  const world = await shot(`${top} * { visibility: hidden !important; } ${top} .bf-scene, ${top} .bf-scene * { visibility: visible !important; }`);
+  await hold.evaluate((node) => node.remove());
+  await page.evaluate(() => document.querySelector('#ui > [data-pixels]')?.removeAttribute('data-pixels'));
+  return page.evaluate(async ({ whole, clear, world }) => {
+    const load = async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, canvas.width, canvas.height);
+    };
+    const [asIs, wordless, worldOnly] = await Promise.all([load(whole), load(clear), load(world)]);
+    const faults = [];
+    const root = [...document.getElementById('ui').children].filter((child) => child.querySelector('button')).pop();
+    const scale = asIs.width / innerWidth;
+    const lum = (r, g, b) => {
+      const lin = (v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    };
+    const parse = (color) => {
+      const srgb = color.match(/color\(srgb ([^)]+)\)/);
+      if (srgb) {
+        const [r, g, b, a = 1] = srgb[1].split(/[ /]+/).filter(Boolean).map(Number);
+        return { r: r * 255, g: g * 255, b: b * 255, a };
+      }
+      const m = color.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return { r, g, b, a };
+    };
+    // Words against what is drawn behind them, where they are drawn on top:
+    // a word scrolled out of its box or under something else is not sampled.
+    const probe = document.createElement('style');
+    probe.textContent = '* { pointer-events: auto !important; }';
+    document.head.appendChild(probe);
+    let lowest = Infinity;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const words = text.textContent.trim();
+      const node = text.parentElement;
+      if (!words || !node || seen.has(node) || node.closest('[aria-hidden="true"], svg[role="img"]')) continue;
+      const style = getComputedStyle(node);
+      if (style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+      if (style.webkitTextStrokeWidth && parseFloat(style.webkitTextStrokeWidth) >= 1.5) continue;
+      const fg = parse(style.color);
+      if (!fg || fg.a < 0.99) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const ratios = [];
+      const fgLum = lum(fg.r, fg.g, fg.b);
+      for (const rect of range.getClientRects()) {
+        if (rect.width < 2 || rect.height < 2 || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) continue;
+        // The letters sit in the middle of their line; above and below is the line's spare room.
+        const top = rect.top + rect.height * 0.2;
+        const bottom = rect.bottom - rect.height * 0.2;
+        const step = Math.max(1, Math.min(rect.width, bottom - top) / 5);
+        for (let y = top + step / 2; y < bottom; y += step) {
+          for (let x = rect.left + step / 2; x < rect.right; x += step) {
+            const over = document.elementFromPoint(x, y);
+            if (!over || !(over === node || node.contains(over))) continue;
+            const px = Math.min(wordless.width - 1, Math.max(0, Math.round(x * scale)));
+            const py = Math.min(wordless.height - 1, Math.max(0, Math.round(y * scale)));
+            const at = (py * wordless.width + px) * 4;
+            const back = lum(wordless.data[at], wordless.data[at + 1], wordless.data[at + 2]);
+            ratios.push((Math.max(fgLum, back) + 0.05) / (Math.min(fgLum, back) + 0.05));
+          }
+        }
+      }
+      if (!ratios.length) continue;
+      seen.add(node);
+      ratios.sort((a, b) => a - b);
+      const ratio = ratios[Math.floor(ratios.length * 0.1)];
+      lowest = Math.min(lowest, ratio);
+      if (ratio < 4.5) faults.push(`words on the pixels behind them ${ratio.toFixed(2)}: "${words.slice(0, 30)}"`);
+    }
+    probe.remove();
+    // The largest stretch where the page shows only its world.
+    const cell = 16;
+    const cols = Math.floor(innerWidth / cell);
+    const rows = Math.floor(innerHeight / cell);
+    const empty = Array.from({ length: rows }, (_, row) => Array.from({ length: cols }, (_, col) => {
+      let most = 0;
+      for (let y = row * cell; y < (row + 1) * cell; y += 2) {
+        for (let x = col * cell; x < (col + 1) * cell; x += 2) {
+          const at = (Math.round(y * scale) * asIs.width + Math.round(x * scale)) * 4;
+          for (let c = 0; c < 3; c += 1) most = Math.max(most, Math.abs(asIs.data[at + c] - worldOnly.data[at + c]));
+        }
+      }
+      return most < 24;
+    }));
+    let best = { area: 0 };
+    const heights = new Array(cols).fill(0);
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) heights[col] = empty[row][col] ? heights[col] + 1 : 0;
+      const stack = [];
+      for (let col = 0; col <= cols; col += 1) {
+        const h = col < cols ? heights[col] : 0;
+        let start = col;
+        while (stack.length && stack[stack.length - 1].h >= h) {
+          const { h: tall, start: from } = stack.pop();
+          const area = tall * (col - from);
+          if (area > best.area) best = { area, left: from, right: col, bottom: row + 1, top: row + 1 - tall };
+          start = from;
+        }
+        stack.push({ h, start });
+      }
+    }
+    const share = best.area / (cols * rows);
+    // Pause shows the fight it stopped: the fight is what is behind it, never an empty world.
+    if (share > 0.2 && !root.matches('.bf-pause')) {
+      faults.push(`an empty stretch of world covers ${Math.round(share * 100)}% of the window (x ${best.left * cell} to ${best.right * cell}, y ${best.top * cell} to ${best.bottom * cell})`);
+    }
+    return { faults, lowest: lowest === Infinity ? null : lowest, empty: share };
+  }, { whole, clear, world });
+}
+
+/**
  * Arrows reach every enabled button: from the first focus, every button
  * reached is tried with all four arrows until nothing new turns up. A screen
  * may draw a button again as focus moves (the map's level card does); the
@@ -1708,6 +1864,168 @@ async function trophyCountFlow(page) {
   await claimed.click();
   if ((await gold()) !== before + 75) throw new Error('A row prize must pay only once');
   return { story, records, paid };
+}
+
+// ---- A prize is a moment: banked first, then shown, and any press skips ----
+
+/** The save as it is stored, read back the way the game reads it. */
+function storedSave(page) {
+  return page.evaluate(async () => {
+    const { loadSave } = await import('/bigfight/src/core/save.ts');
+    const save = loadSave();
+    return { gold: save.gold, claimed: save.claimed };
+  });
+}
+
+/** The trophy room open with the story row's chest ready (and the board's look too, when `board`). */
+async function openPrizes(page, board = false) {
+  await page.evaluate(async (board) => {
+    const { game, flow } = window.__bf;
+    const { TROPHY_ROWS, rowClaimId } = await import('/bigfight/src/data/trophies.ts');
+    game.save.claimed = board
+      ? TROPHY_ROWS.map(({ id }) => rowClaimId(id))
+      : game.save.claimed.filter((id) => id !== 'row:story' && id !== 'trophy:board');
+    if (board) game.save.claimed = game.save.claimed.filter((id) => id !== 'trophy:board');
+    game.persist();
+    flow.goModeSelect(game);
+  }, board);
+  await page.locator('button[aria-label^="Trophies "]').click();
+  if (board) {
+    // The look waits on the last page of the board.
+    for (let i = 0; i < 12 && !await page.locator('[data-prize="board"]').isVisible(); i += 1) {
+      await page.locator('.bf-room-pager button').last().click();
+      await page.waitForTimeout(80);
+    }
+  }
+}
+
+/** Times the next show from the moment its layer appears to the moment it goes. */
+async function timeShows(page) {
+  await page.evaluate(() => {
+    const times = window.__prizeShows = [];
+    new MutationObserver(() => {
+      const on = !!document.querySelector('.bf-cer-layer');
+      const last = times[times.length - 1];
+      if (on && (!last || last.end)) times.push({ start: performance.now() });
+      if (!on && last && !last.end) last.end = performance.now();
+    }).observe(document.getElementById('ui'), { childList: true });
+  });
+}
+
+async function prizeClaimFlow(page, found) {
+  await openPrizes(page);
+  await timeShows(page);
+  const before = await storedSave(page);
+  await page.locator(CHEST).click();
+  const banked = await storedSave(page);
+  if (await page.locator('.bf-cer-layer').count() !== 1) found.push('a chest opens with no show');
+  if (banked.gold !== before.gold + 75 || !banked.claimed.includes('row:story')) found.push(`the chest's gold is not stored before its show (${before.gold} to ${banked.gold})`);
+  await page.waitForFunction(() => !document.querySelector('.bf-cer-layer'), null, { timeout: 4000 });
+  if (await page.locator('.bf-trophy-row[data-row="story"] .bf-prize-claimed').count() !== 1) found.push('the chest does not look opened after its show');
+  const counter = await page.evaluate(() => document.querySelector('.bf-trophy-room [aria-label^="Gold"], .bf-trophy-room .bf-hub-counter')?.textContent ?? '');
+  // The board's look, worn with the win pose, the second prize.
+  await openPrizes(page, true);
+  const boardBefore = await storedSave(page);
+  await page.locator('[data-prize="board"]').click();
+  const boardBanked = await storedSave(page);
+  if (!boardBanked.claimed.includes('trophy:board')) found.push('the board look is not stored before its show');
+  if (boardBanked.gold !== boardBefore.gold) found.push('the board look changed the gold');
+  await page.waitForFunction(() => !document.querySelector('.bf-cer-layer'), null, { timeout: 4000 });
+  if (await page.locator('.bf-trophy-room .bf-star-live canvas').count() !== 1) found.push('the board look is not shown worn after its show');
+  const shows = await page.evaluate(() => window.__prizeShows.map(({ start, end }) => Math.round(end - start)));
+  for (const ms of shows) if (!(ms < 3000)) found.push(`a prize show lasted ${ms} ms, 3 s or more`);
+  if (shows.length !== 2) found.push(`expected 2 prize shows, saw ${shows.length}`);
+  return { shows, counter: counter.trim(), gold: [before.gold, banked.gold] };
+}
+
+async function prizeLeaveFlow(page, found) {
+  // Esc in the middle of a show skips it; a second Esc leaves the room.
+  await openPrizes(page);
+  const before = await storedSave(page);
+  await page.locator(CHEST).click();
+  await page.waitForTimeout(500);
+  await key(page, 'Escape');
+  if (await page.locator('.bf-cer-layer').count() !== 0) found.push('Esc did not skip the show');
+  if (await page.locator('.bf-trophy-room').count() !== 1) found.push('the first Esc left the room instead of skipping the show');
+  await key(page, 'Escape');
+  await page.waitForTimeout(400);
+  if (await page.locator('.bf-trophy-room:not(.bf-leaving)').count() !== 0) found.push('the second Esc did not leave the room');
+  const left = await storedSave(page);
+  if (left.gold !== before.gold + 75 || !left.claimed.includes('row:story')) found.push('leaving mid-show lost the chest');
+  // Pulled away in the middle of a show by the game itself.
+  await openPrizes(page, true);
+  await page.locator('[data-prize="board"]').click();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+  await page.waitForTimeout(600);
+  if (await page.locator('.bf-cer-layer').count() !== 0) found.push('a show stays up after its page is gone');
+  if (await page.locator('.bf-star-live').count() !== 0) found.push('the worn look stays after its page is gone');
+  const gone = await storedSave(page);
+  if (!gone.claimed.includes('trophy:board')) found.push('leaving mid-show lost the board look');
+  return { gold: [before.gold, left.gold], board: gone.claimed.includes('trophy:board') };
+}
+
+async function prizeReloadFlow(page, found) {
+  page.reloadExpected = true;
+  await openPrizes(page);
+  const before = await storedSave(page);
+  await page.locator(CHEST).click();
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
+  const after = await storedSave(page);
+  if (after.gold !== before.gold + 75) found.push(`reloading mid-show: gold ${before.gold} became ${after.gold}, not +75`);
+  if (after.claimed.filter((id) => id === 'row:story').length !== 1) found.push('reloading mid-show: the chest is not stored as opened once');
+  await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+  await page.locator('button[aria-label^="Trophies "]').click();
+  if (await page.locator(CHEST).count() !== 0) found.push('after a reload the chest can be opened again');
+  // A level shown on the fighter page is marked seen before its show, so a reload does not show it twice.
+  const shownTwice = await page.evaluate(async () => {
+    localStorage.removeItem('bigfight_seen_v1');
+    const memory = await import('/bigfight/src/ui/prizeMemory.ts');
+    const { game } = window.__bf;
+    memory.seenLevel(game.save, 'volt');
+    const seen = JSON.parse(localStorage.getItem('bigfight_seen_v1'));
+    seen.levels.volt = 1;
+    localStorage.setItem('bigfight_seen_v1', JSON.stringify(seen));
+    const { FighterPageScreen } = await import('/bigfight/src/screens/FighterPageScreen.ts');
+    game.screens.replace(new FighterPageScreen('volt', () => {}));
+    await new Promise((done) => setTimeout(done, 500));
+    const during = !!document.querySelector('.bf-cer-layer');
+    return { during, level: JSON.parse(localStorage.getItem('bigfight_seen_v1')).levels.volt };
+  });
+  if (!shownTwice.during) found.push('a level gained shows no moment on the fighter page');
+  if (!(shownTwice.level > 1)) found.push('a level is not marked seen before its show');
+  await page.reload();
+  await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
+  const again = await page.evaluate(async () => {
+    const { FighterPageScreen } = await import('/bigfight/src/screens/FighterPageScreen.ts');
+    window.__bf.game.screens.replace(new FighterPageScreen('volt', () => {}));
+    await new Promise((done) => setTimeout(done, 500));
+    return !!document.querySelector('.bf-cer-layer');
+  });
+  if (again) found.push('after a reload the same level shows again');
+  return { gold: [before.gold, after.gold], level: shownTwice.level };
+}
+
+async function prizeDoubleFlow(page, found) {
+  await openPrizes(page);
+  const before = await storedSave(page);
+  await page.locator(CHEST).dblclick();
+  await key(page, 'Enter');
+  await key(page, 'Enter');
+  await page.waitForFunction(() => !document.querySelector('.bf-cer-layer'), null, { timeout: 4000 });
+  await page.locator('.bf-trophy-row[data-row="story"] .bf-prize-claimed').click();
+  const after = await storedSave(page);
+  if (after.gold !== before.gold + 75) found.push(`a double press paid ${after.gold - before.gold} gold, not 75`);
+  if (after.claimed.filter((id) => id === 'row:story').length !== 1) found.push('a double press stored the chest more than once');
+  await openPrizes(page, true);
+  const board = page.locator('[data-prize="board"]');
+  await board.dblclick();
+  await page.waitForFunction(() => !document.querySelector('.bf-cer-layer'), null, { timeout: 4000 });
+  const end = await storedSave(page);
+  if (end.claimed.filter((id) => id === 'trophy:board').length !== 1) found.push('a double press stored the board look more than once');
+  return { gold: [before.gold, after.gold] };
 }
 
 async function lessonFloorFlow(page) {
@@ -2615,6 +2933,60 @@ async function frontWalk(page) {
   });
   if (!won) throw new Error('the fight did not end in a win');
   await page.waitForTimeout(14000);
+}
+
+/**
+ * Sets up one moment's page and returns what to do once the film runs: the
+ * press that starts the moment and the wait for it to play out.
+ */
+async function momentWalk(page, walk) {
+  const pause = (ms) => page.waitForTimeout(ms);
+  if (walk === 'chest' || walk === 'board') {
+    await openPrizes(page, walk === 'board');
+    await pause(900);
+    return async () => {
+      await pause(700);
+      await page.locator(walk === 'board' ? '[data-prize="board"]' : CHEST).click();
+      await pause(3400);
+    };
+  }
+  if (walk === 'level' || walk === 'look') {
+    // The fighter page remembers what it has shown: forget a level, or the looks, so the moment plays.
+    await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+    await pause(900);
+    return async () => {
+      await page.evaluate(async (walk) => {
+        localStorage.removeItem('bigfight_seen_v1');
+        const memory = await import('/bigfight/src/ui/prizeMemory.ts');
+        const { game } = window.__bf;
+        memory.seenLevel(game.save, 'volt');
+        const seen = JSON.parse(localStorage.getItem('bigfight_seen_v1'));
+        if (walk === 'level') seen.levels.volt = 1;
+        else seen.looks = seen.looks.filter((key) => !key.startsWith('volt:'));
+        localStorage.setItem('bigfight_seen_v1', JSON.stringify(seen));
+        const { FighterPageScreen } = await import('/bigfight/src/screens/FighterPageScreen.ts');
+        game.screens.replace(new FighterPageScreen('volt', () => {}));
+      }, walk);
+      await pause(4200);
+    };
+  }
+  if (walk === 'break') {
+    await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+    await pause(900);
+    return async () => {
+      await pause(500);
+      await show(page, 'boss-break');
+      await pause(3200);
+    };
+  }
+  return async () => {
+    await show(page, 'controls');
+    await pause(3500);
+    for (const tab of ['CONTROLLER', 'TOUCH']) {
+      await page.evaluate((tab) => [...document.querySelectorAll('.bf-control-tabs button')].find((button) => button.textContent.trim() === tab)?.click(), tab);
+      await pause(3000);
+    }
+  };
 }
 
 async function recordFilm(size) {

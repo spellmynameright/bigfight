@@ -1,0 +1,105 @@
+/* ---- A prize is a moment (prize.ts): every class here starts bf-cer- ----
+   Durations and curves are the motion rules' (--m-*). Only the spot and a
+   small area round it light up; nothing covers the screen but the clear
+   catcher that turns any press into "skip". */
+
+.bf-cer-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.bf-cer-catch {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; padding: 0; border: 0; background: transparent; outline: none;
+  pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.bf-cer-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The spot getting ready, then opening. */
+.bf-cer-chest.bf-cer-lead { animation: bf-cer-shake var(--m-wobble) linear both; transform-origin: 50% 90%; }
+@keyframes bf-cer-shake {
+  0%, 100% { transform: none; }
+  15% { transform: rotate(-7deg) translateY(-2%); }
+  35% { transform: rotate(6deg) translateY(-4%); }
+  55% { transform: rotate(-5deg) translateY(-5%); }
+  75% { transform: rotate(4deg) translateY(-3%); }
+}
+.bf-cer-chest.bf-cer-open, .bf-cer-star.bf-cer-open, .bf-cer-best.bf-cer-open {
+  animation: bf-cer-pop var(--m-enter) var(--m-pop) both; transform-origin: 50% 90%;
+}
+@keyframes bf-cer-pop { 0% { transform: scale(0.8); } 100% { transform: none; } }
+.bf-cer-star.bf-cer-lead, .bf-cer-best.bf-cer-lead { animation: bf-cer-rise var(--m-enter) var(--m-out) both; }
+@keyframes bf-cer-rise { to { transform: translateY(-4%) scale(1.04); } }
+
+/* A look: dark shape first, then lit up in its colours with a shine across it. */
+.bf-cer-look { position: relative; overflow: hidden; }
+.bf-cer-look.bf-cer-lead img { filter: brightness(0) drop-shadow(0 0 6px #b9a6ff); }
+.bf-cer-look.bf-cer-open img { animation: bf-cer-light calc(var(--m-enter) * 2) var(--m-out) both; }
+@keyframes bf-cer-light {
+  0% { filter: brightness(0) drop-shadow(0 0 6px #b9a6ff); }
+  60% { filter: brightness(1.6) drop-shadow(0 0 10px #ffe58a); }
+  100% { filter: none; }
+}
+.bf-cer-look.bf-cer-open::after {
+  content: ''; position: absolute; inset: -10% -60%; pointer-events: none;
+  background: linear-gradient(105deg, transparent 40%, #ffffffb0 50%, transparent 60%);
+  animation: bf-cer-shine calc(var(--m-enter) * 2) var(--m-out) both;
+}
+@keyframes bf-cer-shine { from { translate: -60% 0; } to { translate: 60% 0; } }
+
+/* Words flipping to their new value, like a level badge. */
+.bf-cer-flip { display: inline-block; animation: bf-cer-flip var(--m-enter) var(--m-pop) both; }
+@keyframes bf-cer-flip { 0% { transform: perspective(200px) rotateX(90deg); } 100% { transform: none; } }
+
+/* Rays and sparks, sized to the spot. */
+.bf-cer-burst { position: absolute; translate: -50% -50%; pointer-events: none; }
+.bf-cer-burst svg { width: 100%; height: 100%; overflow: visible; }
+.bf-cer-rays { fill: #ffe066; opacity: 0; transform-origin: 0 0; animation: bf-cer-rays calc(var(--m-enter) * 3) var(--m-out) both; }
+.bf-cer-sparks { fill: #ffffff; stroke: #1d1236; stroke-width: 2; opacity: 0; transform-origin: 0 0; animation: bf-cer-sparks calc(var(--m-enter) * 3) var(--m-out) both; }
+.bf-cer-burst-look .bf-cer-rays, .bf-cer-burst-star .bf-cer-rays { fill: #c9b8ff; }
+@keyframes bf-cer-rays { 0% { opacity: 0.9; transform: scale(0.3) rotate(0deg); } 100% { opacity: 0; transform: scale(1.1) rotate(25deg); } }
+@keyframes bf-cer-sparks { 0% { opacity: 1; transform: scale(0.2); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1.15) rotate(-20deg); } }
+
+.bf-cer-coin { position: absolute; display: block; pointer-events: none; filter: drop-shadow(0 2px 0 #1d1236); }
+.bf-cer-coin-icon { width: 100%; height: 100%; display: block; }
+
+/* The ribbon: the prize's name in big outlined words, and what it gave. */
+.bf-cer-ribbon {
+  position: absolute; display: flex; flex-direction: column; align-items: center; gap: 0.15em;
+  max-width: min(92vw, calc(var(--u) * 46));
+  padding: 0.35em 1.4em 0.45em;
+  background: #2a1c55; border: var(--bw) solid #1d1236; border-radius: var(--r);
+  box-shadow: 0 0.3em 0 #1d1236;
+  color: #ffffff; text-align: center; pointer-events: none;
+  clip-path: inset(0 50% 0 50%);
+  animation: bf-cer-unroll var(--m-enter) var(--m-out) both;
+}
+.bf-cer-ribbon::before, .bf-cer-ribbon::after {
+  content: ''; position: absolute; top: 18%; bottom: 18%; width: 1.1em; background: #e89a12;
+  border: var(--bw) solid #1d1236; z-index: -1;
+}
+.bf-cer-ribbon::before { left: calc(-1.1em - var(--bw)); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 40% 50%); }
+.bf-cer-ribbon::after { right: calc(-1.1em - var(--bw)); clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%); }
+@keyframes bf-cer-unroll { to { clip-path: inset(0 -2em 0 -2em); } }
+.bf-cer-still { animation: none; clip-path: none; }
+.bf-cer-going { animation: bf-cer-go var(--m-leave) var(--m-in) both; }
+@keyframes bf-cer-go { from { clip-path: inset(0 -2em 0 -2em); opacity: 1; } to { clip-path: inset(0 -2em 0 -2em); opacity: 0; translate: 0 -20%; } }
+.bf-cer-title {
+  color: #ffc93e; font: italic 900 var(--fs-h2) / 1 var(--display); text-transform: uppercase;
+  -webkit-text-stroke: max(3px, calc(var(--bw) * 1.1)) #1d1236; paint-order: stroke fill; white-space: nowrap;
+}
+.bf-cer-fact { font: 800 var(--fs-body) / 1.15 var(--text-font); color: #ffffff; }
+/* Many facts: they sit side by side in rows, so the ribbon stays short. */
+.bf-cer-many { flex-flow: row wrap; justify-content: center; column-gap: 0.9em; max-width: min(92vw, calc(var(--u) * 40)); }
+.bf-cer-many .bf-cer-title { flex-basis: 100%; text-align: center; }
+.bf-cer-ribbon-look .bf-cer-title, .bf-cer-ribbon-star .bf-cer-title { color: #e6dcff; }
+.bf-cer-ribbon-best .bf-cer-title { color: #7df0a0; }
+
+@media (max-height: 520px) {
+  .bf-cer-ribbon { max-width: 94vw; padding: 0.2em 1em 0.3em; }
+  .bf-cer-title { font-size: 22px; }
+  .bf-cer-fact { font-size: 13px; }
+}
+
+/* Calm: nothing moves; the card and the after state simply show. */
+.bf-calm .bf-cer-layer *, .bf-calm .bf-cer-spot, .bf-calm .bf-cer-spot *, .bf-calm .bf-cer-spot::after {
+  animation: none !important; transition: none !important;
+}
+.bf-calm .bf-cer-ribbon { clip-path: none; }
+.bf-calm .bf-cer-burst, .bf-calm .bf-cer-coin { display: none; }

@@ -5,39 +5,69 @@ import { lastDevice, type InputDevice } from '../input/device';
 import { TOUCH_LABELS, touchIcon } from '../input/touch';
 import type { TouchButtonId } from '../input/touchPad';
 import { el } from '../ui/dom';
-import { menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { calmMotion, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { pictureSvg } from '../ui/pagePictures';
 import '../ui/hud/caps.css';
 import '../ui/pages.css';
 import { touchPicture } from '../ui/hud/touchPicture';
 import { keyCap } from '../ui/keyCaps';
+import { heroFor } from '../ui/heroMemory';
+import { MoveDemos, type DemoMove } from '../ui/moveDemo';
 import { GameplayScreen } from './GameplayScreen';
 import type { Screen } from './Screen';
 
-/** One set of controls at a time, starting with the device the player last used. */
+/** Which live move each row's picture stands for; rows not here are not moves. */
+const MOVES: Partial<Record<string, DemoMove>> = { move: 'move', jump: 'jump', sword: 'attack', bolt: 'weapon', fall: 'drop', drop: 'drop' };
+
+/**
+ * One set of controls at a time, starting with the device the player last
+ * used. Each move has a card with a small live fighter doing it, the keys
+ * for it in big caps lighting up in time, and its few words under them.
+ * The keys that are not moves (pause, menus) are a strip of small tiles.
+ *
+ * Opened as help during an online fight, which keeps going while you read,
+ * the cards hold still drawings instead, so nothing extra draws.
+ */
 export class ControlsScreen implements Screen {
   readonly isOverlay = true;
   private root: HTMLElement | null = null;
+  private demos: MoveDemos | null = null;
+  private view: HTMLElement | null = null;
 
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
+    // Pushed on the screen stack, this page runs; entered by an online fight
+    // as its help, the fight stays on top and runs, and this page only shows.
+    const live = game.screens.top === this;
     const using = lastDevice();
     const root = this.root = menuRoot(game, 'bf-pages bf-controls-page', 'ice');
     topBar(root, { title: 'HOW TO PLAY', onBack: () => game.screens.pop() });
     const tabs = el('div', 'bf-control-tabs', root);
     tabs.setAttribute('role', 'group');
     tabs.setAttribute('aria-label', 'Control type');
-    const panel = el('div', 'bf-control-panel', root);
+    const view = this.view = el('div', 'bf-control-view', root);
+    const panel = el('div', 'bf-control-panel', view);
+    const hint = el('span', 'bf-scroll-hint', view);
+    hint.textContent = 'More below ▼';
+    hint.setAttribute('aria-hidden', 'true');
+    panel.addEventListener('scroll', () => this.markScroll(), { passive: true });
     const buttons = new Map<InputDevice, HTMLButtonElement>();
     const show = (device: InputDevice): void => {
       for (const [id, tab] of buttons) {
         tab.classList.toggle('bf-page-picked', id === device);
         tab.setAttribute('aria-pressed', String(id === device));
       }
+      this.demos?.dispose();
+      this.demos = null;
       panel.replaceChildren();
       panel.scrollTop = 0;
+      if (live) {
+        const hero = heroFor(game.save);
+        this.demos = new MoveDemos(view, hero.characterId, game.save.skins[hero.characterId], hero.weaponId, () => calmMotion(game));
+      }
       if (device === 'touch') this.buildTouch(game, panel, game.input.isTouch);
-      else drawRows(panel, device === 'keys' ? KEY_ROWS : PAD_ROWS);
+      else drawRows(panel, device === 'keys' ? KEY_ROWS : PAD_ROWS, this.demos);
+      this.markScroll();
     };
     for (const device of ['keys', 'pad', 'touch'] as const) {
       const tab = menuButton(TAB_NAMES[device], () => {
@@ -55,13 +85,30 @@ export class ControlsScreen implements Screen {
     // Only a fight underneath wants its touch controls back (the pop already
     // happened, so `top` is the screen below).
     if (game.screens.top instanceof GameplayScreen) game.input.setGameplayControlsActive(true);
+    this.demos?.dispose();
+    this.demos = null;
+    this.view = null;
     this.root?.remove();
     this.root = null;
   }
 
-  update(): void {}
+  update(_game: Game, dt: number): void { this.demos?.update(dt); }
 
-  /** The phone picture, what each button does and, on touch devices, the two touch settings. */
+  render(): void {
+    this.demos?.render();
+  }
+
+  onResize(): void { this.markScroll(); }
+
+  /** A panel longer than its box fades at the bottom and says there is more, until scrolled to the end. */
+  private markScroll(): void {
+    const view = this.view;
+    const panel = view?.querySelector<HTMLElement>('.bf-control-panel');
+    if (!view || !panel) return;
+    view.classList.toggle('bf-scrolls', panel.scrollHeight - panel.clientHeight - panel.scrollTop > 4);
+  }
+
+  /** The phone picture, the moves, what each button does and, on touch devices, the two touch settings. */
   private buildTouch(game: Game, col: HTMLElement, touchDevice: boolean): void {
     const body = el('div', 'bf-control-touch', col);
     const left = el('div', 'bf-control-touch-picture', body);
@@ -69,8 +116,8 @@ export class ControlsScreen implements Screen {
     const settings = game.save.settings;
     const redraw = (): void => pictureBox.replaceChildren(touchPicture(settings.stick, settings.touchScale));
     redraw();
-    drawRows(el('div', '', body), TOUCH_ROWS.filter(({ what }) => what !== 'PAUSE'));
-    drawRows(left, TOUCH_ROWS.filter(({ what }) => what === 'PAUSE'));
+    drawRows(body, TOUCH_ROWS.filter(({ picture }) => picture !== 'fall' && picture !== 'pause'), this.demos);
+    drawTiles(left, TOUCH_ROWS.filter(({ picture }) => picture === 'fall' || picture === 'pause'));
     if (!touchDevice) return;
 
     // Each button says how YOUR controls are now; pressing it changes them.
@@ -113,38 +160,81 @@ interface ControlRow {
   tip?: string;
 }
 
-function drawRows(parent: HTMLElement, rows: readonly ControlRow[]): void {
-  const board = el('div', 'bf-control-board', parent);
+/**
+ * The rows as cards: a move gets a big card with its live fighter (or its
+ * drawing, without `demos`), the rest go in one strip of small tiles.
+ */
+function drawRows(parent: HTMLElement, rows: readonly ControlRow[], demos: MoveDemos | null): void {
+  const moves = rows.filter(({ picture }) => MOVES[picture]);
+  const others = rows.filter(({ picture }) => !MOVES[picture]);
+  if (moves.length) {
+    const grid = el('div', 'bf-control-moves', parent);
+    for (const row of moves) {
+      const card = el('div', 'bf-move-card', grid);
+      const stage = el('div', 'bf-move-stage', card);
+      stage.dataset.content = '';
+      const caps = drawCaps(card, row);
+      drawWords(card, row);
+      if (demos) {
+        stage.setAttribute('aria-hidden', 'true');
+        const keys = Array.from(caps.querySelectorAll<HTMLElement>('[data-key]'));
+        demos.add(stage, MOVES[row.picture]!, (pressing) => {
+          for (const key of keys) key.classList.toggle('bf-key-lit', pressing.includes(key.dataset.key!));
+        });
+      } else el('span', 'bf-control-picture', stage).innerHTML = pictureSvg(row.picture);
+    }
+  }
+  if (others.length) drawTiles(parent, others);
+}
+
+/** Rows as one strip of small tiles: a drawing, the keys and the words. */
+function drawTiles(parent: HTMLElement, rows: readonly ControlRow[]): void {
+  const strip = el('div', 'bf-control-more', parent);
   for (const row of rows) {
-    const line = el('div', 'bf-control-tile', board);
-    el('span', 'bf-control-picture', line).innerHTML = pictureSvg(row.picture);
-    const keys = el('span', 'bf-control-caps', line);
-    row.keys.forEach((group, index) => {
-      if (index > 0) el('span', 'bf-control-or', keys).textContent = row.join ?? 'or';
-      for (const token of group.split(' ')) {
-        if (token.startsWith('~')) el('span', 'bf-control-word', keys).textContent = token.slice(1).replace(/_/g, ' ');
-        else if (token.startsWith('@')) touchCap(token.slice(1) as TouchButtonId | 'stick', keys);
-        else keyCap(token, keys);
-      }
-    });
-    const what = el('span', 'bf-control-action', line);
-    el('b', '', what).textContent = row.what;
-    if (row.tip) el('small', '', what).textContent = row.tip;
+    const tile = el('div', 'bf-control-tile', strip);
+    el('span', 'bf-control-picture', tile).innerHTML = pictureSvg(row.picture);
+    drawCaps(tile, row);
+    drawWords(tile, row);
   }
 }
 
+/** A row's caps: groups of keys joined by "or", each key marked with the name the moves light. */
+function drawCaps(parent: HTMLElement, row: ControlRow): HTMLElement {
+  const keys = el('span', 'bf-control-caps', parent);
+  row.keys.forEach((group, index) => {
+    if (index > 0) el('span', 'bf-control-or', keys).textContent = row.join ?? 'or';
+    for (const token of group.split(' ')) {
+      let cap: HTMLElement;
+      if (token.startsWith('~')) {
+        cap = el('span', 'bf-control-word', keys);
+        cap.textContent = token.slice(1).replace(/_/g, ' ');
+      } else if (token.startsWith('@')) cap = touchCap(token.slice(1) as TouchButtonId | 'stick', keys);
+      else cap = keyCap(token, keys);
+      cap.dataset.key = token;
+    }
+  });
+  return keys;
+}
+
+function drawWords(parent: HTMLElement, row: ControlRow): void {
+  const what = el('span', 'bf-control-action', parent);
+  el('b', '', what).textContent = row.what;
+  if (row.tip) el('small', '', what).textContent = row.tip;
+}
+
 /** A small copy of a touch button, or of the stick. */
-function touchCap(id: TouchButtonId | 'stick', parent: HTMLElement): void {
+function touchCap(id: TouchButtonId | 'stick', parent: HTMLElement): HTMLElement {
   const cap = el('span', `cs-tcap cs-tcap-${id}`, parent);
   if (id === 'stick') {
     cap.setAttribute('aria-label', 'stick');
     el('span', 'cs-tcap-knob', cap);
-    return;
+    return cap;
   }
   cap.setAttribute('aria-label', id === 'pause' ? 'pause button' : `${TOUCH_LABELS[id].toLowerCase()} button`);
   const icon = touchIcon(id);
   icon.setAttribute('class', 'cs-tcap-icon');
   cap.appendChild(icon);
+  return cap;
 }
 
 // Desktop: left hand on WASD, right hand on the mouse. Attacks go toward the

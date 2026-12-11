@@ -65,7 +65,8 @@ export class LessonOfferScreen implements Screen {
     const hero = this.hero = el('div', 'bf-lesson-hero', body);
     hero.dataset.scene = '';
     this.stage = new MenuStage(hero, { calm: calmMotion(game), span: 2.2 });
-    this.stage.fighter('volt', { x: VOLT_X, turn: 0.5, pose: 'stance', ring: false, skin: game.save.skins.volt });
+    // Idling with life and the odd cheer, as Volt does on the title and the hub.
+    this.stage.fighter('volt', { x: VOLT_X, turn: 0.5, pose: 'idle', fidget: true, ring: false, skin: game.save.skins.volt });
     // This is the same bag the player hits during the lesson.
     const spot = el('span', 'bf-lesson-bag', root);
     spot.dataset.scene = '';

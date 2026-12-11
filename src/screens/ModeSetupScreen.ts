@@ -12,6 +12,9 @@ import { HUB_MODES } from '../ui/hubModes';
 import { icon } from '../ui/icons';
 import { calmMotion, formatClock, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { MenuStage } from '../ui/menuStage';
+import { MOTION } from '../ui/motion';
+import { showPrizes, type Prize, type PrizeShow } from '../ui/prize';
+import { bestsOf, noteBests, seenBest } from '../ui/prizeMemory';
 import { launchMetres, ROAD_PLACES, stageChoices, wildChoices, winsInARow, type OfflineMode } from '../ui/modePages';
 import { pictureSvg, WILD_PICTURES } from '../ui/pagePictures';
 import {
@@ -51,12 +54,42 @@ const WORLDS: Record<OfflineMode, PlateTheme> = {
 };
 warmPictures([...new Set(Object.values(WORLDS))].flatMap(worldUrls));
 
+/** The fighter a set-up page opens with, before one is picked. */
+const FIRST_FIGHTER = 'volt';
+
+/**
+ * Takes the photograph that stands in for the live fighter on a set-up
+ * page's first frames while the title or the hub sits idle, so pressing a
+ * mode does not wait for it. Taking it again is free.
+ */
+export function warmSetupFighter(save: SaveData): void {
+  if (typeof window === 'undefined') return;
+  const take = (): void => { fighterShot(FIRST_FIGHTER, save.skins[FIRST_FIGHTER]); };
+  if ('requestIdleCallback' in window) window.requestIdleCallback(take, { timeout: 4000 });
+  else setTimeout(take, 1500);
+}
+
+/** Where your fighter stands on the Quick Battle and Endless stage, and how tall they are there, in stage units. */
+const HERO_X = -0.55;
+const HERO_TALL = 2.35 * 0.72;
+/** Share of a full-body photograph's height the fighter fills. */
+const SHOT_FILL = 0.98;
+/** Ms the live fighter takes to pop in, under the photograph, before the photograph fades. */
+const POP_MS = 400;
+/** The phone layout's media query, the same as the pages' CSS. */
+const PHONE = '(max-height: 520px)';
+
 export const ROAD_DIFFICULTY: RoadRequest['difficulty'] = 'normal';
 
 export class ModeSetupScreen implements Screen {
   private root: HTMLElement | null = null;
   private stage: MenuStage | null = null;
   private resizeWild: (() => void) | undefined;
+  /** The photograph standing in for the live fighter until the stage has drawn them. */
+  private still: HTMLImageElement | null = null;
+  private liveSince = 0;
+  private show: PrizeShow | null = null;
+  private timers: number[] = [];
   private placeFlags: (() => void) | undefined;
 
   constructor(
@@ -85,10 +118,12 @@ export class ModeSetupScreen implements Screen {
     const badges = el('div', 'bf-setup-badges', body);
     el('p', 'bf-setup-line', badges).textContent = MODES[mode].description;
     const footer = el('div', 'bf-page-actions bf-setup-actions', root);
-    const fighterId = picks.characterId ?? 'volt';
+    const fighterId = picks.characterId ?? FIRST_FIGHTER;
+    /** Each best badge, with the key its number is kept under and how it is written. */
+    const cheers: [string, HTMLElement, (value: number) => string][] = [];
 
     if (mode === 'quick') {
-      sceneBadge(badges, 'trophy', 'Best', winsInARow(save.records.quickBest));
+      cheers.push(['quick', sceneBadge(badges, 'trophy', 'Best', winsInARow(save.records.quickBest)), winsInARow]);
       this.versus(world, game, fighterId);
       const side = el('div', 'bf-setup-side', body);
       this.skill(side);
@@ -96,26 +131,39 @@ export class ModeSetupScreen implements Screen {
       this.stages(footer, save, root, calm);
     } else if (mode === 'endless') {
       const best = picks.characterId ? save.records.endless[picks.characterId] : Math.max(0, ...Object.values(save.records.endless));
-      sceneBadge(badges, 'trophy', 'Best wave', best ? String(best) : 'None yet');
+      cheers.push([picks.characterId ? `endless:${picks.characterId}` : 'endless', sceneBadge(badges, 'trophy', 'Best wave', best ? String(best) : 'None yet'), String]);
       const lives = sceneBadge(badges, 'heart', 'Lives to start', String(MODE_TUNING.endless.startingStocks));
       heartRow(lives, MODE_TUNING.endless.startingStocks);
       this.horde(world, game, fighterId);
       this.stages(footer, save, root, calm);
     } else if (mode === 'road') {
       const best = picks.characterId ? save.records.road[picks.characterId] : Math.max(0, ...Object.values(save.records.road));
-      sceneBadge(badges, 'trophy', 'Best road score', best ? (best / 10).toFixed(1) : 'None yet');
+      cheers.push([picks.characterId ? `road:${picks.characterId}` : 'road', sceneBadge(badges, 'trophy', 'Best road score', best ? (best / 10).toFixed(1) : 'None yet'), (value) => (value / 10).toFixed(1)]);
       this.road(world, save, fighterId);
     } else if (mode === 'bossRush') {
+      // The race against the clock: on a big screen this badge hangs in the sky as a stopwatch.
       sceneBadge(badges, 'clock', 'Best time', save.records.bossRushFrames
-        ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'None yet');
-      sceneBadge(badges, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest));
+        ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'None yet', 'bf-rush-clock');
+      cheers.push(['bossRush', sceneBadge(badges, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest)), String]);
       this.bosses(world, save, fighterId);
     } else if (mode === 'wild') {
       sceneBadge(badges, 'trophy', 'Fights won', `${save.wild.length} of ${wildChoices(save).length}`);
+      // On a big screen you stand beside the posters, the way the other set-up pages show you.
+      if (!matchMedia(PHONE).matches) {
+        const host = el('div', 'bf-setup-hero bf-wild-hero', world);
+        host.dataset.scene = '';
+        this.liveHero(host, game, fighterId);
+      }
       this.wild(world, footer, save);
     } else {
-      this.launch(world, badges, save);
+      // You stand ready behind the bag, the way Quick Battle and Endless Waves show you.
+      const host = el('div', 'bf-setup-hero bf-launch-hero', world);
+      host.dataset.scene = '';
+      this.liveHero(host, game, fighterId);
+      const best = this.launch(world, badges, save);
+      if (best) cheers.push(['launch', best.badge, (value) => `${launchMetres(value)} · ${best.name}`]);
     }
+    this.cheerBests(save, cheers);
     if (picks.characterId && (mode === 'road' || mode === 'endless')) {
       const fighter = unlockedCharacters(save).find(({ id }) => id === picks.characterId);
       if (fighter) sceneBadge(badges, 'crown', 'Fighter', fighter.name);
@@ -125,6 +173,65 @@ export class ModeSetupScreen implements Screen {
       events.emit('ui', { kind: 'confirm' });
       this.onNext();
     }, { tone: 'go', size: 'lg', parent: footer, className: 'bf-setup-go' });
+  }
+
+  /**
+   * A best beaten since this page last showed counts up on its badge with
+   * its moment. The best is already in the save; this only shows it.
+   */
+  private cheerBests(save: SaveData, cheers: readonly [string, HTMLElement, (value: number) => string][]): void {
+    const now = bestsOf(save);
+    const prizes: Prize[] = [];
+    const keys: string[] = [];
+    for (const [key, badge, format] of cheers) {
+      const to = now[key] ?? 0;
+      const from = seenBest(save, key);
+      if (to <= from) continue;
+      keys.push(key);
+      const value = badge.querySelector<HTMLElement>('.bf-scene-badge-value')!;
+      prizes.push({ look: 'best', spot: badge, title: 'New best!', facts: [format(to)], count: { node: value, from, to, format: (shown) => format(Math.round(shown)) } });
+    }
+    if (prizes.length === 0) return;
+    noteBests(save, keys);
+    const root = this.root;
+    this.timers.push(window.setTimeout(() => {
+      if (this.root === root) this.show = showPrizes(prizes);
+    }, MOTION.enter));
+  }
+
+  /**
+   * Your fighter, live on the stage, with a photograph of them standing
+   * exactly where they will stand, so the page's first frame already has
+   * them; the photograph fades once the live fighter has popped in.
+   */
+  private liveHero(host: HTMLElement, game: Game, fighterId: string): void {
+    const skin = game.save.skins[fighterId];
+    const stage = this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4 });
+    stage.fighter(fighterId, { x: HERO_X, turn: 0.55, pose: 'stance', ring: true, skin });
+    stage.measure();
+    const still = el('img', 'bf-setup-still', host);
+    still.alt = '';
+    still.decoding = 'sync';
+    still.src = fighterShot(fighterId, skin);
+    if (!this.placeStill(still)) { still.remove(); return; }
+    this.still = still;
+    this.liveSince = 0;
+  }
+
+  /**
+   * Stands the photograph where the live fighter stands now. The page can
+   * still be settling its size on the first frames, so this runs every frame
+   * the photograph shows, and the two never drift apart.
+   */
+  private placeStill(still: HTMLImageElement): boolean {
+    const feet = this.stage?.project(HERO_X, 0);
+    const head = this.stage?.project(HERO_X, HERO_TALL);
+    if (!feet || !head || feet.y <= head.y) return false;
+    const size = (feet.y - head.y) / SHOT_FILL;
+    still.style.width = still.style.height = `${size.toFixed(1)}px`;
+    still.style.left = `${(feet.x - size / 2).toFixed(1)}px`;
+    still.style.top = `${((feet.y + head.y) / 2 - size / 2).toFixed(1)}px`;
+    return true;
   }
 
   /** A stage that is not open yet is never the pick. */
@@ -161,8 +268,7 @@ export class ModeSetupScreen implements Screen {
   private versus(world: HTMLElement, game: Game, fighterId: string): void {
     const host = el('div', 'bf-setup-hero', world);
     host.dataset.scene = '';
-    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4 });
-    this.stage.fighter(fighterId, { x: -0.55, turn: 0.55, pose: 'stance', ring: true, skin: game.save.skins[fighterId] });
+    this.liveHero(host, game, fighterId);
     el('b', 'bf-setup-vs', world).textContent = 'VS';
     const cpu = el('div', 'bf-setup-cpu', world);
     cpu.dataset.scene = '';
@@ -176,8 +282,7 @@ export class ModeSetupScreen implements Screen {
   private horde(world: HTMLElement, game: Game, fighterId: string): void {
     const host = el('div', 'bf-setup-hero', world);
     host.dataset.scene = '';
-    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 2.4 });
-    this.stage.fighter(fighterId, { x: -0.55, turn: 0.55, pose: 'stance', ring: true, skin: game.save.skins[fighterId] });
+    this.liveHero(host, game, fighterId);
     const crowd = el('div', 'bf-setup-crowd', world);
     for (const enemy of ['skeleton', 'slime', 'ghost', 'miniEagle']) {
       const photo = el('img', `bf-setup-foe bf-setup-foe-${enemy}`, crowd);
@@ -355,15 +460,18 @@ export class ModeSetupScreen implements Screen {
     this.placeFlags?.();
   }
 
-  /** The bag on the launch field and each fighter's best throw as a flag where it landed. */
-  private launch(world: HTMLElement, badges: HTMLElement, save: SaveData): void {
+  /**
+   * The bag on the launch field and each fighter's best throw as a flag where
+   * it landed. Returns the best throw's badge and who threw it, if anyone has.
+   */
+  private launch(world: HTMLElement, badges: HTMLElement, save: SaveData): { badge: HTMLElement; name: string } | null {
     const fighters = unlockedCharacters(save);
     const throws = fighters.flatMap((fighter) => {
       const distance = save.records.launch[fighter.id];
       return distance ? [{ fighter, distance }] : [];
     }).sort((a, b) => a.distance - b.distance);
     const best = throws[throws.length - 1];
-    sceneBadge(badges, 'jump', 'Best throw', best ? `${launchMetres(best.distance)} · ${best.fighter.name}` : 'None yet');
+    const badge = sceneBadge(badges, 'jump', 'Best throw', best ? `${launchMetres(best.distance)} · ${best.fighter.name}` : 'None yet');
     const field = el('div', 'bf-launch-field', world);
     field.dataset.scene = '';
     const far = Math.max(300, Math.ceil(((best?.distance ?? 0) * 1.12) / 100) * 100);
@@ -378,6 +486,14 @@ export class ModeSetupScreen implements Screen {
     const bag = el('img', 'bf-launch-bag', field);
     bag.alt = '';
     photoInto(bag, () => enemyShot('trainingBag'));
+    // How far it flies: a dotted arc from the bag up into the sky and down to the best throw, drawn under everything else.
+    const land = best ? Math.min(96, (best.distance * 100) / far) : 82;
+    field.insertAdjacentHTML('afterbegin', `<svg class="bf-launch-arc" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">`
+      + `<path d="M -2 70 Q ${(land / 2).toFixed(1)} -46 ${land.toFixed(1)} 93"/></svg>`);
+    const flying = el('img', 'bf-launch-flying', field);
+    flying.alt = '';
+    flying.style.left = `${(land * 0.44).toFixed(1)}%`;
+    photoInto(flying, () => enemyShot('trainingBag'));
     const flags = throws.map(({ fighter, distance }) => {
       const flag = el('div', 'bf-launch-flag', field);
       flag.style.left = `${(distance * 100) / far}%`;
@@ -420,6 +536,7 @@ export class ModeSetupScreen implements Screen {
         photoInto(face, () => characterPortrait(fighter.id));
       }
     }
+    return best ? { badge, name: best.fighter.name } : null;
   }
 
   private markChoice(cards: readonly HTMLElement[], picked: string): void {
@@ -432,6 +549,11 @@ export class ModeSetupScreen implements Screen {
   }
 
   exit(): void {
+    for (const timer of this.timers) window.clearTimeout(timer);
+    this.timers = [];
+    this.show?.skip();
+    this.show = null;
+    this.still = null;
     this.stage?.dispose();
     this.stage = null;
     this.root?.remove();
@@ -441,5 +563,18 @@ export class ModeSetupScreen implements Screen {
   }
 
   update(_game: Game, dt: number): void { this.stage?.update(dt); }
-  render(): void { this.stage?.render(); }
+
+  render(game: Game): void {
+    this.stage?.render();
+    const still = this.still;
+    if (!still) return;
+    this.placeStill(still);
+    const now = performance.now();
+    if (!this.liveSince) this.liveSince = now;
+    if (calmMotion(game) || now - this.liveSince >= POP_MS) {
+      this.still = null;
+      still.classList.add('bf-setup-still-going');
+      this.timers.push(window.setTimeout(() => still.remove(), MOTION.enter));
+    }
+  }
 }

@@ -8,8 +8,11 @@ import { unlockedCharacters } from '../progression';
 import { el } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { lookShot } from '../ui/lookShots';
-import { calmMotion, counter, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { calmMotion, counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { MenuStage } from '../ui/menuStage';
 import { photoInto } from '../ui/portraits';
+import { showPrize, type PrizeShow } from '../ui/prize';
+import { noteLookForAll } from '../ui/prizeMemory';
 import { pictureWorld, warmPictures } from '../ui/pageScene';
 import { SHELF_METALS, SHELF_SHAPES, chestSvg, trophySvg, type ChestState } from '../ui/trophyArt';
 import type { Screen } from './Screen';
@@ -50,6 +53,10 @@ export class TrophyBoardScreen implements Screen {
   private root: HTMLElement | null = null;
   private selectedRow: TrophyRowId | 'star' = 'story';
   private redraw: (() => void) | undefined;
+  /** The prize moment playing, if any. */
+  private show: PrizeShow | null = null;
+  /** The Super Star's wearer, live once the look is won. */
+  private stage: MenuStage | null = null;
 
   constructor(private readonly onBack: () => void) {}
 
@@ -113,6 +120,7 @@ export class TrophyBoardScreen implements Screen {
       right.replaceChildren();
       const earned = TROPHIES.filter((tile) => tile.done(save)).length;
       counter(right, 'trophy', `${earned} / ${TROPHIES.length}`, 'Trophies earned');
+      const goldChip = counter(right, 'gold', formatCount(save.gold), 'Gold');
       shelves.replaceChildren();
       const ready = readyRowIds(save);
       TROPHY_ROWS.forEach((row, rowIndex) => {
@@ -120,7 +128,12 @@ export class TrophyBoardScreen implements Screen {
         const done = tiles.filter((tile) => tile.done(save)).length;
         const shelf = el('section', 'bf-trophy-row bf-shelf', shelves);
         shelf.dataset.row = row.id;
-        el('h2', 'bf-shelf-head', shelf).textContent = `${row.titleName} · ${done} of ${tiles.length}`;
+        const head = el('h2', 'bf-shelf-head', shelf);
+        head.textContent = `${row.titleName} · ${done} of ${tiles.length}`;
+        // What the row is for, beside its name: the chest at its end.
+        const opened = save.claimed.includes(rowClaimId(row.id));
+        el('span', 'bf-shelf-goal', head).textContent = opened ? 'Chest opened!'
+          : ready.includes(row.id) ? 'Open the chest!' : `Get all ${tiles.length} to open the chest!`;
         const pieces = el('ul', 'bf-shelf-pieces', shelf);
         pieces.dataset.scene = '';
         pieces.insertAdjacentHTML('beforeend', PLANK);
@@ -151,42 +164,81 @@ export class TrophyBoardScreen implements Screen {
           prize.type = 'button';
           prize.dataset.prize = row.id;
           prize.addEventListener('click', () => {
-            if (!claimRow(save, row.id).length) return;
+            // The prize goes into the save first; the show only shows it.
+            const goldBefore = save.gold;
+            if (this.show || !claimRow(save, row.id).length) return;
             game.persist();
-            events.emit('ui', { kind: 'prize' });
             this.selectedRow = row.id;
-            draw(row.id);
+            const art = prizeItem.querySelector<HTMLElement>('.bf-prize-art')!;
+            const value = goldChip.querySelector<HTMLElement>('.bf-counter-value')!;
+            this.play(showPrize({
+              look: 'chest',
+              spot: art,
+              title: 'Chest opened!',
+              facts: [`+${formatCount(save.gold - goldBefore)} gold`, `New name: ${row.titleName}`],
+              open: () => {
+                art.innerHTML = chestSvg('claimed');
+                prizeItem.classList.replace('bf-prize-ready', 'bf-prize-claimed');
+                prize.querySelector('.bf-prize-call')?.remove();
+                goldChip.setAttribute('aria-label', `Gold: ${formatCount(save.gold)}`);
+              },
+              count: { node: value, from: goldBefore, to: save.gold, format: formatCount },
+              coinsTo: goldChip,
+            }), () => draw(row.id));
           });
         }
-        if (popped === row.id && !calm) prizeItem.classList.add('bf-prize-pop');
       });
 
       star.replaceChildren();
+      this.stage?.dispose();
+      this.stage = null;
       const look = skinById(BOARD_SKIN_ID)!;
       const fighters = unlockedCharacters(save);
       const wearer = [...fighters].sort((a, b) => (save.mastery[b.id] ?? 0) - (save.mastery[a.id] ?? 0))[0] ?? fighters[0]!;
       const stage = el('div', 'bf-star-stage', star);
       stage.dataset.scene = '';
+      const boardClaimed = save.claimed.includes(BOARD_CLAIM_ID);
       const photo = el('img', 'bf-star-photo', stage);
       photo.alt = `${wearer.name} in the ${look.name} look`;
       photoInto(photo, () => lookShot(wearer.id, BOARD_SKIN_ID));
       stage.insertAdjacentHTML('beforeend', PEDESTAL);
-      const boardClaimed = save.claimed.includes(BOARD_CLAIM_ID);
       if (!boardClaimed) stage.classList.add('bf-star-waiting');
+      // Won: the wearer stands there live in the look, cheering.
+      const live = () => {
+        this.stage?.dispose();
+        const host = el('div', 'bf-star-live');
+        host.setAttribute('aria-hidden', 'true');
+        stage.insertBefore(host, photo);
+        this.stage = new MenuStage(host, { calm, span: 1.6 });
+        this.stage.fighter(wearer.id, { skin: BOARD_SKIN_ID, pose: 'win', ring: false, turn: 0.2 });
+        photo.classList.add('bf-star-photo-live');
+      };
+
       const starWords = el('div', 'bf-star-words', star);
       el('h2', 'bf-star-name', starWords).textContent = look.name;
       const allRows = TROPHY_ROWS.every(({ id }) => save.claimed.includes(rowClaimId(id)));
       if (boardClaimed) el('p', 'bf-star-line', starWords).textContent = 'New look earned for every fighter!';
       else if (allRows) {
         const claim = menuButton('GET NEW LOOK', () => {
-          if (!claimBoard(save).length) return;
+          if (this.show || !claimBoard(save).length) return;
           game.persist();
-          events.emit('ui', { kind: 'unlock' });
-          draw('board');
+          // Lit up on every fighter here, so their own pages do not light it again.
+          noteLookForAll(save, BOARD_SKIN_ID);
+          this.play(showPrize({
+            look: 'star',
+            spot: stage,
+            title: `${look.name}!`,
+            facts: ['New look for every fighter'],
+            open: () => {
+              stage.classList.remove('bf-star-waiting');
+              live();
+              claim.remove();
+              el('p', 'bf-star-line', starWords).textContent = 'New look earned for every fighter!';
+            },
+          }), () => (next.disabled ? previous : next).focus());
         }, { tone: 'sun', size: 'lg', parent: starWords });
         claim.dataset.prize = 'board';
       } else el('p', 'bf-star-line', starWords).textContent = 'Collect every row prize to get this look for all fighters.';
-      if (popped === 'board' && !calm) stage.classList.add('bf-prize-pop');
 
       show();
       if (popped) {
@@ -198,13 +250,31 @@ export class TrophyBoardScreen implements Screen {
     draw();
   }
 
-  onResize(): void { this.redraw?.(); }
+  /** Plays a prize moment, then `after` once it is over, skipped or not. */
+  private play(show: PrizeShow, after: () => void): void {
+    this.show = show;
+    void show.done.then(() => {
+      if (this.show !== show) return;
+      this.show = null;
+      if (this.root) after();
+    });
+  }
+
+  onResize(): void {
+    if (!this.show) this.redraw?.();
+  }
 
   exit(): void {
+    const show = this.show;
+    this.show = null;
+    show?.skip();
+    this.stage?.dispose();
+    this.stage = null;
     this.root?.remove();
     this.root = null;
     this.redraw = undefined;
   }
 
-  update(): void {}
+  update(_game: Game, dt: number): void { this.stage?.update(dt); }
+  render(): void { this.stage?.render(); }
 }

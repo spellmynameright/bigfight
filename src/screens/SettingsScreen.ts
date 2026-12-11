@@ -45,6 +45,8 @@ export class SettingsScreen implements Screen {
   private confirmRoot: HTMLElement | null = null;
   private backupBody: HTMLElement | null = null;
   private game: Game | null = null;
+  /** Watches the page's length, so the "more below" hint shows only while there is more. */
+  private sizes: ResizeObserver | null = null;
 
   constructor(
     private readonly onBack: () => void,
@@ -117,6 +119,18 @@ export class SettingsScreen implements Screen {
 
     this.backup(right);
     this.grownUps(left);
+
+    const more = el('span', 'bf-set-more', root);
+    more.textContent = 'More below ▼';
+    more.setAttribute('aria-hidden', 'true');
+    const mark = (): void => {
+      root.classList.toggle('bf-set-scrolls', body.scrollHeight - body.clientHeight - body.scrollTop > 4);
+    };
+    body.addEventListener('scroll', mark, { passive: true });
+    this.sizes = new ResizeObserver(mark);
+    this.sizes.observe(body);
+    for (const column of [left, middle, right]) this.sizes.observe(column);
+    mark();
   }
 
   private group(parent: HTMLElement, iconName: string, title: string): HTMLElement {
@@ -447,6 +461,8 @@ export class SettingsScreen implements Screen {
   }
 
   exit(): void {
+    this.sizes?.disconnect();
+    this.sizes = null;
     this.closeConfirm();
     this.root?.remove();
     this.root = null;
