@@ -19,3 +19,16 @@ export interface ConceptRig {
   animate(time: number, motion: ConceptMotion): void;
   dispose(): void;
 }
+
+/**
+ * A look still in the Character Lab, awaiting the family's sign-off: a variant of
+ * a subject's approved style, built by `build` in place of that style's builder
+ * (same joints, same motion). Only the Lab asks for one; the game never does.
+ */
+export interface LabLook {
+  /** Names the look in caches and on its model (`approved-<subject>.<key>`). */
+  key: string;
+  build(subject: ConceptSubject): ConceptRig;
+  /** Its ink as a multiple of the cast's (`setInkScale`); 1 when left out. */
+  inkScale?: number;
+}

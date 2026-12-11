@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math';
 import { dressCharacter } from '../render/dress';
+import { setInkScale } from '../render/outline';
 import { excludeFromLuminanceBloom } from '../render/presentation';
 import { buildVanguard } from '../mockup/styles/vanguard';
 import { buildWildform } from '../mockup/styles/wildform';
 import { buildRelic } from '../mockup/styles/relic';
 import { motionDuration, motionPhase, motionProfile, sampleMotion } from '../mockup/styles/motion';
-import type { ConceptMotion, ConceptRig, ConceptStyle, ConceptSubject } from '../mockup/styles/types';
+import type { ConceptMotion, ConceptRig, ConceptStyle, ConceptSubject, LabLook } from '../mockup/styles/types';
 import type { Rig } from './FighterRig';
 import type { JointName, JointRotation, Pose } from './poses';
 import { approvedStyleFor } from './approvedStyles';
@@ -63,6 +64,8 @@ export interface ApprovedRigOptions {
    * menus and portraits pose it; the fight switches on its kind's turn (`useFightStance`).
    */
   stance?: number;
+  /** A look awaiting sign-off, built in place of the approved one (`LabLook`). The Character Lab only. */
+  look?: LabLook;
 }
 
 /** How fast the body turns between its stance and side-on, per second. */
@@ -262,7 +265,7 @@ export class ApprovedRig implements Rig {
     if (!(height > 0) || !Number.isFinite(height)) throw new Error(`Invalid approved rig height: ${height}`);
     this.style = approvedStyleFor(subject.id);
     this.persona = personaFor(subject.id, motionProfile(subject).weight);
-    this.concept = BUILDERS[this.style](subject);
+    this.concept = options.look ? options.look.build(subject) : BUILDERS[this.style](subject);
     this.concept.animate(0, 'ready');
     this.concept.root.updateMatrixWorld(true);
     this.concept.root.traverse(node => { if (node instanceof THREE.SkinnedMesh) node.computeBoundingBox(); });
@@ -273,7 +276,7 @@ export class ApprovedRig implements Rig {
       throw new Error(`Empty approved rig: ${subject.id}`);
     }
     const normalization = height / nativeHeight;
-    this.root.name = `approved-${subject.id}`;
+    this.root.name = options.look ? `approved-${subject.id}.${options.look.key}` : `approved-${subject.id}`;
     this.root.userData.approvedStyle = this.style;
     this.root.userData.subject = subject.id;
     this.poseRoot.name = 'approved-pose';
@@ -1370,6 +1373,7 @@ function turnSign(joint: THREE.Object3D, axis: THREE.Vector3, probe: THREE.Vecto
 export function buildApprovedRig(subject: ConceptSubject, height: number, options: ApprovedRigOptions = {}): ApprovedRig {
   const rig = new ApprovedRig(subject, height, options);
   dressCharacter(rig.root, subject.family);
+  if (options.look?.inkScale !== undefined) setInkScale(rig.root, options.look.inkScale);
   return rig;
 }
 

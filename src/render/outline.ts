@@ -394,6 +394,7 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
     defines: { ink: {}, mask: { EDGE_MASK: '' }, shell: { EDGE_SHELL: '' }, xray: { EDGE_XRAY: '' }, xrayAll: { EDGE_XRAY: '' } }[kind],
     uniforms: {
       outlinePx: { value: 2 },
+      outlineScale: { value: 1 },
       outlineResolution: { value: new THREE.Vector2(1920, 1080) },
       outlineShown: { value: 1 },
       outlineGrow: { value: 0 },
@@ -408,6 +409,7 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
       #include <skinning_pars_vertex>
       attribute vec3 outlineColor;
       uniform float outlinePx;
+      uniform float outlineScale;
       uniform vec2 outlineResolution;
       uniform float outlineShown;
       uniform float outlineGrow;
@@ -441,7 +443,8 @@ function edgeMaterial(kind: EdgeKind): THREE.ShaderMaterial {
           float len = length( screenDir );
           // inkPixels: the world width where the model is big on screen, between the thinnest and boldest ink.
           float pixelsPerUnit = projectionMatrix[ 1 ][ 1 ] * outlineResolution.y * 0.5 / max( clip.w, 1e-4 );
-          float inkPx = clamp( ${OUTLINE_WORLD} * pixelsPerUnit, outlinePx, outlinePx * ${OUTLINE_BOLDEST} );
+          // outlineScale is one model's own ink width (setInkScale), 1 for the cast.
+          float inkPx = clamp( ${OUTLINE_WORLD} * pixelsPerUnit, outlinePx, outlinePx * ${OUTLINE_BOLDEST} ) * outlineScale;
           // The safe shell reaches past the ink (outlineGrow is 0 for every other edge).
           inkPx *= 1.0 + outlineGrow;
           #ifdef EDGE_XRAY
@@ -541,6 +544,8 @@ interface FadeSource {
 /** One mesh of a character's edge. Uniforms are set per draw, so one material serves every character. */
 class EdgeMesh extends THREE.SkinnedMesh {
   declare skeleton: OutlineSkeleton;
+  /** This model's ink as a multiple of the cast's, at every size (`setInkScale`); 1 for the whole cast today. */
+  inkScale = 1;
   constructor(geometry: THREE.BufferGeometry, skeleton: OutlineSkeleton, protected kind: EdgeKind, readonly fade: FadeSource) {
     super(geometry, materials[kind]);
     this.frustumCulled = false;
@@ -557,6 +562,7 @@ class EdgeMesh extends THREE.SkinnedMesh {
     const uniforms = material.uniforms;
     uniforms.outlineResolution!.value.copy(bufferSize);
     uniforms.outlinePx!.value = outlinePixels(bufferSize.y);
+    uniforms.outlineScale!.value = this.inkScale;
     const { material: from, base, keepWhenFaded } = this.fade;
     const alpha = from && base > 0 ? from.opacity / base : 1;
     const faded = alpha < 0.95;
@@ -755,6 +761,7 @@ export function setSafeLook(root: THREE.Object3D, secondsLeft: number): void {
     const hull = hullOf(root);
     if (!hull) return;
     shell = new OutlineShell(hull.geometry, hull.skeleton, hull.fade, safeColorOf(root));
+    shell.inkScale = hull.inkScale;
     root.add(shell);
   }
   const amount = secondsLeft > 0 ? Math.min(1, secondsLeft / SAFE_FADE) : 0;
@@ -775,8 +782,23 @@ export function addXray(root: THREE.Object3D, color: THREE.ColorRepresentation):
   const known = root.children.find((child): child is OutlineXray => child instanceof OutlineXray);
   if (known) return known;
   const xray = new OutlineXray(xrayGeometry(hull.geometry), hull.skeleton, hull.fade, color);
+  xray.inkScale = hull.inkScale;
   root.add(xray);
   return xray;
+}
+
+/**
+ * Widens (or thins) one model's ink by `scale` times the cast's, at every size:
+ * the thinnest, the world width and the boldest all scale together. Its safe
+ * shell and silhouette follow, made now or later. Returns false when the model
+ * has no hull. View only.
+ */
+export function setInkScale(root: THREE.Object3D, scale: number): boolean {
+  if (!(scale > 0) || !Number.isFinite(scale)) throw new Error(`Invalid ink scale: ${scale}`);
+  const hull = hullOf(root);
+  if (!hull) return false;
+  for (const child of root.children) if (child instanceof EdgeMesh) child.inkScale = scale;
+  return true;
 }
 
 /** Depth of the body itself while it is see-through, so the hull behind it stays hidden. */
