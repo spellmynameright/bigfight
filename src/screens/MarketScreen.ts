@@ -1,46 +1,55 @@
 import { events } from '../core/events';
 import { CHARACTERS } from '../data/characters';
 import { SIDEKICKS } from '../data/sidekicks';
-import type { MaterialId } from '../data/types';
 import { WEAPONS } from '../data/weapons';
 import type { Game } from '../Game';
-import { canAfford, spendMaterials } from '../progression';
+import { spendMaterials } from '../progression';
 import { characterCssColor, WEAPON_CATEGORY_COLORS } from '../ui/cardColors';
 import { el } from '../ui/dom';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../ui/icons';
-import { counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { fighterOffer, sidekickOffer, weaponOffer, yourFighter, type Offer } from '../ui/marketOffer';
+import { calmMotion, counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { MenuStage } from '../ui/menuStage';
 import { fighterShot, photoInto, sidekickPortrait, weaponPortrait } from '../ui/portraits';
 import type { Screen } from './Screen';
 
 type Tab = 'weapons' | 'fighters' | 'sidekicks';
 
-const TABS: readonly { id: Tab; label: string; iconName: string }[] = [
-  { id: 'weapons', label: 'WEAPONS', iconName: 'sword' },
-  { id: 'fighters', label: 'FIGHTERS', iconName: 'crown' },
-  { id: 'sidekicks', label: 'SIDEKICKS', iconName: 'sidekick' },
+const TABS: readonly { id: Tab; label: string; iconName: string; kicker: string }[] = [
+  { id: 'weapons', label: 'WEAPONS', iconName: 'sword', kicker: 'WEAPON' },
+  { id: 'fighters', label: 'FIGHTERS', iconName: 'crown', kicker: 'FIGHTER' },
+  { id: 'sidekicks', label: 'SIDEKICKS', iconName: 'sidekick', kicker: 'SIDEKICK' },
 ];
 
-/** One thing a card costs: a material or gold, with how many you have. */
-interface PriceItem {
-  iconName: string;
+/** One thing on a shelf. */
+interface Item {
+  id: string;
   name: string;
-  need: number;
-  have: number;
+  line: string;
+  color: string;
+  picture: () => string;
+  offer: Offer;
+  get: () => void;
 }
 
 /**
  * The Market (Ryder's design): WEAPONS crafted from the materials fights
- * drop, FIGHTERS and SIDEKICKS unlocked with gold. Each thing is a large
- * card with its picture, its price as material pictures showing what you
- * have against what it needs, and one button whose words say where it
- * stands: CRAFT or UNLOCK when you can, NEED MORE when you cannot yet,
- * YOURS once it is.
+ * drop, FIGHTERS and SIDEKICKS unlocked with gold. The picked thing stands
+ * big on the stage: a weapon in your fighter's hands, a fighter on the
+ * plinth, a sidekick floating beside your fighter. Beside it are its name,
+ * its line, its cost as material pictures with what you have and what it
+ * needs, and one button: CRAFT or UNLOCK when you can, the plain words of
+ * what is missing when you cannot yet, YOURS once it is. The shelf is a
+ * board of pictures photographed from the live models.
  */
 export class MarketScreen implements Screen {
   private root: HTMLElement | null = null;
   private wallet: HTMLElement | null = null;
-  private grid: HTMLElement | null = null;
+  private board: HTMLElement | null = null;
+  private info: HTMLElement | null = null;
+  private stage: MenuStage | null = null;
   private tab: Tab = 'weapons';
+  private picked: string | null = null;
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
 
   constructor(private readonly onDone: () => void) {}
@@ -51,22 +60,91 @@ export class MarketScreen implements Screen {
     const { right } = topBar(this.root, { title: 'MARKET', onBack: () => this.onDone() });
     this.wallet = el('div', 'bf-wallet', right);
 
-    const tabs = el('nav', 'bf-tabs', this.root);
+    const shop = el('div', 'bf-shop', this.root);
+    const show = el('section', 'bf-shop-show', shop);
+    show.dataset.content = '';
+    const stageHost = el('div', 'bf-shop-stage', show);
+    this.stage = new MenuStage(stageHost, { calm: calmMotion(game), span: 2.2 });
+    this.info = el('div', 'bf-shop-info', show);
+
+    const side = el('section', 'bf-shop-side', shop);
+    const tabs = el('nav', 'bf-tabs', side);
     tabs.setAttribute('aria-label', 'Market shelves');
     for (const tab of TABS) {
       const tabButton = menuButton(tab.label, () => {
         if (this.tab === tab.id) return;
         this.tab = tab.id;
+        this.picked = null;
         events.emit('ui', { kind: 'move' });
         this.refresh(game);
       }, { tone: 'plain', size: 'lg', iconName: tab.iconName, parent: tabs, className: 'bf-tab' });
       this.tabButtons.set(tab.id, tabButton);
     }
-
-    this.grid = el('div', 'bf-shop-grid', this.root);
-    this.grid.dataset.content = '';
+    this.board = el('div', 'bf-shop-board', side);
+    this.board.dataset.content = '';
     this.refresh(game);
     events.emit('music', { mood: 'menu' });
+  }
+
+  /** The things on the current shelf, each with its cost for this save. */
+  private items(game: Game): Item[] {
+    const save = game.save;
+    const bought = (): void => {
+      game.persist();
+      events.emit('ui', { kind: 'buy' });
+      this.stage?.setPose('dance');
+      this.refresh(game);
+      // The pressed button is gone, so keys carry on from the thing just bought.
+      this.board?.querySelector<HTMLButtonElement>('.bf-tile-selected')?.focus({ preventScroll: true });
+    };
+    if (this.tab === 'weapons') {
+      return WEAPONS.filter((weapon) => !weapon.starter).map((weapon) => ({
+        id: weapon.id,
+        name: weapon.name,
+        line: weapon.tagline,
+        color: WEAPON_CATEGORY_COLORS[weapon.category],
+        picture: () => weaponPortrait(weapon.id),
+        offer: weaponOffer(save, weapon),
+        get: () => {
+          if (weaponOffer(save, weapon).state !== 'ready') return;
+          spendMaterials(save, weapon.recipe);
+          save.craftedWeapons.push(weapon.id);
+          bought();
+        },
+      }));
+    }
+    if (this.tab === 'fighters') {
+      return CHARACTERS.filter((def) => def.unlock.type === 'gold').map((def) => ({
+        id: def.id,
+        name: def.name.toUpperCase(),
+        line: def.tagline,
+        color: characterCssColor(def),
+        picture: () => fighterShot(def.id),
+        offer: fighterOffer(save, def),
+        get: () => {
+          const now = fighterOffer(save, def);
+          if (now.state !== 'ready') return;
+          save.gold -= now.price[0]!.need;
+          save.purchasedCharacters.push(def.id);
+          bought();
+        },
+      }));
+    }
+    return SIDEKICKS.map((sidekick) => ({
+      id: sidekick.id,
+      name: sidekick.name,
+      line: sidekick.tagline,
+      color: `#${sidekick.palette.glow.toString(16).padStart(6, '0')}`,
+      picture: () => sidekickPortrait(sidekick.id),
+      offer: sidekickOffer(save, sidekick),
+      get: () => {
+        if (sidekickOffer(save, sidekick).state !== 'ready') return;
+        save.gold -= sidekick.goldCost;
+        save.ownedSidekicks.push(sidekick.id);
+        save.equippedSidekick = sidekick.id;
+        bought();
+      },
+    }));
   }
 
   private refresh(game: Game): void {
@@ -81,170 +159,151 @@ export class MarketScreen implements Screen {
       tabButton.classList.toggle('bf-tab-active', active);
       tabButton.setAttribute('aria-pressed', String(active));
     }
-    const grid = this.grid;
-    if (!grid) return;
-    grid.replaceChildren();
-    grid.dataset.tab = this.tab;
-    const done = () => {
-      game.persist();
-      events.emit('ui', { kind: 'buy' });
-      this.refresh(game);
-    };
+    const items = this.items(game);
+    if (!this.picked || !items.some((item) => item.id === this.picked)) {
+      // Open on something you can get now, else the first thing still to get.
+      this.picked = (items.find((item) => item.offer.state === 'ready')
+        ?? items.find((item) => item.offer.state === 'short')
+        ?? items[0])?.id ?? null;
+    }
+    this.drawBoard(game, items);
+    const picked = items.find((item) => item.id === this.picked);
+    if (picked) this.drawPicked(game, picked);
+  }
 
-    if (this.tab === 'weapons') {
-      for (const weapon of WEAPONS) {
-        if (weapon.starter) continue;
-        const owned = save.craftedWeapons.includes(weapon.id);
-        const price = (Object.entries(weapon.recipe) as [MaterialId, number][]).map(([id, need]) => ({
-          iconName: id,
-          name: MATERIAL_NAMES[id],
-          need,
-          have: save.materials[id],
-        }));
-        this.card(grid, {
-          name: weapon.name,
-          line: weapon.tagline,
-          color: WEAPON_CATEGORY_COLORS[weapon.category],
-          picture: () => weaponPortrait(weapon.id),
-          price,
-          owned,
-          canGet: canAfford(save, weapon.recipe),
-          getWord: 'CRAFT',
-          onGet: () => {
-            if (save.craftedWeapons.includes(weapon.id) || !canAfford(save, weapon.recipe)) return;
-            spendMaterials(save, weapon.recipe);
-            save.craftedWeapons.push(weapon.id);
-            done();
-          },
-        });
+  private drawBoard(game: Game, items: readonly Item[]): void {
+    const board = this.board;
+    if (!board) return;
+    board.replaceChildren();
+    board.dataset.tab = this.tab;
+    board.style.setProperty('--count', String(items.length));
+    for (const [index, item] of items.entries()) {
+      const tile = el('button', `bf-shop-tile bf-shop-${item.offer.state}${item.id === this.picked ? ' bf-tile-selected' : ''}`, board);
+      tile.type = 'button';
+      tile.dataset.item = item.id;
+      tile.style.setProperty('--card', item.color);
+      tile.style.setProperty('--i', String(index));
+      tile.setAttribute('aria-pressed', String(item.id === this.picked));
+      const art = el('span', 'bf-shop-tile-art', tile);
+      const image = el('img', 'bf-shop-picture', art);
+      image.alt = '';
+      image.draggable = false;
+      photoInto(image, item.picture);
+      el('span', 'bf-shop-tile-name', tile).textContent = item.name;
+      if (item.offer.state !== 'short') {
+        const badge = el('span', `bf-shop-badge bf-shop-badge-${item.offer.state}`, tile);
+        icon(item.offer.state === 'owned' ? 'check' : 'star', 'bf-shop-badge-icon', badge);
+        el('span', '', badge).textContent = item.offer.state === 'owned' ? 'YOURS' : 'READY';
       }
-    } else if (this.tab === 'fighters') {
-      for (const def of CHARACTERS) {
-        if (def.unlock.type !== 'gold') continue;
-        const cost = def.unlock.cost;
-        this.card(grid, {
-          name: def.name.toUpperCase(),
-          line: def.tagline,
-          color: characterCssColor(def),
-          picture: () => fighterShot(def.id),
-          price: [{ iconName: 'gold', name: 'Gold', need: cost, have: save.gold }],
-          owned: save.purchasedCharacters.includes(def.id),
-          canGet: save.gold >= cost,
-          getWord: 'UNLOCK',
-          onGet: () => {
-            if (save.purchasedCharacters.includes(def.id) || save.gold < cost) return;
-            save.gold -= cost;
-            save.purchasedCharacters.push(def.id);
-            done();
-          },
-        });
-      }
-    } else {
-      for (const sidekick of SIDEKICKS) {
-        const owned = save.ownedSidekicks.includes(sidekick.id);
-        const card = this.card(grid, {
-          name: sidekick.name,
-          line: sidekick.tagline,
-          color: `#${sidekick.palette.core.toString(16).padStart(6, '0')}`,
-          picture: () => sidekickPortrait(sidekick.id),
-          price: [{ iconName: 'gold', name: 'Gold', need: sidekick.goldCost, have: save.gold }],
-          owned,
-          canGet: save.gold >= sidekick.goldCost,
-          getWord: 'UNLOCK',
-          onGet: () => {
-            if (save.ownedSidekicks.includes(sidekick.id) || save.gold < sidekick.goldCost) return;
-            save.gold -= sidekick.goldCost;
-            save.ownedSidekicks.push(sidekick.id);
-            save.equippedSidekick = sidekick.id;
-            done();
-          },
-        });
-        if (owned) {
-          // A checkbox: the box carries whether it fights beside you.
-          const withMe = save.equippedSidekick === sidekick.id;
-          const toggle = el('button', `bf-check${withMe ? ' bf-check-on' : ''}`, card);
-          toggle.type = 'button';
-          toggle.setAttribute('aria-pressed', String(withMe));
-          el('span', 'bf-check-box', toggle).textContent = withMe ? '✓' : '';
-          el('span', 'bf-check-label', toggle).textContent = 'FIGHTS WITH ME';
-          toggle.addEventListener('click', () => {
-            save.equippedSidekick = save.equippedSidekick === sidekick.id ? null : sidekick.id;
-            game.persist();
-            events.emit('ui', { kind: 'confirm' });
-            this.refresh(game);
-          });
+      tile.addEventListener('click', () => {
+        if (this.picked === item.id) return;
+        this.picked = item.id;
+        events.emit('ui', { kind: 'move' });
+        for (const other of board.querySelectorAll<HTMLButtonElement>('.bf-shop-tile')) {
+          const on = other === tile;
+          other.classList.toggle('bf-tile-selected', on);
+          other.setAttribute('aria-pressed', String(on));
         }
-      }
+        this.drawPicked(game, item);
+      });
     }
   }
 
-  private card(
-    grid: HTMLElement,
-    item: {
-      name: string;
-      line: string;
-      color: string;
-      picture: () => string;
-      price: PriceItem[];
-      owned: boolean;
-      canGet: boolean;
-      getWord: string;
-      onGet: () => void;
-    },
-  ): HTMLElement {
-    const index = grid.childElementCount;
-    const card = el('article', `bf-shop-card${item.owned ? ' bf-shop-owned' : ''}`, grid);
-    card.style.setProperty('--card', item.color);
-    card.style.setProperty('--i', String(index));
-    const art = el('div', 'bf-shop-art', card);
-    const image = el('img', 'bf-shop-picture', art);
-    image.alt = '';
-    image.draggable = false;
-    photoInto(image, item.picture);
-    if (item.owned) {
-      const ribbon = el('span', 'bf-shop-ribbon', art);
-      icon('check', 'bf-shop-ribbon-icon', ribbon);
-      el('span', '', ribbon).textContent = 'YOURS';
+  /** The picked thing big on the stage, and what it costs. */
+  private drawPicked(game: Game, item: Item): void {
+    const save = game.save;
+    const stage = this.stage;
+    const fighter = yourFighter(save);
+    if (stage) {
+      const x = this.tab === 'sidekicks' ? -0.3 : 0;
+      stage.onlyAt(x);
+      if (this.tab === 'weapons') {
+        stage.sidekick(null);
+        stage.fighter(fighter, { pose: 'stance', weaponId: item.id, turn: -0.35, scale: 1.2, x });
+      } else if (this.tab === 'fighters') {
+        stage.sidekick(null);
+        stage.fighter(item.id, { pose: 'stance', turn: -0.3, scale: 1.2, x });
+      } else {
+        stage.fighter(fighter, { pose: 'idle', turn: -0.25, scale: 1.05, x });
+        stage.sidekick(item.id, { x: 0.72, y: 1.35 });
+      }
+      if (item.offer.state !== 'owned') stage.setPose(this.tab === 'sidekicks' ? 'idle' : 'stance');
     }
-    el('h3', 'bf-shop-name', card).textContent = item.name;
-    el('p', 'bf-shop-line', card).textContent = item.line;
 
-    if (!item.owned) {
-      const price = el('ul', 'bf-price', card);
-      price.setAttribute('aria-label', 'Price');
-      for (const part of item.price) {
+    const info = this.info;
+    if (!info) return;
+    info.replaceChildren();
+    info.style.setProperty('--card', item.color);
+    info.classList.remove('bf-card-swap');
+    void info.offsetWidth;
+    info.classList.add('bf-card-swap');
+    el('div', 'bf-shop-kicker', info).textContent = TABS.find((tab) => tab.id === this.tab)!.kicker;
+    el('h2', 'bf-shop-title', info).textContent = item.name;
+    el('p', 'bf-shop-line', info).textContent = item.line;
+
+    if (item.offer.state !== 'owned') {
+      const price = el('ul', 'bf-price', info);
+      price.setAttribute('aria-label', 'What it costs');
+      for (const part of item.offer.price) {
         const short = part.have < part.need;
         const entry = el('li', `bf-price-item${short ? ' bf-price-short' : ''}`, price);
-        entry.setAttribute('aria-label', `${part.name}: you have ${formatCount(part.have)}, it needs ${formatCount(part.need)}`);
-        icon(part.iconName, 'bf-price-icon', entry);
+        entry.setAttribute('aria-label', `${part.name}: you have ${formatCount(part.have)}, you need ${formatCount(part.need)}`);
+        icon(part.id, 'bf-price-icon', entry);
         const numbers = el('span', 'bf-price-numbers', entry);
-        numbers.setAttribute('aria-hidden', 'true');
-        el('span', 'bf-price-have', numbers).textContent = formatCount(part.have);
-        el('span', 'bf-price-need', numbers).textContent = `/${formatCount(part.need)}`;
+        const have = el('span', 'bf-price-row', numbers);
+        el('span', 'bf-price-label', have).textContent = 'You have';
+        el('b', 'bf-price-have', have).textContent = formatCount(part.have);
+        const need = el('span', 'bf-price-row', numbers);
+        el('span', 'bf-price-label', need).textContent = 'You need';
+        el('b', 'bf-price-need', need).textContent = formatCount(part.need);
       }
     }
 
-    const word = item.owned ? 'YOURS' : item.canGet ? item.getWord : 'NEED MORE';
-    const tone = item.owned ? 'plain' : item.canGet ? 'go' : 'plain';
-    const action = menuButton(word, () => {
-      if (item.owned) return;
-      if (!item.canGet) {
-        events.emit('ui', { kind: 'error' });
-        return;
-      }
-      item.onGet();
-    }, { tone, size: 'md', iconName: item.owned ? 'check' : undefined, parent: card, className: 'bf-shop-action' });
-    action.disabled = item.owned || !item.canGet;
-    return card;
+    const { offer } = item;
+    const action = menuButton(offer.word, () => {
+      if (offer.state === 'ready') item.get();
+    }, {
+      tone: offer.state === 'ready' ? 'go' : 'plain',
+      size: offer.state === 'ready' ? 'xl' : 'lg',
+      iconName: offer.state === 'owned' ? 'check' : offer.state === 'ready' ? (this.tab === 'weapons' ? 'sword' : 'star') : undefined,
+      parent: info,
+      className: `bf-shop-action bf-shop-action-${offer.state}`,
+    });
+    action.disabled = offer.state !== 'ready';
+
+    if (this.tab === 'sidekicks' && offer.state === 'owned') {
+      // A checkbox: the box carries whether it fights beside you.
+      const withMe = save.equippedSidekick === item.id;
+      const toggle = el('button', `bf-check${withMe ? ' bf-check-on' : ''}`, info);
+      toggle.type = 'button';
+      toggle.setAttribute('aria-pressed', String(withMe));
+      el('span', 'bf-check-box', toggle).textContent = withMe ? '✓' : '';
+      el('span', 'bf-check-label', toggle).textContent = 'FIGHTS WITH ME';
+      toggle.addEventListener('click', () => {
+        save.equippedSidekick = save.equippedSidekick === item.id ? null : item.id;
+        game.persist();
+        events.emit('ui', { kind: 'confirm' });
+        this.refresh(game);
+      });
+    }
+  }
+
+  update(_game: Game, dt: number): void {
+    this.stage?.update(dt);
+  }
+
+  render(): void {
+    this.stage?.render();
   }
 
   exit(): void {
+    this.stage?.dispose();
+    this.stage = null;
     this.root?.remove();
     this.root = null;
     this.wallet = null;
-    this.grid = null;
+    this.board = null;
+    this.info = null;
     this.tabButtons.clear();
   }
-
-  update(): void {}
 }

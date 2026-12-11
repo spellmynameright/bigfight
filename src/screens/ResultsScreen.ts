@@ -17,6 +17,7 @@ import { MenuStage } from '../ui/menuStage';
 import { modeRoute } from '../ui/modeRoutes';
 import { characterPortrait, photoInto } from '../ui/portraits';
 import { beatSeconds, beatSound, payoutBeats, STAR_GAP, type Beat, type BeatSound } from '../ui/resultBeats';
+import { feedGrid, feedGrids, loseTip, type FeedGrid } from '../ui/resultsLayout';
 import type { Screen } from './Screen';
 
 /** Who fought, in what, and how it went. Nothing else about the mode. */
@@ -43,6 +44,14 @@ const INTRO_SECONDS = 0.9;
 
 const STAR_ORDER: readonly StarKind[] = ['clear', 'noKo', 'fast'];
 
+/**
+ * Smallest beat card, in units of the feed's font size: wide enough for a
+ * title, tall enough for two lines. Small cards may be narrower.
+ */
+const BEAT_MIN_EM = { width: 13, compactWidth: 10, height: 3.6, gap: 0.6 };
+/** Seconds a landed card takes to settle; its size is read after that. */
+const SETTLE_SECONDS = 0.6;
+
 /** Louder sounds win when a skip lands several beats at once. */
 const SOUND_RANK: Record<BeatSound, number> = { reward: 0, medal: 1, unlock: 2, levelUp: 3 };
 
@@ -55,6 +64,8 @@ interface Playing {
   draw: (t: number) => void;
   /** Medal sounds still to play, one per new star. */
   starsLeft: number;
+  /** True once the card has settled and the feed has checked it fits. */
+  fitted: boolean;
 }
 
 /**
@@ -62,7 +73,10 @@ interface Playing {
  * fight paid, one beat at a time in a fixed order: loot counting up, the
  * fighter's experience bar filling, a level up with its prize, new stars
  * landing on the level's pips, new records and trophies, then what opened.
- * One press skips to the end. Losing shows what you keep, never a penalty.
+ * One press skips to the end. However long the list, every beat fits on
+ * screen at once: the feed is a grid sized for all of them before the first
+ * lands, filling down from YOU GOT at the top left. Losing shows that you keep
+ * everything, what that was, and one tip for next time, never a penalty.
  */
 export class ResultsScreen implements Screen {
   private root: HTMLElement | null = null;
@@ -77,6 +91,10 @@ export class ResultsScreen implements Screen {
   private landAt = INTRO_SECONDS;
   private current: Playing | null = null;
   private finished = false;
+  /** Which of the feed's grids is up, as an index into feedGrids. */
+  private gridAt = 0;
+  /** When the cards drawn at the end have settled and are measured once more. */
+  private settleAt = Infinity;
   /** When a pointer press skipped the beats: the click it ends in must not press a button drawn under it. */
   private skippedAt = -Infinity;
   private calm = false;
@@ -107,14 +125,19 @@ export class ResultsScreen implements Screen {
 
     const side = el('section', 'bf-results-side', body);
     side.dataset.content = '';
+    if (!header.won) this.drawKeep(side);
     this.feed = el('ol', 'bf-results-feed', side);
     this.feed.setAttribute('aria-live', 'polite');
+    if (!header.won) this.drawTip(side);
     this.skipHint = el('p', 'bf-results-skip', side);
     this.skipHint.textContent = 'Tap or press a key to skip';
     this.actions = el('div', 'bf-results-actions', root);
 
     this.beats = payoutBeats(this.options.payouts, (mode) => Boolean(modeRoute(mode)));
+    root.classList.toggle('bf-results-many', this.beats.length > 4);
     if (this.beats.length === 0) this.drawNothing();
+    this.layoutFeed();
+    window.addEventListener('resize', this.layoutFeed);
 
     window.addEventListener('pointerdown', this.onSkipPress, { capture: true });
     window.addEventListener('keydown', this.onSkipKey, { capture: true });
@@ -136,18 +159,28 @@ export class ResultsScreen implements Screen {
 
   private subline(): string {
     const { header } = this.options;
-    if (!header.won) return 'You keep everything you earned. Try again!';
+    if (!header.won) return 'You can do it. Try again!';
     if (header.levelId !== undefined) return `Level ${header.levelId}: ${levelById(header.levelId).name}`;
     return HUB_MODES.find((mode) => mode.id === header.mode)?.name ?? '';
   }
 
   update(_game: Game, dt: number): void {
     this.stage?.update(dt);
-    if (this.finished) return;
     this.clock += dt;
+    if (this.finished) {
+      if (this.clock >= this.settleAt) {
+        this.settleAt = Infinity;
+        this.layoutFeed();
+      }
+      return;
+    }
     const playing = this.current;
     if (playing) {
       playing.age += dt;
+      if (!playing.fitted && (this.calm || playing.age >= SETTLE_SECONDS)) {
+        playing.fitted = true;
+        this.tightenFeed();
+      }
       playing.draw(this.calm ? 1 : Math.min(1, playing.age / Math.max(0.2, beatSeconds(playing.beat) - 0.35)));
       this.playStars(playing);
     }
@@ -213,15 +246,14 @@ export class ResultsScreen implements Screen {
       consider(beat);
     }
     if (skipped && loudest) events.emit('ui', { kind: loudest });
-    // At the end every reward shows at once: a long list packs into two columns.
-    if (this.feed) {
-      this.feed.classList.toggle('bf-results-feed-done', this.beats.length > 4);
-      this.feed.scrollTop = 0;
-    }
     this.current = null;
     this.skipHint?.remove();
     this.skipHint = null;
     this.drawActions();
+    // The hint's room goes to the beats. The cards drawn just now are
+    // measured again once their landing has settled.
+    this.layoutFeed();
+    this.settleAt = this.clock + SETTLE_SECONDS;
   }
 
   private readonly onSkipPress = (event: PointerEvent): void => {
@@ -259,7 +291,7 @@ export class ResultsScreen implements Screen {
     }
     if (onRetry) {
       const loud = !(header.won && onNext);
-      menuButton('AGAIN', go(onRetry), { tone: loud ? 'go' : 'sun', size: loud ? 'xl' : 'lg', iconName: 'again', parent: actions });
+      menuButton(header.won ? 'AGAIN' : 'TRY AGAIN', go(onRetry), { tone: loud ? 'go' : 'sun', size: loud ? 'xl' : 'lg', iconName: 'again', parent: actions, className: 'bf-results-again' });
     }
     if (onMarket) menuButton('MARKET', go(onMarket), { tone: 'sky', size: 'lg', iconName: 'shop', parent: actions });
     const back = menuButton(header.levelId !== undefined ? 'MAP' : 'MENU', () => {
@@ -267,6 +299,86 @@ export class ResultsScreen implements Screen {
       onMap();
     }, { tone: 'plain', size: 'lg', iconName: 'map', parent: actions });
     back.dataset.back = '';
+  }
+
+  /**
+   * Lays the feed out so every beat shows whole at once, with no scrolling.
+   * While the show plays, the grid is a guess from how many beats there are,
+   * made tighter if a landed card spills over. Once every card is drawn the
+   * real cards decide: the roomiest grid in which none spills over.
+   */
+  private readonly layoutFeed = (): void => {
+    const feed = this.feed;
+    if (!feed || !feed.isConnected) return;
+    const { grids, guess } = this.feedChoices(feed);
+    this.fitFrom(feed, grids, this.finished ? 0 : guess);
+  };
+
+  /** A landed card that spills over moves the feed to a tighter grid, never a looser one. */
+  private tightenFeed(): void {
+    const feed = this.feed;
+    if (!feed || !feed.isConnected) return;
+    const { grids } = this.feedChoices(feed);
+    this.fitFrom(feed, grids, Math.min(this.gridAt, grids.length - 1));
+  }
+
+  private feedChoices(feed: HTMLElement): { grids: FeedGrid[]; guess: number } {
+    const count = Math.max(1, this.beats.length);
+    const style = getComputedStyle(feed);
+    const em = parseFloat(style.fontSize) || 16;
+    const width = feed.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height = feed.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const grids = feedGrids(count, width, BEAT_MIN_EM.width * em, BEAT_MIN_EM.gap * em, BEAT_MIN_EM.compactWidth * em);
+    const estimate = feedGrid(count, width, height, BEAT_MIN_EM.width * em, BEAT_MIN_EM.height * em, BEAT_MIN_EM.gap * em);
+    const guess = grids.findIndex((grid) => grid.columns === estimate.columns && grid.compact === estimate.compact);
+    return { grids, guess: Math.max(0, guess) };
+  }
+
+  /**
+   * Tries each grid from `from` on and keeps the first in which nothing
+   * spills over; when every one spills, the one that spills least.
+   */
+  private fitFrom(feed: HTMLElement, grids: readonly FeedGrid[], from: number): void {
+    const apply = (at: number): number => {
+      this.gridAt = at;
+      const grid = grids[at]!;
+      feed.style.setProperty('--cols', String(grid.columns));
+      feed.style.setProperty('--rows', String(grid.rows));
+      feed.classList.toggle('bf-results-feed-grid', grid.columns > 1);
+      feed.classList.toggle('bf-results-feed-compact', grid.compact);
+      return spillOf(feed);
+    };
+    let best = from;
+    let least = Infinity;
+    for (let at = from; at < grids.length; at += 1) {
+      const spill = apply(at);
+      if (spill === 0) return;
+      if (spill < least) {
+        least = spill;
+        best = at;
+      }
+    }
+    apply(best);
+  }
+
+  /** A loss keeps everything: said first, in big words. */
+  private drawKeep(parent: HTMLElement): void {
+    const keep = el('div', 'bf-results-keep', parent);
+    icon('heart', 'bf-results-keep-icon', keep);
+    const words = el('div', 'bf-results-keep-words', keep);
+    el('h2', 'bf-results-keep-title', words).textContent = 'YOU KEEP EVERYTHING!';
+    el('p', 'bf-results-keep-text', words).textContent = 'All the gold, stuff and XP from this fight are yours.';
+  }
+
+  /** One tip for next time, matched to the fight when the header can tell. */
+  private drawTip(parent: HTMLElement): void {
+    const { header, payouts } = this.options;
+    const tip = loseTip({ mode: header.mode, levelId: header.levelId }, payouts);
+    const card = el('div', 'bf-results-tip', parent);
+    icon(tip.iconName, 'bf-results-tip-icon', card);
+    const words = el('div', 'bf-results-tip-words', card);
+    el('span', 'bf-results-tip-kicker', words).textContent = 'TIP';
+    el('p', 'bf-results-tip-text', words).textContent = tip.text;
   }
 
   /** A loss that earned nothing still gets a kind word. */
@@ -290,9 +402,9 @@ export class ResultsScreen implements Screen {
       age: 0,
       draw: this.drawer(node, beat),
       starsLeft: beat.type === 'stars' ? beat.kinds.length : 0,
+      fitted: false,
     };
     playing.draw(this.calm ? 1 : 0);
-    feed.scrollTop = feed.scrollHeight;
     return playing;
   }
 
@@ -381,8 +493,8 @@ export class ResultsScreen implements Screen {
 
   private drawStars(node: HTMLElement, beat: Extract<Beat, { type: 'stars' }>): (t: number) => void {
     const level = levelById(beat.levelId);
-    const words = this.title(node, beat.kinds.length > 0 ? (beat.kinds.length === 1 ? 'NEW STAR!' : 'NEW STARS!') : 'LEVEL CLEAR!');
-    el('p', 'bf-beat-text', words).textContent = `Level ${level.id}: ${level.name}`;
+    // The banner beside the feed already names the level.
+    this.title(node, beat.kinds.length > 0 ? (beat.kinds.length === 1 ? 'NEW STAR!' : 'NEW STARS!') : 'LEVEL CLEAR!');
     const medal = this.game?.save.medals[String(beat.levelId)];
     const pips = el('div', 'bf-beat-pips', node);
     const goal: Record<StarKind, { iconName: string; text: string }> = {
@@ -399,7 +511,7 @@ export class ResultsScreen implements Screen {
       icon(held || isNew ? 'star' : 'starEmpty', 'bf-pip-star', pip);
       const caption = el('span', 'bf-pip-caption', pip);
       icon(goal[kind].iconName, 'bf-pip-goal', caption);
-      el('span', '', caption).textContent = goal[kind].text;
+      el('span', 'bf-pip-words', caption).textContent = goal[kind].text;
       if (isNew) landing.push({ pip, at: beat.kinds.indexOf(kind) });
     }
     const span = Math.max(0.2, beatSeconds(beat) - 0.35);
@@ -444,6 +556,7 @@ export class ResultsScreen implements Screen {
   }
 
   exit(): void {
+    window.removeEventListener('resize', this.layoutFeed);
     window.removeEventListener('pointerdown', this.onSkipPress, { capture: true });
     window.removeEventListener('keydown', this.onSkipKey, { capture: true });
     window.removeEventListener('click', this.onSkipClick, { capture: true });
@@ -455,4 +568,17 @@ export class ResultsScreen implements Screen {
     this.actions = null;
     this.game = null;
   }
+}
+
+/** True when a card's words run past its edge or the cards run past the feed's bottom. */
+/** Pixels the feed and its cards spill over by, added up; 0 when every card shows whole. */
+function spillOf(feed: HTMLElement): number {
+  const over = (node: Element): number => {
+    const down = node.scrollHeight - node.clientHeight;
+    const across = node.scrollWidth - node.clientWidth;
+    return (down > 1 ? down : 0) + (across > 1 ? across : 0);
+  };
+  let spill = over(feed);
+  for (const card of feed.children) spill += over(card);
+  return spill;
 }

@@ -12,7 +12,10 @@ import {
 } from '../../online/OnlineSession';
 import { isCharacterUnlocked, ownedWeapons, unlockedCharacters } from '../../progression';
 import { characterCssColor, WEAPON_CATEGORY_COLORS } from '../../ui/cardColors';
+import { CAM_FOV } from '../../config';
 import { button, el, uiRoot } from '../../ui/dom';
+import { calmMotion } from '../../ui/menuKit';
+import { MenuStage } from '../../ui/menuStage';
 import { characterPortrait, weaponPortrait } from '../../ui/portraits';
 import { buildRosterGrid } from '../../ui/rosterGrid';
 import { ROSTER_CAPACITY } from '../CharacterSelectScreen';
@@ -36,6 +39,9 @@ const NICKNAME_KEY = 'bigfight_online_nickname';
 export class OnlineLobbyScreen implements Screen {
   private root: HTMLElement | null = null;
   private stage: PedestalStage | null = null;
+  /** The see-through stage the pedestals stand on, over the painted backdrop. */
+  private room: MenuStage | null = null;
+  private stageHost: HTMLElement | null = null;
   private game: Game | null = null;
   private state: OnlineState | null = null;
   private view: LobbyView = 'browser';
@@ -60,7 +66,12 @@ export class OnlineLobbyScreen implements Screen {
   enter(game: Game): void {
     this.game = game;
     game.input.setGameplayControlsActive(false);
-    this.stage = new PedestalStage(game.renderer.scene, PEDESTAL_COLORS);
+    // The pedestals stand on their own see-through stage, so the painted
+    // backdrop shows all the way down behind them.
+    this.stageHost = el('div', 'bf-online-stage');
+    this.stageHost.setAttribute('aria-hidden', 'true');
+    this.room = new MenuStage(this.stageHost, { calm: calmMotion(game), fov: CAM_FOV, aimedOutside: true });
+    this.stage = new PedestalStage(this.room.scene, PEDESTAL_COLORS);
     this.stage.setVisible(false);
     this.root = uiRoot('bf-online-screen');
 
@@ -82,22 +93,31 @@ export class OnlineLobbyScreen implements Screen {
     this.unsubscribeMatch = null;
     this.stage?.dispose();
     this.stage = null;
+    this.room?.dispose();
+    this.room = null;
+    this.stageHost = null;
     this.root?.remove();
     this.root = null;
     this.game = null;
     this.plateEls.clear();
   }
 
-  update(game: Game, dt: number): void {
-    this.stage?.update(game.renderer.camera, dt);
+  update(_game: Game, dt: number): void {
+    const camera = this.room?.camera;
+    if (!camera) return;
+    this.stage?.update(camera, dt);
     if (this.view !== 'waiting' || !this.stage) return;
     for (let slot = 0; slot < 4; slot += 1) {
       const plate = this.plateEls.get(slot);
       if (!plate) continue;
-      const pos = this.stage.nameplateScreenPos(slot, game.renderer.camera);
+      const pos = this.stage.nameplateScreenPos(slot, camera);
       plate.style.left = `${pos.x * 100}%`;
       plate.style.top = `${pos.y * 100}%`;
     }
+  }
+
+  render(): void {
+    if (this.view === 'waiting') this.room?.render();
   }
 
   private receiveState(state: OnlineState): void {
@@ -175,6 +195,7 @@ export class OnlineLobbyScreen implements Screen {
   private renderBrowser(root: HTMLElement, state: OnlineState): void {
     const main = el('main', 'bf-online-browser', root);
     const roomsPanel = el('section', 'bf-online-panel bf-online-games', main);
+    roomsPanel.dataset.content = '';
     const titleRow = el('div', 'bf-online-panel-title', roomsPanel);
     el('h2', '', titleRow).textContent = 'OPEN GAMES';
     button('REFRESH', () => this.session.refreshRooms(), 'bf-online-small-button', titleRow);
@@ -195,6 +216,7 @@ export class OnlineLobbyScreen implements Screen {
     }
 
     const join = el('aside', 'bf-online-panel bf-online-join', main);
+    join.dataset.content = '';
     el('h2', '', join).textContent = 'JUMP IN';
     el('p', '', join).textContent = 'Pick a name, tap an open game, or start your own.';
     const nickname = el('input', 'bf-online-input', join);
@@ -348,7 +370,8 @@ export class OnlineLobbyScreen implements Screen {
         ready: true,
       });
       this.view = 'waiting';
-      this.stage?.startFlyIn(this.game!.renderer.camera);
+      // Calm motion cuts straight to the room instead of flying in.
+      if (this.room && this.game && !calmMotion(this.game)) this.stage?.startFlyIn(this.room.camera);
       this.forceRender();
     }, 'bf-button bf-button-green bf-button-big', bar);
   }
@@ -377,6 +400,8 @@ export class OnlineLobbyScreen implements Screen {
     const local = localPlayer(state);
     const isHost = room.hostId === state.playerId;
     const main = el('main', 'bf-online-waiting', root);
+    // The same box as the name plates, so each plate sits over its pedestal.
+    if (this.stageHost) main.append(this.stageHost);
     const plates = el('section', 'bf-online-plates', main);
     for (let slot = 0; slot < 4; slot += 1) {
       const player = room.players.find((candidate) => candidate.slot === slot);
@@ -398,6 +423,7 @@ export class OnlineLobbyScreen implements Screen {
     }
 
     const bottom = el('section', 'bf-online-waiting-controls', main);
+    bottom.dataset.content = '';
     const loadout = el('div', 'bf-online-loadout', bottom);
     el('span', '', loadout).textContent = 'YOUR LOADOUT';
     el('strong', '', loadout).textContent = `${characterName(this.selectedCharacter)} · ${weaponName(this.selectedWeapon)}`;

@@ -5,6 +5,8 @@ import { subjectById } from '../mockup/styles/catalog';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { ARENA_PRESENTATION } from '../render/presentation';
 import { weaponById } from '../data/weapons';
+import { subjectById } from '../mockup/styles/catalog';
+import { buildApprovedRig, type ApprovedRig } from '../rigs/ApprovedRig';
 import { makeToonMaterial } from '../render/toon';
 import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
 import { buildCharacterRig } from '../rigs/characterBuilders';
@@ -162,19 +164,55 @@ class StageFighter {
   }
 }
 
+/** A sidekick floating at shoulder height beside the fighters, bobbing gently. */
+class StageSidekick {
+  readonly holder = new THREE.Group();
+  private readonly rig: ApprovedRig;
+  private t = 0;
+  private appear = 0;
+
+  constructor(readonly sidekickId: string, private readonly y: number, calm: boolean) {
+    this.rig = buildApprovedRig(subjectById(sidekickId), 0.95);
+    this.rig.setShadow(null, 0);
+    this.holder.add(this.rig.root);
+    this.holder.rotation.y = -0.5;
+    this.holder.position.y = y;
+    this.appear = calm ? 1 : 0;
+  }
+
+  update(dt: number, calm: boolean): void {
+    this.t += dt;
+    this.appear = Math.min(1, this.appear + dt / 0.38);
+    this.rig.update(dt);
+    this.holder.position.y = this.y + (calm ? 0 : Math.sin(this.t * 2.1) * 0.06);
+    const e = this.appear;
+    this.holder.scale.setScalar(e >= 1 ? 1 : 1 + Math.sin(e * Math.PI) * 0.08 - (1 - e) * (1 - e) * 0.25);
+  }
+
+  dispose(): void {
+    this.holder.removeFromParent();
+    this.rig.dispose();
+  }
+}
+
 export class MenuStage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
   private readonly fighters: StageFighter[] = [];
+  private buddy: StageSidekick | null = null;
   private readonly calm: boolean;
   private width = 0;
   private height = 0;
   /** Horizontal room in stage units the camera keeps in frame. */
   private span = 2.2;
+  /** True when the screen moves the camera itself; the stage then only keeps its shape. */
+  private readonly aimedOutside: boolean;
 
-  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number }) {
+  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean }) {
     this.calm = opts.calm;
     this.span = opts.span ?? 2.2;
+    this.aimedOutside = opts.aimedOutside ?? false;
+    if (opts.fov) this.camera.fov = opts.fov;
     const renderer = sharedRenderer();
     addPresentationLights(this.scene);
     addPresentationEnvironment(this.scene, renderer);
@@ -204,12 +242,34 @@ export class MenuStage {
     for (const fighter of this.fighters) fighter.setWeapon(weaponId);
   }
 
+  /** Takes every fighter off the stage except the one standing at `x`. */
+  onlyAt(x: number): void {
+    for (let i = this.fighters.length - 1; i >= 0; i -= 1) {
+      const fighter = this.fighters[i]!;
+      if (Math.abs(fighter.holder.position.x - x) < 0.01) continue;
+      fighter.dispose();
+      this.fighters.splice(i, 1);
+    }
+  }
+
+  /** A sidekick floating beside the fighters, or none. */
+  sidekick(sidekickId: string | null, opts: { x?: number; y?: number } = {}): void {
+    if (this.buddy?.sidekickId === sidekickId) return;
+    this.buddy?.dispose();
+    this.buddy = null;
+    if (!sidekickId) return;
+    this.buddy = new StageSidekick(sidekickId, opts.y ?? 1.25, this.calm);
+    this.buddy.holder.position.x = opts.x ?? 0.75;
+    this.scene.add(this.buddy.holder);
+  }
+
   setPose(pose: StagePose): void {
     for (const fighter of this.fighters) fighter.pose = pose;
   }
 
   update(dt: number): void {
     for (const fighter of this.fighters) fighter.update(dt, this.calm);
+    this.buddy?.update(dt, this.calm);
   }
 
   render(): void {
@@ -234,6 +294,10 @@ export class MenuStage {
   private frame(): void {
     const aspect = this.width / this.height;
     this.camera.aspect = aspect;
+    if (this.aimedOutside) {
+      this.camera.updateProjectionMatrix();
+      return;
+    }
     const tanHalf = Math.tan((FOV * Math.PI) / 360);
     // Height in stage units the view must show, and width for the span.
     const needH = FRAME_HEIGHT * 1.05;
@@ -250,6 +314,8 @@ export class MenuStage {
   dispose(): void {
     for (const fighter of this.fighters) fighter.dispose();
     this.fighters.length = 0;
+    this.buddy?.dispose();
+    this.buddy = null;
     const renderer = shared;
     if (renderer && renderer.domElement.parentElement === this.host) {
       renderer.domElement.remove();

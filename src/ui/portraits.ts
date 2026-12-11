@@ -178,7 +178,7 @@ function photograph(subject: THREE.Object3D, framing: 'face' | 'upper' | 'full',
   const focusY = frameHead ? center.y - boxSize.y * 0.1 : center.y;
   const radius = frameHead
     ? Math.max(boxSize.x * 0.55, boxSize.y * 0.65)
-    : Math.max(boxSize.x, boxSize.y) * (framing === 'upper' ? 0.6 : 0.56);
+    : Math.max(boxSize.x, boxSize.y) * (framing === 'upper' ? 0.6 : 0.51);
   const distance = radius / Math.tan((camera.fov * Math.PI) / 360);
   camera.position.set(center.x, focusY, box.max.z + distance);
   camera.lookAt(center.x, focusY, center.z);
