@@ -56,6 +56,23 @@
 
 .motion-review-tags span:last-child { background: #f4bd43; }
 
+.motion-review-note {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: end;
+  justify-self: center;
+  margin: 0 12px 12px;
+  padding: 5px 12px;
+  color: #14253c;
+  background: #eaf4ff;
+  border-radius: 4px;
+  letter-spacing: 1px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.motion-review-note[hidden] { display: none; }
+
 .motion-review-moves {
   display: flex;
   flex-wrap: wrap;
@@ -99,4 +116,5 @@
   .motion-review button,
   .motion-review select { min-height: 32px; padding: 5px 8px; font-size: 10px; }
   .motion-review-tags span { font-size: 13px; }
+  .motion-review-note { margin-bottom: 6px; padding: 3px 8px; font-size: 10px; }
 }

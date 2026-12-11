@@ -1,28 +1,64 @@
 /**
- * Motion review: the game's own fighter rigs, the old animation beside the
- * new, playing the same scripted move frame by frame (src/rigs/motionScript.ts,
- * the moves the rig tests walk). For family sign-off; not part of the game.
+ * Motion review: the game's own rigs (fighters, enemies and bosses), the old
+ * animation beside the new, playing the same scripted move frame by frame
+ * (src/rigs/motionScript.ts, the moves the rig tests walk). For family
+ * sign-off; not part of the game.
  *
  * Open it from the Lab's top bar or with `mockup.html?motion` (`?motion=jump`
- * starts on a move, `&fighter=rex` on a fighter). `window.lab.motion` steps it
- * by hand for scripted review: `open()`, `pick(id)`, `play(move)`, `step(n)`.
+ * starts on a move, `&fighter=rex` on a fighter or `&fighter=lavaGolem` on a
+ * boss). `window.lab.motion` steps it by hand for scripted review: `open()`,
+ * `pick(id)`, `play(move)`, `step(n)`.
  */
 import * as THREE from 'three';
 import { CHARACTERS } from '../data/characters';
-import type { CharacterDef } from '../data/types';
+import { BOSSES, ENEMIES } from '../data/enemies';
 import { ARENA_PRESENTATION, addPresentationLights, applyPresentation, configurePresentationRenderer } from '../render/presentation';
 import { toonRamp } from '../render/toon';
 import { buildApprovedRig, type ApprovedRig } from '../rigs/ApprovedRig';
-import { BLEND, FRAME, MOVES, moveStretches, type MoveId, type Stretch } from '../rigs/motionScript';
+import { defeatSeconds, personaFor, type Defeat } from '../rigs/motionLayer';
+import {
+  BLEND, BOSS_MOVES, ENEMY_MOVES, FRAME, MOVES, bossStretches, enemyStretches, moveStretches, type MoveId, type Stretch,
+} from '../rigs/motionScript';
 import { subjectById } from './styles/catalog';
 import './motionReview.css';
 
-/** Left and right of the stage, in fight units. */
+/** Left and right of the stage for a fighter's size, in fight units. */
 const SPREAD = 1.75;
 /** Quiet frames between two plays of a move, so its start reads. */
 const REST_FRAMES = 30;
 
 interface Side { rig: ApprovedRig; legacy: boolean }
+
+/** What each defeat looks like, in the words the review shows under it. */
+const DEFEAT_WORDS: Readonly<Record<Defeat, string>> = {
+  sit: 'knocked back a step, sits down dazed',
+  crumble: 'sinks to its knees and slumps over',
+  topple: 'staggers and topples flat on its face',
+  fade: 'spins, rises and hangs limp as it fades',
+  flop: 'tumbles and flops on its back',
+  splat: 'flattens into a puddle',
+  collapse: 'its knees fold and it slumps, skull lolling',
+};
+
+/** One rig the review can show: its size, its moves and how each is drawn. */
+interface Subject {
+  id: string;
+  name: string;
+  group: 'Fighters' | 'Enemies' | 'Bosses';
+  height: number;
+  palette?: (typeof CHARACTERS)[number]['palette'];
+  moves: readonly { id: string; label: string }[];
+  stretches(move: string): Stretch[];
+}
+
+const SUBJECTS: readonly Subject[] = [
+  ...CHARACTERS.map((def): Subject => ({ id: def.id, name: def.name, group: 'Fighters', height: def.proportions.height,
+    palette: def.palette, moves: MOVES, stretches: move => moveStretches(def, move as MoveId) })),
+  ...ENEMIES.map((def): Subject => ({ id: def.id, name: def.name, group: 'Enemies', height: def.proportions.height,
+    moves: ENEMY_MOVES, stretches: move => enemyStretches(def, move) })),
+  ...BOSSES.map((def): Subject => ({ id: def.id, name: def.name, group: 'Bosses', height: 1.8 * def.scale,
+    moves: BOSS_MOVES[def.id] ?? [], stretches: move => bossStretches(def.id, move) })),
+];
 
 export class MotionReview {
   private readonly panel = document.createElement('section');
@@ -31,11 +67,14 @@ export class MotionReview {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
   private readonly fighterSelect = document.createElement('select');
-  private readonly moveButtons = new Map<MoveId, HTMLButtonElement>();
+  private readonly moveButtons = new Map<string, HTMLButtonElement>();
+  private readonly moveBar = document.createElement('div');
   private readonly slowButton = document.createElement('button');
+  private readonly note = document.createElement('p');
   private sides: Side[] = [];
-  private def: CharacterDef = CHARACTERS[0]!;
-  private move: MoveId = 'idle';
+  private readonly floor = new THREE.Mesh();
+  private subject: Subject = SUBJECTS[0]!;
+  private move = 'idle';
   private script: Stretch[] = [];
   /** Frames into the script (including the rest before a replay). */
   private frame = 0;
@@ -57,13 +96,18 @@ export class MotionReview {
     const title = document.createElement('strong');
     title.textContent = 'MOTION REVIEW';
     bar.appendChild(title);
-    for (const def of CHARACTERS) {
-      const option = document.createElement('option');
-      option.value = def.id;
-      option.textContent = def.name.toUpperCase();
-      this.fighterSelect.appendChild(option);
+    for (const group of ['Fighters', 'Enemies', 'Bosses'] as const) {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group.toUpperCase();
+      for (const subject of SUBJECTS.filter(s => s.group === group)) {
+        const option = document.createElement('option');
+        option.value = subject.id;
+        option.textContent = subject.name.toUpperCase();
+        optgroup.appendChild(option);
+      }
+      this.fighterSelect.appendChild(optgroup);
     }
-    this.fighterSelect.setAttribute('aria-label', 'Fighter');
+    this.fighterSelect.setAttribute('aria-label', 'Who moves');
     this.fighterSelect.addEventListener('change', () => this.pick(this.fighterSelect.value));
     bar.appendChild(this.fighterSelect);
     this.slowButton.type = 'button';
@@ -78,16 +122,7 @@ export class MotionReview {
     close.addEventListener('click', () => this.close());
     bar.appendChild(close);
 
-    const moves = document.createElement('div');
-    moves.className = 'motion-review-moves';
-    for (const { id, label } of MOVES) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label.toUpperCase();
-      button.addEventListener('click', () => this.play(id));
-      this.moveButtons.set(id, button);
-      moves.appendChild(button);
-    }
+    this.moveBar.className = 'motion-review-moves';
 
     const tags = document.createElement('div');
     tags.className = 'motion-review-tags';
@@ -97,7 +132,10 @@ export class MotionReview {
       tags.appendChild(tag);
     }
 
-    this.panel.append(bar, this.canvas, tags, moves);
+    this.note.className = 'motion-review-note';
+    this.note.hidden = true;
+
+    this.panel.append(bar, this.canvas, tags, this.note, this.moveBar);
     document.body.appendChild(this.panel);
 
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
@@ -105,10 +143,9 @@ export class MotionReview {
     this.renderer.setClearColor(ARENA_PRESENTATION ? 0x10223b : 0x8fd3ff);
     configurePresentationRenderer(this.renderer);
     addPresentationLights(this.scene);
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(SPREAD * 4.4, 0.2, 2.4),
-      new THREE.MeshToonMaterial({ color: ARENA_PRESENTATION ? 0x536b85 : 0x9fe098, gradientMap: toonRamp() }),
-    );
+    const floor = this.floor;
+    floor.geometry = new THREE.BoxGeometry(SPREAD * 4.4, 0.2, 2.4);
+    floor.material = new THREE.MeshToonMaterial({ color: ARENA_PRESENTATION ? 0x536b85 : 0x9fe098, gradientMap: toonRamp() });
     floor.position.y = -0.1;
     applyPresentation(floor, 'stage');
     this.scene.add(floor);
@@ -117,13 +154,13 @@ export class MotionReview {
 
   get isOpen(): boolean { return this.open; }
 
-  /** Shows the panel (on the Lab's fighter when it is one of the game's). */
+  /** Shows the panel (on the Lab's fighter, enemy or boss when it is one of the game's). */
   show(fighter?: string, move?: string): void {
     this.open = true;
     this.panel.hidden = false;
     document.body.classList.add('motion-review-open');
-    this.pick(fighter ?? this.def.id);
-    if (move && MOVES.some(m => m.id === move)) this.play(move as MoveId);
+    this.pick(fighter ?? this.subject.id);
+    if (move && this.subject.moves.some(m => m.id === move)) this.play(move);
     this.resize();
     this.last = performance.now();
     requestAnimationFrame(this.loop);
@@ -136,27 +173,46 @@ export class MotionReview {
   }
 
   pick(id: string): void {
-    const def = CHARACTERS.find(c => c.id === id) ?? CHARACTERS[0]!;
-    this.def = def;
-    this.fighterSelect.value = def.id;
+    const subject = SUBJECTS.find(s => s.id === id) ?? SUBJECTS[0]!;
+    this.subject = subject;
+    this.fighterSelect.value = subject.id;
+    this.moveButtons.clear();
+    this.moveBar.replaceChildren();
+    for (const { id: move, label } of subject.moves) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label.toUpperCase();
+      button.addEventListener('click', () => this.play(move));
+      this.moveButtons.set(move, button);
+      this.moveBar.appendChild(button);
+    }
+    if (!subject.moves.some(m => m.id === this.move)) this.move = subject.moves[0]?.id ?? 'idle';
     for (const side of this.sides) side.rig.dispose();
     this.sides = [true, false].map(legacy => {
-      const rig = buildApprovedRig({ ...subjectById(def.id), palette: def.palette }, def.proportions.height, { legacy });
+      const look = subject.palette ? { ...subjectById(subject.id), palette: subject.palette } : subjectById(subject.id);
+      const rig = buildApprovedRig(look, subject.height, { legacy });
       applyPresentation(rig.root, 'fighter');
       rig.setFacing(1);
       rig.update(1);
       this.scene.add(rig.root);
       return { rig, legacy };
     });
+    // A boss needs a wider floor (and depth to fall on).
+    const size = this.spread() / SPREAD;
+    this.floor.scale.set(size, 1, Math.max(1, size * 0.8));
     this.play(this.move);
     this.frameCamera();
   }
 
-  play(move: MoveId): void {
+  play(move: string): void {
     this.move = move;
-    this.script = moveStretches(this.def, move);
+    this.script = this.subject.stretches(move);
     this.frame = 0;
     for (const [id, button] of this.moveButtons) button.setAttribute('aria-pressed', String(id === move));
+    // The defeat's name and length, as the fight's show reads them (defeatSeconds), then held still.
+    const defeat = personaFor(this.subject.id).defeat;
+    this.note.hidden = move !== 'ko';
+    this.note.textContent = `BEATEN: ${DEFEAT_WORDS[defeat].toUpperCase()} (${defeat.toUpperCase()}, ${defeatSeconds(this.subject.id).toFixed(1)} S, THEN HELD STILL)`;
     this.draw();
   }
 
@@ -202,21 +258,28 @@ export class MotionReview {
     const last = this.script[this.script.length - 1]!;
     const { stretch, local } = found ?? { stretch: last, local: frames(last) - 1 };
     const t = local * FRAME;
-    const blend = at === 0 ? 1 : found ? stretch.blend?.(local) ?? BLEND : 1;
+    const pose = stretch.pose(t);
+    const blend = at === 0 ? 1 : found ? stretch.blend?.(local, pose) ?? BLEND : 1;
     this.rise = stretch.y?.(t) ?? 0;
     this.aimCamera();
+    const spread = this.spread();
     this.sides.forEach((side, index) => {
-      side.rig.root.position.set((index === 0 ? -1 : 1) * SPREAD, this.rise, 0);
-      side.rig.setPose(stretch.pose(t), blend);
+      side.rig.root.position.set((index === 0 ? -1 : 1) * spread, this.rise, 0);
+      side.rig.setPose(pose, blend);
       side.rig.update(FRAME);
     });
   }
 
+  /** Half the gap between the two rigs: wider for a boss. */
+  private spread(): number {
+    return Math.max(SPREAD, this.subject.height * 0.85);
+  }
+
   private frameCamera(): void {
-    const height = this.def.proportions.height;
+    const height = this.subject.height;
     const aspect = Math.max(0.5, this.camera.aspect);
-    // Fit both fighters side to side, with room for a flailing arm above.
-    const width = SPREAD * 2 + height * 1.5;
+    // Fit both side to side, with room for a flailing arm above.
+    const width = this.spread() * 2 + height * 1.5;
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const tall = height * 1.8;
     this.distance = Math.max(tall / 2 / Math.tan(fov / 2), width / 2 / Math.tan(fov / 2) / aspect) * 1.05;
@@ -224,7 +287,7 @@ export class MotionReview {
   }
 
   private aimCamera(): void {
-    const height = this.def.proportions.height;
+    const height = this.subject.height;
     const y = height * 0.62 + this.rise * 0.85;
     this.camera.position.set(0, y + height * 0.12, this.distance);
     this.camera.lookAt(0, y, 0);

@@ -18,7 +18,7 @@ export type JointName =
 
 export type JointRotation = { x?: number; y?: number; z?: number };
 export interface PoseMotion {
-  kind: 'ready' | 'run' | 'attack' | 'jump' | 'fall' | 'landing' | 'hit' | 'tumble' | 'ko' | 'victory' | 'goodSport';
+  kind: 'ready' | 'run' | 'attack' | 'windup' | 'recover' | 'jump' | 'fall' | 'landing' | 'hit' | 'tumble' | 'ko' | 'victory' | 'goodSport';
   time?: number;
   phase?: number;
   speed?: number;
@@ -224,6 +224,13 @@ export function poseTumble(t: number): Pose {
   return scratch;
 }
 
+/**
+ * Beaten on the stage (a ring-out still flies off as a tumble): the approved
+ * rig plays out its own defeat (a fighter is knocked back and sits down
+ * dazed, each boss falls its own way) and holds the last pose dead still from
+ * `defeatSeconds(id)` on (`motionLayer.ts`). `t` is seconds since the defeat.
+ * The joint values are the old knocked-out pose, for rigs drawn from joints.
+ */
 export function poseKO(t?: number): Pose {
   reset();
   scratch.motion = { kind: 'ko', time: t };
@@ -240,6 +247,40 @@ export function poseKO(t?: number): Pose {
   scratch.legR.z = -0.85;
   scratch.shinL.z = -0.45;
   scratch.shinR.z = 0.45;
+  return scratch;
+}
+
+/** The attack phase an enemy's telegraph holds: most of the way into its swing's windup. */
+export const COIL = 0.24;
+
+/** An enemy's swing starts from its telegraph's coil instead of from the stand (view only). */
+export function fromCoil(pose: Pose): Pose {
+  const motion = pose.motion;
+  if (motion?.kind === 'attack' && motion.phase !== undefined && motion.phase < 0.3) {
+    motion.phase = COIL + (0.3 - COIL) * motion.phase / 0.3;
+  }
+  return pose;
+}
+
+/**
+ * An enemy's telegraph before its attack: it coils into the swing it is about
+ * to make (`poseId`) and trembles with it, timed from the frame the telegraph
+ * began. The joint values are the stand at `standT`, for rigs drawn from joints.
+ */
+export function poseWindup(poseId: string, standT: number): Pose {
+  poseIdle(standT);
+  scratch.motion = { kind: 'windup', poseId };
+  return scratch;
+}
+
+/**
+ * A boss getting its breath back after a big swing: slumped and heaving,
+ * straightening as it goes. `t` is seconds into the recovery (undefined: the
+ * rig counts from the frame it began). The joint values are the old hit fold.
+ */
+export function poseRecover(t?: number): Pose {
+  poseHit(t);
+  scratch.motion = { kind: 'recover', time: t };
   return scratch;
 }
 

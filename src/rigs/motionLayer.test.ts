@@ -13,12 +13,15 @@ const { CHARACTERS } = await import('../data/characters');
 const { WEAPONS } = await import('../data/weapons');
 const { buildWeaponModel } = await import('./weaponBuilders');
 const { buildApprovedRig } = await import('./ApprovedRig');
+const { ENEMIES, BOSSES } = await import('../data/enemies');
 const { poseAttack, poseIdle, withBody } = await import('./poses');
-const { BLEND, FRAME, SWING_BLEND, fightScript } = await import('./motionScript');
+const { computeOverlay, defeatSeconds, emptyInput, emptyOverlay, personaFor } = await import('./motionLayer');
+const { BLEND, FRAME, SWING_BLEND, bossScript, bossStretches, enemyScript, fightScript } = await import('./motionScript');
 type Stretch = import('./motionScript').Stretch;
 type CharacterDef = (typeof CHARACTERS)[number];
 type AttackDef = CharacterDef['combo'][number];
 type Rig = import('./ApprovedRig').ApprovedRig;
+type Overlay = import('./motionLayer').Overlay;
 
 function fighterRig(def: CharacterDef, options = {}): Rig {
   return buildApprovedRig({ ...subjectById(def.id), palette: def.palette }, def.proportions.height, options);
@@ -32,7 +35,8 @@ function play(rig: Rig, script: Stretch[], each: (name: string, frame: number) =
     const frames = Math.max(1, Math.round(stretch.seconds / FRAME));
     for (let frame = 0; frame < frames; frame += 1) {
       const t = frame * FRAME;
-      rig.setPose(stretch.pose(t), stretch.blend?.(frame) ?? BLEND);
+      const pose = stretch.pose(t);
+      rig.setPose(pose, stretch.blend?.(frame, pose) ?? BLEND);
       rig.update(FRAME);
       rig.root.updateMatrixWorld(true);
       each(stretch.name, frame);
@@ -69,7 +73,7 @@ function turnBetween(a: THREE.Quaternion, b: THREE.Quaternion): number {
 }
 
 test('no pose of any rig is ever non-finite, at any time or speed', () => {
-  const kinds = ['ready', 'run', 'jump', 'fall', 'landing', 'hit', 'tumble', 'ko', 'attack', 'victory', 'goodSport'] as const;
+  const kinds = ['ready', 'run', 'jump', 'fall', 'landing', 'hit', 'tumble', 'ko', 'attack', 'windup', 'recover', 'victory', 'goodSport'] as const;
   const times = [-2, -0.5, -0.01, 0, 1e-6, 0.016, 0.1, 0.35, 1, 7.5, 600];
   for (const subject of SUBJECTS) {
     const rig = buildApprovedRig(subject, subject.family === 'boss' ? 4.2 : 2.1);
@@ -202,6 +206,244 @@ test('the old rig the Character Lab shows beside the new one draws no layer', ()
         const s = rig.joints.root.scale;
         assert.equal(s.x * s.y * s.z, 1);
       });
+    } finally { rig.dispose(); }
+  }
+});
+
+// Bosses and enemies, drawn as their entities draw them (motionScript's boss and enemy scripts).
+type Subject = { id: string; build: () => Rig; height: number; script: Stretch[]; family: 'fighter' | 'enemy' | 'boss' };
+function everySubject(): Subject[] {
+  return [
+    ...CHARACTERS.map(def => ({ id: def.id, build: () => fighterRig(def), height: def.proportions.height, script: fightScript(def), family: 'fighter' as const })),
+    ...BOSSES.map(def => ({ id: def.id, build: () => buildApprovedRig(subjectById(def.id), 1.8 * def.scale), height: 1.8 * def.scale,
+      script: bossScript(def.id), family: 'boss' as const })),
+    ...ENEMIES.filter(def => def.id !== 'trainingBag').map(def => ({ id: def.id, build: () => buildApprovedRig(subjectById(def.id), def.proportions.height),
+      height: def.proportions.height, script: enemyScript(def), family: 'enemy' as const })),
+  ];
+}
+
+test('bosses and enemies: no joint jumps, feet on the floor, volume kept', () => {
+  for (const subject of everySubject().filter(s => s.family !== 'fighter')) {
+    const rig = subject.build();
+    const last = new Map<string, THREE.Quaternion>();
+    const standing = personaFor(subject.id).hover === 0;
+    const box = new THREE.Box3();
+    try {
+      play(rig, subject.script, (name, frame) => {
+        for (const joint of JOINTS) {
+          const now = rig.joints[joint].quaternion;
+          const before = last.get(joint);
+          if (before) {
+            const step = turnBetween(before, now);
+            assert.ok(step <= JOINT_STEP_LIMIT, `${subject.id} ${joint} turns ${step.toFixed(2)} rad in one frame (${name}, frame ${frame})`);
+            before.copy(now);
+          } else last.set(joint, now.clone());
+        }
+        const s = rig.joints.root.scale;
+        assert.ok(Math.abs(s.x * s.y * s.z - 1) <= 0.05, `${subject.id} ${name}: volume ${(s.x * s.y * s.z).toFixed(3)}`);
+        if (standing && (name === 'idle' || name === 'recover')) {
+          box.makeEmpty();
+          const low = meshBounds(rig.joints.root, box).min.y - rig.root.position.y;
+          assert.ok(low >= -SINK_LIMIT * subject.height, `${subject.id} sinks ${low.toFixed(3)} into the floor (${name}, frame ${frame})`);
+        }
+      });
+    } finally { rig.dispose(); }
+  }
+});
+
+// The 1.25 rad limit above lets a big step through when it is smoothed over a few
+// frames, or a small one that skips its smoothing. Two finer checks close that gap.
+
+test('every frame moves each joint exactly its blend share of the way to the pose', () => {
+  // A twin rig drawn at blend 1 shows where each joint is going; the drawn rig may
+  // only cover the share of that turn its blend asks for.
+  for (const subject of everySubject()) {
+    const rig = subject.build();
+    const twin = subject.build();
+    const before = JOINTS.map(() => new THREE.Quaternion());
+    try {
+      for (const r of [rig, twin]) { r.setFacing(1); r.update(1); }
+      for (const stretch of subject.script) {
+        const frames = Math.max(1, Math.round(stretch.seconds / FRAME));
+        for (let frame = 0; frame < frames; frame += 1) {
+          const pose = stretch.pose(frame * FRAME);
+          const amount = Math.min(1, stretch.blend?.(frame, pose) ?? BLEND);
+          JOINTS.forEach((joint, i) => before[i]!.copy(rig.joints[joint].quaternion));
+          rig.setPose(pose, amount);
+          rig.update(FRAME);
+          twin.setPose(stretch.pose(frame * FRAME), 1);
+          twin.update(FRAME);
+          JOINTS.forEach((joint, i) => {
+            const drawn = turnBetween(before[i]!, rig.joints[joint].quaternion);
+            const share = amount * turnBetween(before[i]!, twin.joints[joint].quaternion);
+            assert.ok(drawn <= share + 0.02, `${subject.id} ${joint} turns ${drawn.toFixed(3)} rad where its blend ${amount.toFixed(2)} allows ${share.toFixed(3)} (${stretch.name}, frame ${frame})`);
+          });
+        }
+      }
+    } finally { rig.dispose(); twin.dispose(); }
+  }
+});
+
+/** The motion layer's channels; whole-turn spins are compared round the circle. */
+function layerChannels(o: Readonly<Overlay>): Record<string, number> {
+  return {
+    lean: o.lean, lift: o.lift, sy: o.sy, sx: o.sx, boost: o.boost, follow: o.follow,
+    torsoPitch: o.torso.pitch, torsoYaw: o.torso.yaw, torsoRoll: o.torso.roll,
+    headPitch: o.head.pitch, headYaw: o.head.yaw, headRoll: o.head.roll,
+    arm0Swing: o.arms[0].swing, arm0Bend: o.arms[0].bend, arm1Swing: o.arms[1].swing, arm1Bend: o.arms[1].bend,
+    leg0Lift: o.legs[0].lift, leg0Bend: o.legs[0].bend, leg1Lift: o.legs[1].lift, leg1Bend: o.legs[1].bend,
+  };
+}
+const WHOLE_TURNS = ['wrist', 'spin', 'twirl'] as const;
+/** Largest change any layer channel may make between two frames of one move (measured worst 0.44). */
+const LAYER_STEP_LIMIT = 0.6;
+/** The weapon hand flicks over as a swing lets go (measured worst 0.94, a jab's release). */
+const WRIST_STEP_LIMIT = 1.2;
+
+test('the motion layer never jumps inside a move', () => {
+  for (const subject of everySubject()) {
+    const rig = subject.build();
+    let last: Record<string, number> | null = null;
+    const turns = new Map<string, number>();
+    try {
+      play(rig, subject.script, (name, frame) => {
+        const o = rig.drawnOverlay;
+        const now = layerChannels(o);
+        if (frame > 0 && last) {
+          for (const [channel, value] of Object.entries(now)) {
+            const step = Math.abs(value - last[channel]!);
+            assert.ok(step <= LAYER_STEP_LIMIT, `${subject.id} ${channel} steps ${step.toFixed(2)} in one frame (${name}, frame ${frame})`);
+          }
+          for (const channel of WHOLE_TURNS) {
+            const d = o[channel] - turns.get(channel)!;
+            const step = Math.abs(d - Math.round(d / (2 * Math.PI)) * 2 * Math.PI);
+            const limit = channel === 'wrist' ? WRIST_STEP_LIMIT : LAYER_STEP_LIMIT;
+            assert.ok(step <= limit, `${subject.id} ${channel} steps ${step.toFixed(2)} in one frame (${name}, frame ${frame})`);
+          }
+        }
+        last = now;
+        for (const channel of WHOLE_TURNS) turns.set(channel, o[channel]);
+      });
+    } finally { rig.dispose(); }
+  }
+});
+
+test('every defeat ends in a pose held exactly still', () => {
+  const o = emptyOverlay();
+  const input = emptyInput();
+  for (const subject of everySubject()) {
+    const held = defeatSeconds(subject.id);
+    const persona = personaFor(subject.id);
+    input.kind = 'ko';
+    const at = (age: number) => { input.time = age; input.age = age; return { ...layerChannels(computeOverlay(o, persona, input)), eye: o.eye }; };
+    const end = at(held);
+    for (const age of [held + 1e-6, held + 0.25, held + 1, held + 7.5, held + 600]) {
+      assert.deepEqual(at(age), end, `${subject.id} still moves ${(age - held).toFixed(2)} s after its defeat should hold`);
+    }
+    // And the body drawn holds still too, as the script plays it out.
+    const rig = subject.build();
+    const was = JOINTS.map(() => new THREE.Quaternion());
+    const root = new THREE.Vector3();
+    try {
+      const beaten = [...subject.script].reverse().find(s => s.name === 'ko')!;
+      play(rig, [beaten], (_name, frame) => {
+        const t = frame * FRAME;
+        if (t >= held + 0.4) {
+          JOINTS.forEach((joint, i) => assert.ok(turnBetween(was[i]!, rig.joints[joint].quaternion) < 1e-4, `${subject.id} ${joint} still turns at ${t.toFixed(2)} s`));
+          assert.ok(rig.joints.root.parent!.position.distanceTo(root) < 1e-4, `${subject.id} still slides at ${t.toFixed(2)} s`);
+        }
+        JOINTS.forEach((joint, i) => was[i]!.copy(rig.joints[joint].quaternion));
+        root.copy(rig.joints.root.parent!.position);
+      });
+    } finally { rig.dispose(); }
+  }
+});
+
+test('the slim fighters\' idle is alive in any 16 frames', () => {
+  // Measured 0.121 to 0.158 rad; the old drawing moved 0.001 to 0.003 in its stillest 16 frames.
+  for (const id of ['ace', 'shade', 'nova', 'titan', 'comet', 'frost', 'kaze']) {
+    const def = CHARACTERS.find(c => c.id === id)!;
+    const rig = fighterRig(def);
+    const frames: THREE.Quaternion[][] = [];
+    try {
+      play(rig, [{ name: 'idle', seconds: 10, pose: t => withBody(poseIdle(t), 0, 0) }], () => {
+        frames.push(JOINTS.map(joint => rig.joints[joint].quaternion.clone()));
+      });
+    } finally { rig.dispose(); }
+    for (let start = 60; start + 16 <= frames.length; start += 1) {
+      let most = 0;
+      for (let k = start + 1; k < start + 16; k += 1) {
+        for (let j = 0; j < JOINTS.length; j += 1) most = Math.max(most, turnBetween(frames[start]![j]!, frames[k]![j]!));
+      }
+      assert.ok(most >= 0.08, `${id} stands still in frames ${start} to ${start + 15} (no joint turns more than ${most.toFixed(3)} rad)`);
+    }
+  }
+});
+
+test('a jab leaves the standing pose on its first frames', () => {
+  // Measured: frame 1 0.066 (ace) to 0.287 rad, frame 2 0.231 (rex) to 1.172 rad from standing.
+  for (const def of CHARACTERS) {
+    const rig = fighterRig(def);
+    try {
+      play(rig, [{ name: 'idle', seconds: 1, pose: t => withBody(poseIdle(t), 0, 0) }], () => {});
+      const standing = JOINTS.map(joint => rig.joints[joint].quaternion.clone());
+      const jab = def.combo[0]!;
+      const total = jab.windup + jab.active + jab.recover;
+      for (const [frame, least] of [[1, 0.05], [2, 0.2]] as const) {
+        rig.setPose(withBody(poseAttack(jab.poseId, Math.min(1, frame / 60 / total), jab), 0, 0), SWING_BLEND);
+        rig.update(FRAME);
+        const most = Math.max(...JOINTS.map((joint, i) => turnBetween(standing[i]!, rig.joints[joint].quaternion)));
+        assert.ok(most >= least, `${def.id} jab frame ${frame} turns no joint more than ${most.toFixed(3)} rad from standing`);
+      }
+    } finally { rig.dispose(); }
+  }
+});
+
+test('a boss\'s striking part is inside its hitbox on the first active frame', () => {
+  // The boxes of src/entities/bosses: centre (halfW + reach, height * lift) ahead of the feet,
+  // halfW 0.42 times the boss's bulk (Boss.ts bulkFor).
+  const bulk: Record<string, number> = { lavaGolem: 3.3, skeletonKing: 2.5 };
+  const cases = [
+    { boss: 'lavaGolem', move: 'punch', stretch: 'punch', reach: 1.35, lift: 0.34, w: 3.6, h: 2.8, parts: ['foreArmL', 'foreArmR'] },
+    { boss: 'lavaGolem', move: 'rampage', stretch: 'rampage', reach: 0.6, lift: 0.4, w: 2.6, h: 3.2, parts: ['root'] },
+    { boss: 'skeletonKing', move: 'combo', stretch: 'slam', reach: 1.25, lift: 0.36, w: 3.3, h: 2.65, parts: ['foreArmL', 'foreArmR'] },
+    { boss: 'skeletonKing', move: 'combo', stretch: 'sweep', reach: 1.2, lift: 0.34, w: 4.4, h: 1.45, parts: ['foreArmL', 'foreArmR'] },
+    { boss: 'skeletonKing', move: 'combo', stretch: 'landing', reach: null, lift: 0.22, w: 3.4, h: 1.8, parts: ['shinL', 'shinR'] },
+  ] as const;
+  for (const c of cases) {
+    const def = BOSSES.find(b => b.id === c.boss)!;
+    const height = 1.8 * def.scale;
+    const halfW = 0.42 * bulk[c.boss]!;
+    const rig = buildApprovedRig(subjectById(c.boss), height);
+    try {
+      const script = bossStretches(c.boss, c.move);
+      const upTo = script.findIndex(s => s.name === c.stretch);
+      let checked = false;
+      let standing = 0;
+      let first = 0;
+      let furthest = -Infinity;
+      play(rig, script.slice(0, upTo + 1), (name, frame) => {
+        const box = new THREE.Box3();
+        for (const part of c.parts) meshBounds(rig.joints[part], box);
+        if (name === 'idle') standing = box.max.x;
+        if (name !== c.stretch) return;
+        furthest = Math.max(furthest, box.max.x);
+        if (frame !== 0) return;
+        first = box.max.x;
+        const x = c.reach === null ? 0 : halfW + c.reach;
+        const y = height * c.lift;
+        const inside = box.max.x >= x - c.w / 2 && box.min.x <= x + c.w / 2 && box.max.y >= y - c.h / 2 && box.min.y <= y + c.h / 2;
+        assert.ok(inside, `${c.boss} ${c.stretch}: ${c.parts.join(' and ')} x ${box.min.x.toFixed(2)} to ${box.max.x.toFixed(2)}, y ${box.min.y.toFixed(2)} to ${box.max.y.toFixed(2)} miss the box at ${x.toFixed(2)}, ${y.toFixed(2)}`);
+        checked = true;
+      });
+      assert.ok(checked, `${c.boss} ${c.stretch} never drawn`);
+      // A reaching strike is already most of its way out when it lands, never trailing its box
+      // (measured 0.67 to 0.98 of the way from standing to its furthest reach; a drawn lag reads 0.32 to 0.75).
+      // The landing stamps down where it stands, so it has no reach to cover.
+      if (c.reach !== null) {
+        const share = (first - standing) / (furthest - standing);
+        assert.ok(share >= 0.6, `${c.boss} ${c.stretch}: on the first active frame the strike is ${share.toFixed(2)} of its way out`);
+      }
     } finally { rig.dispose(); }
   }
 });

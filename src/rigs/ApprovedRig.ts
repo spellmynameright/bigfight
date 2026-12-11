@@ -12,7 +12,7 @@ import type { JointName, JointRotation, Pose } from './poses';
 import { approvedStyleFor } from './approvedStyles';
 import { FlashGate } from '../render/fx/flashGate';
 import {
-  clamp01, computeOverlay, ease, emptyInput, emptyOverlay, personaFor, studyDrive,
+  clamp01, computeOverlay, defeatOnFloor, ease, emptyInput, emptyOverlay, personaFor, studyDrive,
   type MotionInput, type Overlay, type Persona, type StudyDrive,
 } from './motionLayer';
 
@@ -45,7 +45,9 @@ const BOOSTED: readonly JointName[] = ['torso', 'head', 'armL', 'armR', 'foreArm
 const HIT_KINDS: ReadonlySet<Motion['kind']> = new Set(['hit', 'tumble', 'ko']);
 const AIR_KINDS: ReadonlySet<Motion['kind'] | null> = new Set(['jump', 'fall']);
 /** States drawn standing on the floor: the feet are kept on it. */
-const GROUND_KINDS: ReadonlySet<Motion['kind']> = new Set(['ready', 'run', 'landing', 'victory', 'goodSport']);
+const GROUND_KINDS: ReadonlySet<Motion['kind']> = new Set(['ready', 'run', 'landing', 'windup', 'recover', 'victory', 'goodSport']);
+/** States whose knees bend: the body comes down onto its feet too, not only up out of the floor. */
+const KNEEL_KINDS: ReadonlySet<Motion['kind']> = new Set(['landing', 'recover']);
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
@@ -64,6 +66,8 @@ interface Calibration {
   head: [number, number, number];
   swing: [number, number];
   bend: [number, number];
+  lift: [number, number];
+  knee: [number, number];
   wrist: number;
 }
 
@@ -145,6 +149,10 @@ export class ApprovedRig implements Rig {
   private hitPower = 0;
   private hitBehind = false;
   private landedFromAir = false;
+  private roseFromGetUp = false;
+  /** How the body rests on the floor this frame: by its feet, or by whatever part is lowest (a beaten body). */
+  private plantMode: 'none' | 'feet' | 'body' = 'none';
+  private bodyCorners: { mesh: THREE.Object3D; corners: THREE.Vector3[] }[] | null = null;
 
   constructor(private readonly subject: ConceptSubject, private readonly height: number, options: ApprovedRigOptions = {}) {
     this.legacy = options.legacy === true;
@@ -270,6 +278,11 @@ export class ApprovedRig implements Rig {
     this.setShadow(0, 0);
   }
 
+  /** The motion layer drawn on the last frame (the rig tests read it). */
+  get drawnOverlay(): Readonly<Overlay> {
+    return this.overlay;
+  }
+
   setPose(pose: Pose, blend: number): void {
     if (this.disposed) return;
     const amount = clamp(blend, 0, 1);
@@ -313,7 +326,10 @@ export class ApprovedRig implements Rig {
       }
     }
     // On the body as drawn, after the smoothing: halfway between two poses can dip too.
-    if (motion && !this.legacy && this.grounded) this.keepFeetDown();
+    if (motion && !this.legacy) {
+      if (this.plantMode !== 'none') this.plant(this.plantMode === 'body');
+      else if (this.grounded) this.keepFeetDown();
+    }
     this.refreshColors();
     this.refreshEquipment();
   }
@@ -330,7 +346,8 @@ export class ApprovedRig implements Rig {
       case 'jump': study = 'jump'; phase = motion.phase ?? 0.24 + clamp(elapsed / 0.2, 0, 1) * 0.2; break;
       case 'fall': study = 'jump'; phase = 0.58; break;
       case 'landing': study = 'jump'; phase = 0.73 + clamp(motion.phase ?? elapsed / 0.2, 0, 1) * 0.21; break;
-      case 'hit': study = 'hit'; phase = 0.14; break;
+      case 'hit': case 'recover': study = 'hit'; phase = 0.14; break;
+      case 'windup': study = 'ready'; break;
       case 'tumble': study = 'hit'; phase = 0.14; this.poseRoot.rotation.z = pose.root?.z ?? elapsed * 10; break;
       case 'ko': study = 'hit'; phase = 0.14; this.poseRoot.rotation.z = pose.root?.z ?? 1.25; break;
       case 'goodSport': study = 'ready'; break;
@@ -364,6 +381,7 @@ export class ApprovedRig implements Rig {
     const rehit = kind === this.lifeKind && HIT_KINDS.has(kind) && time < this.lifeTime - 1e-6;
     if (kind !== this.lifeKind || rehit) {
       this.landedFromAir = (kind === 'ready' || kind === 'run') && (AIR_KINDS.has(this.lifeKind) || this.landedFromAir && this.lifeKind !== kind && time < 0.02);
+      this.roseFromGetUp = kind === 'ready' && this.lifeKind === 'landing';
       if (kind === 'hit' || kind === 'tumble') {
         this.hitStart = time;
         this.hitPower = clamp01((Math.max(0, -time) - 0.08) / 0.45);
@@ -386,6 +404,7 @@ export class ApprovedRig implements Rig {
     input.power = this.hitPower;
     input.fromBehind = this.hitBehind;
     input.landed = this.landedFromAir ? Math.max(0, time) : -1;
+    input.rose = this.roseFromGetUp ? Math.max(0, time) : -1;
     input.airJump = motion.airJump === true;
     input.poseId = motion.poseId ?? '';
     input.fixed = kind !== 'attack' && motion.phase !== undefined ? motion.phase : null;
@@ -394,7 +413,7 @@ export class ApprovedRig implements Rig {
     const drive = studyDrive(this.drive, input);
     const study = drive.study;
     let phase = drive.phase;
-    if (kind === 'attack') phase = approvedAttackPhase(input.phase);
+    if (study === 'attack') phase = approvedAttackPhase(phase ?? 0);
     const studyTime = phase === null ? drive.time : clamp(phase, 0, END_PHASE) * motionDuration(study, this.subject);
     input.stride = study === 'run' ? motionPhase(studyTime, motionDuration('run', this.subject)) : 0;
     this.concept.animate(studyTime, study);
@@ -403,6 +422,8 @@ export class ApprovedRig implements Rig {
     this.applyOverlay(computeOverlay(this.overlay, this.persona, input));
     // A swing on the ground (no climb or fall) keeps its feet down too.
     this.grounded = GROUND_KINDS.has(kind) || (kind === 'attack' && input.vy === 0);
+    this.plantMode = kind === 'ko' ? (defeatOnFloor(this.persona) ? 'body' : 'none')
+      : KNEEL_KINDS.has(kind) && this.persona.hover === 0 ? 'feet' : 'none';
   }
 
   /** Physics supplies the height of a jump: keep the study's tuck, load and landing, not its rise. */
@@ -428,6 +449,9 @@ export class ApprovedRig implements Rig {
       const arm = o.arms[i]!;
       if (arm.swing) (i === 0 ? j.armL : j.armR).rotateX(cal.swing[i]! * arm.swing);
       if (arm.bend) (i === 0 ? j.foreArmL : j.foreArmR).rotateX(cal.bend[i]! * arm.bend);
+      const leg = o.legs[i]!;
+      if (leg.lift) (i === 0 ? j.legL : j.legR).rotateX(cal.lift[i]! * leg.lift);
+      if (leg.bend) (i === 0 ? j.shinL : j.shinR).rotateX(cal.knee[i]! * leg.bend);
     }
     if (o.wrist && this.wrist) this.wrist.rotateX(cal.wrist * o.wrist);
     if (o.follow) for (const f of this.followers) f.node.rotateX(f.sign * f.gain * clampAngle(o.follow));
@@ -495,6 +519,8 @@ export class ApprovedRig implements Rig {
       head: [turnSign(j.head, X, front, down), turnSign(j.head, Y, front, Z), turnSign(j.head, Z, top, Z)],
       swing: [turnSign(j.armL, X, centroid(j.armL), X), turnSign(j.armR, X, centroid(j.armR), X)],
       bend: [turnSign(j.foreArmL, X, centroid(j.foreArmL), lift), turnSign(j.foreArmR, X, centroid(j.foreArmR), lift)],
+      lift: [turnSign(j.legL, X, centroid(j.legL), X), turnSign(j.legR, X, centroid(j.legR), X)],
+      knee: [turnSign(j.shinL, X, centroid(j.shinL), back), turnSign(j.shinR, X, centroid(j.shinR), back)],
       wrist: this.wrist ? turnSign(this.wrist, X, this.wrist.getWorldPosition(new THREE.Vector3()).addScaledVector(down, 0.3 * h), back) : 1,
     };
     for (const f of this.followers) f.sign = turnSign(f.node, X, centroid(f.node), back);
@@ -538,6 +564,45 @@ export class ApprovedRig implements Rig {
       }
     }
     if (low < 0) this.poseRoot.position.y -= low;
+  }
+
+  /**
+   * Rests the body on the floor both ways: lowest standing part (or, for a
+   * beaten body, lowest part of all) exactly on it, so bent knees and a body
+   * lying down sit on the floor instead of floating over it.
+   */
+  private plant(wholeBody: boolean): void {
+    const parts = wholeBody ? this.bodyParts() : this.grounders;
+    if (parts.length === 0) return;
+    this.root.updateWorldMatrix(true, false);
+    const toRoot = this.scratchInverse.copy(this.root.matrixWorld).invert();
+    let low = Infinity;
+    for (const { mesh, corners } of parts) {
+      if (!mesh.visible) continue;
+      mesh.updateWorldMatrix(true, false);
+      for (const corner of corners) {
+        const y = this.scratchPoint.copy(corner).applyMatrix4(mesh.matrixWorld).applyMatrix4(toRoot).y;
+        if (y < low) low = y;
+      }
+    }
+    if (Number.isFinite(low)) this.poseRoot.position.y -= low;
+  }
+
+  /** The box corners of every rigid part of the body (made once, when a defeat is first drawn). */
+  private bodyParts(): { mesh: THREE.Object3D; corners: THREE.Vector3[] }[] {
+    if (this.bodyCorners) return this.bodyCorners;
+    const parts: { mesh: THREE.Object3D; corners: THREE.Vector3[] }[] = [];
+    this.concept.root.traverse(node => {
+      if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh) return;
+      if (node.userData.outlineHull || node.userData.outlineEdge) return;
+      node.geometry.computeBoundingBox();
+      const box = node.geometry.boundingBox!;
+      const corners: THREE.Vector3[] = [];
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+      parts.push({ mesh: node, corners });
+    });
+    this.bodyCorners = parts;
+    return parts;
   }
 
   private restoreLayered(): void {
