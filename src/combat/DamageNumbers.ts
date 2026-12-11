@@ -20,8 +20,8 @@ const GLYPH_ASPECT = CELL_W / CELL_H;
 const ADVANCE = 0.78;
 const LIFE = 0.8;
 const STACK_WINDOW = .2;
-/** Number height as a share of the view height, by hit tier. */
-export const NUMBER_SCREEN_SHARE = [0.05, 0.06, 0.075, 0.09] as const;
+/** Number height as a share of the view height, by hit tier: a light hit's at least as big as the live game's. */
+export const NUMBER_SCREEN_SHARE = [0.068, 0.071, 0.078, 0.09] as const;
 /** How much bigger a number starts than it settles. */
 export const NUMBER_POP = 1.45;
 const FONT = 'italic 900 80px "Barlow Condensed", "Arial Narrow", sans-serif';
@@ -94,7 +94,7 @@ function paintAtlas(canvas: HTMLCanvasElement): void {
   for (let d = 0; d < 10; d += 1) {
     const x = d * CELL_W + CELL_W / 2;
     const y = CELL_H / 2 + 4;
-    ctx.lineWidth = 16;
+    ctx.lineWidth = 20;
     ctx.strokeStyle = '#00ff00';
     ctx.strokeText(String(d), x, y);
     ctx.fillStyle = '#ff0000';

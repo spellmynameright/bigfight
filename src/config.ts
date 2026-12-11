@@ -27,16 +27,15 @@ export const HITSTUN_MAX = 1.1;
 export const LAUNCH_THRESHOLD = 14;
 export const LANDING_LAG = 0.15;
 /**
- * Hitstop is counted in whole sim frames: base + damage * per-damage, capped.
- * Both fighters freeze for the same count; projectiles freeze only the victim.
+ * Hitstop: both sides of a hit freeze for base + damage * per-damage seconds,
+ * capped. A launch or a ring-out holds no longer than any other hit of its damage.
+ * A shot freezes only the victim.
  */
-export const HITSTOP_BASE_FRAMES = 2;
-export const HITSTOP_FRAMES_PER_DAMAGE = 0.45;
-/** Extra frames when the hit launches (tumble) rather than flinches. */
-export const HITSTOP_LAUNCH_BONUS_FRAMES = 2;
-export const HITSTOP_MAX_FRAMES = 11;
-/** A hit predicted to ring out a match fighter holds this long instead. */
-export const HITSTOP_LETHAL_FRAMES = 16;
+export const HITSTOP_BASE = 0.02;
+export const HITSTOP_PER_DAMAGE = 0.006;
+export const HITSTOP_MAX = 0.12;
+/** The practice launch lesson holds its showcase hit this many frames, so the launch can be read. */
+export const HITSTOP_SHOWCASE_FRAMES = 16;
 /** DI: max launch-angle rotation from perpendicular stick input, degrees. */
 export const DI_MAX_DEG = 10;
 /** Air control multiplier while tumbling. */

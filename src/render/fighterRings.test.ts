@@ -12,7 +12,15 @@ test('a ring sits with its front edge on the ground under the fighter', () => {
   assert.equal(out.x, 2);
   assert.ok(Math.abs(out.y - out.radius * Math.cos(RING_TILT) - (1 + RING_LIFT)) < 1e-9, 'front edge on the ground');
   assert.equal(out.alpha, 1);
-  assert.ok(out.radius > 0.42 * 1.5, 'wider than the fighter, so it stands in it');
+  assert.ok(Math.abs(out.radius - 0.42) < 1e-9, 'as wide as the fighter\'s feet');
+});
+
+test('two fighters one unit apart stand in two separate rings, each a thin line', () => {
+  const a = ringLook(0, 0, 0.42, 0, look());
+  const b = ringLook(1, 0, 0.42, 0, look());
+  const gap = (b.x - b.radius) - (a.x + a.radius);
+  assert.ok(gap >= 0.1, `the rings meet: ${gap.toFixed(2)} units apart`);
+  assert.ok(RING_BAND_YOU * a.radius <= 0.1 && RING_BAND_OTHER * a.radius <= 0.1, 'a ring\'s line is a tenth of a unit or less');
 });
 
 test('a ring lies behind the plane the fighters stand in, so anyone standing in it draws over it', () => {

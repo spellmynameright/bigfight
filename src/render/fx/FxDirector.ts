@@ -2,14 +2,14 @@
  * Everything a fight shows and shakes in answer to its events: hit effects by
  * tier, slash arcs, ring-out bursts at the edge of the screen, landing and
  * skid dust, shot trails and end marks (fed by `MotionFx`), double-jump
- * rings, respawn beams, damage numbers, camera trauma and the
- * ring-out punch-in, and a phone buzz on big hits. Each effect is complete
+ * rings, respawn beams, damage numbers, the camera's jolts (the amounts
+ * the sim sends as `screenShake`), and a phone buzz on big hits. Each effect is complete
  * from its one event (events are not replayed during rollback) and animates
  * from its age alone. Built when a fight starts, every mesh already in the
  * scene so it is compiled before the countdown ends; disposed when it ends.
  */
 import * as THREE from 'three';
-import { DamageNumbers, NUMBER_POP, NUMBER_SCREEN_SHARE } from '../../combat/DamageNumbers';
+import { DamageNumbers, NUMBER_SCREEN_SHARE } from '../../combat/DamageNumbers';
 import { CAM_FOV, LAUNCH_THRESHOLD } from '../../config';
 import { clamp, mulberry32 } from '../../core/math';
 import { events as globalEvents, type EventBus, type GameEvents, type HitEvent, type KoEvent } from '../../core/events';
@@ -21,16 +21,13 @@ import { advanceFxClock, driveFxClock, fxTime } from './fxClock';
 import { FxField, Shape, blankSpec, makeFxMaterial, type FxSpec } from './FxField';
 import { DEFAULT_FX_SETTINGS, setFxSettingsSource, type FxSettings } from './viewSettings';
 
-/** Shake trauma and kick strength by hit tier. */
-export const HIT_TRAUMA = [0.12, 0.22, 0.42, 0.65] as const;
-const HIT_KICK = [0.15, 0.3, 0.6, 1] as const;
-export const KO_TRAUMA_MOB = 0.35;
-export const KO_TRAUMA_FIGHTER = 0.65;
-export const KO_TRAUMA_LAST_STOCK = 0.9;
-const BLOCK_TRAUMA = 0.06;
-/** The amounts the sim still sends as `screenShake` with each hit and KO (derived here instead). */
-const KO_SHAKE_FIGHTER = 1.35;
-const KO_SHAKE_MOB = 1.1;
+/**
+ * A damage number rests on the victim's head: its middle sits this share of its own height above the
+ * top of the head, so its lower edge is just inside the crown and the face stays clear.
+ */
+const NUMBER_REST = 0.4;
+/** Half a standard fighter's height, for a hit that does not say how tall its victim is. */
+const STANDARD_HALF_HEIGHT = 0.9;
 
 /** Haptics: never two buzzes closer than this (seconds), and never longer than this (ms). */
 export const HAPTIC_GAP = 0.12;
@@ -103,8 +100,6 @@ export class FxDirector {
   private readonly flashGate = new FlashGate();
   private readonly spec = blankSpec();
   private readonly unsubs: (() => void)[] = [];
-  /** Shake amounts the sim sends alongside hits and KOs this step, which this class has already handled. */
-  private readonly expectedShakes: number[] = [];
   private lastBuzz = Number.NEGATIVE_INFINITY;
   private readonly origin = { x: 0, y: 0 };
   /**
@@ -150,7 +145,7 @@ export class FxDirector {
       bus.on('land', (e) => this.onLand(e)),
       bus.on('attackStart', (e) => this.onAttackStart(e)),
       bus.on('respawn', (e) => this.onRespawn(e)),
-      bus.on('screenShake', (e) => this.onScreenShake(e.amount)),
+      bus.on('screenShake', (e) => this.camera.shake(e.amount)),
     );
   }
 
@@ -158,7 +153,6 @@ export class FxDirector {
   update(dt: number): void {
     advanceFxClock(dt);
     const now = fxTime();
-    this.expectedShakes.length = 0;
     const u = this.material.uniforms;
     u.uTime!.value = now;
     u.uFlash!.value = this.settings().flashes ? 1 : SOFT_TINT;
@@ -410,7 +404,6 @@ export class FxDirector {
     const dirA = Math.atan2(h.dir.y, h.dir.x);
 
     if (h.blocked) {
-      this.expectedShakes.push(0.08);
       reset(s, Shape.Shield, h.victimPos.x, h.victimPos.y);
       s.w0 = s.h0 = 1.5;
       s.w1 = s.h1 = 2.5;
@@ -420,10 +413,8 @@ export class FxDirector {
       s.white = this.flashGate.admit(now) > 0 ? 0.6 : 0;
       s.seed = this.rand();
       this.front.spawn(s, now);
-      this.camera.addTrauma(BLOCK_TRAUMA);
       return;
     }
-    if (h.kb > 10) this.expectedShakes.push(h.kb * 0.02);
     if (h.launched && h.victimSlot >= 0) {
       const last = this.launches.get(h.victimSlot);
       if (last) {
@@ -439,8 +430,11 @@ export class FxDirector {
     const accent = vivid(h.color);
     const rim = darken(accent, 0.45);
 
-    // The burst itself: always in front, bigger and spikier with the tier, its
-    // spikes thrown the way the hit went.
+    // The burst lands where the hit does, on the victim's edge facing the attacker. A light
+    // hit's is small and in front; a launch's or a ring-out's is bigger and lies behind
+    // both bodies, so it shows round them and never over them. Its spikes are thrown
+    // the way the hit went.
+    const big = tier >= 2;
     reset(s, Shape.Star, x, y);
     s.rot = dirA;
     s.extra = HIT_LEAN[tier];
@@ -455,9 +449,9 @@ export class FxDirector {
     s.white = white;
     s.param = [4, 6, 8, 8][tier]!;
     s.seed = this.rand();
-    this.front.spawn(s, now);
+    (big ? this.back : this.front).spawn(s, now);
 
-    // Stretched sparks flying along the hit.
+    // Stretched sparks flying along the hit, behind the bodies: they show past the victim's outline.
     const sparks = [3, 5, 7, 9][tier]!;
     const cone = [0.8, 0.55, 0.5, 0.5][tier]!;
     const speed = [7, 10, 13, 15][tier]! * Math.sqrt(reach);
@@ -478,10 +472,10 @@ export class FxDirector {
       s.color2 = rim;
       s.white = white;
       s.seed = this.rand();
-      this.front.spawn(s, now);
+      this.back.spawn(s, now);
     }
 
-    if (tier >= 2) {
+    if (big) {
       // One shock ring, behind the fighters.
       reset(s, Shape.Ring, x, y);
       s.w0 = s.h0 = 0.9 * reach;
@@ -524,21 +518,18 @@ export class FxDirector {
       this.back.spawn(s, now);
     }
 
-    this.camera.addTrauma(HIT_TRAUMA[tier]);
-    this.camera.kick(h.dir.x, h.dir.y, HIT_KICK[tier]);
-    if (h.lethal && h.victimSlot >= 0) this.camera.punchIn(x, y, h.stopFrames / 60);
-
     const local = this.localSlot;
     if (tier >= 2 && (h.victimSlot === local || h.attackerSlot === local)) {
       this.buzz(Math.max(20, (h.stopFrames * 1000) / 60));
     }
 
     if (this.settings().damageNumbers) {
-      // Above the tallest head (1.1 over the body centre) even at its popped-in size.
+      // Resting on the victim's head, on the frame the hit lands.
       const view = viewHeight(this.camera.distance, CAM_FOV);
+      const top = h.victimTop ?? h.victimPos.y + STANDARD_HALF_HEIGHT;
       this.numbers.spawn({
-        x: h.victimPos.x + h.dir.x * 0.45,
-        y: h.victimPos.y + 1.2 + view * NUMBER_SCREEN_SHARE[tier] * NUMBER_POP * 0.5,
+        x: h.victimPos.x,
+        y: top + view * NUMBER_SCREEN_SHARE[tier] * NUMBER_REST,
         amount: h.damage,
         tier,
         dirX: h.dir.x,
@@ -550,11 +541,8 @@ export class FxDirector {
 
   private onKo(k: KoEvent): void {
     const fighter = k.slot >= 0;
-    this.expectedShakes.push(fighter ? KO_SHAKE_FIGHTER : KO_SHAKE_MOB);
     const size: 0 | 1 | 2 = !fighter ? 0 : k.stocksLeft === 0 ? 2 : 1;
     this.koBurst(k.pos, k.dir, k.color, size, fighter ? this.koStrength(k.slot) : 1);
-    this.camera.addTrauma(size === 2 ? KO_TRAUMA_LAST_STOCK : size === 1 ? KO_TRAUMA_FIGHTER : KO_TRAUMA_MOB);
-    this.camera.kick(-k.dir.x, -k.dir.y, size === 0 ? 0.4 : 1);
     if (fighter && k.slot === this.localSlot) this.buzz(HAPTIC_MAX_MS);
   }
 
@@ -636,18 +624,6 @@ export class FxDirector {
     s.param = 0.14;
     s.seed = this.rand();
     this.front.spawn(s, now);
-  }
-
-  private onScreenShake(amount: number): void {
-    // Hits and KOs still send their old amounts; those were handled above.
-    const i = this.expectedShakes.indexOf(amount);
-    if (i >= 0) {
-      this.expectedShakes.splice(i, 1);
-      return;
-    }
-    // Boss slams, a boss ring-out and a boss going down.
-    this.camera.addTrauma(clamp(amount * 0.5, 0.15, 0.85));
-    this.camera.kick(0, -1, clamp(amount * 0.6, 0.2, 1));
   }
 
   /** Two puffs rolling out from the feet, sized by how hard the landing was. */

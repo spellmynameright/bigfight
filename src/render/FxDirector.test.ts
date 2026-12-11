@@ -13,7 +13,7 @@ const fakeContext = new Proxy({}, { get: () => () => {}, set: () => true });
 };
 const { EventBus } = await import('../core/events');
 const { CameraRig } = await import('./CameraRig');
-const { FxDirector, HAPTIC_GAP, HIT_TRAUMA } = await import('./fx/FxDirector');
+const { FxDirector, HAPTIC_GAP } = await import('./fx/FxDirector');
 const { DEFAULT_FX_SETTINGS } = await import('./fx/viewSettings');
 
 const DT = 1 / 60;
@@ -96,15 +96,21 @@ test('the phone buzzes for big hits and its own KO only, never twice within 120 
   quiet.fx.dispose();
 });
 
-test('a hit\'s own screenShake is not counted twice, while a boss slam still shakes', () => {
+test('the sim\'s screenShake amounts drive the camera, and a hit or a KO adds no shake of its own', () => {
   const { bus, fx, camera } = setup();
+  bus.emit('hit', hit({ tier: 0, damage: 3, kb: 4 }));
+  bus.emit('hit', hit({ tier: 1, damage: 7, kb: 9 }));
   bus.emit('hit', hit({ tier: 2, kb: 20 }));
+  bus.emit('hit', hit({ tier: 3, kb: 40, lethal: true }));
+  bus.emit('ko', ko({ stocksLeft: 0 }));
+  bus.emit('hit', hit({ blocked: true, tier: 0, kb: 0, damage: 0 }));
+  assert.equal(camera.shaking, 0, 'an effect shook the camera on its own');
   bus.emit('screenShake', { amount: 20 * 0.02 });
-  assert.ok(Math.abs(camera.trauma - HIT_TRAUMA[2]) < 1e-9, `trauma ${camera.trauma}`);
-  fx.update(DT);
-  const before = camera.trauma;
-  bus.emit('screenShake', { amount: 1 });
-  assert.ok(camera.trauma > before + 0.3, 'a boss slam did not shake');
+  assert.equal(camera.shaking, 0.4, 'a launching hit\'s amount did not reach the camera');
+  bus.emit('screenShake', { amount: 1.35 });
+  assert.equal(camera.shaking, 1.35, 'a KO\'s amount did not reach the camera');
+  bus.emit('screenShake', { amount: 0.08 });
+  assert.equal(camera.shaking, 1.35, 'a weaker jolt cut a stronger one short');
   fx.dispose();
 });
 
@@ -146,21 +152,26 @@ test('the fight adds its effect meshes to the scene at once and takes them all a
   assert.equal(scene.children.length, 0);
 });
 
-test('a damage number never covers the fighter: even popped in, it clears the tallest head', () => {
+test('a damage number lands on the victim\'s head, on the frame of the hit', () => {
   for (const tier of [0, 1, 2, 3] as const) {
-    const { bus, fx } = setup();
-    const victimPos = { x: 0.8, y: 1.1 };
-    bus.emit('hit', hit({ tier, damage: 120, kb: 30, victimPos }));
-    const pos = fx.numbers.mesh.geometry.getAttribute('iPos');
-    for (let i = 0; i < 3; i += 1) {
-      const bottom = pos.getY(i) - (pos.getW(i) * 1.45) / 2;
-      assert.ok(bottom >= victimPos.y + 1.1, `tier ${tier}: number bottom ${bottom.toFixed(2)} over a head at ${victimPos.y + 1.1}`);
+    for (const [victimPos, victimTop] of [[{ x: 0.8, y: 0.9 }, 1.8], [{ x: -3, y: 2.6 }, 4.2], [{ x: 2, y: 1.1 }, undefined]] as const) {
+      const { bus, fx } = setup();
+      bus.emit('hit', hit({ tier, damage: 3, kb: tier >= 2 ? 30 : 0, victimPos, ...(victimTop === undefined ? {} : { victimTop }) }));
+      const pos = fx.numbers.mesh.geometry.getAttribute('iPos');
+      const top = victimTop ?? victimPos.y + 0.9;
+      const height = 2 * (top - victimPos.y);
+      // The head is the top fifth of the body: the number rests on it, over the victim's middle. Its
+      // lower edge is inside the head and its middle above it, so the face stays clear.
+      const lower = pos.getY(0) - pos.getW(0) / 2;
+      assert.ok(Math.abs(pos.getX(0) - victimPos.x) < 1e-6, `tier ${tier}: number at x ${pos.getX(0)}, victim at ${victimPos.x}`);
+      assert.ok(lower <= top && lower >= top - height * 0.2, `tier ${tier}: number's lower edge at ${lower.toFixed(2)}, head ${(top - height * 0.2).toFixed(2)} to ${top}`);
+      assert.ok(pos.getY(0) > top, `tier ${tier}: number's middle at ${pos.getY(0).toFixed(2)}, over the face below ${top}`);
+      fx.dispose();
     }
-    fx.dispose();
   }
 });
 
-test('hit effects build up by tier: sparks in front, rings and bursts only behind for big hits', () => {
+test('hit bursts land on the victim\'s edge: small in front for light hits, and only behind the bodies for launches and ring-outs', () => {
   const counts = ([0, 1, 2, 3] as const).map((tier) => {
     const { bus, fx } = setup();
     bus.emit('hit', hit({ tier, kb: tier >= 2 ? 30 : 0, damage: 4 + tier * 4 }));
@@ -168,11 +179,12 @@ test('hit effects build up by tier: sparks in front, rings and bursts only behin
     fx.dispose();
     return n;
   });
-  assert.equal(counts[0]!.back + counts[1]!.back, 0, 'a small hit drew a big shape');
+  assert.equal(counts[0]!.front, 1, 'a light hit is one small burst in front');
+  assert.equal(counts[1]!.front, 1, 'a strong hit is one small burst in front');
+  assert.equal(counts[2]!.front + counts[3]!.front, 0, 'a launch or a ring-out drew over the bodies');
   for (let tier = 1; tier < 4; tier += 1) {
-    assert.ok(counts[tier]!.front > counts[tier - 1]!.front, `tier ${tier} front ${counts[tier]!.front}`);
+    assert.ok(counts[tier]!.back > counts[tier - 1]!.back, `tier ${tier} back ${counts[tier]!.back}`);
   }
-  assert.ok(counts[3]!.back > counts[2]!.back && counts[2]!.back > 0, `back layer ${counts[2]!.back}, ${counts[3]!.back}`);
 });
 
 test('a ring-out has body: smoke thrown back toward the stage, a scorch that stays after, all sized by the launch', async () => {
@@ -278,25 +290,4 @@ test('a knock-out burst stays where it was drawn on screen while the camera trav
   for (let t = 0; t < 2.2; t += DT) fx.update(DT);
   assert.equal(shift.x, 0, 'once the burst has gone its layers are back in place');
   fx.dispose();
-});
-
-test('a knock-out hit\'s punch-in lasts as long as the fight\'s own freeze: four frames, a short punch; nothing holds the picture past it', () => {
-  const lasts = (stopFrames: number): number => {
-    const { bus, fx, camera } = setup();
-    bus.emit('hit', hit({ lethal: true, launched: true, tier: 3, kb: 30, stopFrames }));
-    let frames = 0;
-    for (let i = 0; i < 120; i += 1) {
-      fx.update(DT);
-      camera.update(DT);
-      if (camera.punch > 0.001) frames = i + 1;
-    }
-    fx.dispose();
-    return frames;
-  };
-  const short = lasts(4);
-  const long = lasts(16);
-  assert.ok(short > 0, 'a knock-out hit punches in');
-  // In, held for the freeze, out: a 4-frame freeze is over in well under half a second.
-  assert.ok(short <= Math.ceil((4 / 60 + 0.35) * 60) + 2, `a 4-frame freeze punched in for ${short} frames`);
-  assert.equal(long - short, 12, `the punch follows the freeze, frame for frame (16 frames: ${long}, 4 frames: ${short})`);
 });

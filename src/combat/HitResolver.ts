@@ -1,10 +1,9 @@
 import {
   COLOR_NEON_YELLOW,
-  HITSTOP_BASE_FRAMES,
-  HITSTOP_FRAMES_PER_DAMAGE,
-  HITSTOP_LAUNCH_BONUS_FRAMES,
-  HITSTOP_LETHAL_FRAMES,
-  HITSTOP_MAX_FRAMES,
+  HITSTOP_BASE,
+  HITSTOP_MAX,
+  HITSTOP_PER_DAMAGE,
+  HITSTOP_SHOWCASE_FRAMES,
   LAUNCH_THRESHOLD,
   TIMESTEP,
 } from '../config';
@@ -36,13 +35,25 @@ type Described = {
   body: { grounded?: boolean; gravityScale?: number };
 };
 
-/** Frames both sides freeze for a hit. */
-export function hitstopFrames(damage: number, launched: boolean, lethal: boolean): number {
-  if (lethal) return HITSTOP_LETHAL_FRAMES;
-  const frames =
-    Math.round(HITSTOP_BASE_FRAMES + damage * HITSTOP_FRAMES_PER_DAMAGE) +
-    (launched ? HITSTOP_LAUNCH_BONUS_FRAMES : 0);
-  return clamp(frames, HITSTOP_BASE_FRAMES, HITSTOP_MAX_FRAMES);
+/** Seconds both sides freeze for a hit of `damage`. */
+export function hitstopFor(damage: number): number {
+  return clamp(HITSTOP_BASE + damage * HITSTOP_PER_DAMAGE, 0, HITSTOP_MAX);
+}
+
+/** Updates a freeze of `seconds` lasts: the fighter's countdown, step by step. */
+export function framesFrozen(seconds: number): number {
+  let timer = seconds;
+  let frames = 0;
+  while (timer > 0) {
+    timer = Math.max(0, timer - TIMESTEP);
+    frames += 1;
+  }
+  return frames;
+}
+
+/** Frames both sides freeze for a hit of `damage`. */
+export function hitstopFrames(damage: number): number {
+  return framesFrozen(hitstopFor(damage));
 }
 
 export class HitResolver {
@@ -83,7 +94,7 @@ export class HitResolver {
         if (!overlaps(attackRect, victimRect)) continue;
 
         hitbox.alreadyHit.add(victim);
-        const x = overlapCenter(attackRect.minX, attackRect.maxX, victimRect.minX, victimRect.maxX);
+        const x = contactEdge(hitbox, victim, victimRect);
         const y = overlapCenter(attackRect.minY, attackRect.maxY, victimRect.minY, victimRect.maxY);
         const shieldedVictim = victim as ShieldedVictim;
         if ((shieldedVictim.shieldHits ?? 0) > 0) {
@@ -129,16 +140,14 @@ export class HitResolver {
         const effectiveKb = kbImmune ? 0 : kb;
         const hitstun = hitstunFor(effectiveKb);
         const launched = effectiveKb > LAUNCH_THRESHOLD;
-        // Only a match fighter's ring-out earns the long hold; a wave of mobs
-        // flying off the stage must not stall the fight.
+        // A launch that will carry the victim past a blast line: the hit's biggest burst, never a longer hold.
         const victimInfo = victim as unknown as Described;
         const ringOut =
           launched &&
           blast !== null &&
           predictsRingOut(victim.body, hitstun, blast, victimInfo.body.gravityScale ?? 1);
-        const lethal = ringOut && (victimInfo.slotIndex ?? -1) >= 0;
-        const stopFrames = hitstopFrames(damage, launched, lethal || impact?.showcase === true);
-        const hitstop = hitstopSeconds(stopFrames);
+        const hitstop = impact?.showcase ? hitstopSeconds(HITSTOP_SHOWCASE_FRAMES) : hitstopFor(damage);
+        const stopFrames = framesFrozen(hitstop);
         hitbox.attacker.hitstopTimer = Math.max(hitbox.attacker.hitstopTimer, hitstop);
         victim.hitstopTimer = Math.max(victim.hitstopTimer, hitstop);
 
@@ -197,6 +206,13 @@ function overlapCenter(aMin: number, aMax: number, bMin: number, bMax: number): 
   return (Math.max(aMin, bMin) + Math.min(aMax, bMax)) * 0.5;
 }
 
+/** The victim's edge facing what hit it (a fighter, a boss or a shot), where the hit lands. */
+function contactEdge(hitbox: ActiveHitbox, victim: FighterLike, victimRect: Rect): number {
+  const from = hitbox.attacker.body.pos.x - victim.body.pos.x;
+  const side = from < 0 ? -1 : from > 0 ? 1 : -hitbox.attacker.facing;
+  return side < 0 ? victimRect.minX : victimRect.maxX;
+}
+
 /** Timer value that freezes a fighter for exactly `frames` updates. */
 export function hitstopSeconds(frames: number): number {
   return (frames - 0.5) * TIMESTEP;
@@ -213,6 +229,7 @@ function describeHit(hitbox: ActiveHitbox, victim: FighterLike, x: number, y: nu
     victimSlot: victimInfo.slotIndex ?? -1,
     attackerSlot: attackerInfo.slotIndex ?? -1,
     victimPos: { x: victim.body.pos.x, y: victim.body.pos.y + victim.body.height * 0.5 },
+    victimTop: victim.body.pos.y + victim.body.height,
     victimGrounded: victimInfo.body.grounded === true,
     color: attackerInfo.def?.palette?.accent ?? COLOR_NEON_YELLOW,
     victimKind: (victimInfo.slotIndex ?? -1) < 0 ? victimInfo.def?.id : undefined,

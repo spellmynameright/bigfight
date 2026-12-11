@@ -329,6 +329,12 @@ export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDe
     jointPhase = visualPhase < 0.3 ? visualPhase / 0.3 * contactStart
       : visualPhase < 0.65 ? lerp(contactStart, contactEnd, (visualPhase - 0.3) / 0.35)
         : lerp(contactEnd, 1, (visualPhase - 0.65) / 0.35);
+    // A pistol leaves the hip at once and slows onto the aim, so the arm is already rising on
+    // the second frame (the keys' ease would hold it at the hip for the first few).
+    if (poseId === 'shoot' && visualPhase < 0.3) {
+      const left = 1 - visualPhase / 0.3;
+      jointPhase = contactStart * throughEase(1 - left * left);
+    }
   }
   const pose = blendFrames(frames, jointPhase);
   pose.motion = { kind: 'attack', phase: clamp(visualPhase, 0, 1), poseId };
@@ -429,6 +435,12 @@ function reset(): void {
     joint.y = 0;
     joint.z = 0;
   }
+}
+
+/** How far through a smoothstep between two keys draws `share` of the move between them. */
+function throughEase(share: number): number {
+  const y = clamp(share, 0, 1);
+  return 0.5 - Math.sin(Math.asin(1 - 2 * y) / 3);
 }
 
 function blendFrames(frames: readonly AttackKeyframe[], phase: number): Pose {

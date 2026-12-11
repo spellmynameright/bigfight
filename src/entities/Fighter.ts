@@ -5,8 +5,10 @@ import {
   DROP_THROUGH_TIME,
   FRICTION_GROUND,
   LANDING_LAG,
+  TIMESTEP,
   TUMBLE_AIR_CONTROL,
 } from '../config';
+import { framesFrozen } from '../combat/HitResolver';
 import type { ActiveHitbox, HitResult, Hurtbox, Rect } from '../combat/types';
 import { events } from '../core/events';
 import { clamp } from '../core/math';
@@ -49,6 +51,8 @@ const ATTACK_STOP_ACCEL = FRICTION_GROUND * 2.4;
 const POSE_DAMPING = 24;
 /** How much of the struck pose each frozen frame of a hit draws. */
 const HIT_FOLD_BLEND = 0.5;
+/** The colour a fighter flashes when its hit lands. */
+const STRIKE_FLASH = 0xfff04a;
 
 /** Stable numeric ids for FighterStateName — replay digests + net snapshots. */
 const STATE_IDS: Record<FighterStateName, number> = {
@@ -449,7 +453,9 @@ export class Fighter extends Entity {
     this.state = result.launched ? 'launched' : 'hitstun';
     this.stateTime = -result.hitstun;
     if (!simPhase.resimulating) {
+      // White through the whole hitstop, then a quick fade.
       this.rig.flashColor(0xffffff, 0.06);
+      this.rig.holdFlash?.(framesFrozen(this.hitstopTimer) * TIMESTEP);
       fighterFx.hitShake(this, this.body.grounded, 1);
     }
     this.hitFlashTimer = 0.06;
@@ -460,7 +466,9 @@ export class Fighter extends Entity {
 
   onDealtHit(_result: HitResult): void {
     if (!simPhase.resimulating) {
-      this.rig.flashColor(this.def.palette.accent, 0.035);
+      // The striker flashes yellow, the struck white: both hold through the hitstop.
+      this.rig.flashColor(STRIKE_FLASH, 0.035);
+      this.rig.holdFlash?.(framesFrozen(this.hitstopTimer) * TIMESTEP);
       fighterFx.hitShake(this, this.body.grounded, 1 / 3);
     }
   }

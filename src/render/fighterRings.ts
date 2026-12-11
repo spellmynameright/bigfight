@@ -1,8 +1,9 @@
 /**
  * A ring on the ground under every player's fighter, in the colour of their
  * HUD card: their slot's colour, or their team's in a team fight, so teammates
- * and foes part at a glance. The player's own ring is thick and filled; every
- * other ring is thin. The fight is seen from the side, so a ring lying truly
+ * and foes part at a glance. A ring is as wide as the fighter's feet, so two
+ * fighters close together have two rings; the player's own has a slightly
+ * bolder line and a light fill. The fight is seen from the side, so a ring lying truly
  * flat would be a line: it leans back toward the camera instead, its front
  * edge on the ground and its back behind the legs, reading as a ring on the
  * ground seen from above, with the fighter standing in it. In the air
@@ -19,9 +20,11 @@ export const RING_LIFT = 0.03;
 export const RING_TILT = 1.2;
 /** A fighter this high above the ground (units) has a ring at its smallest and faintest. */
 export const RING_FADE_HEIGHT = 5;
-/** The player's own ring, and everyone else's, as a share of the ring's radius. */
-export const RING_BAND_YOU = 0.26;
-export const RING_BAND_OTHER = 0.17;
+/** The player's own ring's line, and everyone else's, as a share of the ring's radius. */
+export const RING_BAND_YOU = 0.2;
+export const RING_BAND_OTHER = 0.14;
+/** A ring's radius on the ground, as a share of the fighter's half width: its own foot span. */
+export const RING_FOOT = 1;
 
 export interface RingFighter {
   alive: boolean;
@@ -47,7 +50,7 @@ export function ringLook(x: number, feetY: number, halfW: number, groundY: numbe
   const up = Math.min(1, Math.max(0, (feetY - groundY) / RING_FADE_HEIGHT));
   out.visible = true;
   out.x = x;
-  out.radius = (halfW * 1.8 + 0.3) * (1 - 0.3 * up);
+  out.radius = halfW * RING_FOOT * (1 - 0.3 * up);
   // The centre sits where the front edge just touches the ground, under the feet: the ring lies behind
   // the plane the fighters stand in, so a body standing in it (a boss's feet, a teammate) draws over it.
   out.y = groundY + RING_LIFT + out.radius * Math.cos(RING_TILT);

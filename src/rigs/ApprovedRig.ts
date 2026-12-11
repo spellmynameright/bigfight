@@ -77,6 +77,9 @@ export function soleWeight(lift: number, height: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
+/** A fighter standing still this long (seconds) turns toward the camera; any action turns it side-on at once. */
+export const STILL_TURN_AFTER = 0.25;
+
 /** Visual phase a swing starts turning side-on: the first half of a windup glares at the camera. */
 const TURN_IN = 0.15;
 
@@ -1180,6 +1183,15 @@ export class ApprovedRig implements Rig {
   /** What share of the stance turn this pose asks for (a swing turns side-on to strike). */
   private aimTurn(motion: Pose['motion']): void {
     const kind = motion?.kind;
+    if (this.sideOnFighter() && kind !== 'victory' && kind !== 'goodSport') {
+      // A fighter fights side-on: it turns toward the camera only standing still on the
+      // ground, easing in after a moment, and is side-on again on the frame it acts.
+      this.turnCap = kind === 'ready' ? 1 : 0;
+      this.turnGoal = kind === 'ready' && (motion!.time ?? 0) >= STILL_TURN_AFTER ? 1 : 0;
+      // Acting drops the turn outright, so standing still again eases in from side-on.
+      if (this.turnCap === 0) this.turnShare = 0;
+      return;
+    }
     if (kind === 'attack') {
       this.turnCap = swingTurnShare(motion!.phase ?? 0, motion!.poseId === 'slash' ? 0 : TURN_IN);
       this.turnGoal = this.turnCap;
@@ -1192,6 +1204,11 @@ export class ApprovedRig implements Rig {
       this.turnCap = 1;
       this.turnGoal = 1;
     }
+  }
+
+  /** A fighter in a fight: side-on but when it stands still, and it turns around at once. */
+  private sideOnFighter(): boolean {
+    return this.fightStance && this.subject.family === 'fighter';
   }
 
   setShadow(groundLocalY: number | null, airborneT: number): void {
@@ -1246,7 +1263,9 @@ export class ApprovedRig implements Rig {
     const step = Math.max(0, dt);
     this.clock += step;
     // Turned, a turn-around goes round through the camera's side (0 to -pi); side-on, it keeps the old way round.
-    this.facingAngle = damp(this.facingAngle, this.facingTarget === 1 ? 0 : this.stance > 0 ? -Math.PI : Math.PI, 28, step);
+    // A fighter in a fight turns around on the frame it is told to, as in the live game.
+    const facing = this.facingTarget === 1 ? 0 : this.stance > 0 ? -Math.PI : Math.PI;
+    this.facingAngle = this.sideOnFighter() ? facing : damp(this.facingAngle, facing, 28, step);
     this.turnShare = damp(this.turnShare, this.turnGoal, TURN_RATE, step);
     const share = Math.min(this.turnShare, this.turnCap);
     // Toward the camera (+z) from either side: -turn facing right, +turn facing left, none mid turn-around.

@@ -1,35 +1,46 @@
 /**
  * Follow camera for the battle. It dollies (the field of view never changes)
- * so a standing fighter is about a fifth of the screen when the fight is close,
- * and pulls back to fit spread-out fighters up to a far limit. It frames the
- * living match fighters, the boss, and the few mobs nearest a player, keeps the
- * platform under them in frame, and on touch devices keeps feet clear of the
- * thumbs. It zooms out fast and in slowly. `steady` shows the whole stage and
- * never moves. Shake (rotation plus a short kick) and the ring-out punch-in ride
- * on top of the framed position and leave it untouched.
+ * so a standing fighter is about 18% of the screen when the fight is close (a
+ * fifth on a phone), and pulls back only as far as it must to fit spread-out
+ * fighters, up to a far limit. It frames the living match fighters, the boss,
+ * and the few mobs nearest a player, keeps the platform under them in frame,
+ * and on touch devices keeps feet clear of the thumbs. It zooms out and back
+ * in at the same rate. `steady` shows the whole stage and
+ * never moves. Shake (the sim's jolts, `fx/shake.ts`) rides on top of the
+ * framed position and leaves it untouched.
  */
 import * as THREE from 'three';
-import { clamp, damp, degToRad, smoothstep } from '../core/math';
+import { clamp, damp, degToRad } from '../core/math';
 import type { PlatformDef, BlastZone, Vec2 } from '../data/types';
-import { TraumaShake, type ShakeOffsets } from './fx/shake';
+import { Jolt, type ShakeOffset } from './fx/shake';
 import { DEFAULT_FX_SETTINGS, motionReduced, shakeStrength, type FxSettings } from './fx/viewSettings';
 
-/** Closest dolly: a 1.8 unit fighter is about 22% of the screen height. */
-export const CAM_NEAR = 10.5;
-/** Farthest dolly in a dynamic fight: the same fighter stays about 10% tall. */
-export const CAM_FAR = 24;
+/** Closest dolly: a 1.8 unit fighter is about 18% of the screen height. */
+export const CAM_NEAR = 13.2;
+/** Closest dolly on a phone: the same fighter is about 20% of its shorter screen. */
+export const CAM_NEAR_TOUCH = 11.7;
+/** Farthest dolly in a dynamic fight: the same fighter stays about 8% tall. */
+export const CAM_FAR = 30;
 /** The steady camera may pull back this far to show a whole stage. */
 export const CAM_STEADY_FAR = 32;
 
 /** Left and right padding, as a share of the view width on each side. */
-const PAD_X = 0.12;
+const PAD_X = 0.09;
 /**
- * Lowest feet may sit no lower than this share of the view height: clear of
- * the fighter cards and key hints along the bottom, and on touch clear of the
- * thumbs and their buttons.
+ * Lowest feet sit this share of the view height up the screen: clear of the
+ * fighter cards and key hints along the bottom, and on touch clear of the
+ * thumbs and their buttons. The highest share at which a double jump from the
+ * main floor, and a fighter on the top platform, stay in frame on every stage.
  */
-const FEET_MIN_DESK = 0.19;
-const FEET_MIN_TOUCH = 0.24;
+export const FEET_DESK = 0.34;
+export const FEET_TOUCH = 0.34;
+/**
+ * A box too tall for the nearest view (a boss on a high platform) lowers the feet to as little as
+ * this before the camera stands back, so the player stays as big as it can: still clear of the
+ * cards on a desk, and of the thumbs on a phone.
+ */
+const FEET_TALL_DESK = 0.19;
+const FEET_TALL_TOUCH = 0.24;
 /** Highest head may sit no higher than this share of the view height. */
 const HEAD_MAX = 0.84;
 const LESSON_HEAD_MAX = 0.70;
@@ -44,13 +55,13 @@ const FLOOR_FACE = 0.7;
  * its lowest platform): a fighter falling to a knock-out leaves by the bottom edge, and the stage's
  * underside never fills the screen.
  */
-export const BELOW_FLOOR_MAX = 0.3;
+export const BELOW_FLOOR_MAX = 0.34;
 /** A knock-out's burst is drawn at least this share of the view in from its sides. */
 const SAFE_SIDE = 0.04;
 /** A fighter under the floor line is framed as if no more than this far under it (world units). */
 export const FALL_FRAME = 1.2;
 /** A ledge this close to the action is pulled into frame so the drop reads. */
-const LEDGE_REACH = 4;
+const LEDGE_REACH = 1.5;
 /** How far past a thumb's corner (share of the view) the camera sets the fighter it moves out from under it. */
 const THUMB_PAD = 0.02;
 /** How much further back (a share of its distance) the camera may stand to clear the player from under a thumb, and in how many steps. */
@@ -60,22 +71,20 @@ const THUMB_BACK_STEPS = 6;
 const MOB_REACH = 10;
 const MAX_MOB_SUBJECTS = 3;
 
-/** Smoothing rates (per second): out fast, in slowly, pan quickly when someone nears an edge. */
+/** Smoothing rates (per second): out and back in alike, pan quickly when someone nears an edge. */
 const RATE_OUT = 6;
-const RATE_IN = 1.4;
+const RATE_IN = 6;
 const RATE_PAN = 5;
 const RATE_PAN_EDGE = 14;
 /** A subject this close to an edge (share of the view) makes the camera hurry. */
 const EDGE_ZONE = 0.1;
+/**
+ * Where the live game's camera rested (world units from the fight plane). Nearer than this, a jolt
+ * shrinks with the distance, so it moves the screen as far as it did there; farther, it is its full size.
+ */
+export const SHAKE_REST_DIST = 16;
 /** Margin a living fighter is always kept inside (share of the view). */
 const HARD_MARGIN = 0.02;
-
-/** Ring-out punch-in: zoom factor, how fast it lands and how long it eases back (seconds). */
-const PUNCH_ZOOM = 1.18;
-const PUNCH_IN_TIME = 0.05;
-const PUNCH_OUT_TIME = 0.35;
-/** Share of the way the view centre leans toward the impact at full punch. */
-const PUNCH_LEAN = 0.35;
 
 export interface CameraSubject {
   readonly alive: boolean;
@@ -159,12 +168,15 @@ export function frameTarget(
   headMax = HEAD_MAX,
 ): FrameTarget {
   const k = 2 * Math.tan(degToRad(fovDeg) / 2);
-  const feetMin = touch ? FEET_MIN_TOUCH : FEET_MIN_DESK;
   const floorFront = box.floorY === null ? null : box.floorY - FLOOR_FACE;
 
   let h = near * k;
   h = Math.max(h, (box.maxX - box.minX) / (1 - 2 * PAD_X) / aspect);
-  h = Math.max(h, (box.topY - box.feetY) / (headMax - feetMin));
+  // Lower the feet only as far as the view the width already needs can hold the height.
+  const span = box.topY - box.feetY;
+  const feetHigh = touch ? FEET_TOUCH : FEET_DESK;
+  const feetMin = clamp(headMax - span / h, touch ? FEET_TALL_TOUCH : FEET_TALL_DESK, feetHigh);
+  h = Math.max(h, span / (headMax - feetMin));
   if (floorFront !== null) h = Math.max(h, (box.topY - floorFront) / (headMax - FLOOR_MIN));
   const dist = clamp(h / k, near, far);
   h = dist * k;
@@ -215,8 +227,8 @@ export class CameraRig {
   private readonly coachHeadroom: boolean;
   private readonly thumbs: (() => ThumbZones | null) | null;
   private readonly localIndex: number;
-  private readonly shake: TraumaShake;
-  private readonly offsets: ShakeOffsets = { roll: 0, pitch: 0, yaw: 0, x: 0, y: 0 };
+  private readonly jolt: Jolt;
+  private readonly offset: ShakeOffset = { x: 0, y: 0 };
 
   private stage: CameraStage | null = null;
   /** The top of the stage's lowest platform, or null with no stage. */
@@ -228,7 +240,7 @@ export class CameraRig {
   private launchView = false;
   private launchFlight = false;
 
-  // Smoothed framed position (shake and punch-in are layered on afterwards).
+  // Smoothed framed position (shake is layered on afterwards).
   private baseX: number;
   private baseY: number;
   private baseZ: number;
@@ -237,12 +249,6 @@ export class CameraRig {
   private readonly keep: CameraSubject[] = [];
   private readonly mobPick: (CameraSubject | null)[] = [null, null, null];
   private readonly mobPickD: number[] = [0, 0, 0];
-
-  private punchX = 0;
-  private punchY = 0;
-  private punchAge = Number.POSITIVE_INFINITY;
-  private punchHold = 0;
-  private punchFactor = 0;
 
   private readonly view: ViewRect = { left: 0, right: 0, bottom: 0, top: 0 };
 
@@ -253,7 +259,7 @@ export class CameraRig {
     this.coachHeadroom = options.lesson === true;
     this.thumbs = this.touch ? options.thumbs ?? null : null;
     this.localIndex = options.localIndex ?? 0;
-    this.shake = new TraumaShake(options.seed ?? 0x5eed);
+    this.jolt = new Jolt(options.seed ?? 0x5eed);
     camera.rotation.set(0, 0, 0);
     this.baseX = camera.position.x;
     this.baseY = camera.position.y;
@@ -274,38 +280,17 @@ export class CameraRig {
   /** Jump straight to the next framing (fight start, a new round). */
   reset(): void {
     this.snapNext = true;
-    this.shake.reset();
-    this.punchAge = Number.POSITIVE_INFINITY;
-    this.punchFactor = 0;
+    this.jolt.reset();
   }
 
-  /** Add shake trauma (0 to 1 total). */
-  addTrauma(amount: number): void {
-    this.shake.add(amount);
+  /** Jolt the view by `amount` world units (the sim's `screenShake`); the strongest live jolt wins. */
+  shake(amount: number): void {
+    this.jolt.add(amount);
   }
 
-  /** A short shove of the view along a hit's direction. */
-  kick(dirX: number, dirY: number, strength: number): void {
-    this.shake.kick(dirX, dirY, strength);
-  }
-
-  /** Current trauma, 0 to 1. */
-  get trauma(): number {
-    return this.shake.trauma;
-  }
-
-  /**
-   * Lean in toward a ring-out impact for `seconds`, then ease back. Skipped
-   * under reduced motion and on the steady camera; never pushes a living
-   * fighter out of frame.
-   */
-  punchIn(x: number, y: number, seconds: number): void {
-    const settings = this.settings();
-    if (settings.camera === 'steady' || motionReduced(settings)) return;
-    this.punchX = x;
-    this.punchY = y;
-    this.punchHold = Math.max(PUNCH_IN_TIME, seconds);
-    this.punchAge = 0;
+  /** The live jolt's size, in world units. */
+  get shaking(): number {
+    return this.jolt.amount;
   }
 
   /** Distance from the camera to the fight plane (z = 0) this frame. */
@@ -313,7 +298,7 @@ export class CameraRig {
     return this.camera.position.z;
   }
 
-  /** The visible rectangle of the fight plane (z = 0) this frame, ignoring shake rotation. */
+  /** The visible rectangle of the fight plane (z = 0) this frame, without the shake. */
   viewRect(): ViewRect {
     return this.view;
   }
@@ -333,7 +318,7 @@ export class CameraRig {
       return out;
     }
     let sx = clamp((x - v.left) / w, SAFE_SIDE, 1 - SAFE_SIDE);
-    let sy = clamp((y - v.bottom) / h, this.touch ? FEET_MIN_TOUCH : FEET_MIN_DESK, HEAD_MAX);
+    let sy = clamp((y - v.bottom) / h, this.touch ? FEET_TALL_TOUCH : FEET_TALL_DESK, HEAD_MAX);
     const zones = this.thumbs?.();
     if (zones) {
       // Out of a corner the short way: up over it, or sideways into the middle.
@@ -427,7 +412,7 @@ export class CameraRig {
       this.camera.aspect || 1,
       this.touch,
       stage?.blast ?? null,
-      CAM_NEAR,
+      this.touch ? CAM_NEAR_TOUCH : CAM_NEAR,
       CAM_FAR,
       this.coachHeadroom ? LESSON_HEAD_MAX : HEAD_MAX,
     );
@@ -532,7 +517,7 @@ export class CameraRig {
     this.hasTarget = true;
   }
 
-  /** Advance smoothing, shake and punch-in by dt seconds and place the camera. */
+  /** Advance smoothing and shake by dt seconds and place the camera. */
   update(dt: number): void {
     const settings = this.settings();
     const steady = settings.camera === 'steady' && this.stage !== null && !this.launchView;
@@ -544,10 +529,8 @@ export class CameraRig {
       this.baseX = t.x;
       this.baseY = t.y;
       this.baseZ = t.dist;
-      this.shake.reset();
-      this.punchAge = Number.POSITIVE_INFINITY;
-      this.punchFactor = 0;
-      this.place(t.x, t.y, t.dist, 0, 0, 0, 0, 0);
+      this.jolt.reset();
+      this.place(t.x, t.y, t.dist, 0, 0);
       return;
     }
 
@@ -570,49 +553,16 @@ export class CameraRig {
       if (this.floorLine !== null && !this.launchView) this.baseY = Math.max(this.baseY, lowestCentre(this.floorLine, viewHeight(this.baseZ, fov)));
     }
 
-    // Ring-out punch-in, backed off until every living fighter still fits.
-    let punch = 0;
-    if (this.punchAge < this.punchHold + PUNCH_OUT_TIME) {
-      this.punchAge += dt;
-      const age = this.punchAge;
-      if (age < PUNCH_IN_TIME) punch = 1 - (1 - age / PUNCH_IN_TIME) ** 2;
-      else if (age < this.punchHold) punch = 1;
-      else punch = 1 - smoothstep((age - this.punchHold) / PUNCH_OUT_TIME);
-    }
-    if (motionReduced(settings) || (this.launchView && settings.camera === 'steady')) punch = 0;
-    this.punchFactor = punch;
-    let px = this.baseX;
-    let py = this.baseY;
-    let pz = this.baseZ;
-    for (let f = punch; f > 0.001; f -= 0.25) {
-      const z = this.baseZ / (1 + (PUNCH_ZOOM - 1) * f);
-      const x = this.baseX + (this.punchX - this.baseX) * PUNCH_LEAN * f;
-      const y = this.baseY + (this.punchY - this.baseY) * PUNCH_LEAN * f;
-      if (this.fits(x, y, z, fov, aspect)) {
-        px = x;
-        py = y;
-        pz = z;
-        break;
-      }
-    }
-
-    // The punch-in leans toward a knock-out, which may be under the stage: still no lower than the floor allows.
-    if (this.floorLine !== null && !this.launchView) py = Math.max(py, lowestCentre(this.floorLine, viewHeight(pz, fov)));
-
-    const o = this.shake.update(dt,
-      this.launchView && (settings.camera === 'steady' || motionReduced(settings)) ? 0 : shakeStrength(settings),
-      this.offsets);
-    this.place(px, py, pz, o.x, o.y, o.roll, o.pitch, o.yaw);
+    // Reduced motion and the steady camera never shake; the setting scales the rest.
+    const calm = motionReduced(settings) || settings.camera === 'steady';
+    const near = Math.min(1, this.baseZ / SHAKE_REST_DIST);
+    const o = this.jolt.update(dt, calm ? 0 : shakeStrength(settings) * near, this.offset);
+    this.place(this.baseX, this.baseY, this.baseZ, o.x, o.y);
   }
 
-  /** Last applied punch-in amount, 0 to 1. */
-  get punch(): number {
-    return this.punchFactor;
-  }
-
-  private place(x: number, y: number, z: number, kx: number, ky: number, roll: number, pitch: number, yaw: number): void {
+  private place(x: number, y: number, z: number, kx: number, ky: number): void {
     this.camera.position.set(x + kx, y + ky, z);
-    this.camera.rotation.set(pitch, yaw, roll);
+    this.camera.rotation.set(0, 0, 0);
     const h = viewHeight(z, this.camera.fov) / 2;
     const w = h * (this.camera.aspect || 1);
     this.view.left = x - w;

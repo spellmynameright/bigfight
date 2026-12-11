@@ -9,9 +9,9 @@ const fakeContext = { createRadialGradient: () => ({ addColorStop() {} }), creat
   createElement: () => ({ width: 0, height: 0, getContext: () => fakeContext }),
 };
 const { SUBJECTS } = await import('../mockup/styles/catalog');
-const { buildApprovedRig, soleWeight, swingTurnShare } = await import('./ApprovedRig');
+const { STILL_TURN_AFTER, buildApprovedRig, soleWeight, swingTurnShare } = await import('./ApprovedRig');
 const { STANCE_TURN, stanceTurn } = await import('./stance');
-const { poseAttack, poseIdle } = await import('./poses');
+const { poseAttack, poseFall, poseHit, poseIdle, poseJump, poseLanding, poseRun, poseTumble } = await import('./poses');
 type Rig = import('./ApprovedRig').ApprovedRig;
 type Subject = (typeof SUBJECTS)[number];
 
@@ -33,9 +33,10 @@ function front(rig: Rig): THREE.Vector3 {
   return new THREE.Vector3(1, 0, 0).applyQuaternion(stance.getWorldQuaternion(new THREE.Quaternion()));
 }
 
+/** Standing still for a second, facing `facing`. */
 function stand(rig: Rig, facing: 1 | -1): void {
   rig.setFacing(facing);
-  rig.setPose(poseIdle(0), 1);
+  rig.setPose(poseIdle(1), 1);
   rig.update(1);
 }
 
@@ -159,8 +160,8 @@ test('a turned body shows the camera its front, facing either way', () => {
   }
 });
 
-test('a turn-around goes round through the side facing the camera, never the back', () => {
-  for (const subject of fightSubjects()) {
+test('an enemy\'s or a boss\'s turn-around goes round through the side facing the camera, never the back', () => {
+  for (const subject of fightSubjects().filter(subject => subject.family !== 'fighter')) {
     const rig = fightRig(subject);
     try {
       for (const [from, to] of [[1, -1], [-1, 1]] as const) {
@@ -177,6 +178,65 @@ test('a turn-around goes round through the side facing the camera, never the bac
         // Sampled once a frame, the quickest turn-around is caught within a few degrees of straight on.
         assert.ok(mostToCamera > 0.95, `${subject.id} never faces the camera mid-turn (${mostToCamera.toFixed(3)})`);
         assert.ok(Math.sign(front(rig).x) === to, `${subject.id} did not finish its turn`);
+      }
+    } finally { rig.dispose(); }
+  }
+});
+
+test('a fighter turns around on the frame it is told to, as in the live game', () => {
+  for (const subject of fightSubjects().filter(subject => subject.family === 'fighter')) {
+    const rig = fightRig(subject);
+    try {
+      for (const [from, to] of [[1, -1], [-1, 1]] as const) {
+        stand(rig, from);
+        rig.setFacing(to);
+        rig.setPose(poseRun(0, 1), 1);
+        rig.update(FRAME);
+        const f = front(rig);
+        assert.ok(Math.sign(f.x) === to && Math.abs(Math.abs(f.x) - 1) < 1e-9 && Math.abs(f.z) < 1e-9,
+          `${subject.id} turning from ${from} to ${to}: front ${f.x.toFixed(3)}, ${f.z.toFixed(3)} on the first frame`);
+      }
+    } finally { rig.dispose(); }
+  }
+});
+
+test('a fighter fights side-on: it turns toward the camera only standing still, and is side-on the frame it acts', () => {
+  const acting = [
+    ['run', () => poseRun(0.1, 1)], ['jump', () => poseJump(0.1)], ['fall', () => poseFall(0.1)],
+    ['jab', () => poseAttack('jab1', 0.1)], ['shot', () => poseAttack('shoot', 0.05)], ['hit', () => poseHit(-0.2)],
+    ['launch', () => poseTumble(0.1)], ['land', () => poseLanding(0.02)],
+  ] as const;
+  for (const subject of fightSubjects().filter(subject => subject.family === 'fighter')) {
+    const rig = fightRig(subject);
+    try {
+      for (const facing of [1, -1] as const) {
+        for (const [name, pose] of acting) {
+          stand(rig, facing);
+          assert.ok(Math.abs(rig.drawnTurn - rig.stanceAngle) < 1e-6, `${subject.id} standing still is not turned`);
+          // Acting: side-on on the very first frame, and every frame after.
+          for (let frame = 0; frame < 12; frame += 1) {
+            rig.setPose(pose(), 1);
+            rig.update(FRAME);
+            assert.ok(rig.drawnTurn < 1e-9, `${subject.id} ${name}, facing ${facing}, frame ${frame}: turned ${rig.drawnTurn.toFixed(3)}`);
+          }
+          // Standing again: side-on until it has stood still a moment, then easing round.
+          rig.setPose(poseIdle(0), 1);
+          rig.update(FRAME);
+          assert.ok(rig.drawnTurn < 1e-9, `${subject.id} turned the frame it stopped after a ${name}`);
+          for (let t = FRAME; t < STILL_TURN_AFTER - 1e-9; t += FRAME) {
+            rig.setPose(poseIdle(t), 1);
+            rig.update(FRAME);
+          }
+          assert.ok(rig.drawnTurn < 1e-9, `${subject.id} turned before standing still ${STILL_TURN_AFTER} s`);
+          let last = 0;
+          for (let t = STILL_TURN_AFTER; t < 1.5; t += FRAME) {
+            rig.setPose(poseIdle(t), 1);
+            rig.update(FRAME);
+            assert.ok(rig.drawnTurn >= last - 1e-9, `${subject.id} turn eased back at ${t.toFixed(2)} s`);
+            last = rig.drawnTurn;
+          }
+          assert.ok(Math.abs(last - rig.stanceAngle) < 0.01, `${subject.id} never eased all the way round (${last.toFixed(3)})`);
+        }
       }
     } finally { rig.dispose(); }
   }
