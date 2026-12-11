@@ -217,11 +217,11 @@ export class ResultsScreen implements Screen {
     const weaponId = this.options.weaponId ?? null;
     // The room over the head follows the fighter's own height, so a small fighter stands as large as a tall one.
     const tall = fighter.proportions.height / 1.8;
-    this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fitStand: true, drawsPast: true, headRoom: (weaponId ? 0.88 : 0.84) * tall });
+    this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fitStand: true, drawsPast: true, movesInside: true, headRoom: (weaponId ? 0.88 : 0.84) * tall });
     this.wearing = game.save.skins[fighter.id];
     this.fighterOpts = top.celebrate
-      ? { pose: 'victory', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.72, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
-      : { pose: 'goodSport', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.72, already: true, phase: 1 };
+      ? { pose: 'victory', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.72, plinthHeight: 0.72, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
+      : { pose: 'goodSport', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.72, plinthHeight: 0.72, already: true, phase: 1 };
     this.stage.fighter(fighter.id, this.fighterOpts);
 
     // The right part: purse, title, the chips' row and the beat area.

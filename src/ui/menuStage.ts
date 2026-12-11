@@ -47,6 +47,8 @@ export interface StageFighterOptions {
   ring?: boolean;
   /** Size of the plinth against the fighter (1 is the full plinth). */
   plinth?: number;
+  /** Height of the plinth's drum against the full drum (1, the default, is full height). */
+  plinthHeight?: number;
   /** Time offset so several fighters do not move in step. */
   phase?: number;
   /** Now and then a short flourish (a fist or weapon raised) between idles. */
@@ -78,8 +80,8 @@ const CHEER_HOP_SECONDS = 0.6;
 
 /** Seconds one hop takes, about; a hop act is a whole number of hops. */
 const HOP_SECONDS = 0.3;
-/** How high a hop goes, in the fighter's own units. */
-const HOP_HEIGHT = 0.22;
+/** How high a hop goes, in the fighter's own units: clear of the plinth, and low enough that a raised weapon stays on screen. */
+const HOP_HEIGHT = 0.14;
 
 /** Seconds between idle flourishes, and how long one lasts. */
 const FIDGET_EVERY = [5.5, 8.5] as const;
@@ -108,6 +110,19 @@ function sharedRenderer(): THREE.WebGLRenderer {
   return shared;
 }
 
+/** One moment of a move, for measuring where the fighter goes: its pose, how high it is lifted, and how far it is turned. */
+interface ReachSample {
+  pose: Pose;
+  lift: number;
+  turn: number;
+  /** Further lifts and turns of the whole body to measure the same pose at (each 0 if none given). */
+  lifts?: number[];
+  turns?: number[];
+}
+
+/** Where each fighter goes through its moves, by fighter, weapon and pose (see `movesReach`): a new look does not move it. */
+const MOVES_REACH = new Map<string, THREE.Vector3[]>();
+
 class StageFighter {
   readonly holder = new THREE.Group();
   readonly rig: Rig;
@@ -121,6 +136,8 @@ class StageFighter {
   readonly base: number;
   /** The plinth's size against the full plinth. */
   readonly plinthSize: number;
+  /** The drum's height against the full drum. */
+  readonly plinthHeight: number;
   private readonly facing: number;
   /** 0 to 1 while the fighter pops in. */
   private appear = 0;
@@ -141,6 +158,9 @@ class StageFighter {
   private fidgetIn: number;
   pose: StagePose;
   readonly skin: string | undefined;
+  /** Builds this fighter's body as it is drawn: the stage's own, and a twin to measure moves on (see `reachOver`). */
+  private readonly buildRig: () => Rig;
+  private weaponId: string | null = null;
 
   constructor(readonly characterId: string, opts: StageFighterOptions, calm: boolean) {
     const def = characterById(characterId);
@@ -148,14 +168,18 @@ class StageFighter {
     this.pose = opts.pose ?? 'stance';
     this.skin = opts.skin;
     const palette = opts.skin ? paletteFor(characterId, opts.skin) : def.palette;
-    this.rig = opts.skin && ARENA_PRESENTATION
-      ? buildApprovedRig({ ...subjectById(characterId), palette }, def.proportions.height)
-      : buildCharacterRig({ ...def, palette });
-    this.rig.setShadow(null, 0);
     // Every fighter fills the same share of the frame, big or small.
     const height = Math.max(1.2, def.proportions.height);
     const fit = (FRAME_HEIGHT * 0.72) / height;
-    this.rig.root.scale.setScalar(fit);
+    this.buildRig = () => {
+      const rig = opts.skin && ARENA_PRESENTATION
+        ? buildApprovedRig({ ...subjectById(characterId), palette }, def.proportions.height)
+        : buildCharacterRig({ ...def, palette });
+      rig.setShadow(null, 0);
+      rig.root.scale.setScalar(fit);
+      return rig;
+    };
+    this.rig = this.buildRig();
     this.facing = -Math.PI / 2 + (opts.turn ?? 0);
     this.rig.root.rotation.y = this.facing;
     this.holder.add(this.rig.root);
@@ -164,8 +188,9 @@ class StageFighter {
     this.holder.scale.setScalar(this.base);
     this.plinth = opts.ring === false ? null : this.buildPlinth(palette.core);
     this.plinthSize = opts.plinth ?? 1;
+    this.plinthHeight = opts.plinthHeight ?? 1;
     if (this.plinth) {
-      this.plinth.scale.set(this.plinthSize, 1, this.plinthSize);
+      this.plinth.scale.set(this.plinthSize, this.plinthHeight, this.plinthSize);
       this.holder.add(this.plinth);
     }
     this.setWeapon(opts.weaponId ?? null);
@@ -244,36 +269,99 @@ class StageFighter {
    */
   victoryReach(): THREE.Vector3[] {
     if (!this.weapon) return [];
-    if (this.reachOfVictory) return this.reachOfVictory;
-    const saved: Array<[THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3]> = [];
-    this.rig.root.traverse((node) => {
-      saved.push([node, node.position.clone(), node.quaternion.clone(), node.scale.clone()]);
-    });
-    const place = this.holder.position.clone();
-    const size = this.holder.scale.clone();
-    // Read in the fighter's own units, standing settled: no pop, hop or spin.
-    this.holder.position.set(0, 0, 0);
-    this.holder.scale.setScalar(1);
-    this.rig.root.position.y = 0;
-    this.rig.root.rotation.y = this.facing;
+    if (!this.reachOfVictory) {
+      const samples: ReachSample[] = [];
+      for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.1) samples.push({ pose: showVictory(RAISE_TIME + t), lift: 0, turn: 0 });
+      this.reachOfVictory = this.reachOver(samples, true);
+    }
+    return this.reachOfVictory;
+  }
+
+  /**
+   * Where the whole fighter, weapon and all, goes over every move it can
+   * make standing in its pose, in its own units (feet at the origin, before
+   * the stage's scale and place): a loop of its pose (the victory or the
+   * good sport's bow), each of them with a hop's lift on top, a cheer's
+   * raise, and a loop of its dance with the dance's own lift and turn; the
+   * pose and the raise also turned as far as the dance turns, as the body
+   * turns back from a dance while the next move begins. The corners of the
+   * boxes round the weapon and round the body, every fiftieth of a second
+   * through its pose and every twentieth through the rest; measured once
+   * for each fighter, weapon and pose.
+   */
+  movesReach(): THREE.Vector3[] {
+    const key = `${this.characterId}|${this.weaponId ?? ''}|${this.pose}`;
+    const known = MOVES_REACH.get(key);
+    if (known) return known;
+    const samples: ReachSample[] = [];
+    const held = (t: number): Pose => (this.pose === 'victory' || this.pose === 'win' ? showVictory(RAISE_TIME + t) : this.pose === 'goodSport' ? showBow(t) : poseFightStance(t));
+    const dance = danceFor(this.characterId);
+    for (let t = 0; t <= 3; t += 0.05) samples.push({ pose: dance.pose(t), lift: (dance.bob?.(t) ?? 0) * 0.6, turn: (dance.spin?.(t) ?? 0) * 0.5 });
+    // A move after a dance starts while the body still turns back from the dance's turn: anywhere between its two ends.
+    const turns = [0, Math.min(...samples.map((sample) => sample.turn)), Math.max(...samples.map((sample) => sample.turn))];
+    // Finely: a twirl turns the body whole in under a second.
+    for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.02) samples.push({ pose: held(t), lift: 0, turn: 0, lifts: [0, HOP_HEIGHT], turns });
+    for (let t = 0; t <= CHEER_SECONDS; t += 0.05) samples.push({ pose: showRaise(t), lift: 0, turn: 0, turns });
+    const corners = this.reachOver(samples, false);
+    MOVES_REACH.set(key, corners);
+    return corners;
+  }
+
+  /**
+   * Poses a twin of the fighter (the same body, look and weapon, never drawn)
+   * at each sample, settled, and reads back the corners of the box round the
+   * weapon, and (unless `weaponOnly`) of the box round the rest of the body,
+   * at each of the sample's further lifts and turns. A rig keeps what it was
+   * last given (its clock, its last move, what it holds and how), so the
+   * fighter on the stage is never posed to measure it.
+   */
+  private reachOver(samples: ReachSample[], weaponOnly: boolean): THREE.Vector3[] {
+    const rig = this.buildRig();
+    const twin = new THREE.Group();
+    twin.add(rig.root);
+    const weapon = this.weaponId ? buildWeaponModel(weaponById(this.weaponId)) : null;
+    if (weapon) rig.weaponSocket.add(weapon);
+    // The body's parts, and the weapon on its own: a weapon held up and out reaches far past the body.
+    const body: THREE.Mesh[] = [];
+    if (!weaponOnly) {
+      const walk = (node: THREE.Object3D) => {
+        if (node === weapon) return;
+        if (node instanceof THREE.Mesh && node.visible) body.push(node);
+        for (const child of node.children) walk(child);
+      };
+      walk(rig.root);
+    }
     const corners: THREE.Vector3[] = [];
+    const boxes = [new THREE.Box3(), new THREE.Box3()];
     const part = new THREE.Box3();
-    for (let t = 0; t <= VICTORY_LOOP_SECONDS; t += 0.1) {
-      this.rig.setPose(showVictory(RAISE_TIME + t), 1);
-      this.holder.updateMatrixWorld(true);
-      part.setFromObject(this.weapon);
-      if (part.isEmpty()) continue;
-      for (const x of [part.min.x, part.max.x]) for (const y of [part.min.y, part.max.y]) for (const z of [part.min.z, part.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    for (const sample of samples) {
+      rig.root.position.y = sample.lift;
+      rig.setPose(sample.pose, 1);
+      // Each turn is the body turned and measured again (a box turned after measuring would reach past the body);
+      // each lift raises the boxes as measured.
+      for (const turn of sample.turns ?? [0]) {
+        rig.root.rotation.y = this.facing + sample.turn + turn;
+        twin.updateMatrixWorld(true);
+        boxes[0]!.makeEmpty();
+        boxes[1]!.makeEmpty();
+        if (weapon) boxes[0]!.setFromObject(weapon);
+        for (const mesh of body) {
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          boxes[1]!.union(part.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld));
+        }
+        for (const box of boxes) {
+          if (box.isEmpty()) continue;
+          for (const lift of sample.lifts ?? [0]) {
+            for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y + lift, z));
+          }
+        }
+      }
     }
-    for (const [node, position, quaternion, scale] of saved) {
-      node.position.copy(position);
-      node.quaternion.copy(quaternion);
-      node.scale.copy(scale);
+    if (weapon) {
+      weapon.removeFromParent();
+      disposeWeapon(weapon);
     }
-    this.holder.position.copy(place);
-    this.holder.scale.copy(size);
-    this.holder.updateMatrixWorld(true);
-    this.reachOfVictory = corners;
+    rig.dispose();
     return corners;
   }
 
@@ -290,6 +378,7 @@ class StageFighter {
     }
     this.reachOfWeapon = 0;
     this.reachOfVictory = null;
+    this.weaponId = weaponId;
     if (!weaponId) return;
     this.weapon = buildWeaponModel(weaponById(weaponId));
     this.rig.weaponSocket.add(this.weapon);
@@ -497,10 +586,18 @@ export class MenuStage {
    * before making it smaller: a row of fighters reaching the screen's sides.
    */
   private readonly weaponsInside: boolean;
+  /**
+   * True when the fit keeps the whole fighter inside the window through every
+   * move it can make (see `movesReach`): its plinth stays on the box's floor,
+   * and the fighter is made smaller only as far as a hop or a raised weapon
+   * needs. The box's own top and sides may be passed; the window's may not.
+   */
+  private readonly movesInside: boolean;
 
-  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean; fitStand?: boolean; drawsPast?: boolean; headRoom?: number; weaponsInside?: boolean }) {
+  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean; fitStand?: boolean; drawsPast?: boolean; headRoom?: number; weaponsInside?: boolean; movesInside?: boolean }) {
     this.calm = opts.calm;
     this.weaponsInside = opts.weaponsInside ?? false;
+    this.movesInside = opts.movesInside ?? false;
     this.headRoom = opts.headRoom ?? 0.88;
     this.fitStand = opts.fitStand ?? false;
     this.drawsPast = opts.drawsPast ?? false;
@@ -589,7 +686,7 @@ export class MenuStage {
     const fighter = this.fighters[0];
     if (!fighter) return null;
     const s = fighter.base;
-    return this.project(fighter.holder.position.x, -0.2 * s, 1.08 * s * fighter.plinthSize);
+    return this.project(fighter.holder.position.x, -0.2 * s * fighter.plinthHeight, 1.08 * s * fighter.plinthSize);
   }
 
   /** The lowest point of the fighters' plinths, in CSS px from the top of the stage's box, or null before the first frame. */
@@ -751,23 +848,35 @@ export class MenuStage {
     // Only how far to each side: a weapon raised over the head may still reach up past the
     // box (the head room above is for that, and the canvas draws past the box).
     const sides: THREE.Vector3[] = [];
+    // Everywhere the fighters go through their moves (see `movesInside`).
+    const moves: THREE.Vector3[] = [];
     let middle = 0;
     for (const fighter of this.fighters) {
       const s = fighter.base;
       const p = s * fighter.plinthSize;
       const x = fighter.holder.position.x;
+      const h = fighter.plinthHeight;
       middle += x / this.fighters.length;
       points.push(
-        new THREE.Vector3(x - Math.max(1.1 * p, 0.9 * s), -0.2 * s, 0), new THREE.Vector3(x + Math.max(1.1 * p, 0.9 * s), -0.2 * s, 0),
-        new THREE.Vector3(x - 0.7 * p, -0.37 * s, 1.08 * p), new THREE.Vector3(x + 0.7 * p, -0.37 * s, 1.08 * p),
-        new THREE.Vector3(x, -0.37 * s, 1.1 * p), new THREE.Vector3(x, FRAME_HEIGHT * this.headRoom * s, 0),
+        new THREE.Vector3(x - Math.max(1.1 * p, 0.9 * s), -0.2 * s * h, 0), new THREE.Vector3(x + Math.max(1.1 * p, 0.9 * s), -0.2 * s * h, 0),
+        new THREE.Vector3(x - 0.7 * p, -0.37 * s * h, 1.08 * p), new THREE.Vector3(x + 0.7 * p, -0.37 * s * h, 1.08 * p),
+        new THREE.Vector3(x, -0.37 * s * h, 1.1 * p), new THREE.Vector3(x, FRAME_HEIGHT * this.headRoom * s, 0),
       );
       // A weapon held out to the side through the victory stays inside too.
       if (this.weaponsInside && fighter.pose === 'victory') for (const corner of fighter.victoryReach()) sides.push(new THREE.Vector3(x + corner.x * s, corner.y * s, corner.z * s));
+      if (this.movesInside) for (const corner of fighter.movesReach()) moves.push(new THREE.Vector3(x + corner.x * s, corner.y * s, corner.z * s));
     }
+    // The window's edges in the box's own terms (-1 to 1 across the box), less a few pixels.
+    const box = this.host.getBoundingClientRect();
+    const spare = 2;
+    const edges = {
+      left: -1 - (2 * (box.left - spare)) / this.width,
+      right: 1 + (2 * (innerWidth - box.right - spare)) / this.width,
+      top: 1 + (2 * (box.top - spare)) / this.height,
+    };
     const ndc = new THREE.Vector3();
-    // A row that keeps its weapons inside measures them exactly, so it needs less to spare.
-    const margin = this.weaponsInside ? 0.012 : 0.03;
+    // A stage that keeps its weapons or its moves inside measures them exactly, so it needs less to spare.
+    const margin = this.weaponsInside || this.movesInside ? 0.012 : 0.03;
     for (let pass = 0; pass < 6; pass += 1) {
       this.aim(middle, centerY, distance);
       let minX = Infinity;
@@ -787,6 +896,38 @@ export class MenuStage {
         maxX = Math.max(maxX, ndc.x);
       }
       const viewH = 2 * Math.tan((this.camera.fov * Math.PI) / 360) * distance;
+      if (moves.length) {
+        // The plinth stays on the floor of the box; the moves need room up to the window's top and out to its sides.
+        let reachTop = -Infinity;
+        let reachLeft = Infinity;
+        let reachRight = -Infinity;
+        for (const point of moves) {
+          ndc.copy(point).project(this.camera);
+          reachTop = Math.max(reachTop, ndc.y);
+          reachLeft = Math.min(reachLeft, ndc.x);
+          reachRight = Math.max(reachRight, ndc.x);
+        }
+        const inner = 1 - margin;
+        const floor = -1 + margin;
+        // Made smaller by `grow` and moved over by `pan` (both as the view is now), the plinth stays inside the box and
+        // the moves inside the window: the smallest `grow` that allows some `pan`, and then the `pan` nearest none.
+        const grow = Math.max(
+          (maxY - minY) / (2 * inner),
+          (reachTop - minY) / (edges.top - floor),
+          (maxX - minX) / (2 * inner),
+          (maxX - reachLeft) / (inner - edges.left),
+          (reachRight - minX) / (edges.right + inner),
+          (reachRight - reachLeft) / (edges.right - edges.left),
+        );
+        const panLow = Math.max(maxX - grow * inner, reachRight - grow * edges.right);
+        const panHigh = Math.min(minX + grow * inner, reachLeft - grow * edges.left);
+        const pan = Math.min(Math.max(0, panLow), panHigh);
+        middle += (pan * viewH * this.camera.aspect) / 2;
+        // Shrinking about the middle of the view, then moving the plinth back down to the floor.
+        distance *= grow;
+        centerY += ((minY / grow - floor) * viewH * grow) / 2;
+        continue;
+      }
       centerY += ((minY + maxY) / 2) * (viewH / 2);
       // Sideways too: a weapon held out on one side moves the team over, rather than shrinking it.
       if (this.weaponsInside) middle += ((minX + maxX) / 2) * ((viewH * this.camera.aspect) / 2);

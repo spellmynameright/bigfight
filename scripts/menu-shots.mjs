@@ -1452,6 +1452,9 @@ async function showChecks(page, size, screen) {
  * it) anywhere inside the window. One frame is drawn and read back.
  */
 async function stageChecks(page, size, screen) {
+  // The moves each screen's fighters make: a team's victory loop, or each way the results' fighter answers a beat.
+  const coop = ['coopresults', 'cooplose'].includes(screen);
+  const sweep = coop ? [[null, 3]] : screen === 'results' ? [['cheer', 1.1], ['hop', 1], ['dance', 1.8], ['cheer', 1.4], [null, 2.8]] : null;
   const read = await page.evaluate((sweep) => {
     const stage = window.__bf.game.screens.top?.stage;
     if (!stage?.fighters?.length || !stage.host?.isConnected) return null;
@@ -1520,44 +1523,55 @@ async function stageChecks(page, size, screen) {
       if (fighter.plinth) fighter.plinth.visible = true;
     }
     if (stage.buddy) stage.buddy.holder.visible = true;
-    // A team stands whole inside the window through its whole victory loop: a weapon held out
-    // at the end of the row may not run off the screen's side or top. The canvas draws past its
-    // box, so the window's own edge is where such a cut shows.
+    // Fighters stand whole inside the window through every move they make: a weapon held out at the
+    // end of a team's row, or a hop with the weapon up, may not run off the screen's side or top. The
+    // canvas draws past its box, so the window's own edge (or the canvas's, if that is nearer) is
+    // where such a cut shows.
     let past = null;
     if (sweep) {
-      past = { left: 0, right: 0, top: 0 };
-      for (let frame = 0; frame < 180; frame += 1) {
+      past = {};
+      for (const [act, seconds] of sweep) {
+       const name = act ?? 'pose';
+       past[name] = { left: 0, right: 0, top: 0 };
+       if (act) stage.play(act, 0, seconds);
+       for (let frame = 0; frame < Math.round(seconds * 60); frame += 1) {
         stage.update(1 / 60);
-        if (frame % 4 !== 0) continue;
+        if (frame % 2 !== 0) continue;
         const image = grab();
         const painted = (x, y) => image.data[(y * image.width + x) * 4 + 3] > 40;
         const toX = (px) => Math.round((px - rect.left) * sx);
         const toY = (py) => Math.round((py - rect.top) * sy);
         const rows = [Math.max(0, toY(0)), Math.min(image.height - 1, toY(innerHeight))];
         const cols = [Math.max(0, toX(0)), Math.min(image.width - 1, toX(innerWidth))];
-        for (let x = 0; x <= Math.min(image.width - 1, toX(2)); x += 1) {
-          for (let y = rows[0]; y <= rows[1]; y += 2) if (painted(x, y)) { past.left = Math.max(past.left, Math.round(2 - (rect.left + x / sx))); break; }
+        const at = past[name];
+        for (let x = 0; x <= Math.min(image.width - 1, Math.max(1, toX(2))); x += 1) {
+          for (let y = rows[0]; y <= rows[1]; y += 2) if (painted(x, y)) { at.left = Math.max(at.left, Math.round(2 - (rect.left + x / sx)), x <= 1 && rect.left > 0 ? 1 : 0); break; }
         }
-        for (let x = image.width - 1; x >= Math.max(0, toX(innerWidth - 2)); x -= 1) {
-          for (let y = rows[0]; y <= rows[1]; y += 2) if (painted(x, y)) { past.right = Math.max(past.right, Math.round(rect.left + x / sx - (innerWidth - 2))); break; }
+        for (let x = image.width - 1; x >= Math.max(0, Math.min(image.width - 2, toX(innerWidth - 2))); x -= 1) {
+          for (let y = rows[0]; y <= rows[1]; y += 2) if (painted(x, y)) { at.right = Math.max(at.right, Math.round(rect.left + x / sx - (innerWidth - 2)), x >= image.width - 2 && rect.right < innerWidth ? 1 : 0); break; }
         }
-        for (let y = 0; y <= Math.min(image.height - 1, toY(2)); y += 1) {
-          for (let x = cols[0]; x <= cols[1]; x += 2) if (painted(x, y)) { past.top = Math.max(past.top, Math.round(2 - (rect.top + y / sy))); break; }
+        for (let y = 0; y <= Math.min(image.height - 1, Math.max(1, toY(2))); y += 1) {
+          for (let x = cols[0]; x <= cols[1]; x += 2) if (painted(x, y)) { at.top = Math.max(at.top, Math.round(2 - (rect.top + y / sy)), y <= 1 && rect.top > 0 ? 1 : 0); break; }
         }
+       }
       }
     }
     stage.moved = true;
     stage.render();
     return { cuts, heights, past };
-  }, ['coopresults', 'cooplose'].includes(screen));
+  }, sweep);
   if (!read) return [];
   const found = read.cuts.map((side) => `the live fighters' drawing is cut at its ${side} edge`);
   // Online co-op: the whole team large, at least 45% of the height on a big screen and 40% on a phone.
-  if (['coopresults', 'cooplose'].includes(screen)) {
+  if (coop) {
     const floor = size.phone ? 0.4 : 0.45;
     const small = read.heights.filter((height) => height < floor);
     if (small.length) found.push(`co-op fighters stand ${read.heights.map((height) => `${Math.round(height * 100)}%`).join(', ')} of the height, under ${Math.round(floor * 100)}%`);
-    for (const [side, over] of Object.entries(read.past ?? {})) if (over > 0) found.push(`a co-op fighter runs ${over}px off the window's ${side} edge during the victory`);
+  }
+  for (const [act, sides] of Object.entries(read.past ?? {})) {
+    for (const [side, over] of Object.entries(sides)) {
+      if (over > 0) found.push(coop ? `a co-op fighter runs ${over}px off the window's ${side} edge during the victory` : `the fighter runs ${over}px off the window's ${side} edge during ${act === 'pose' ? 'its pose' : `a ${act}`}`);
+    }
   }
   return found;
 }
@@ -4248,7 +4262,6 @@ async function showEndChecks(page, size) {
 
 /** The fighter on the results: whole, uncut by any edge, and large (55% of the height, 45% on a phone). */
 async function showStandChecks(page, size) {
-  const found = await stageChecks(page, size, 'results');
   const height = await page.evaluate(() => {
     const stage = window.__bf.game.screens.top?.stage;
     const canvas = stage?.host?.querySelector('canvas.bf-stage-canvas');
@@ -4283,6 +4296,8 @@ async function showStandChecks(page, size) {
     if (top < 0) return 0;
     return (Math.min(innerHeight, rect.top + bottom * sy) - Math.max(0, rect.top + top * sy)) / innerHeight;
   });
+  // Then every move the fighter makes, which moves it on from the pose it ended on.
+  const found = await stageChecks(page, size, 'results');
   const floor = size.phone ? 0.45 : 0.55;
   if (height === null) found.push('no fighter drawn on the results');
   else if (height < floor) found.push(`the fighter stands ${Math.round(height * 100)}% of the height, under ${Math.round(floor * 100)}%`);
