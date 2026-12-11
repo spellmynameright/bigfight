@@ -1324,10 +1324,8 @@ export class GameplayScreen implements Screen {
     const topSlot = end.placements[0]!;
     const freeForAll = this.match.mode === 'ffa';
     const winner = freeForAll ? winnerAnnouncement(topSlot) : undefined;
-    const won = freeForAll ? topSlot === this.localSlot
-      : this.match.players[topSlot]?.teamId === this.match.players[this.localSlot]?.teamId;
     game.events.emit('announce', { id: 'ann_game', follow: winner });
-    game.events.emit('music', { mood: won ? 'victory' : 'defeat' });
+    game.events.emit('music', { mood: 'victory' });
   }
 
   private checkMobBlast(game: Game, mob: Mob): void {

@@ -127,7 +127,7 @@ export class CoopResultsScreen implements Screen {
     root.addEventListener('pointerdown', this.onPress);
     root.addEventListener(HELD_PRESS, this.onHeld);
     window.addEventListener('resize', this.onWindowSize);
-    events.emit('music', { mood: 'results' });
+    events.emit('music', { mood: content.won ? 'victory' : 'defeat' });
   }
 
   /** The title stays in place and only scales, so the team never jumps. */

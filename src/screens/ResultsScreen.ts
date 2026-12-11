@@ -187,7 +187,7 @@ export class ResultsScreen implements Screen {
     window.addEventListener('pointerdown', this.onSkipPress, { capture: true });
     window.addEventListener('keydown', this.onSkipKey, { capture: true });
     window.addEventListener('click', this.onSkipClick, { capture: true });
-    events.emit('music', { mood: 'results' });
+    events.emit('music', { mood: header.won ? 'victory' : 'defeat' });
   }
 
   private theme(): StageTheme {

@@ -148,7 +148,7 @@ export class OnlineResultsScreen implements Screen {
     root.addEventListener('pointerdown', this.onPress);
     root.addEventListener(HELD_PRESS, this.onHeld);
     window.addEventListener('resize', this.onWindowSize);
-    events.emit('music', { mood: 'results' });
+    events.emit('music', { mood: won ? 'victory' : 'defeat' });
   }
 
   /** Your own gold from the fight: the same number as on your plate. */
