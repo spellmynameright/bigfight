@@ -19,6 +19,9 @@
 //   --walk front                                  with --film: the title's arrival, the hub's fighter poked into a dance,
 //                                                 a level picked, a fighter and weapon chosen, a fight won and its
 //                                                 results show (<out>/film-<desk|phone>-front.mp4)
+//   --walk chest|board|level|look|break|howto     with --film: one prize's moment (a chest opened, the board's look,
+//                                                 a level gained, a look lit up), a break arriving, or How To Play's
+//                                                 three tabs (<out>/film-<desk|phone>-<walk>.mp4)
 //   --flows [--flow quick,...]                     press through the hub locks, the save backup, the results, the map,
 //                                                 the market, real offline fights and the progress pages; exit 1 on a fault
 //   --skins [--fighter volt]                      capture every earned look in fights on Peak and Cavern
@@ -51,8 +54,11 @@ const check = flags.has('--check') || flags.has('--flows');
 const flowsOnly = flags.has('--flows');
 const film = args.get('--film');
 const filmWalk = args.get('--walk');
-if (filmWalk !== undefined && !['journey', 'pages', 'front'].includes(filmWalk)) {
-  console.error(`unknown walk ${filmWalk}: the walks are journey, pages and front`);
+// The story row's chest on the trophy board, pressed by the prize flows and the chest film.
+const CHEST = '.bf-trophy-row[data-row="story"] .bf-shelf-prize [data-prize="story"]';
+const MOMENT_WALKS = ['chest', 'board', 'level', 'look', 'break', 'howto'];
+if (filmWalk !== undefined && !['journey', 'pages', 'front', ...MOMENT_WALKS].includes(filmWalk)) {
+  console.error(`unknown walk ${filmWalk}: the walks are journey, pages, front, ${MOMENT_WALKS.join(', ')}`);
   process.exit(2);
 }
 const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').split(',').map((text) => {
@@ -172,7 +178,8 @@ async function openPage(size, state) {
   // picture after it would be of the wrong screen.
   await page.evaluate(() => (window.__menuShotsPage = true));
   page.on('framenavigated', (frame) => {
-    if (frame === page.mainFrame()) faults.push(`${size.name} ${state}: page navigated to ${frame.url()}`);
+    // A flow that reloads on purpose (a reload in the middle of a prize show) says so first.
+    if (frame === page.mainFrame() && !page.reloadExpected) faults.push(`${size.name} ${state}: page navigated to ${frame.url()}`);
   });
   return { context, page };
 }
@@ -779,6 +786,14 @@ async function measure(page, size, state, screen) {
   }
   // The front door: your own fighter stands at least half the height of the window, on every size.
   if (['hub', 'hub2'].includes(screen) && (result.hero === null || result.hero < 0.5)) faults.push(`${tag}: the hub's hero stands ${result.hero === null ? 'nowhere' : `${Math.round(result.hero * 100)}% of the height`}, under half`);
+  // A break between fights is a face-off: your fighter is drawn at least half the window's height.
+  if (['road-break', 'road-rematch', 'boss-break'].includes(screen) && (result.hero === null || result.hero < 0.5)) faults.push(`${tag}: the break's fighter stands ${result.hero === null ? 'nowhere' : `${Math.round(result.hero * 100)}% of the height`}, under half`);
+  const pixels = await pagePixels(page);
+  if (pixels) {
+    result.wordContrast = pixels.lowest;
+    result.emptyShare = pixels.empty;
+    for (const fault of pixels.faults) faults.push(`${tag}: ${fault}`);
+  }
   for (const fault of await drawnSizes(page, size, screen)) faults.push(`${tag}: ${fault}`);
   for (const fault of result.faults) faults.push(`${tag}: ${fault}`);
   if (result.backs > 1) faults.push(`${tag}: ${result.backs} back buttons (Esc must go back exactly once)`);
@@ -799,7 +814,7 @@ async function measure(page, size, state, screen) {
   report.push({
     tag,
     ...result,
-    summary: `${tag.padEnd(34)}${scene ? ` flat ${Math.round(scene.numbers.flat * 100)}%, picture ${Math.round(scene.numbers.picture * 100)}%,` : ''} smallest text ${result.minText === Infinity ? '-' : `${result.minText.toFixed(1)}px (${result.minTextWhat})`}, tallest button ${Math.round(result.maxButton)}px, lowest contrast ${result.minContrast ? result.minContrast.toFixed(1) : '-'}, content ${Math.round(result.coverW * 100)}% wide x ${Math.round(result.coverH * 100)}% tall${result.hero ? `, hero ${Math.round(result.hero * 100)}% tall` : ''}, ${result.buttons} targets`,
+    summary: `${tag.padEnd(34)}${scene ? ` flat ${Math.round(scene.numbers.flat * 100)}%, picture ${Math.round(scene.numbers.picture * 100)}%,` : ''} smallest text ${result.minText === Infinity ? '-' : `${result.minText.toFixed(1)}px (${result.minTextWhat})`}, tallest button ${Math.round(result.maxButton)}px, lowest contrast ${result.minContrast ? result.minContrast.toFixed(1) : '-'}${result.wordContrast ? ` (${result.wordContrast.toFixed(1)} on the pixels)` : ''}${result.emptyShare !== undefined ? `, empty world ${Math.round(result.emptyShare * 100)}%` : ''}, content ${Math.round(result.coverW * 100)}% wide x ${Math.round(result.coverH * 100)}% tall${result.hero ? `, hero ${Math.round(result.hero * 100)}% tall` : ''}, ${result.buttons} targets`,
   });
 }
 
@@ -1429,6 +1444,10 @@ async function runFlows(size) {
     ['launch-miss', missedLaunchFlow],
     ['road-rematch', roadRematchFlow],
     ['trophy-count', trophyCountFlow],
+    ['prize-claim', prizeClaimFlow],
+    ['prize-leave', prizeLeaveFlow],
+    ['prize-reload', prizeReloadFlow],
+    ['prize-double', prizeDoubleFlow],
     ['still-poses', stillPosesFlow],
     ['press-sounds', pressSoundsFlow],
     ['handover', handoverFlow],
@@ -1855,6 +1874,8 @@ async function trophyCountFlow(page) {
   const gold = () => page.evaluate(() => window.__bf.game.save.gold);
   const before = await gold();
   await page.locator('.bf-trophy-row[data-row="story"] .bf-shelf-prize [data-prize="story"]').click();
+  // Any press skips the prize's show; the prize was already paid.
+  await page.locator('.bf-cer-catch').click();
   const paid = (await gold()) - before;
   if (paid !== 75) throw new Error(`A row prize pays 75 gold, paid ${paid}`);
   if (!(await page.evaluate(() => window.__bf.game.save.claimed.includes('row:story')))) throw new Error('A claimed row prize must be saved');
@@ -2990,7 +3011,9 @@ async function momentWalk(page, walk) {
 }
 
 async function recordFilm(size) {
-  const { context, page } = await openPage(size, filmWalk === 'pages' ? 'all' : 'mid');
+  const { context, page } = await openPage(size, filmWalk === 'pages' || MOMENT_WALKS.includes(filmWalk) ? 'all' : 'mid');
+  // A moment's page is set up before the film starts, so the film opens on it.
+  const moment = MOMENT_WALKS.includes(filmWalk) ? await momentWalk(page, filmWalk) : null;
   const frames = join(out, `film-${size.name}${filmWalk ? `-${filmWalk}` : ''}-frames`);
   rmSync(frames, { recursive: true, force: true });
   mkdirSync(frames, { recursive: true });
@@ -3009,6 +3032,7 @@ async function recordFilm(size) {
   if (filmWalk === 'journey') await journeyWalk(page);
   if (filmWalk === 'pages') await pagesWalk(page);
   if (filmWalk === 'front') await frontWalk(page);
+  if (moment) await moment();
   for (const screen of walk) {
     await show(page, screen);
     if (screen === 'fighter') {

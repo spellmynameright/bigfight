@@ -7,7 +7,7 @@ import { bankOutcome, startBossRush, startEndless, startLaunch, startLesson, sta
 import { FighterPageScreen } from './screens/FighterPageScreen';
 import { LegBreakScreen } from './screens/LegBreakScreen';
 import { LessonOfferScreen } from './screens/LessonOfferScreen';
-import { ModeSetupScreen, ROAD_DIFFICULTY, type SetupPicks } from './screens/ModeSetupScreen';
+import { ModeSetupScreen, ROAD_DIFFICULTY, warmSetupFighter, type SetupPicks } from './screens/ModeSetupScreen';
 import { TrophyBoardScreen } from './screens/TrophyBoardScreen';
 import { el } from './ui/dom';
 import { rememberHero } from './ui/heroMemory';
@@ -41,6 +41,7 @@ export function goTitle(game: Game): void {
   // Tap through the title, THEN pick how you want to fight (Ryder's flow) —
   // the title itself stays clean, no floating buttons.
   game.screens.replace(new TitleScreen(() => game.save.lessonDone ? goModeSelect(game) : goLessonOffer(game)));
+  warmSetupFighter(game.save);
 }
 
 // The hub draws a card only for a mode with a route here.
@@ -209,6 +210,7 @@ export function goModeSelect(game: Game): void {
         ),
     }),
   );
+  warmSetupFighter(game.save);
 }
 
 /** `?replaylab` dev tool — sim-determinism harness (see ReplayLabScreen). */

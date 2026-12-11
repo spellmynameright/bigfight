@@ -10,7 +10,7 @@ import { addPresentationEnvironment, addPresentationLights, configurePresentatio
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import { danceFor } from '../rigs/dances';
 import type { Rig } from '../rigs/FighterRig';
-import { poseFightStance, poseIdle } from '../rigs/poses';
+import { poseAttack, poseFightStance, poseIdle, type Pose } from '../rigs/poses';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { RAISE_TIME, showBow, showRaise, showVictory } from '../show/poses';
 import { MOTION } from './motion';
@@ -50,8 +50,8 @@ export interface StageFighterOptions {
   delay?: number;
 }
 
-/** A one-off move a fighter plays, then goes back to how they stand. */
-export type StageAct = 'dance' | 'cheer';
+/** A one-off move a fighter plays, then goes back to how they stand. `hit` is their three-hit string. */
+export type StageAct = 'dance' | 'cheer' | 'hit';
 
 /** Seconds between idle flourishes, and how long one lasts. */
 const FIDGET_EVERY = [5.5, 8.5] as const;
@@ -126,7 +126,7 @@ class StageFighter {
   }
 
   /** Plays a one-off move: a dance for `seconds`, or a short cheer. Calm holds a still victory pose instead. */
-  play(kind: StageAct, seconds = kind === 'cheer' ? CHEER_SECONDS : 3): void {
+  play(kind: StageAct, seconds = kind === 'cheer' ? CHEER_SECONDS : kind === 'hit' ? comboSeconds(this.characterId) : 3): void {
     this.act = { kind, age: 0, seconds };
   }
 
@@ -184,13 +184,16 @@ class StageFighter {
     if (act && act.kind === 'cheer' && !calm) {
       // Up over the raise, a beat held, then the idle blends back in.
       this.rig.setPose(showRaise(act.age), act.age > act.seconds - 0.3 ? blend * 0.5 : blend);
+    } else if (act && act.kind === 'hit' && !calm) {
+      this.rig.setPose(comboPose(this.characterId, act.age), blend);
     } else if (act && act.kind === 'dance' && !calm) {
       const dance = danceFor(this.characterId);
       this.rig.setPose(dance.pose(act.age), blend);
       bob = dance.bob?.(act.age) ?? 0;
       spin = dance.spin?.(act.age) ?? 0;
     } else if (act && calm) {
-      this.rig.setPose(showVictory(RAISE_TIME), 1);
+      // Calm holds one still frame: the last hit landing, or the victory pose.
+      this.rig.setPose(act.kind === 'hit' ? comboPose(this.characterId, comboSeconds(this.characterId) - 0.2) : showVictory(RAISE_TIME), 1);
     } else if (this.pose === 'win' && calm) {
       this.rig.setPose(showVictory(RAISE_TIME), 1);
     } else if (this.pose === 'goodSport') {
@@ -353,6 +356,18 @@ export class MenuStage {
     if (!renderer || !renderer.domElement.isConnected || !this.host.isConnected) return;
     if (renderer.domElement.parentElement !== this.host) return;
     if (renderer.getContext().isContextLost()) return;
+    this.measure();
+    renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Sizes the stage to its box and aims the camera, as the first frame
+   * would. Lets a screen use `project` before anything is drawn, to stand a
+   * picture where a fighter will be.
+   */
+  measure(): void {
+    const renderer = shared;
+    if (!renderer || renderer.domElement.parentElement !== this.host) return;
     const rect = this.host.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
@@ -363,7 +378,6 @@ export class MenuStage {
       renderer.setSize(w, h, false);
       this.frame();
     }
-    renderer.render(this.scene, this.camera);
   }
 
   /**
@@ -423,6 +437,23 @@ export class MenuStage {
       renderer.setSize(1, 1, false);
     }
   }
+}
+
+/** Seconds the fighter's three-hit string takes, one hit straight after another. */
+function comboSeconds(characterId: string): number {
+  return characterById(characterId).combo.reduce((sum, hit) => sum + hit.windup + hit.active + hit.recover, 0);
+}
+
+/** The fighter's three-hit string, the pose `age` seconds in, with the fight's own timing for each hit. */
+function comboPose(characterId: string, age: number): Pose {
+  const combo = characterById(characterId).combo;
+  let start = 0;
+  for (const hit of combo) {
+    const length = hit.windup + hit.active + hit.recover;
+    if (age < start + length || hit === combo[combo.length - 1]) return poseAttack(hit.poseId, Math.min(1, Math.max(0, (age - start) / length)), hit);
+    start += length;
+  }
+  return poseAttack('finisher', 1);
 }
 
 /** Weapon models share their geometry; only their own materials are freed. */
