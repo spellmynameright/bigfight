@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
 import { paletteFor } from '../data/skins';
-import { subjectById } from '../mockup/styles/catalog';
-import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { ARENA_PRESENTATION } from '../render/presentation';
 import { weaponById } from '../data/weapons';
 import { subjectById } from '../mockup/styles/catalog';
