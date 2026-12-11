@@ -1,3 +1,4 @@
+import { MODES } from '../data/modes';
 import type { StageTheme } from '../data/types';
 import type { GameModeId } from '../progress/types';
 
@@ -26,11 +27,9 @@ export interface HubMode {
   art: readonly HubArt[];
 }
 
-export const HUB_MODES: readonly HubMode[] = [
+const HUB_ART: readonly Omit<HubMode, 'name' | 'line'>[] = [
   {
     id: 'campaign',
-    name: 'CAMPAIGN',
-    line: 'Fight your way to the final boss.',
     players: '1 PLAYER',
     color: '#ff4b5c',
     theme: 'finale',
@@ -38,8 +37,6 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'online',
-    name: 'ONLINE',
-    line: 'Join a fight with friends.',
     players: '2-4 PLAYERS',
     color: '#2f7bff',
     theme: 'peak',
@@ -47,8 +44,6 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'quick',
-    name: 'QUICK BATTLE',
-    line: 'Pick a stage and fight the computer.',
     players: '1 PLAYER',
     color: '#3fbf5e',
     theme: 'cavern',
@@ -56,8 +51,6 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'road',
-    name: 'RUMBLE ROAD',
-    line: 'Take your fighter through six battles.',
     players: '1 PLAYER',
     color: '#ff8a2b',
     theme: 'rooftop',
@@ -65,8 +58,6 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'endless',
-    name: 'ENDLESS WAVES',
-    line: 'See how many waves you can beat.',
     players: '1 PLAYER',
     color: '#8b5cf6',
     theme: 'graveyard',
@@ -74,8 +65,6 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'bossRush',
-    name: 'BOSS RUSH',
-    line: 'Fight the bosses you beat and race the clock.',
     players: '1 PLAYER',
     color: '#e8473a',
     theme: 'volcano',
@@ -83,8 +72,6 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'launch',
-    name: 'BIG LAUNCH',
-    line: 'Wind up one giant hit and see how far it flies.',
     players: '1 PLAYER',
     color: '#f2b51c',
     theme: 'peak',
@@ -92,11 +79,15 @@ export const HUB_MODES: readonly HubMode[] = [
   },
   {
     id: 'wild',
-    name: 'WILD FIGHTS',
-    line: 'Try a fight with a silly rule.',
     players: '1 PLAYER',
     color: '#16b3b8',
     theme: 'ghostship',
     art: [{ kind: 'enemy', id: 'ghost' }],
   },
 ];
+
+export const HUB_MODES: readonly HubMode[] = HUB_ART.map((art) => ({
+  ...art,
+  name: MODES[art.id].name.toUpperCase(),
+  line: MODES[art.id].description,
+}));

@@ -12,8 +12,7 @@
 //   --before                                      drive the screens as they were before the rebuild
 //   --check                                       measure layout and keyboard on every screen; exit 1 on a fault
 //   --film desk|phone                             record a walk through every screen to <out>/film-<size>.mp4
-//   --flows                                       press through the hub locks, the save backup and the results
-//                                                 beats at the first size; exit 1 on a fault
+//   --flows [--flow quick,...]                     press through menus, real offline fights and results
 //
 // Every page is opened in its own fresh browser profile and writes its own
 // save, so the stored save of a real player is never read or touched.
@@ -47,27 +46,33 @@ const sizes = (args.get('--sizes') ?? '1920x1080,1280x720,844x390,667x375').spli
   return { name: text, width, height, phone: width < 1000 };
 });
 const states = (args.get('--states') ?? 'fresh,mid,all').split(',');
-const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults'];
+const PAGE_SCREENS = ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild', 'lesson', 'trophies',
+  'fighterpage', 'controls', 'controls-pad', 'controls-touch', 'pause', 'road-break', 'boss-break'];
+const ALL_SCREENS = ['title', 'hub2', 'hub', 'map', 'mapcard', 'fighter', 'weapon', 'market', 'sidekicks', 'results', 'lose', 'settings', 'backup', 'online', 'onlinefighter', 'onlineweapon', 'onlinewait', 'onlineresults', ...PAGE_SCREENS];
 const screens = (args.get('--screens') ?? ALL_SCREENS.join(',')).split(',');
 
 mkdirSync(out, { recursive: true });
 const gpuArgs = process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=gl'];
-const browser = await chromium.launch({
+const launchBrowser = () => chromium.launch({
   args: ['--mute-audio', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', ...gpuArgs],
 });
+let browser;
 const faults = [];
 const report = [];
 
-try {
-  if (flowsOnly) await runFlows(sizes[0]);
-  else if (film) await recordFilm(film === 'phone' ? sizes.find((s) => s.phone) ?? { name: '844x390', width: 844, height: 390, phone: true } : sizes.find((s) => !s.phone) ?? { name: '1920x1080', width: 1920, height: 1080, phone: false });
-  else {
-    for (const size of sizes) {
-      for (const state of states) await shootState(size, state);
+if (flowsOnly) await runFlows(sizes[0]);
+else {
+  browser = await launchBrowser();
+  try {
+    if (film) await recordFilm(film === 'phone' ? sizes.find((s) => s.phone) ?? { name: '844x390', width: 844, height: 390, phone: true } : sizes.find((s) => !s.phone) ?? { name: '1920x1080', width: 1920, height: 1080, phone: false });
+    else {
+      for (const size of sizes) {
+        for (const state of states) await shootState(size, state);
+      }
     }
+  } finally {
+    await browser.close();
   }
-} finally {
-  await browser.close();
 }
 if (check) {
   writeFileSync(join(out, 'check.json'), JSON.stringify({ faults, report }, null, 2));
@@ -87,15 +92,16 @@ async function openPage(size, state) {
     hasTouch: size.phone,
     isMobile: size.phone,
   });
+  if (size.phone) await context.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
   const page = await context.newPage();
   page.on('pageerror', (error) => {
-    faults.push(`${size.name} ${state}: page error ${error.message}`);
+    faults.push(`${size.name} ${state}: page error ${error.stack ?? error.message}`);
     console.error(`pageerror (${size.name} ${state}): ${error.message}`);
   });
   await page.goto(`${base}?trailer`);
   await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
   // This profile is new, so the save written here is this page's own.
-  await page.evaluate(async (state) => {
+  await page.evaluate(async ({ state, flowsOnly }) => {
     const { freshSave } = await import('/bigfight/src/core/save.ts');
     const { LEVELS } = await import('/bigfight/src/data/levels.ts');
     const { WEAPONS } = await import('/bigfight/src/data/weapons.ts');
@@ -124,15 +130,32 @@ async function openPage(size, state) {
       for (const level of LEVELS) save.medals[String(level.id)] = { clear: true, noKo: true, fast: true, bestFrames: 1800 + level.id * 60 };
       save.mastery = { volt: 1950, kaze: 1250, grim: 920, ace: 460, blaze: 300, nova: 160, comet: 70 };
       save.wild = ['moonJump', 'smashHour', 'crateStorm'];
+      if (!flowsOnly) {
+        const { WILD_FIGHTS } = await import('/bigfight/src/data/modes.ts');
+        const { CHARACTERS } = await import('/bigfight/src/data/characters.ts');
+        save.wild = WILD_FIGHTS.map(({ id }) => id);
+        for (const { id } of CHARACTERS) save.mastery[id] ??= 60;
+        save.stats.goldEarned = 550;
+        save.stats.kos = 27;
+        save.stats.wins = 31;
+        save.records.road = { volt: 54, kaze: 76, grim: 42 };
+        save.records.endless = { volt: 17, kaze: 8 };
+        save.records.launch = { volt: 765, kaze: 627, grim: 731, ace: 572, blaze: 511, nova: 683, comet: 621 };
+        save.records.bossRushBest = save.records.bossRushCourse = 5;
+        save.records.bossRushFrames = 5100;
+      }
     }
     localStorage.setItem('bigfight_save_v1', JSON.stringify(save));
-  }, state);
+  }, { state, flowsOnly });
   await page.reload();
   await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 30000 });
   await page.waitForTimeout(400);
   // A source edit during a run makes the dev server reload the page; every
   // picture after it would be of the wrong screen.
   await page.evaluate(() => (window.__menuShotsPage = true));
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) faults.push(`${size.name} ${state}: page navigated to ${frame.url()}`);
+  });
   return { context, page };
 }
 
@@ -152,19 +175,57 @@ async function show(page, screen, opts = {}) {
         flow.goTitle(g);
         break;
       case 'hub':
-      case 'hub2': {
-        // Shipped code routes only campaign and online. The full hub is
-        // pictured with stand-in routes for the modes still being built.
-        const routes = await import('/bigfight/src/ui/modeRoutes.ts');
-        const shipped = ['campaign', 'online'].map((id) => [id, routes.modeRoute(id)]);
-        routes.clearModeRoutes();
-        for (const [id, start] of shipped) routes.registerModeRoute(id, start);
-        if (screen === 'hub') {
-          for (const id of ['quick', 'road', 'endless', 'bossRush', 'launch', 'wild']) {
-            routes.registerModeRoute(id, (game) => flow.goLevelMap(game));
-          }
-        }
+      case 'hub2':
         flow.goModeSelect(g);
+        break;
+      case 'quick': case 'road': case 'endless': case 'bossRush': case 'launch': case 'wild': {
+        const { ModeSetupScreen } = await import('/bigfight/src/screens/ModeSetupScreen.ts');
+        if (document.querySelector('[data-mode]')) {
+          const card = document.querySelector(`[data-mode="${screen}"]:not([aria-disabled="true"])`);
+          card?.click();
+        }
+        // The fresh board shows the locked tiles even for modes that open later.
+        if (document.querySelector('[data-setup]')?.dataset.setup !== screen) {
+          g.screens.replace(new ModeSetupScreen(screen, { stageId: 'rooftop', cpu: 4, stocks: 3, wildId: 'moonJump' },
+            () => flow.goCharacterSelect(g, 1), () => flow.goModeSelect(g)));
+        }
+        break;
+      }
+      case 'lesson':
+        flow.goLessonOffer(g);
+        break;
+      case 'trophies':
+        flow.goModeSelect(g);
+        document.querySelector('button[aria-label^="Trophies "]').click();
+        break;
+      case 'fighterpage':
+        flow.goModeSelect(g);
+        document.querySelector('button[aria-label^="Fighters"]').click();
+        document.querySelector(`[data-tile-id="${fighter}"]`).click();
+        document.querySelector('.bf-select-go').click();
+        break;
+      case 'controls': case 'controls-pad': case 'controls-touch': {
+        const { ControlsScreen } = await import('/bigfight/src/screens/ControlsScreen.ts');
+        const { noteDevice } = await import('/bigfight/src/input/device.ts');
+        noteDevice(screen === 'controls-pad' ? 'pad' : screen === 'controls-touch' ? 'touch' : 'keys');
+        flow.goModeSelect(g);
+        g.screens.push(new ControlsScreen());
+        break;
+      }
+      case 'pause': {
+        const { PauseOverlay } = await import('/bigfight/src/screens/PauseOverlay.ts');
+        const { preloadStage } = await import('/bigfight/src/stages/plates.ts');
+        await preloadStage('rooftop');
+        flow.startLevel(g, 1, 'volt', 'rustyPistol');
+        g.screens.push(new PauseOverlay({ onQuit: () => flow.goModeSelect(g) }));
+        break;
+      }
+      case 'road-break': case 'boss-break': {
+        const { LegBreakScreen } = await import('/bigfight/src/screens/LegBreakScreen.ts');
+        const mode = screen === 'road-break' ? 'road' : 'bossRush';
+        g.screens.replace(new LegBreakScreen({ mode, nextLeg: 2, totalLegs: mode === 'road' ? 6 : 5,
+          retry: false, previous: { characterId: fighter }, nextBoss: mode === 'bossRush' ? 'giantGhost' : undefined },
+          2, () => flow.goModeSelect(g), () => flow.goModeSelect(g)));
         break;
       }
       case 'map':
@@ -299,8 +360,7 @@ async function show(page, screen, opts = {}) {
       case 'settings':
       case 'backup': {
         flow.goModeSelect(g);
-        const { SettingsScreen } = await import('/bigfight/src/screens/SettingsScreen.ts');
-        g.screens.push(new SettingsScreen(() => g.screens.pop(), () => flow.goModeSelect(g)));
+        document.querySelector('button[aria-label="Settings"]').click();
         if (screen === 'backup') {
           const save = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'SAVE MY GAME');
           save?.click();
@@ -310,7 +370,7 @@ async function show(page, screen, opts = {}) {
     }
   }, { screen, before, opts });
   // Entrances finish and the results beats play out before the picture.
-  const settle = screen === 'results' || screen === 'lose' ? 6500 : 1600;
+  const settle = screen === 'results' || screen === 'lose' ? 6500 : PAGE_SCREENS.includes(screen) ? 520 : 1600;
   await page.waitForTimeout(settle);
 }
 
@@ -353,7 +413,7 @@ async function measure(page, size, state, screen) {
     }
     const W = innerWidth;
     const H = innerHeight;
-    const floor = phone ? 44 : 44;
+    const floor = !phone && W >= 1920 && root.matches('.bf-pages') ? 72 : 44;
     const visible = (node) => {
       const style = getComputedStyle(node);
       if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
@@ -381,12 +441,15 @@ async function measure(page, size, state, screen) {
         continue;
       }
       if (node.tagName !== 'INPUT' || node.type !== 'checkbox') {
-        if (Math.min(rect.width, rect.height) < floor - 0.5) out.faults.push(`under ${floor}px: ${label(node)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+        if (rect.width < 43.5 || rect.height < floor - 0.5) out.faults.push(`under ${floor}px: ${label(node)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
       }
       if (node.tagName === 'BUTTON') out.maxButton = Math.max(out.maxButton, rect.height);
       // What is drawn at the middle of the target must be the target or inside it.
       const cx = Math.min(W - 1, Math.max(0, rect.left + rect.width / 2));
       const cy = Math.min(H - 1, Math.max(0, rect.top + rect.height / 2));
+      const scroll = node.closest('.bf-page-scroll');
+      const clip = scroll?.getBoundingClientRect();
+      if (clip && (cy <= clip.top || cy >= clip.bottom || cx <= clip.left || cx >= clip.right)) continue;
       const hit = document.elementFromPoint(cx, cy);
       if (hit && hit !== node && !node.contains(hit) && !hit.closest('label')?.contains(node)) {
         out.faults.push(`covered: ${label(node)} by ${label(hit)}`);
@@ -456,6 +519,13 @@ async function measure(page, size, state, screen) {
       if (px < out.minText) out.minTextWhat = `${node.className || node.tagName} "${text.textContent.trim().slice(0, 20)}"`;
       out.minText = Math.min(out.minText, px);
       const rect = node.getBoundingClientRect();
+      const tile = node.closest('.bf-page-tile');
+      if (tile) {
+        const bounds = tile.getBoundingClientRect();
+        if (rect.bottom > bounds.bottom + 1 || rect.right > bounds.right + 1) {
+          out.faults.push(`text outside its card: "${text.textContent.trim().slice(0, 30)}"`);
+        }
+      }
       if (rect.bottom < 0 || rect.top > H) continue;
       if (node.scrollWidth > node.clientWidth + 1 && style.overflow !== 'visible' && node.clientWidth > 0) out.faults.push(`clipped text: "${text.textContent.trim().slice(0, 30)}" ${node.scrollWidth}>${node.clientWidth}`);
       const fg = parse(style.color);
@@ -583,20 +653,21 @@ async function keyboardWalk(page) {
     document.activeElement?.blur?.();
     return buttons.length;
   });
-  const press = (code) => page.evaluate((code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true })), code);
-  const focused = () => page.evaluate(() => document.activeElement?.dataset?.walk ?? null);
-  const focus = (walk) => page.evaluate((walk) => document.querySelector(`[data-walk="${walk}"]`)?.focus(), walk);
+  return page.evaluate((found) => {
+  const press = (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true }));
+  const focused = () => document.activeElement?.dataset?.walk ?? null;
+  const focus = (walk) => document.querySelector(`[data-walk="${walk}"]`)?.focus();
   // The first arrow puts focus on the screen's main button.
-  await press('ArrowRight');
-  const first = await focused();
+  press('ArrowRight');
+  const first = focused();
   const reached = new Set(first === null ? [] : [first]);
   const queue = [...reached];
   while (queue.length > 0) {
     const from = queue.shift();
     for (const arrow of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
-      await focus(from);
-      await press(arrow);
-      const at = await focused();
+      focus(from);
+      press(arrow);
+      const at = focused();
       if (at !== null && !reached.has(at)) {
         reached.add(at);
         queue.push(at);
@@ -606,16 +677,14 @@ async function keyboardWalk(page) {
   const faults = [];
   if (first === null) faults.push('no button takes focus from the arrows');
   else if (reached.size < found) {
-    const missing = await page.evaluate((reached) => {
-      return [...document.querySelectorAll('[data-walk]')].filter((b) => !reached.includes(b.dataset.walk)).map((b) => (b.getAttribute('aria-label') || b.textContent).trim().slice(0, 24));
-    }, [...reached]);
+    const missing = [...document.querySelectorAll('[data-walk]')].filter((b) => !reached.has(b.dataset.walk))
+      .map((b) => (b.getAttribute('aria-label') || b.textContent).trim().slice(0, 24));
     faults.push(`keyboard cannot reach: ${missing.join(' | ')}`);
   }
-  await page.evaluate(() => {
-    document.querySelectorAll('[data-walk]').forEach((b) => delete b.dataset.walk);
-    document.activeElement?.blur?.();
-  });
+  document.querySelectorAll('[data-walk]').forEach((b) => delete b.dataset.walk);
+  document.activeElement?.blur?.();
   return faults;
+  }, found);
 }
 
 /** A key press as the game reads it (by code), down and up. */
@@ -690,33 +759,353 @@ async function runFlows(size) {
     ['hub', hubFlow],
     ['backup', backupFlow],
     ['results', resultsFlow],
+    ...['quick', 'road', 'endless', 'bossRush', 'launch', 'wild'].map((mode) => [mode, (page) => offlineFlow(page, mode)]),
+    ['lesson-learn', (page) => lessonFlow(page, true)],
+    ['lesson-skip', (page) => lessonFlow(page, false)],
+    ['progress-pages', progressPagesFlow],
   ];
   for (const [name, flow] of checks) {
-    const state = name === 'hub' ? 'fresh' : name === 'backup' ? 'all' : 'mid';
-    const { context, page } = await openPage(size, state);
+    if (args.has('--flow') && !args.get('--flow').split(',').includes(name)) continue;
+    const state = name === 'hub' || name.startsWith('lesson') ? 'fresh' : name === 'results' ? 'mid' : 'all';
     const found = [];
+    let evidence;
+    browser = await launchBrowser();
     try {
-      await flow(page, found);
+      const { page } = await openPage(size, state);
+      evidence = await flow(page, found);
     } catch (error) {
-      found.push(`threw ${error.message}`);
+      found.push(error.stack ?? error.message);
     } finally {
-      await context.close();
+      await browser.close();
     }
     for (const fault of found) faults.push(`${size.name} ${name}: ${fault}`);
-    report.push({ tag: name, summary: `${name.padEnd(10)} ${found.length === 0 ? 'pass' : `${found.length} faults`}` });
+    report.push({ tag: name, evidence, summary: `${name.padEnd(10)} ${found.length === 0 ? 'pass' : `${found.length} faults`}` });
   }
+}
+
+async function waitForFight(page) {
+  await page.waitForFunction(() => window.__bf.game.screens.top instanceof window.__bf.GameplayScreen, null, { timeout: 6000 });
+  await page.evaluate(() => window.__menuWarmup);
+}
+
+async function finishResults(page) {
+  await page.waitForFunction(() => document.querySelector('.bf-results-screen'));
+  await key(page, 'Space');
+  await page.locator('.bf-results-actions button').first().waitFor();
+}
+
+/** Step the real match. Ring-outs shorten menu tests; practice uses the regular player intents. */
+async function driveOfflineFight(page, mode) {
+  await page.evaluate(async () => {
+    const { game, GameplayScreen } = window.__bf;
+    const { WINDUP_FRAMES } = await import('/bigfight/src/match/practice.ts');
+    const screen = game.screens.top;
+    if (!(screen instanceof GameplayScreen)) throw new Error('No fight on screen');
+    const previous = screen.opts.onOutcome;
+    const drive = { screen, windup: WINDUP_FRAMES, outcome: null };
+    window.__menuDrive = drive;
+    screen.opts.onOutcome = (outcome) => {
+      drive.outcome = outcome;
+      previous(outcome);
+    };
+  });
+  for (let chunk = 0; chunk < 25; chunk++) {
+    const outcome = await page.evaluate((mode) => {
+      const { game } = window.__bf;
+      const drive = window.__menuDrive;
+      const { screen, windup } = drive;
+      const input = game.input.state;
+      const neutral = { moveX: 0, moveY: 0, aimX: 0, jumpPressed: false, jumpHeld: false,
+        attackPressed: false, attackHeld: false, weaponPressed: false, weaponHeld: false, pausePressed: false };
+      const me = screen.players[0];
+      for (let i = 0; i < 120 && !drive.outcome; i++) {
+        Object.assign(input, neutral);
+        const state = screen.matchState;
+        if (mode === 'lesson' || mode === 'launch') {
+          const bag = screen.practiceBag;
+          const dx = bag.body.pos.x - me.body.pos.x;
+          const dy = bag.body.pos.y - me.body.pos.y;
+          const frame = state.fightFrames + 1;
+          input.aimX = Math.sign(dx);
+          if (mode === 'launch') {
+            input.moveX = Math.max(-1, Math.min(1, (dx - 1.14) * 2.2));
+            input.jumpPressed = input.jumpHeld = frame > windup && Math.abs(dx) < 7 && dy > 1.8 && frame % 13 === 0;
+            input.attackPressed = input.attackHeld = frame % 4 === 1 && dx > 0 && dx < 1.95 && Math.abs(dy) < 1.6;
+          } else {
+            const step = state.practice.lessonStep;
+            const ready = state.fightFrames - state.practice.lessonSince >= 28;
+            if (step === 0) input.moveX = 1;
+            else if (step === 1 && ready) input.jumpPressed = me.body.grounded || (me.jumpsUsed === 1 && me.body.vel.y < 5);
+            else if (step >= 2 && ready) {
+              input.moveX = Math.max(-1, Math.min(1, (dx - Math.sign(dx) * 1.25) * 2.2));
+              if (Math.abs(dx) < 1.92 && me.body.grounded) {
+                input.attackPressed = step !== 3 && frame % 4 === 1;
+                input.weaponPressed = step === 3 && frame % 4 === 1;
+              }
+            }
+          }
+        } else if (state.fightFrames > 0) {
+          const fall = (fighter) => { if (fighter?.alive) fighter.body.pos.y = -100; };
+          if (mode === 'endless' && state.wavesCleared > 0) fall(me);
+          else {
+            screen.players.slice(1).filter((player) => player.teamId !== me.teamId).forEach(fall);
+            screen.mobs.forEach(fall);
+            fall(screen.boss);
+          }
+        }
+        screen.update(game, 1 / 60);
+      }
+      Object.assign(input, neutral);
+      if (drive.outcome) delete window.__menuDrive;
+      return drive.outcome;
+    }, mode);
+    if (outcome) return outcome;
+  }
+  throw new Error(`Fight did not finish: ${mode}`);
+}
+
+async function offlineFlow(page, mode) {
+  const notes = [];
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  await page.evaluate(async () => {
+    const { game, flow } = window.__bf;
+    const { masteryClaimId, masteryLevel } = await import('/bigfight/src/progress/mastery.ts');
+    game.stop();
+    const warm = game.renderer.warmUp.bind(game.renderer);
+    game.renderer.warmUp = (...args) => (window.__menuWarmup = warm(...args));
+    game.save.wild = [];
+    for (const [id, xp] of Object.entries(game.save.mastery)) {
+      for (let level = 2; level <= masteryLevel(xp); level++) game.save.claimed.push(masteryClaimId(id, level));
+    }
+    game.persist();
+    flow.goModeSelect(game);
+  });
+  const before = await page.evaluate(() => structuredClone(window.__bf.game.save));
+  await page.locator(`[data-mode="${mode}"]`).click();
+  await page.locator(`[data-setup="${mode}"]`).waitFor();
+  notes.push('hub → setup');
+  if (mode === 'quick' || mode === 'endless') await page.locator('[data-pick="cavern"]').click();
+  if (mode === 'quick') {
+    await page.locator('[data-option="cpu"] [data-pick="2"]').click();
+    await page.locator('[data-option="stocks"] [data-pick="2"]').click();
+  }
+  if (mode === 'wild') await page.locator('[data-pick="smashHour"]').click();
+  await clickText(page, 'PICK FIGHTER ▶');
+  await page.locator('[data-tile-id="volt"]').click();
+  await page.keyboard.press('Escape');
+  await page.locator(`[data-setup="${mode}"]`).waitFor();
+  if (mode === 'quick' || mode === 'endless') assert(await page.locator('[data-pick="cavern"]').getAttribute('aria-pressed') === 'true', 'Back lost the stage');
+  await clickText(page, 'PICK FIGHTER ▶');
+  assert(await page.locator('[data-tile-id="volt"]').evaluate((node) => node.classList.contains('bf-tile-selected')), 'Back lost the fighter');
+  await clickText(page, 'PICK WEAPON ▶');
+  await page.locator('[data-tile-id="thunderHammer"]').click();
+  await page.keyboard.press('Escape');
+  await clickText(page, 'PICK WEAPON ▶');
+  assert(await page.locator('[data-tile-id="thunderHammer"]').evaluate((node) => node.classList.contains('bf-tile-selected')), 'Back lost the weapon');
+  await clickText(page, 'FIGHT! ▶');
+  await waitForFight(page);
+  const readMatch = () => page.evaluate(() => structuredClone(window.__bf.game.screens.top.match));
+  const first = await readMatch();
+  assert(first.players[0].characterId === 'volt' && first.players[0].weaponId === 'thunderHammer', 'Wrong local loadout');
+  if (mode === 'quick') assert(first.stageId === 'cavern' && first.stocks === 2 && first.players[1].cpuLevel === 2, 'Wrong Quick Battle picks');
+  if (mode === 'endless') assert(first.level.stageId === 'cavern' && first.rules.endless, 'Wrong Endless Waves picks');
+  if (mode === 'wild') assert(first.stageId === 'cavern' && first.rules.startDamage === 120, 'Wrong Wild Fight rule');
+  const outcomes = [];
+  for (let leg = 0; leg < 6; leg++) {
+    const outcome = await driveOfflineFight(page, mode);
+    assert(outcome.mode === mode, `Started ${outcome.mode} instead of ${mode}`);
+    outcomes.push({ won: outcome.won, gold: outcome.goldEarned, materials: outcome.materialsEarned, frames: outcome.stats.frames,
+      waves: outcome.wave, distance: outcome.distanceX10 });
+    await page.waitForFunction(() => document.querySelector('.bf-leg-break, .bf-results-screen'));
+    if (await page.locator('.bf-results-screen').count()) break;
+    assert(await page.locator('.bf-leg-break').innerText().then((text) => text.includes('UP NEXT') || text.includes('Up next')), 'Missing between-fight card');
+    await clickText(page, 'NEXT FIGHT ▶');
+    await waitForFight(page);
+  }
+  assert(outcomes.length === (mode === 'road' ? 6 : mode === 'bossRush' ? 5 : 1), 'Wrong number of fights');
+  const finished = await page.evaluate(() => {
+    const { game } = window.__bf;
+    const { header, payouts } = game.screens.top.options;
+    return { header, payouts, save: structuredClone(game.save), stored: JSON.parse(localStorage.getItem('bigfight_save_v1')) };
+  });
+  assert(finished.header.mode === mode && finished.header.characterId === 'volt', 'Wrong results header');
+  assert(finished.payouts.some(({ kind }) => kind === 'xp'), 'Missing real fight XP payout');
+  assert(finished.save.stats.fights === before.stats.fights + 1, 'Fight was not banked exactly once');
+  assert(finished.stored.stats.fights === finished.save.stats.fights, 'Fight was not written to storage');
+  const sumGold = finished.payouts.reduce((total, payout) => total + (payout.kind === 'gold' ? payout.amount : payout.gold ?? 0), 0);
+  assert(finished.save.gold - before.gold === sumGold, 'Gold on the results does not match the save');
+  for (const [material, held] of Object.entries(before.materials)) {
+    const paid = finished.payouts.reduce((sum, payout) => sum + (payout.materials?.[material] ?? 0), 0);
+    const pickedUp = outcomes.reduce((sum, outcome) => sum + (outcome.materials[material] ?? 0), 0);
+    assert(finished.stored.materials[material] - held === paid && paid === pickedUp, `Missing ${material} from the fight`);
+  }
+  if (mode === 'wild') assert(finished.stored.wild.includes('smashHour') && finished.payouts.some(({ kind }) => kind === 'wild'), 'Wild win did not bank');
+  for (const id of ['road', 'endless', 'launch']) {
+    if (mode === id) assert(finished.stored.records[id].volt > 0, `No ${mode} record banked`);
+  }
+  if (mode === 'bossRush') assert(finished.stored.records.bossRushFrames > 0 && finished.stored.records.bossRushBest === 5, 'Boss Rush record did not bank');
+  await finishResults(page);
+  assert(await page.locator('.bf-results-feed').innerText().then((text) => text.includes('XP')), 'Results did not show the payout');
+  const resultsPicture = join(out, `flow-${mode}-results.png`);
+  await page.evaluate(() => {
+    const { game } = window.__bf;
+    for (let i = 0; i < 40; i++) game.screens.update(1 / 60);
+    game.screens.render(0);
+  });
+  await page.waitForTimeout(440);
+  await page.screenshot({ path: resultsPicture });
+  await clickText(page, 'AGAIN');
+  await waitForFight(page);
+  assert(JSON.stringify(await readMatch()) === JSON.stringify(first), 'Retry did not start the same match');
+  await page.evaluate(() => {
+    const { game } = window.__bf;
+    game.input.state.pausePressed = true;
+    game.screens.update(1 / 60);
+    game.input.state.pausePressed = false;
+  });
+  await page.locator('.bf-pause').waitFor();
+  // Esc is consumed before it can reopen Pause in the same update.
+  await page.evaluate(() => {
+    const { game } = window.__bf;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true, cancelable: true }));
+    game.input.update();
+    game.screens.update(1 / 60);
+    document.body.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape', bubbles: true, cancelable: true }));
+  });
+  assert(!(await page.locator('.bf-pause').count()), 'Escape reopened Pause');
+  await page.evaluate(() => {
+    const { game } = window.__bf;
+    game.input.state.pausePressed = true;
+    game.screens.update(1 / 60);
+    game.input.state.pausePressed = false;
+  });
+  await clickText(page, 'CONTROLS');
+  assert(await page.locator('.bf-controls-page').count(), 'Pause did not open Controls');
+  if (mode === 'quick') await padPress(page, 1);
+  else await page.keyboard.press('Escape');
+  assert(await page.locator('.bf-pause').count() && !(await page.locator('.bf-controls-page').count()), 'Controls back did not stop on Pause');
+  if (mode === 'quick') {
+    await padPress(page, 0);
+    assert(await page.locator('.bf-pause [data-menu-first]').evaluate((node) => node === document.activeElement),
+      'Controller did not focus Resume first');
+    await padPress(page, 0);
+    assert(!(await page.locator('.bf-pause').count()), 'Controller could not resume the fight');
+    await page.evaluate(() => {
+      const { game } = window.__bf;
+      game.input.state.pausePressed = true;
+      game.screens.update(1 / 60);
+      game.input.state.pausePressed = false;
+    });
+  }
+  await clickText(page, 'SETTINGS');
+  await page.locator('.bf-settings-screen').waitFor();
+  await page.keyboard.press('Escape');
+  await clickText(page, 'QUIT FIGHT');
+  await page.locator('.bf-hub').waitFor();
+  const still = await page.evaluate(() => window.__bf.game.save.stats.fights);
+  assert(still === finished.save.stats.fights, 'Quitting Retry banked another fight');
+
+  // Finish again, then press the mode's own MENU button from Results.
+  await page.locator(`[data-mode="${mode}"]`).click();
+  await clickText(page, 'PICK FIGHTER ▶');
+  await clickText(page, 'PICK WEAPON ▶');
+  if (mode === 'launch') await page.locator('[data-tile-id="thunderHammer"]').click();
+  await clickText(page, 'FIGHT! ▶');
+  await waitForFight(page);
+  for (let leg = 0; leg < outcomes.length; leg++) {
+    await driveOfflineFight(page, mode);
+    await page.waitForFunction(() => document.querySelector('.bf-leg-break, .bf-results-screen'));
+    if (await page.locator('.bf-results-screen').count()) break;
+    await clickText(page, 'NEXT FIGHT ▶');
+    await waitForFight(page);
+  }
+  await finishResults(page);
+  await clickText(page, 'MENU');
+  await page.locator('.bf-hub').waitFor();
+  notes.push(`fighter → weapon → fight × ${outcomes.length} → payouts → retry → pause → hub`);
+  return { notes, first, outcomes, header: finished.header, payouts: finished.payouts, records: finished.stored.records,
+    stats: finished.stored.stats, wild: finished.stored.wild, resultsPicture };
+}
+
+async function padPress(page, button) {
+  await page.evaluate((button) => {
+    const { game } = window.__bf;
+    const previous = game.input.pad.source;
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    const pad = { index: 0, id: 'Test controller', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    game.input.pad.source = () => [pad];
+    game.input.update();
+    buttons[button] = { pressed: true, value: 1 };
+    game.input.update();
+    game.screens.update(1 / 60);
+    buttons[button] = { pressed: false, value: 0 };
+    game.input.update();
+    game.input.pad.source = previous;
+  }, button);
+}
+
+async function lessonFlow(page, learn) {
+  await page.evaluate(() => {
+    const { game, flow } = window.__bf;
+    game.stop();
+    const warm = game.renderer.warmUp.bind(game.renderer);
+    game.renderer.warmUp = (...args) => (window.__menuWarmup = warm(...args));
+    flow.goTitle(game);
+  });
+  await clickText(page, 'PLAY');
+  await page.locator('.bf-lesson-offer').waitFor();
+  let outcome;
+  if (learn) {
+    await clickText(page, 'LEARN TO FIGHT');
+    await waitForFight(page);
+    outcome = await driveOfflineFight(page, 'lesson');
+    if (!outcome.won || !outcome.lesson) throw new Error('Did not finish the lesson');
+  } else await clickText(page, 'SKIP');
+  await page.locator('.bf-hub').waitFor();
+  if (!(await page.evaluate(() => JSON.parse(localStorage.getItem('bigfight_save_v1')).lessonDone))) throw new Error('Lesson flag was not saved');
+  await page.locator('.bf-mode-screen .bf-back').click();
+  await clickText(page, 'PLAY');
+  await page.locator('.bf-hub').waitFor();
+  await page.locator('button[aria-label="Settings"]').click();
+  await clickText(page, 'PLAY THE LESSON AGAIN');
+  await waitForFight(page);
+  return { offered: true, learned: learn, stored: true, nextPlay: 'hub', settings: 'lesson fight', outcome };
+}
+
+async function progressPagesFlow(page) {
+  await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+  await page.locator('button[aria-label^="Stars "]').click();
+  await page.locator('.bf-map-screen').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('button[aria-label^="Trophies "]').click();
+  if (await page.locator('.bf-trophy').count() !== 36) throw new Error('Missing trophies');
+  if (!(await page.locator('.bf-trophy-earned').count()) || !(await page.locator('.bf-trophy.bf-page-locked').count())) {
+    throw new Error('The board does not show both earned and locked trophies');
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('button[aria-label^="Fighters"]').click();
+  await page.locator('[data-tile-id="volt"]').click();
+  await clickText(page, 'SEE FIGHTER ▶');
+  await page.locator('.bf-fighter-page').waitFor();
+  const look = page.locator('.bf-look:not([aria-disabled="true"])').nth(1);
+  await look.click();
+  const selected = await look.getAttribute('data-pick');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bigfight_save_v1')).skins.volt);
+  if (saved !== selected || await look.getAttribute('aria-pressed') !== 'true') throw new Error('Look did not save');
+  await page.keyboard.press('Escape');
+  await clickText(page, 'SEE FIGHTER ▶');
+  if (await look.getAttribute('aria-pressed') !== 'true') throw new Error('Coming back lost the selected look');
+  return { stars: 'campaign map', trophies: 36, fighter: 'volt', selected, saved };
 }
 
 async function hubFlow(page, found) {
   const cards = () => page.evaluate(() => [...document.querySelectorAll('.bf-mode-card')].map((card) => card.dataset.mode));
-  // Every mode routed, on a fresh save: the later ones are locked.
-  await page.evaluate(async () => {
-    const routes = await import('/bigfight/src/ui/modeRoutes.ts');
-    const { HUB_MODES } = await import('/bigfight/src/ui/hubModes.ts');
-    const flow = window.__bf.flow;
-    for (const mode of HUB_MODES) if (!routes.modeRoute(mode.id)) routes.registerModeRoute(mode.id, (game) => flow.goLevelMap(game));
-    flow.goModeSelect(window.__bf.game);
+  await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+  const routed = await page.evaluate(async () => {
+    const { MODES } = await import('/bigfight/src/data/modes.ts');
+    return Object.keys(MODES);
   });
+  if ((await cards()).sort().join() !== routed.sort().join()) found.push('the hub is missing a real mode');
   const locked = await page.evaluate(() => [...document.querySelectorAll('.bf-mode-locked')].map((card) => card.dataset.mode));
   if (locked.length === 0) found.push('a fresh save shows no locked mode');
   for (const mode of locked) {
