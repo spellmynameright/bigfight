@@ -74,7 +74,7 @@ export class MarketScreen implements Screen {
     const show = el('section', 'bf-shop-show', shop);
     show.dataset.content = '';
     const stageHost = el('div', 'bf-shop-stage', show);
-    this.stage = new MenuStage(stageHost, { calm: calmMotion(game), span: 2.2 });
+    this.stage = new MenuStage(stageHost, { calm: calmMotion(game), span: 2.2, drawsPast: true });
     this.info = el('div', 'bf-shop-info', show);
 
     const side = el('section', 'bf-shop-side', shop);

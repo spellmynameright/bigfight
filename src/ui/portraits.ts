@@ -360,8 +360,48 @@ export function photoInto(image: HTMLImageElement, make: () => string): void {
   }
 }
 
-const queue: { image: HTMLImageElement; make: () => string }[] = [];
+/**
+ * Fills an image with its picture before the frame that shows it: a picture
+ * taken before comes from the cache, a new one is taken now. For pictures a
+ * screen must open with, like the hub's cards.
+ */
+export function photoNow(image: HTMLImageElement, make: () => string): void {
+  image.decoding = 'sync';
+  image.src = make();
+  image.classList.add('bf-photo-ready');
+}
+
+/**
+ * Takes a picture on a later tick and decodes it, so when a screen asks for
+ * it (with `photoNow`) it is drawn in that screen's first frame.
+ */
+export function warmPhoto(make: () => string): void {
+  queue.push({ image: null, make });
+  if (!draining) {
+    draining = true;
+    setTimeout(drain, 0);
+  }
+}
+
+const queue: { image: HTMLImageElement | null; make: () => string }[] = [];
 let draining = false;
+
+/**
+ * Warmed pictures, loaded and decoded, held so the browser keeps them ready:
+ * an image given the same picture later draws it at once. The oldest go
+ * first past a few screens' worth.
+ */
+const ready = new Map<string, HTMLImageElement>();
+const READY_MOST = 96;
+
+function hold(url: string): void {
+  if (ready.has(url)) return;
+  const picture = new Image();
+  picture.src = url;
+  void picture.decode().catch(() => undefined);
+  ready.set(url, picture);
+  if (ready.size > READY_MOST) ready.delete(ready.keys().next().value as string);
+}
 
 function drain(): void {
   const next = queue.shift();
@@ -369,7 +409,8 @@ function drain(): void {
     draining = false;
     return;
   }
-  if (next.image.isConnected) {
+  if (!next.image) hold(next.make());
+  else if (next.image.isConnected) {
     next.image.src = next.make();
     next.image.classList.add('bf-photo-ready');
   }

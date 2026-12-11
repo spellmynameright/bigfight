@@ -62,7 +62,7 @@ export class WeaponSelectScreen implements Screen {
     const layout = selectLayout(this.root);
     this.info = layout.info;
     const fighter = characterById(this.context.characterId ?? 'volt');
-    this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3 });
+    this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3, drawsPast: true });
     this.stage.fighter(fighter.id, { ...HERO_POSE, weaponId: this.selectedId, skin: game.save.skins[fighter.id] });
     layout.hero.style.setProperty('--fighter', characterCssColor(fighter));
 
@@ -90,7 +90,7 @@ export class WeaponSelectScreen implements Screen {
       if (this.selectedId) this.callbacks.onPick(this.selectedId);
     }, { tone: 'hot', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
-    el('p', 'bf-pages-roster-note', right).textContent = 'Make dark weapons in the Market. Empty spaces are for later.';
+    el('p', 'bf-pages-roster-note bf-roster-note', right).textContent = 'Make dark weapons in the Market. Empty spaces are for later.';
     this.select(this.selectedId, false);
   }
 

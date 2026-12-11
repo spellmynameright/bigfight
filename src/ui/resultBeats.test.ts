@@ -74,7 +74,7 @@ test('a first clear with three stars and a level up plays in order, from a real 
   const beats = payoutBeats(payouts, everyRoute);
   const types = beats.map((beat) => beat.type);
   assert.equal(types[0], 'loot');
-  assert.ok(types.indexOf('xp') < types.indexOf('mastery'), 'experience fills before the level up');
+  assert.ok(!types.includes('xp'), 'the points that reached the level are part of the level up, not a card of their own');
   assert.ok(types.indexOf('mastery') < types.indexOf('stars'), 'the level up lands before the stars');
   const stars = beats.find((beat) => beat.type === 'stars');
   assert.ok(stars && stars.type === 'stars');
@@ -82,11 +82,21 @@ test('a first clear with three stars and a level up plays in order, from a real 
   assert.equal(stars.firstClear, true);
   const mastery = beats.find((beat) => beat.type === 'mastery');
   assert.ok(mastery && mastery.type === 'mastery' && mastery.level >= 4, 'kaze reaches fighter level 4');
+  const paidXp = payouts.find((payout) => payout.kind === 'xp');
+  assert.ok(paidXp && paidXp.kind === 'xp');
+  assert.deepEqual(mastery.xp, { amount: paidXp.amount, total: paidXp.total }, 'the level up fills the bar with the fight\'s points first');
   assert.ok(types.includes('record'), 'the first timed clear is a record');
   const order = beats.map((beat) => BEAT_TYPES.indexOf(beat.type));
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'beats play in the fixed order');
   assert.equal(beatSound(beats.find((beat) => beat.type === 'loot')!), 'reward');
-  assert.equal(beatSound(mastery), 'levelUp');
+  // The level up sounds when its bar is full, so it plays nothing as its card lands.
+  assert.equal(beatSound(mastery), null);
+});
+
+test('fighter points that reach no new level stay a beat of their own', () => {
+  const beats = payoutBeats([SAMPLES.xp], everyRoute);
+  assert.deepEqual(beats.map((beat) => beat.type), ['xp']);
+  assert.equal(beatSound(beats[0]!), null);
 });
 
 test('a loss shows what you keep and nothing it did not earn', () => {

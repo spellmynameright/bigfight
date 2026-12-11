@@ -117,7 +117,6 @@ export function buildRosterGrid(
     const columns = opts.columns ?? 10;
     const left = opts.slots.length % columns;
     const strip = el('div', 'bf-roster-soon', root);
-    strip.setAttribute('aria-hidden', 'true');
     strip.style.setProperty('--i', String(opts.slots.length));
     strip.style.gridColumn = `span ${left ? columns - left : columns}`;
     // Alone on its row, the strip takes only the height it needs.
@@ -126,7 +125,9 @@ export function buildRosterGrid(
       root.style.setProperty('--real-rows', String(Math.ceil(opts.slots.length / columns)));
     }
     el('span', 'bf-roster-soon-words', strip).textContent = opts.soon ?? 'MORE COMING!';
+    // The ? seats only draw the empty places; the words say it.
     const row = el('span', 'bf-roster-seats', strip);
+    row.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < seats; index += 1) el('span', 'bf-roster-seat', row).textContent = '?';
   }
 

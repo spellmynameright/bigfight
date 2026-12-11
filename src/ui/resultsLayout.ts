@@ -1,62 +1,7 @@
 import { levelById } from '../data/levels';
 import type { GameModeId, Payout } from '../progress/types';
 
-/**
- * How the results screen lays out, as pure rules: the grid that fits every
- * beat on screen at once with no scrolling, and the tip a lost fight shows.
- */
-
-export interface FeedGrid {
-  columns: number;
-  rows: number;
-  /** True when even the widest grid needs the small card style to fit. */
-  compact: boolean;
-}
-
-/**
- * The fewest columns that fit `count` beat cards in a box of `width` by
- * `height`, every card at least `minWidth` by `minHeight`, `gap` apart.
- * Cards fill down each column first, so the first beat (YOU GOT) is always
- * top left. When nothing fits, the most columns the width allows, compact.
- */
-export function feedGrid(count: number, width: number, height: number, minWidth: number, minHeight: number, gap: number): FeedGrid {
-  const items = Math.max(1, Math.floor(count));
-  const maxColumns = mostColumns(items, width, minWidth, gap);
-  for (let columns = 1; columns <= maxColumns; columns += 1) {
-    const rows = Math.ceil(items / columns);
-    if (rows * minHeight + (rows - 1) * gap <= height) return { columns, rows, compact: false };
-  }
-  const rows = Math.ceil(items / maxColumns);
-  let columns = maxColumns;
-  while (columns > 1 && Math.ceil(items / (columns - 1)) === rows) columns -= 1;
-  return { columns, rows, compact: true };
-}
-
-/**
- * Every grid the feed may take, roomiest first: one column up to the most
- * the width allows at full size, then the same again in the small card
- * style, whose cards may be as narrow as `compactMinWidth`. The screen keeps
- * the first one in which no card spills over.
- */
-export function feedGrids(count: number, width: number, minWidth: number, gap: number, compactMinWidth = minWidth): FeedGrid[] {
-  const items = Math.max(1, Math.floor(count));
-  const grids: FeedGrid[] = [];
-  for (const compact of [false, true]) {
-    const maxColumns = mostColumns(items, width, compact ? Math.min(minWidth, compactMinWidth) : minWidth, gap);
-    for (let columns = 1; columns <= maxColumns; columns += 1) {
-      const rows = Math.ceil(items / columns);
-      // Filled down each column, one column fewer would hold them all: skip the empty column.
-      if (columns > 1 && Math.ceil(items / (columns - 1)) === rows) continue;
-      grids.push({ columns, rows, compact });
-    }
-  }
-  return grids;
-}
-
-function mostColumns(items: number, width: number, minWidth: number, gap: number): number {
-  return Math.max(1, Math.min(items, Math.floor((width + gap) / (minWidth + gap))));
-}
-
+/** The tip a lost fight shows on the results screen, as a pure rule. */
 export interface LoseTip {
   iconName: string;
   text: string;

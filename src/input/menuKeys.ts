@@ -12,6 +12,12 @@
  * (input/InputManager.ts), the same functions the keys use.
  *
  * A back button consumes Esc before the fight input can read it as Pause.
+ *
+ * A screen playing a show of its own (the results) marks its root with
+ * `data-hold-keys`: until it lifts the mark, confirm and back never press its
+ * buttons. They come to the root instead as a `bf-held-press` event (detail
+ * 'confirm' or 'back'), from the keys and the pad alike, and the screen
+ * decides what a press does to its show; arrows still move.
  */
 
 export type MenuDir = 'left' | 'right' | 'up' | 'down';
@@ -32,6 +38,10 @@ const BACK_KEYS = new Set(['Escape']);
 /** Class the focused button wears so the ring shows even after a mouse hover. */
 const FOCUS_CLASS = 'bf-kb-focus';
 
+/** The event a held root gets for confirm and back. */
+export const HELD_PRESS = 'bf-held-press';
+export type HeldPress = 'confirm' | 'back';
+
 /** Installs the global handler; returns an uninstaller. */
 export function installMenuKeys(target: Window = window): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -42,6 +52,15 @@ export function installMenuKeys(target: Window = window): () => void {
       return;
     }
     if (event.repeat) return;
+    const press: HeldPress | null = CONFIRM_KEYS.has(event.code) ? 'confirm' : BACK_KEYS.has(event.code) ? 'back' : null;
+    const root = press ? topMenuRoot() : null;
+    if (press && root && held(root)) {
+      // The screen's own: no button is pressed, natively or by a screen's key handler.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      heldPress(root, press);
+      return;
+    }
     if (CONFIRM_KEYS.has(event.code)) {
       // Enter on a focused button already clicks natively: don't double up.
       if (menuConfirm(event.code !== 'Enter')) event.preventDefault();
@@ -86,6 +105,7 @@ export function menuMove(dir: MenuDir): boolean {
 export function menuConfirm(click = true): boolean {
   const root = topMenuRoot();
   if (!root) return false;
+  if (held(root)) return heldPress(root, 'confirm');
   const focused = focusedButton(root);
   if (!focused) {
     setFocus(root, initialButton(root));
@@ -98,9 +118,26 @@ export function menuConfirm(click = true): boolean {
 /** Presses the screen's back button. Returns false when it has none. */
 export function menuBack(): boolean {
   const root = topMenuRoot();
+  if (root && held(root)) return heldPress(root, 'back');
   const back = root ? backButton(root) : null;
   if (!back) return false;
   back.click();
+  return true;
+}
+
+/** A screen playing its own show keeps confirm and back for itself. */
+function held(root: HTMLElement): boolean {
+  return root.hasAttribute('data-hold-keys');
+}
+
+/**
+ * Hands a held root its press. A confirm also puts focus on the main button,
+ * as a first confirm does anywhere, so once the show lets go the next
+ * confirm presses it.
+ */
+function heldPress(root: HTMLElement, press: HeldPress): true {
+  if (press === 'confirm' && !focusedButton(root)) setFocus(root, initialButton(root));
+  root.dispatchEvent(new CustomEvent<HeldPress>(HELD_PRESS, { detail: press }));
   return true;
 }
 

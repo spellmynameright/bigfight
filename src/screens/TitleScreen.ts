@@ -5,6 +5,8 @@ import { MenuStage } from '../ui/menuStage';
 import { swallowPressClick } from '../ui/pressClick';
 import { calmMotion, menuButton, menuRoot } from '../ui/menuKit';
 import { applyUpdate, updateAvailable } from '../updates';
+import { warmMapPictures } from './LevelMapScreen';
+import { warmHubPictures } from './ModeSelectScreen';
 import type { Screen } from './Screen';
 
 /**
@@ -15,11 +17,16 @@ import type { Screen } from './Screen';
  * any key) plays at once, even mid-show; that first tap is the one that
  * unlocks sound.
  */
+/** Seconds into the title before the hub's and the map's pictures are taken, after the logo and fighters have landed. */
+const WARM_AFTER = 1.8;
+
 export class TitleScreen implements Screen {
   private root: HTMLElement | null = null;
   private stage: MenuStage | null = null;
   private t = 0;
   private started = false;
+  /** The hub's pictures are taken once the title's own show is over. */
+  private warmed = false;
 
   constructor(private readonly onPlay: () => void) {}
 
@@ -38,7 +45,7 @@ export class TitleScreen implements Screen {
 
     const stageBox = el('div', 'bf-title-stage', root);
     stageBox.dataset.content = '';
-    this.stage = new MenuStage(stageBox, { calm: calmMotion(game), span: 4.2 });
+    this.stage = new MenuStage(stageBox, { calm: calmMotion(game), span: 4.2, drawsPast: true });
     // After the logo lands, the three step up one by one, the middle one last and biggest.
     this.stage.fighter('kaze', { x: -1.45, turn: 0.42, phase: 0.6, delay: 0.55 });
     this.stage.fighter('grim', { x: 1.5, turn: -0.42, phase: 3.1, delay: 0.7 });
@@ -78,6 +85,11 @@ export class TitleScreen implements Screen {
 
   update(game: Game, dt: number): void {
     this.t += dt;
+    if (!this.warmed && this.t > WARM_AFTER) {
+      this.warmed = true;
+      warmHubPictures();
+      warmMapPictures();
+    }
     this.stage?.update(dt);
     // Keyboard start.
     if (game.input.state.anyPressed && this.t > 0.5 && !this.started) {

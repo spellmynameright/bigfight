@@ -9,6 +9,7 @@ import type { MaterialId, StageTheme } from '../data/types';
 import { MODE_UNLOCKS, WILD_FIGHTS } from '../progress/modes';
 import type { GameModeId, Payout, RecordName, StarKind } from '../progress/types';
 import { HUB_MODES } from './hubModes';
+import { HUB_SCENES, type HubSceneId } from './hubScenes';
 
 /**
  * What a fight paid, as the beats the results screen plays one after
@@ -26,10 +27,21 @@ export type Beat =
   | {
       type: 'mastery';
       characterId: string;
+      /** The level the fighter ends on; every level gained in the fight is one beat. */
       level: number;
+      /** Gold and materials of every level gained, added up. */
       gold: number;
       materials: Partial<Record<MaterialId, number>>;
+      /** Every prize, in words, in the order the levels gave them. */
       prizes: string[];
+      /** Each level gained, lowest first, with what it gave. */
+      steps: MasteryStep[];
+      /**
+       * The fighter points that reached these levels, when the fight paid
+       * them: the card fills the bar with them first, then turns into the
+       * level up. One card, so the bar and the new level never disagree.
+       */
+      xp?: { amount: number; total: number };
     }
   | { type: 'stars'; levelId: number; kinds: StarKind[]; firstClear: boolean }
   | { type: 'record'; name: RecordName; text: string; value: string }
@@ -39,7 +51,21 @@ export type Beat =
 export type UnlockPicture =
   | { kind: 'fighter'; id: string }
   | { kind: 'stage'; theme: StageTheme }
+  /** A new look, worn by the fighter who fought. */
+  | { kind: 'look'; skinId: string }
+  /** A way to play, as the picture on its hub card. */
+  | { kind: 'mode'; id: HubSceneId }
   | { kind: 'icon'; name: string };
+
+/** One fighter level gained, and what it gave. */
+export interface MasteryStep {
+  level: number;
+  gold: number;
+  materials: Partial<Record<MaterialId, number>>;
+  prizes: string[];
+  /** A new look this level opened. */
+  skinId?: string;
+}
 
 /** The order beats play in: loot, experience, level up, stars, records, trophies, unlocks. */
 const BEAT_ORDER: Record<Beat['type'], number> = {
@@ -59,7 +85,8 @@ export function beatSound(beat: Beat): BeatSound | null {
     case 'xp':
       return null;
     case 'mastery':
-      return 'levelUp';
+      // With fighter points the level up sounds when the bar is full, not as the card lands.
+      return beat.xp ? null : 'levelUp';
     case 'stars':
       // Each star plays its own medal sound as it lands.
       return null;
@@ -167,13 +194,16 @@ export function payoutBeat(payout: Payout): Beat {
       if (payout.skinId) prizes.push(`New colour: ${skinById(payout.skinId)?.name ?? 'a new look'}`);
       if (payout.titleId) prizes.push(`New name badge: ${titleById(payout.titleId)?.name ?? 'a new badge'}`);
       if (payout.nameplate) prizes.push('A gold nameplate');
+      const step: MasteryStep = { level: payout.level, gold: payout.gold ?? 0, materials: { ...(payout.materials ?? {}) }, prizes };
+      if (payout.skinId) step.skinId = payout.skinId;
       return {
         type: 'mastery',
         characterId: payout.characterId,
         level: payout.level,
-        gold: payout.gold ?? 0,
-        materials: { ...(payout.materials ?? {}) },
-        prizes,
+        gold: step.gold,
+        materials: { ...step.materials },
+        prizes: [...prizes],
+        steps: [step],
       };
     }
     case 'trophy': {
@@ -203,7 +233,7 @@ export function payoutBeat(payout: Payout): Beat {
         type: 'unlock',
         title: 'THE WHOLE BOARD!',
         text: `New colour for every fighter: ${skinById(payout.skinId)?.name ?? 'a new look'}`,
-        picture: { kind: 'icon', name: 'trophy' },
+        picture: { kind: 'look', skinId: payout.skinId },
       };
   }
 }
@@ -236,7 +266,8 @@ export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) =
     if (mode.opensAfterLevel !== levelId || !hasRoute(mode.id)) continue;
     const card = HUB_MODES.find((entry) => entry.id === mode.id);
     if (!card) continue;
-    beats.push({ type: 'unlock', title: 'NEW WAY TO PLAY!', text: `${card.name} is open!`, picture: { kind: 'icon', name: 'map' } });
+    const scene = HUB_SCENES.find((id) => id === mode.id);
+    beats.push({ type: 'unlock', title: 'NEW WAY TO PLAY!', text: `${card.name} is open!`, picture: scene ? { kind: 'mode', id: scene } : { kind: 'icon', name: 'map' } });
   }
   const wild = WILD_FIGHTS.filter((fight) => fight.opensAfterLevel === levelId);
   if (wild.length > 0 && levelId > 0 && hasRoute('wild')) {
@@ -244,7 +275,7 @@ export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) =
       type: 'unlock',
       title: wild.length === 1 ? 'NEW WILD FIGHT!' : 'NEW WILD FIGHTS!',
       text: `${wild.map((fight) => wildFightName(fight.id)).join(' and ')} ${wild.length === 1 ? 'is' : 'are'} open!`,
-      picture: { kind: 'icon', name: 'flag' },
+      picture: { kind: 'mode', id: 'wild' },
     });
   }
   return beats;
@@ -252,15 +283,30 @@ export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) =
 
 /**
  * Every beat a fight's payouts play, in order. Gold and materials become
- * one loot beat; a level's clear and its stars become one stars beat; a
- * first clear adds what it opens at the end.
+ * one loot beat; a level's clear and its stars become one stars beat; every
+ * fighter level gained becomes one level beat, which also carries the
+ * fighter points that reached it; a first clear adds what it opens at the end.
  */
 export function payoutBeats(payouts: readonly Payout[], hasRoute: (mode: GameModeId) => boolean): Beat[] {
   const beats: Beat[] = [];
   let loot: Extract<Beat, { type: 'loot' }> | null = null;
   const stars = new Map<number, Extract<Beat, { type: 'stars' }>>();
+  const levels = new Map<string, Extract<Beat, { type: 'mastery' }>>();
   for (const payout of payouts) {
     const beat = payoutBeat(payout);
+    if (beat.type === 'mastery') {
+      const held = levels.get(beat.characterId);
+      if (held) {
+        held.steps.push(...beat.steps);
+        held.steps.sort((a, b) => a.level - b.level);
+        held.level = Math.max(held.level, beat.level);
+        held.gold += beat.gold;
+        addMaterials(held.materials, beat.materials);
+        held.prizes = held.steps.flatMap((step) => step.prizes);
+        continue;
+      }
+      levels.set(beat.characterId, beat);
+    }
     if (beat.type === 'loot') {
       if (!loot) {
         loot = { type: 'loot', gold: 0, materials: {} };
@@ -281,6 +327,14 @@ export function payoutBeats(payouts: readonly Payout[], hasRoute: (mode: GameMod
     }
     beats.push(beat);
   }
+  // Fighter points that reached a new level are that level beat's first part.
+  for (const level of levels.values()) {
+    const at = beats.findIndex((beat) => beat.type === 'xp' && beat.characterId === level.characterId);
+    if (at < 0) continue;
+    const xp = beats[at] as Extract<Beat, { type: 'xp' }>;
+    level.xp = { amount: xp.amount, total: xp.total };
+    beats.splice(at, 1);
+  }
   for (const star of stars.values()) {
     if (star.firstClear) beats.push(...clearUnlockBeats(star.levelId, hasRoute));
   }
@@ -299,7 +353,8 @@ export function beatSeconds(beat: Beat): number {
     case 'xp':
       return 1.3;
     case 'mastery':
-      return 1.8;
+      // The bar fills first (when points reached the level), then each extra level flips the number once more.
+      return (beat.xp ? XP_FILL : 0) + 1.8 + (beat.steps.length - 1) * LEVEL_FLIP;
     case 'stars':
       return 0.7 + Math.max(1, beat.kinds.length) * STAR_GAP;
     case 'record':
@@ -313,3 +368,9 @@ export function beatSeconds(beat: Beat): number {
 
 /** Seconds between stars landing: each plays its own medal sound. */
 export const STAR_GAP = 0.45;
+
+/** Seconds each extra level gained in one fight shows before the number flips on. */
+export const LEVEL_FLIP = 0.55;
+
+/** Seconds the fighter points take to fill the bar before a level up card turns into the level up. */
+export const XP_FILL = 0.9;

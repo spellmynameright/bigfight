@@ -25,10 +25,12 @@ import { MOTION } from './motion';
 
 /**
  * How a fighter stands. `win` dances, and with calm motion holds the fight's
- * own victory pose still, arm or weapon up; `goodSport` gives the fight's
+ * own victory pose still, arm or weapon up; `victory` loops the fight's own
+ * victory move (made for each fighter with their weapon in hand, so nothing
+ * passes through the body), still under calm; `goodSport` gives the fight's
  * good-sport bow, still. Both match how the fight itself ends.
  */
-export type StagePose = 'stance' | 'idle' | 'dance' | 'win' | 'goodSport';
+export type StagePose = 'stance' | 'idle' | 'dance' | 'win' | 'victory' | 'goodSport';
 
 export interface StageFighterOptions {
   /** Feet position in stage units. The camera frames x -1..1 around 0. */
@@ -42,6 +44,8 @@ export interface StageFighterOptions {
   skin?: string;
   /** Fighter colour of the plinth's glow ring. */
   ring?: boolean;
+  /** Size of the plinth against the fighter (1 is the full plinth). */
+  plinth?: number;
   /** Time offset so several fighters do not move in step. */
   phase?: number;
   /** Now and then a short flourish (a fist or weapon raised) between idles. */
@@ -50,12 +54,20 @@ export interface StageFighterOptions {
   delay?: number;
 }
 
-/** A one-off move a fighter plays, then goes back to how they stand. `hit` is their three-hit string. */
-export type StageAct = 'dance' | 'cheer' | 'hit';
+/**
+ * A one-off move a fighter plays, then goes back to how they stand.
+ * `hit` is their three-hit string. `victory` is the fight's own winning
+ * moment (arm or weapon up, facing us), so a results screen can carry on
+ * from the fight's last beat.
+ */
+export type StageAct = 'dance' | 'cheer' | 'hit' | 'victory';
 
 /** Seconds between idle flourishes, and how long one lasts. */
 const FIDGET_EVERY = [5.5, 8.5] as const;
 const CHEER_SECONDS = 1.5;
+
+/** While every fighter only breathes, the stage draws at most this often (seconds): 30 a second. */
+const QUIET_STEP = 1 / 30;
 
 const FOV = 26;
 /** Fighters are framed as if they were this tall, so every fighter looks the same size. */
@@ -79,10 +91,13 @@ class StageFighter {
   readonly holder = new THREE.Group();
   readonly rig: Rig;
   private weapon: THREE.Group | null = null;
+  private reachOfWeapon = 0;
   private readonly plinth: THREE.Group | null;
   private readonly materials: THREE.Material[] = [];
   private t: number;
-  private readonly base: number;
+  readonly base: number;
+  /** The plinth's size against the full plinth. */
+  readonly plinthSize: number;
   private readonly facing: number;
   /** 0 to 1 while the fighter pops in. */
   private appear = 0;
@@ -116,7 +131,11 @@ class StageFighter {
     this.base = opts.scale ?? 1;
     this.holder.scale.setScalar(this.base);
     this.plinth = opts.ring === false ? null : this.buildPlinth(palette.core);
-    if (this.plinth) this.holder.add(this.plinth);
+    this.plinthSize = opts.plinth ?? 1;
+    if (this.plinth) {
+      this.plinth.scale.set(this.plinthSize, 1, this.plinthSize);
+      this.holder.add(this.plinth);
+    }
     this.setWeapon(opts.weaponId ?? null);
     this.appear = calm ? 1 : 0;
     this.wait = calm ? 0 : Math.max(0, opts.delay ?? 0);
@@ -148,15 +167,32 @@ class StageFighter {
     return group;
   }
 
+  /** The weapon in the fighter's hand, if any. */
+  held(): THREE.Object3D | null {
+    return this.weapon;
+  }
+
+  /** The longest side of the weapon in hand, in the fighter's own units (0 with none). */
+  weaponLength(): number {
+    return this.reachOfWeapon;
+  }
+
   setWeapon(weaponId: string | null): void {
     if (this.weapon) {
       this.weapon.removeFromParent();
       disposeWeapon(this.weapon);
       this.weapon = null;
     }
+    this.reachOfWeapon = 0;
     if (!weaponId) return;
     this.weapon = buildWeaponModel(weaponById(weaponId));
     this.rig.weaponSocket.add(this.weapon);
+    // Measured in the holder's space, before the fighter's own size is applied.
+    this.holder.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.weapon);
+    const size = box.getSize(new THREE.Vector3());
+    const scale = this.holder.getWorldScale(new THREE.Vector3()).x || 1;
+    this.reachOfWeapon = box.isEmpty() ? 0 : Math.max(size.x, size.y, size.z) / scale;
   }
 
   update(dt: number, calm: boolean): void {
@@ -186,6 +222,9 @@ class StageFighter {
       this.rig.setPose(showRaise(act.age), act.age > act.seconds - 0.3 ? blend * 0.5 : blend);
     } else if (act && act.kind === 'hit' && !calm) {
       this.rig.setPose(comboPose(this.characterId, act.age), blend);
+    } else if (act && act.kind === 'victory' && !calm) {
+      // Picks up where the fight's own ending left the fighter: arm or weapon already up, facing us.
+      this.rig.setPose(showVictory(RAISE_TIME + act.age), blend);
     } else if (act && act.kind === 'dance' && !calm) {
       const dance = danceFor(this.characterId);
       this.rig.setPose(dance.pose(act.age), blend);
@@ -194,8 +233,10 @@ class StageFighter {
     } else if (act && calm) {
       // Calm holds one still frame: the last hit landing, or the victory pose.
       this.rig.setPose(act.kind === 'hit' ? comboPose(this.characterId, comboSeconds(this.characterId) - 0.2) : showVictory(RAISE_TIME), 1);
-    } else if (this.pose === 'win' && calm) {
+    } else if ((this.pose === 'win' || this.pose === 'victory') && calm) {
       this.rig.setPose(showVictory(RAISE_TIME), 1);
+    } else if (this.pose === 'victory') {
+      this.rig.setPose(showVictory(RAISE_TIME + this.t), blend);
     } else if (this.pose === 'goodSport') {
       this.rig.setPose(showBow(calm ? 1 : this.t), blend);
     } else if ((this.pose === 'dance' || this.pose === 'win') && !calm) {
@@ -215,6 +256,16 @@ class StageFighter {
     this.rig.root.position.y = bob * 0.6;
     this.rig.root.rotation.y = this.facing + spin * 0.5;
     this.holder.scale.setScalar(this.base * pop);
+  }
+
+  /**
+   * True while the fighter only breathes: standing, idling or bowing, with
+   * nothing to pop in and no move playing. Calm motion is always quiet.
+   */
+  quiet(calm: boolean): boolean {
+    if (calm) return true;
+    if (this.wait > 0 || this.appear < 1 || this.act) return false;
+    return this.pose === 'stance' || this.pose === 'idle' || this.pose === 'goodSport';
   }
 
   dispose(): void {
@@ -271,9 +322,30 @@ export class MenuStage {
   private span = 2.2;
   /** True when the screen moves the camera itself; the stage then only keeps its shape. */
   private readonly aimedOutside: boolean;
+  /**
+   * How far, in CSS px, the drawing reaches past each side of the box: the
+   * canvas is that much bigger than the box, so a plinth or a raised weapon
+   * that reaches past the box is drawn whole, never cut by the canvas edge.
+   */
+  private bleed = { l: 0, t: 0, r: 0, b: 0 };
+  /** Seconds the fighters have not been moved for, while they only breathe. */
+  private owed = 0;
+  /** True when the fighters moved since the last frame drawn. */
+  private moved = true;
 
-  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean }) {
+  /** True when the camera fits every fighter and their whole plinth inside the box, as large as they go. */
+  private readonly fitStand: boolean;
+  /**
+   * True when the canvas may reach past its box (see `bleed`). A screen asks
+   * for it when the space around the box is free to draw on; without it the
+   * canvas is exactly its box, as it always was.
+   */
+  private readonly drawsPast: boolean;
+
+  constructor(private readonly host: HTMLElement, opts: { calm: boolean; span?: number; fov?: number; aimedOutside?: boolean; fitStand?: boolean; drawsPast?: boolean }) {
     this.calm = opts.calm;
+    this.fitStand = opts.fitStand ?? false;
+    this.drawsPast = opts.drawsPast ?? false;
     this.span = opts.span ?? 2.2;
     this.aimedOutside = opts.aimedOutside ?? false;
     if (opts.fov) this.camera.fov = opts.fov;
@@ -300,10 +372,15 @@ export class MenuStage {
     const fighter = new StageFighter(characterId, opts, this.calm);
     this.scene.add(fighter.holder);
     this.fighters.push(fighter);
+    // A new fighter may reach further: frame again on the next draw.
+    this.width = 0;
+    this.moved = true;
   }
 
   setWeapon(weaponId: string | null): void {
     for (const fighter of this.fighters) fighter.setWeapon(weaponId);
+    // A longer weapon needs more room around the fighter: frame again on the next draw.
+    this.width = 0;
   }
 
   /** Takes every fighter off the stage except the one standing at `x`. */
@@ -335,10 +412,51 @@ export class MenuStage {
    * Where a point of the stage shows inside the stage's box, in CSS px, or
    * null before the first frame. Lets a screen stand words under a fighter.
    */
-  project(x: number, y = 0): { x: number; y: number } | null {
+  project(x: number, y = 0, z = 0): { x: number; y: number } | null {
     if (this.width <= 1) return null;
-    const point = new THREE.Vector3(x, y, 0).project(this.camera);
-    return { x: ((point.x + 1) / 2) * this.width, y: ((1 - point.y) / 2) * this.height };
+    const point = new THREE.Vector3(x, y, z).project(this.camera);
+    const { l, t, r, b } = this.bleed;
+    return { x: ((point.x + 1) / 2) * (this.width + l + r) - l, y: ((1 - point.y) / 2) * (this.height + t + b) - t };
+  }
+
+  /** The lowest point of the fighters' plinths, in CSS px from the top of the stage's box, or null before the first frame. */
+  standBottom(): number | null {
+    let low: number | null = null;
+    for (const fighter of this.fighters) {
+      const s = fighter.base;
+      const point = this.project(fighter.holder.position.x, -0.36 * s, 1.08 * s * fighter.plinthSize);
+      if (point && (low === null || point.y > low)) low = point.y;
+    }
+    return low;
+  }
+
+  /**
+   * Where each fighter's weapon is drawn right now: its corners, projected
+   * to window pixels (the checks use them to prove a weapon is never cut or
+   * drawn behind a card).
+   */
+  weaponPoints(): { x: number; y: number }[] {
+    if (this.width <= 1) return [];
+    const host = this.host.getBoundingClientRect();
+    const points: { x: number; y: number }[] = [];
+    const corner = new THREE.Vector3();
+    this.scene.updateMatrixWorld(true);
+    for (const fighter of this.fighters) {
+      fighter.held()?.traverse((node) => {
+        // The weapon's solid parts. Its outline hull is skinned to the hand (its raw points are
+        // not where it is drawn) and only rings the solid parts by a pixel or two.
+        if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || !node.visible) return;
+        const position = node.geometry.getAttribute('position');
+        if (!position) return;
+        const step = Math.max(1, Math.floor(position.count / 120));
+        for (let index = 0; index < position.count; index += step) {
+          corner.fromBufferAttribute(position, index).applyMatrix4(node.matrixWorld);
+          const point = this.project(corner.x, corner.y, corner.z);
+          if (point) points.push({ x: host.left + point.x, y: host.top + point.y });
+        }
+      });
+    }
+    return points;
   }
 
   /** The fighter standing at `x` plays a one-off move. */
@@ -346,9 +464,21 @@ export class MenuStage {
     this.fighters.find((f) => Math.abs(f.holder.position.x - x) < 0.01)?.play(kind, seconds);
   }
 
+  /**
+   * Moves the fighters. While every one of them only breathes, they move
+   * (and the stage draws) 30 times a second instead of every frame, with
+   * the time they missed added in; any move, dance or pop-in is drawn every
+   * frame.
+   */
   update(dt: number): void {
-    for (const fighter of this.fighters) fighter.update(dt, this.calm);
-    this.buddy?.update(dt, this.calm);
+    this.owed += dt;
+    const quiet = this.fighters.every((fighter) => fighter.quiet(this.calm));
+    if (quiet && this.owed < QUIET_STEP - 1e-4) return;
+    const step = Math.min(this.owed, 0.1);
+    this.owed = 0;
+    for (const fighter of this.fighters) fighter.update(step, this.calm);
+    this.buddy?.update(step, this.calm);
+    this.moved = true;
   }
 
   render(): void {
@@ -357,27 +487,31 @@ export class MenuStage {
     if (renderer.domElement.parentElement !== this.host) return;
     if (renderer.getContext().isContextLost()) return;
     this.measure();
+    if (!this.moved) return;
+    this.moved = false;
     renderer.render(this.scene, this.camera);
   }
 
   /**
    * Sizes the stage to its box and aims the camera, as the first frame
    * would. Lets a screen use `project` before anything is drawn, to stand a
-   * picture where a fighter will be.
+   * picture where a fighter will be. True when the size changed.
    */
-  measure(): void {
+  measure(): boolean {
     const renderer = shared;
-    if (!renderer || renderer.domElement.parentElement !== this.host) return;
-    const rect = this.host.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width));
-    const h = Math.max(1, Math.round(rect.height));
-    if (w !== this.width || h !== this.height) {
-      this.width = w;
-      this.height = h;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
-      renderer.setSize(w, h, false);
-      this.frame();
-    }
+    if (!renderer || renderer.domElement.parentElement !== this.host) return false;
+    const w = Math.max(1, this.host.clientWidth);
+    const h = Math.max(1, this.host.clientHeight);
+    if (w === this.width && h === this.height) return false;
+    this.width = w;
+    this.height = h;
+    this.frame();
+    const { l, t, r, b } = this.bleed;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
+    renderer.setSize(w + l + r, h + t + b, false);
+    // A screen that measures before the first frame still gets that frame drawn.
+    this.moved = true;
+    return true;
   }
 
   /**
@@ -407,6 +541,7 @@ export class MenuStage {
     const aspect = this.width / this.height;
     this.camera.aspect = aspect;
     if (this.aimedOutside) {
+      this.bleed = { l: 0, t: 0, r: 0, b: 0 };
       this.camera.updateProjectionMatrix();
       return;
     }
@@ -418,9 +553,109 @@ export class MenuStage {
     const viewH = 2 * tanHalf * distance;
     // Plinth top a little above the bottom edge.
     const centerY = -0.42 + viewH / 2;
-    this.camera.position.set(0, centerY + 0.35, distance);
-    this.camera.lookAt(0, centerY, 0);
+    this.aim(0, centerY, distance);
+    if (this.fitStand && this.fighters.length > 0) this.fitAll(centerY, distance);
+    if (this.drawsPast) this.reach();
+    else this.bleed = { l: 0, t: 0, r: 0, b: 0 };
+  }
+
+  private aim(x: number, centerY: number, distance: number): void {
+    this.camera.position.set(x, centerY + 0.35, distance);
+    this.camera.lookAt(x, centerY, 0);
+    this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+  }
+
+  /**
+   * Moves the camera in or out and up or down until every plinth, front
+   * edge included, and the room over every fighter's head for a raised
+   * weapon fill the box with a small margin: the fighters as large as the
+   * box allows, nothing of them cut.
+   */
+  private fitAll(centerY: number, distance: number): void {
+    const points: THREE.Vector3[] = [];
+    let middle = 0;
+    for (const fighter of this.fighters) {
+      const s = fighter.base;
+      const p = s * fighter.plinthSize;
+      const x = fighter.holder.position.x;
+      middle += x / this.fighters.length;
+      points.push(
+        new THREE.Vector3(x - Math.max(1.1 * p, 0.9 * s), -0.2 * s, 0), new THREE.Vector3(x + Math.max(1.1 * p, 0.9 * s), -0.2 * s, 0),
+        new THREE.Vector3(x - 0.7 * p, -0.37 * s, 1.08 * p), new THREE.Vector3(x + 0.7 * p, -0.37 * s, 1.08 * p),
+        new THREE.Vector3(x, -0.37 * s, 1.1 * p), new THREE.Vector3(x, FRAME_HEIGHT * 0.88 * s, 0),
+      );
+    }
+    const ndc = new THREE.Vector3();
+    const margin = 0.03;
+    for (let pass = 0; pass < 6; pass += 1) {
+      this.aim(middle, centerY, distance);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const point of points) {
+        ndc.copy(point).project(this.camera);
+        minX = Math.min(minX, ndc.x);
+        maxX = Math.max(maxX, ndc.x);
+        minY = Math.min(minY, ndc.y);
+        maxY = Math.max(maxY, ndc.y);
+      }
+      const viewH = 2 * Math.tan((this.camera.fov * Math.PI) / 360) * distance;
+      centerY += ((minY + maxY) / 2) * (viewH / 2);
+      const grow = Math.max((maxX - minX) / (2 - margin * 2), (maxY - minY) / (2 - margin * 2));
+      distance *= grow;
+    }
+    this.aim(middle, centerY, distance);
+  }
+
+  /**
+   * Measures how far past the box the fighters can reach (each plinth whole,
+   * and room over and beside each fighter for a raised or swung weapon), and
+   * widens the camera's view by the same amount on each side, so the box
+   * still frames the fighters exactly as before while the canvas around it
+   * draws whatever reaches out.
+   */
+  private reach(): void {
+    const w = this.width;
+    const h = this.height;
+    let l = 0;
+    let t = 0;
+    let r = 0;
+    let b = 0;
+    const corner = new THREE.Vector3();
+    const spread = (x: number, y0: number, y1: number, half: number, depth: number) => {
+      for (const sx of [-1, 1]) for (const y of [y0, y1]) for (const sz of [-1, 1]) {
+        corner.set(x + sx * half, y, sz * depth).project(this.camera);
+        const px = ((corner.x + 1) / 2) * w;
+        const py = ((1 - corner.y) / 2) * h;
+        l = Math.max(l, -px);
+        r = Math.max(r, px - w);
+        t = Math.max(t, -py);
+        b = Math.max(b, py - h);
+      }
+    };
+    for (const fighter of this.fighters) {
+      const s = fighter.base;
+      const p = s * fighter.plinthSize;
+      const x = fighter.holder.position.x;
+      spread(x, -0.38 * s, 0.05 * s, 1.1 * p, 1.1 * p);
+      // A weapon swung in a cheer or a dance reaches its own length past the hand.
+      const weapon = fighter.weaponLength() * s;
+      spread(x, 0, Math.max(FRAME_HEIGHT * 1.08 * s, FRAME_HEIGHT * 0.95 * s + weapon), Math.max(1.0 * s, 0.55 * s + weapon), Math.max(0.6 * s, 0.4 * s + weapon));
+    }
+    const pad = (over: number, size: number, most: number) => (over > 0 ? Math.min(Math.ceil(over) + 6, Math.round(size * most)) : 0);
+    this.bleed = { l: pad(l, w, 0.6), t: pad(t, h, 0.5), r: pad(r, w, 0.6), b: pad(b, h, 0.5) };
+    const { l: bl, t: bt, r: br, b: bb } = this.bleed;
+    this.host.style.setProperty('--bleed-l', `${bl}px`);
+    this.host.style.setProperty('--bleed-t', `${bt}px`);
+    this.host.style.setProperty('--bleed-r', `${br}px`);
+    this.host.style.setProperty('--bleed-b', `${bb}px`);
+    if (bl + bt + br + bb > 0) {
+      this.camera.setViewOffset(w, h, -bl, -bt, w + bl + br, h + bt + bb);
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   dispose(): void {

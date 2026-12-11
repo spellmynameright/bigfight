@@ -2,10 +2,12 @@ import type { CoopResultSummary, RoomPlayer } from '../../../shared/protocol';
 import { events } from '../../core/events';
 import type { StageTheme } from '../../data/types';
 import type { Game } from '../../Game';
+import { BeatShow, type ShowBeat } from '../../ui/beatShow';
 import { el } from '../../ui/dom';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../../ui/icons';
 import { calmMotion, formatCount, menuButton, menuRoot } from '../../ui/menuKit';
 import { MenuStage } from '../../ui/menuStage';
+import { HELD_PRESS } from '../../input/menuKeys';
 import type { Screen } from '../Screen';
 
 /** What the online flow decides a finished co-op fight shows. */
@@ -28,22 +30,30 @@ export interface CoopResultsContent {
   onExit: () => void;
 }
 
-/** Seconds the loot takes to count up from zero. */
-const COUNT_SECONDS = 1.1;
+/** The team's moment holds this long before the prize comes to them. */
+const INTRO_SECONDS = 1.0;
+/** Each fighter's plinth against the full plinth: smaller, so the team stands taller. */
+const PLINTH = 0.78;
 
 /**
- * The end of an online co-op level, on the results stage: the level's
- * painted stage behind, every fighter in the room on it in their own look
- * (cheering after a win, a good-sport bow otherwise), the loot counted up
- * large, what the fight means for the map, and BACK TO SAME ROOM as the
- * big green button. Guests wait for the host to move the room.
+ * The end of an online co-op level. The whole team stands large in the
+ * middle of the level's painted stage, side by side on their plinths with
+ * their names on the front, in their own looks and with their own weapons:
+ * the fight's victory move after a win, a good-sport bow otherwise. Then
+ * the prize comes to them one beat at a time (the loot counting up, then
+ * what the fight means for the map), each landing large in front of the
+ * team and shrinking into a chip in the row along the bottom. BACK TO SAME
+ * ROOM is there from the start; guests wait for the host to move the room.
+ * A press anywhere else finishes the beat on show; a second lands the rest.
  */
 export class CoopResultsScreen implements Screen {
   private root: HTMLElement | null = null;
   private roomButton: HTMLButtonElement | null = null;
   private stage: MenuStage | null = null;
-  private count: ((t: number) => void) | null = null;
-  private age = 0;
+  private stageHost: HTMLElement | null = null;
+  private show: BeatShow | null = null;
+  private names: { node: HTMLElement; x: number }[] = [];
+  private framed = '';
   private calm = false;
 
   constructor(private readonly content: CoopResultsContent) {}
@@ -52,53 +62,47 @@ export class CoopResultsScreen implements Screen {
     const { content } = this;
     game.input.setGameplayControlsActive(false);
     this.calm = calmMotion(game);
-    const root = menuRoot(game, `bf-results-screen bf-coop-results ${content.won ? 'bf-results-won' : 'bf-results-lost'}`, content.theme);
+    const root = menuRoot(game, `bf-results-screen bf-show-screen bf-show-headline bf-coop-results ${content.won ? 'bf-results-won' : 'bf-results-lost'}`, content.theme);
     this.root = root;
 
-    const body = el('div', 'bf-results-body', root);
-    const hero = el('section', 'bf-results-hero bf-coop-hero', body);
-    hero.dataset.content = '';
-    const banner = el('div', 'bf-results-banner', hero);
-    el('h1', 'bf-results-title', banner).textContent = content.title;
-    el('p', 'bf-results-sub', banner).textContent = content.levelName;
-    const fighters = content.players.filter((player) => player.characterId);
-    const stageHost = el('div', 'bf-results-stage bf-coop-stage', hero);
+    const head = el('header', 'bf-show-head bf-show-big bf-coop-head', root);
+    head.dataset.beat = 'head';
+    el('h1', 'bf-results-title', head).textContent = content.title;
+    el('p', 'bf-results-sub', head).textContent = content.levelName;
+
+    const box = el('div', 'bf-coop-box', root);
+    el('div', 'bf-show-burst', box);
+    const stageHost = el('div', 'bf-results-stage bf-coop-stage', box);
     stageHost.setAttribute('aria-hidden', 'true');
-    // Each fighter on their own plinth (1.08 from its middle to its edge at full size), with a
-    // little room between plinths, centred; the camera keeps them all in frame.
-    const scale = fighters.length > 2 ? 0.8 : 1;
-    const gap = 2.25 * scale;
-    this.stage = new MenuStage(stageHost, { calm: this.calm, span: Math.max(2.2, fighters.length * gap) });
+    this.stageHost = stageHost;
+    const fighters = content.players.filter((player) => player.characterId);
+    // Side by side, each plinth just clear of the next, the team in the middle; the camera fits them all.
+    const gap = 2.15 * PLINTH + 0.25;
+    this.stage = new MenuStage(stageHost, { calm: this.calm, span: Math.max(2.2, fighters.length * gap), fitStand: true, drawsPast: true });
+    const names = el('ol', 'bf-coop-names', box);
     fighters.forEach((player, index) => {
+      const x = (index - (fighters.length - 1) / 2) * gap;
       this.stage!.fighter(player.characterId!, {
-        x: (index - (fighters.length - 1) / 2) * gap,
-        scale,
-        turn: -0.2,
-        pose: content.won ? 'win' : 'goodSport',
+        x,
+        turn: fighters.length > 1 ? (x < 0 ? -0.25 : x > 0 ? 0.25 : 0) : -0.2,
+        pose: content.won ? 'victory' : 'goodSport',
         weaponId: player.weaponId,
         skin: player.skin,
         ring: true,
+        plinth: PLINTH,
         phase: index * 0.37,
+        delay: this.calm ? 0 : index * 0.12,
       });
+      const you = player.playerId === content.localPlayerId;
+      const tag = el('li', `bf-coop-name${you ? ' bf-coop-name-you' : ''}`, names);
+      tag.textContent = you ? `${player.nickname} (YOU)` : player.nickname;
+      this.names.push({ node: tag, x });
     });
-    const names = el('ol', 'bf-coop-names', hero);
-    names.style.setProperty('--n', String(Math.max(1, fighters.length)));
-    for (const player of fighters) {
-      const tag = el('li', `bf-coop-name${player.playerId === content.localPlayerId ? ' bf-coop-name-you' : ''}`, names);
-      tag.textContent = player.playerId === content.localPlayerId ? `${player.nickname} (YOU)` : player.nickname;
-    }
+    const spot = el('div', 'bf-show-spot bf-coop-spot', box);
 
-    const side = el('section', 'bf-results-side bf-coop-side', body);
-    side.dataset.content = '';
-    const loot = el('div', 'bf-beat bf-coop-loot', side);
-    const words = el('div', 'bf-beat-words', loot);
-    el('h2', 'bf-beat-title', words).textContent = content.won ? 'YOU GOT' : 'YOU KEEP';
-    this.count = this.countRow(words);
-    const note = el('div', 'bf-beat bf-coop-note', side);
-    icon(content.won ? 'map' : 'heart', 'bf-beat-icon', note);
-    el('p', 'bf-coop-note-text', note).textContent = content.note;
-
-    const actions = el('div', 'bf-results-actions', root);
+    const foot = el('div', 'bf-coop-foot', root);
+    const chips = el('ol', 'bf-show-chips', foot);
+    const actions = el('div', 'bf-results-actions', foot);
     this.roomButton = menuButton('BACK TO SAME ROOM', () => {
       events.emit('ui', { kind: 'confirm' });
       content.onRoom();
@@ -108,36 +112,116 @@ export class CoopResultsScreen implements Screen {
       content.onExit();
     }, { tone: 'plain', size: 'lg', parent: actions });
     exit.dataset.back = '';
-    this.count(this.calm ? 1 : 0);
 
+    // While the show plays, confirm and back (keys and pad) move it on; they never press a button.
+    root.dataset.holdKeys = '';
+    this.show = new BeatShow(spot, chips, [this.lootBeat(), this.noteBeat()], {
+      calm: this.calm,
+      intro: INTRO_SECONDS,
+      onFirst: () => this.headline(false),
+      onFinish: () => {
+        delete root.dataset.holdKeys;
+        this.headline(true);
+      },
+    });
+    root.addEventListener('pointerdown', this.onPress);
+    root.addEventListener(HELD_PRESS, this.onHeld);
+    window.addEventListener('resize', this.onWindowSize);
     events.emit('music', { mood: 'results' });
-    if (content.gold > 0 || MATERIAL_IDS.some((id) => (content.parts[id] ?? 0) > 0)) events.emit('ui', { kind: 'reward' });
   }
 
-  /** Gold first, then each part the fight dropped, counting up from zero. Nothing earned says so. */
-  private countRow(parent: HTMLElement): (t: number) => void {
-    const row = el('div', 'bf-beat-counts bf-coop-counts', parent);
-    const parts: { value: HTMLElement; total: number }[] = [];
-    const add = (iconName: string, total: number, label: string) => {
-      const chip = el('span', 'bf-beat-count', row);
-      chip.setAttribute('aria-label', `${label}: ${formatCount(total)}`);
-      icon(iconName, 'bf-beat-count-icon', chip);
-      const value = el('span', 'bf-beat-count-value', chip);
-      value.setAttribute('aria-hidden', 'true');
-      el('span', 'bf-coop-count-name', chip).textContent = label;
-      parts.push({ value, total });
-    };
-    if (this.content.gold > 0) add('gold', this.content.gold, 'Gold');
-    for (const id of MATERIAL_IDS) {
-      const count = this.content.parts[id] ?? 0;
-      if (count > 0) add(id, count, MATERIAL_NAMES[id]);
-    }
-    if (parts.length === 0) el('p', 'bf-beat-text', parent).textContent = 'No loot this time.';
-    return (t) => {
-      const eased = 1 - (1 - t) ** 3;
-      for (const part of parts) part.value.textContent = `+${formatCount(Math.round(part.total * eased))}`;
+  /** The title stays in place and only scales, so the team never jumps. */
+  private headline(big: boolean): void {
+    const root = this.root;
+    if (!root) return;
+    root.classList.toggle('bf-show-headline', big);
+    root.classList.toggle('bf-show-playing', !big);
+    root.querySelector('.bf-coop-head')?.classList.toggle('bf-show-big', big);
+    if (big && this.content.won) this.stage?.play('cheer');
+  }
+
+  /** What the team won (or keeps), counting up. Nothing earned says so. */
+  private lootBeat(): ShowBeat {
+    const { content } = this;
+    const parts = MATERIAL_IDS.filter((id) => (content.parts[id] ?? 0) > 0);
+    const words = [`${formatCount(content.gold)} gold`, ...parts.map((id) => `${content.parts[id]} ${MATERIAL_NAMES[id]}`)];
+    const any = content.gold > 0 || parts.length > 0;
+    return {
+      kind: 'loot',
+      seconds: 1.6,
+      label: any ? `${content.won ? 'You got' : 'You keep'} ${words.join(', ')}` : 'No loot this time',
+      big: (card) => {
+        const box = el('div', 'bf-show-words', card);
+        el('h2', 'bf-show-title', box).textContent = content.won ? 'YOU GOT' : 'YOU KEEP IT ALL!';
+        if (!any) {
+          el('p', 'bf-show-text', box).textContent = 'No loot this time.';
+          return () => undefined;
+        }
+        const counts: { value: HTMLElement; total: number }[] = [];
+        const number = el('p', 'bf-show-num', box);
+        number.setAttribute('aria-label', `Gold: ${formatCount(content.gold)}`);
+        icon('gold', 'bf-show-num-icon', number);
+        counts.push({ value: el('span', 'bf-show-num-value', number), total: content.gold });
+        if (parts.length > 0) {
+          const row = el('div', 'bf-show-parts', box);
+          for (const id of parts) {
+            const chip = el('span', 'bf-beat-count', row);
+            chip.setAttribute('aria-label', `${MATERIAL_NAMES[id]}: ${content.parts[id]}`);
+            icon(id, 'bf-beat-count-icon', chip);
+            counts.push({ value: el('span', 'bf-beat-count-value', chip), total: content.parts[id] ?? 0 });
+          }
+        }
+        return (t) => {
+          const eased = 1 - (1 - t) ** 3;
+          for (const count of counts) count.value.textContent = `+${formatCount(Math.round(count.total * eased))}`;
+        };
+      },
+      land: () => {
+        if (any) events.emit('ui', { kind: 'reward' });
+      },
+      chip: (chip) => {
+        if (!any) {
+          icon('heart', 'bf-show-chip-icon', chip);
+          return;
+        }
+        if (content.gold > 0) pair(chip, 'gold', `+${formatCount(content.gold)}`);
+        for (const id of parts) pair(chip, id, `+${content.parts[id]}`);
+      },
     };
   }
+
+  /** What the fight means for the map. */
+  private noteBeat(): ShowBeat {
+    const { content } = this;
+    const iconName = content.won ? 'map' : 'heart';
+    return {
+      kind: 'note',
+      seconds: 1.6,
+      label: content.note,
+      big: (card) => {
+        icon(iconName, 'bf-show-pic-icon', el('div', 'bf-show-pic', card));
+        el('p', 'bf-show-text bf-coop-note-text', el('div', 'bf-show-words', card)).textContent = content.note;
+        return () => undefined;
+      },
+      chip: (chip) => icon(iconName, 'bf-show-chip-icon', chip),
+    };
+  }
+
+  private readonly onPress = (event: PointerEvent): void => {
+    if (!this.show || this.show.done) return;
+    if ((event.target as Element | null)?.closest('button')) return;
+    this.show.press();
+  };
+
+  /** Confirm or back from the keys or a pad while the show plays: the show moves on, as a tap does. */
+  private readonly onHeld = (): void => {
+    if (!this.show || this.show.done) return;
+    this.show.press();
+  };
+
+  private readonly onWindowSize = (): void => {
+    this.show?.fit();
+  };
 
   /** Guests cannot move the room; the button says who will. */
   waitForHost(): void {
@@ -150,23 +234,49 @@ export class CoopResultsScreen implements Screen {
 
   update(_game: Game, dt: number): void {
     this.stage?.update(dt);
-    if (!this.count) return;
-    this.age += dt;
-    const t = this.calm ? 1 : Math.min(1, this.age / COUNT_SECONDS);
-    this.count(t);
-    if (t >= 1) this.count = null;
+    this.show?.update(dt);
   }
 
   render(): void {
     this.stage?.render();
+    this.placeNames();
+  }
+
+  /** Stands each name on the front of its fighter's plinth, once per size of the stage. */
+  private placeNames(): void {
+    const host = this.stageHost;
+    const stage = this.stage;
+    if (!host || !stage) return;
+    const size = `${host.clientWidth}x${host.clientHeight}`;
+    if (size === this.framed) return;
+    const spots = this.names.map(({ x }) => stage.project(x, -0.18, 1.08 * PLINTH));
+    if (spots.some((spot) => !spot)) return;
+    this.framed = size;
+    this.names.forEach(({ node }, index) => {
+      const spot = spots[index]!;
+      node.style.setProperty('--x', `${host.offsetLeft + spot.x}px`);
+      node.style.setProperty('--y', `${host.offsetTop + spot.y}px`);
+    });
   }
 
   exit(): void {
+    this.root?.removeEventListener('pointerdown', this.onPress);
+    this.root?.removeEventListener(HELD_PRESS, this.onHeld);
+    window.removeEventListener('resize', this.onWindowSize);
+    this.show?.dispose();
+    this.show = null;
     this.stage?.dispose();
     this.stage = null;
+    this.stageHost = null;
+    this.names = [];
     this.root?.remove();
     this.root = null;
     this.roomButton = null;
-    this.count = null;
   }
+}
+
+function pair(chip: HTMLElement, iconName: string, text: string): void {
+  const node = el('span', 'bf-show-chip-pair', chip);
+  icon(iconName, 'bf-show-chip-icon', node);
+  el('span', 'bf-show-chip-value', node).textContent = text;
 }

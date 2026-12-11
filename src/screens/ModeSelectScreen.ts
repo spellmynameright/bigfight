@@ -6,12 +6,12 @@ import { starTotals } from '../progress/medals';
 import { isModeUnlocked, modeUnlockHint } from '../progression';
 import { plateUrl } from '../stages/plates';
 import { el } from '../ui/dom';
-import { HUB_MODES, type HubMode } from '../ui/hubModes';
+import { HUB_MODES, type HubArt, type HubMode } from '../ui/hubModes';
 import { icon } from '../ui/icons';
 import { calmMotion, counter, counterWords, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { modeRoute } from '../ui/modeRoutes';
 import type { HubSceneId } from '../ui/hubScenes';
-import { bossShot, enemyShot, fighterShot, hubScene, photoInto } from '../ui/portraits';
+import { bossShot, enemyShot, fighterShot, hubScene, photoNow, warmPhoto } from '../ui/portraits';
 import { namedAnnouncement } from '../audio/announcer';
 import { characterById } from '../data/characters';
 import { paletteFor } from '../data/skins';
@@ -19,18 +19,53 @@ import { masteryProgress } from '../progress/mastery';
 import { heroFor } from '../ui/heroMemory';
 import { MenuStage } from '../ui/menuStage';
 import { countUp, lockedPress } from '../ui/motion';
+import { warmMapPictures } from './LevelMapScreen';
 import type { Screen } from './Screen';
 
 /** The gold the hub last showed, so coming back from a fight counts the new gold up. */
 let shownGold: number | null = null;
+
+/** How one piece of a card's art is photographed (each picture is taken once, then cached). */
+function hubPicture(piece: HubArt): () => string {
+  if (piece.kind === 'scene') return () => hubScene(piece.id as HubSceneId);
+  if (piece.kind === 'boss') return () => bossShot(piece.id as BossId);
+  if (piece.kind === 'enemy') return () => enemyShot(piece.id);
+  return () => fighterShot(piece.id);
+}
+
+/** The hub hero's plinth against the full plinth. */
+const HERO_PLINTH = 0.62;
+
+/** Painted plates kept loaded, so the hub's cards never paint without them. */
+const warmPlates: HTMLImageElement[] = [];
+
+/**
+ * Takes the hub's pictures one per tick while an earlier screen is up (the
+ * title), so the hub opens with every card's picture in its first frame.
+ */
+export function warmHubPictures(): void {
+  for (const mode of HUB_MODES) {
+    if (!modeRoute(mode.id)) continue;
+    if (!warmPlates.some((plate) => plate.dataset.theme === mode.theme)) {
+      const plate = new Image();
+      plate.dataset.theme = mode.theme;
+      plate.src = plateUrl(mode.theme, 'far');
+      void plate.decode().catch(() => undefined);
+      warmPlates.push(plate);
+    }
+    for (const piece of mode.art) warmPhoto(hubPicture(piece));
+  }
+}
 
 /**
  * The hub, "PICK YOUR FIGHT": your own fighter stands large and live at
  * the front, the one you last took into a fight, in the colours you wear
  * and holding the weapon you carried. They breathe and fidget; poked, they
  * dance and the announcer calls their name; their plate opens their page.
- * Beside them, one big illustrated card per way to play, Campaign the biggest. A card is drawn only for a mode that has a route;
- * a locked mode shows its lock and how to open it, and cannot be started.
+ * Beside them, one big illustrated card per way to play, Campaign the
+ * biggest, every picture there in the first frame. A card is drawn only for
+ * a mode that has a route; a locked mode shows its own picture dimmed, a
+ * lock badge and how to open it, and pressed it wobbles and says why.
  * The top strip carries gold, stars and trophies, and the ways to the
  * market and settings.
  */
@@ -54,6 +89,8 @@ export class ModeSelectScreen implements Screen {
 
   enter(game: Game): void {
     game.input.setGameplayControlsActive(false);
+    // The map is one press away: its pictures load now, so it arrives whole.
+    warmMapPictures();
     const root = menuRoot(game, 'bf-mode-screen', 'rooftop');
     this.root = root;
     const { right } = topBar(root, { title: 'PICK YOUR FIGHT', onBack: this.callbacks.onBack, backLabel: 'Back to the title' });
@@ -105,14 +142,17 @@ export class ModeSelectScreen implements Screen {
     const palette = skin ? paletteFor(fighter.id, skin) : fighter.palette;
     box.style.setProperty('--hero', `#${palette.core.toString(16).padStart(6, '0')}`);
     const host = el('div', 'bf-hub-hero-stage', box);
-    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 1.55 });
+    this.stage = new MenuStage(host, { calm: calmMotion(game), span: 1.55, drawsPast: true });
+    // A plinth small enough to stay inside the hero's own column: the hero is drawn over the
+    // cards so a swung weapon is never hidden behind one, and only the weapon may cross.
     this.stage.fighter(fighter.id, {
       pose: 'idle',
       skin,
       weaponId: hero.weaponId,
+      plinth: HERO_PLINTH,
       turn: 0.35,
+      // No wait: the hero is on the plinth in the hub's first frame.
       fidget: true,
-      delay: 0.12,
     });
     const poke = el('button', 'bf-hub-hero-poke', box);
     poke.type = 'button';
@@ -159,33 +199,34 @@ export class ModeSelectScreen implements Screen {
     const plate = el('img', 'bf-mode-plate', art);
     plate.alt = '';
     plate.draggable = false;
+    plate.decoding = 'sync';
     plate.src = plateUrl(mode.theme, 'far');
     const heroes = el('span', `bf-mode-heroes bf-mode-heroes-${mode.art.length}`, art);
+    // Every picture is in place before the card's first frame (taken on the title screen, or now).
     for (const piece of mode.art) {
       const image = el('img', piece.kind === 'scene' ? 'bf-mode-hero bf-mode-scene' : 'bf-mode-hero', heroes);
       image.alt = '';
       image.draggable = false;
-      photoInto(image, () => {
-        if (piece.kind === 'scene') return hubScene(piece.id as HubSceneId);
-        if (piece.kind === 'boss') return bossShot(piece.id as BossId);
-        if (piece.kind === 'enemy') return enemyShot(piece.id);
-        return fighterShot(piece.id);
-      });
+      photoNow(image, hubPicture(piece));
     }
 
     const words = el('span', 'bf-mode-words', card);
     el('span', 'bf-mode-chip', words).textContent = mode.players;
     el('span', 'bf-mode-name', words).textContent = mode.name;
     el('span', 'bf-mode-line', words).textContent = mode.line;
+    // A locked card still shows its own picture, dimmed, with a lock badge and a few words.
+    const hint = (modeUnlockHint(mode.id) || 'Keep playing to open it.').replace(/\.$/, '');
     if (locked) {
       const lock = el('span', 'bf-mode-lock', card);
-      icon('lock', 'bf-mode-lock-icon', lock);
-      el('span', 'bf-mode-lock-hint', lock).textContent = modeUnlockHint(mode.id) || 'Keep playing to open it.';
+      const badge = el('span', 'bf-mode-lock-badge', lock);
+      icon('lock', 'bf-mode-lock-icon', badge);
+      el('span', 'bf-mode-lock-hint', lock).textContent = hint;
+      card.setAttribute('aria-label', `${mode.name}. Locked. ${hint}.`);
     }
 
     card.addEventListener('click', () => {
       if (locked) {
-        lockedPress(card, modeUnlockHint(mode.id) || 'Keep playing to open it.');
+        lockedPress(card, `${hint}!`);
         return;
       }
       const start = modeRoute(mode.id);

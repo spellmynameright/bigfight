@@ -61,7 +61,7 @@ export class CharacterSelectScreen implements Screen {
 
     const layout = selectLayout(this.root);
     this.info = layout.info;
-    this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3 });
+    this.stage = new MenuStage(layout.stageHost, { calm: calmMotion(game), span: 2.3, drawsPast: true });
 
     this.grid = buildRosterGrid(layout.board, {
       slots: CHARACTERS.map((def) => this.slotFor(def, game)),
@@ -82,7 +82,7 @@ export class CharacterSelectScreen implements Screen {
       this.callbacks.onPick(this.selectedId);
     }, { tone: 'go', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
-    el('p', 'bf-pages-roster-note', right).textContent = 'Dark fighters can open. Empty spaces are for later.';
+    el('p', 'bf-pages-roster-note bf-roster-note', right).textContent = 'Dark fighters can open. Empty spaces are for later.';
     this.select(this.selectedId, false);
   }
 

@@ -24,6 +24,29 @@ const ROW = 4;
 const SKY_URL = `${import.meta.env.BASE_URL}menus/map/sky.webp`;
 const islandUrl = (picture: string): string => `${import.meta.env.BASE_URL}menus/map/island-${picture}.webp`;
 
+/** The map's pictures, decoded ahead and held, so the map arrives whole in its first frame. */
+const warmMap: HTMLImageElement[] = [];
+
+/**
+ * Loads and decodes every picture the map shows (its sky, every island, each
+ * level's stage) ahead of the map opening. Called from the title and the
+ * hub; once is enough.
+ */
+export function warmMapPictures(): void {
+  if (warmMap.length > 0) return;
+  const urls = new Set([
+    SKY_URL,
+    ...[...WORLD.islands, ...WIDE_WORLD.islands].map((island) => islandUrl(island.picture)),
+    ...LEVELS.map((level) => plateUrl(stageById(level.stageId).theme, 'far')),
+  ]);
+  for (const url of urls) {
+    const picture = new Image();
+    picture.src = url;
+    void picture.decode().catch(() => undefined);
+    warmMap.push(picture);
+  }
+}
+
 type ArrowDir = 'left' | 'right' | 'up' | 'down';
 const ARROWS: Record<string, ArrowDir> = {
   ArrowLeft: 'left',
@@ -98,7 +121,7 @@ export class LevelMapScreen implements Screen {
     const sky = el('img', 'bf-map-sky');
     sky.alt = '';
     sky.draggable = false;
-    sky.decoding = 'async';
+    sky.decoding = 'sync';
     sky.addEventListener('error', () => this.fallBack(game), { once: true });
     sky.src = SKY_URL;
     scene?.insertBefore(sky, scene.querySelector('.bf-scene-motes'));
@@ -118,7 +141,7 @@ export class LevelMapScreen implements Screen {
       const picture = el('img', 'bf-island', world);
       picture.alt = '';
       picture.draggable = false;
-      picture.decoding = 'async';
+      picture.decoding = 'sync';
       picture.dataset.theme = island.theme;
       if (island.flip) picture.classList.add('bf-island-flip');
       picture.style.left = pct(island.x - island.size / 2, shape.width);
@@ -255,6 +278,7 @@ export class LevelMapScreen implements Screen {
       const plate = el('img', 'bf-node-plate', island);
       plate.alt = '';
       plate.draggable = false;
+      plate.decoding = 'sync';
       plate.src = plateUrl(stageById(level.stageId).theme, 'far');
       if (level.bossId && !locked) {
         const face = el('img', 'bf-node-boss-face', island);
@@ -357,6 +381,7 @@ export class LevelMapScreen implements Screen {
     const art = el('div', 'bf-level-card-art', head);
     const plate = el('img', 'bf-level-card-plate', art);
     plate.alt = '';
+    plate.decoding = 'sync';
     plate.src = plateUrl(stage.theme, 'far');
     if (level.bossId) {
       const face = el('img', 'bf-level-card-boss', art);
