@@ -755,6 +755,10 @@ export class GameplayScreen implements Screen {
       else this.beginLevelFailed(game);
     }
     this.keepLostResult();
+    if (simPhase.netMode && this.match.mode === 'coop' && this.levelEnding) {
+      // The room waits for this beat on the shared sim clock, including in a resim.
+      this.levelEndTimer = Math.max(0, this.levelEndTimer - dt);
+    }
     if (!simPhase.resimulating) this.updateViewTail(game, dt);
   }
 
@@ -1290,6 +1294,8 @@ export class GameplayScreen implements Screen {
 
   private updateLevelEnd(game: Game, dt: number): void {
     if (!this.levelEnding) return;
+    // The room wrapper hands over co-op results after the ending is confirmed.
+    if (simPhase.netMode && this.match.mode === 'coop') return;
     if (this.matchState.practice) {
       if (this.practiceResultSent) return;
       this.practiceResultWait -= dt;
@@ -1333,14 +1339,24 @@ export class GameplayScreen implements Screen {
     }));
   }
 
+  get onlineLevelEnded(): boolean {
+    return this.match.mode === 'coop' && this.levelEnding && this.levelEndTimer === 0;
+  }
+
+  /** Read only after the room has settled the frame, or is leaving the fight. */
+  onlineLevelResult(stopped = false): LevelEndResult {
+    if (stopped) return this.levelResult(false);
+    return !this.levelWon && this.lostResult ? this.lostResult : this.levelResult();
+  }
+
   /** What the fight banks: any loot still flying is banked now, and a win pays the level's bounty. */
-  private levelResult(): LevelEndResult {
+  private levelResult(won = this.levelWon): LevelEndResult {
     const level = this.level!;
     // Loot still flying toward the player was earned the moment it dropped: the flight is only for show.
     this.pickupManager?.bankAll();
-    const bounty = this.levelWon ? level.goldReward : 0;
+    const bounty = won ? level.goldReward : 0;
     return {
-      won: this.levelWon,
+      won,
       goldEarned: this.goldEarned + bounty,
       materialsEarned: { ...this.materialsEarned },
       levelId: level.id,

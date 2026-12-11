@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SAVE_KEY } from '../config';
+import { exportSave, importSave } from './backup';
+import { adoptStoredSave, bankCoopFight, freshSave, keepMost, loadSave, normalizeSave, resetSave, writeSave } from './save';
+import type { FightReport } from '../progress/types';
+
+const storage = new Map<string, string>();
+let refuseWrites = false;
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (refuseWrites) throw new Error('QuotaExceededError');
+      storage.set(key, value);
+    },
+  },
+});
+
+const receipt = { matchId: 'coop-match-001', startAt: 1000 };
+const report: FightReport = {
+  mode: 'campaign', characterId: 'volt', won: true, levelId: 1, gold: 25, materials: { boneShard: 2 },
+};
+
+test('old saves with no co-op receipt field load unchanged', () => {
+  const before = { ...freshSave(), gold: 21, levelsBeaten: 1 };
+  assert.deepEqual(normalizeSave(before), before);
+  assert.equal(normalizeSave(before).coopReceipts, undefined);
+});
+
+test('normalization keeps only the newest 48 distinct, valid match receipts', () => {
+  const receipts = Array.from({ length: 60 }, (_, i) => ({ matchId: `match-${i}`, startAt: i }));
+  const save = normalizeSave({
+    ...freshSave(),
+    coopReceipts: [
+      ...receipts.slice().reverse(),
+      { matchId: 'match-56', startAt: 5 },
+      { matchId: 'bad', startAt: -1 },
+      { matchId: '<invalid>', startAt: 70 },
+    ],
+  });
+  assert.deepEqual(save.coopReceipts, receipts.slice(-48));
+});
+
+test('a backup restores the loot and receipt together, on either side of a payout', () => {
+  const before = freshSave();
+  before.gold = 8;
+  writeSave(before);
+  const oldBackup = exportSave(before);
+
+  assert.equal(bankCoopFight(before, receipt, report), true);
+  const banked = loadSave();
+  assert.equal(banked.gold, 33);
+  assert.equal(banked.materials.boneShard, 2);
+  assert.equal(banked.levelsBeaten, 1);
+  assert.deepEqual(banked.coopReceipts, [receipt]);
+  const paidBackup = exportSave(banked);
+  assert.equal(bankCoopFight(banked, receipt, report), false);
+
+  const restoredBefore = importSave(oldBackup)!;
+  writeSave(restoredBefore);
+  assert.equal(bankCoopFight(restoredBefore, receipt, report), true);
+  assert.equal(restoredBefore.gold, 33);
+
+  const restoredAfter = importSave(paidBackup)!;
+  writeSave(restoredAfter);
+  assert.equal(bankCoopFight(restoredAfter, receipt, report), false);
+  assert.equal(restoredAfter.gold, 33);
+  assert.equal(restoredAfter.materials.boneShard, 2);
+});
+
+test('the regular save merge keeps receipts from either side without adding gold twice', () => {
+  const later = { matchId: 'coop-match-002', startAt: 2000 };
+  const mine = { ...freshSave(), gold: 25, levelsBeaten: 1, coopReceipts: [receipt, later] };
+  const theirs = { ...freshSave(), gold: 25, materials: { ...freshSave().materials, boneShard: 2 }, coopReceipts: [receipt] };
+  const merged = keepMost(theirs, mine);
+  assert.deepEqual(merged.coopReceipts, [receipt, later]);
+  assert.equal(merged.gold, 25);
+  assert.equal(merged.materials.boneShard, 2);
+  assert.equal(merged.levelsBeaten, 1);
+  writeSave(merged);
+  assert.equal(bankCoopFight(merged, receipt, report), false);
+});
+
+test('an older tab writing a save without receipts cannot remove a payment already made', () => {
+  const mine = { ...freshSave(), gold: 25, coopReceipts: [receipt] };
+  assert.equal(adoptStoredSave(mine, JSON.stringify({ ...freshSave(), gold: 25 })), 'merged');
+  assert.deepEqual(mine.coopReceipts, [receipt]);
+  assert.equal(mine.gold, 25);
+  assert.equal(adoptStoredSave(mine, JSON.stringify({ ...freshSave(), coopReceipts: [] })), 'adopted');
+  assert.equal(mine.coopReceipts, undefined);
+  assert.equal(mine.gold, 0);
+});
+
+test('a failed co-op save write retries the payment and receipt together', () => {
+  const save = resetSave();
+  save.gold = 2;
+  writeSave(save);
+  refuseWrites = true;
+  try {
+    assert.equal(bankCoopFight(save, receipt, report), true);
+    assert.equal(save.gold, 27);
+    assert.equal(JSON.parse(storage.get(SAVE_KEY)!).gold, 2);
+  } finally {
+    refuseWrites = false;
+  }
+  assert.equal(bankCoopFight(save, receipt, report), false);
+  assert.equal(loadSave().gold, 27);
+  assert.deepEqual(loadSave().coopReceipts, [receipt]);
+});

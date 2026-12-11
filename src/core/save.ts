@@ -4,9 +4,11 @@ import { LEVELS } from '../data/levels';
 import { isValidSkinForCharacter, isValidTitleId } from '../data/skins';
 import { SIDEKICKS } from '../data/sidekicks';
 import type { LevelMedal, MaterialId, SaveData, SaveRecords, SaveSettings, SaveStats } from '../data/types';
+import { applyFight } from '../progress/apply';
 import { isSkinUnlocked, isTitleUnlocked } from '../progress/mastery';
 import { WILD_FIGHTS } from '../progress/modes';
 import { isRewardId } from '../progress/trophies';
+import type { FightReport } from '../progress/types';
 
 const MATERIAL_IDS: readonly MaterialId[] = ['boneShard', 'slimeGoo', 'ghostEssence', 'feather', 'energyCore'];
 const STARTER_WEAPONS = ['rustyPistol', 'practiceSword'];
@@ -164,6 +166,7 @@ export function normalizeSave(input: unknown): SaveData {
   if (settingsIn.shake === false && settingsIn.shakeAmount === undefined) settingsIn.shakeAmount = 0;
 
   const ownedSidekicks = stringList(input.ownedSidekicks);
+  const coopReceipts = cleanCoopReceipts(input.coopReceipts);
   const save: SaveData = {
     version: 2,
     gold: clampNumber(input.gold, 0, 0, 9_999_999),
@@ -182,6 +185,7 @@ export function normalizeSave(input: unknown): SaveData {
     wild: uniqueKnown(stringList(input.wild), WILD_IDS),
     stats: cleanStats(input.stats),
     claimed: uniqueKnown(stringList(input.claimed), isRewardId),
+    ...(coopReceipts.length ? { coopReceipts } : {}),
     lessonDone: input.lessonDone === true,
   };
   // Nothing is worn that this save has not unlocked.
@@ -203,12 +207,14 @@ export function writeSave(data: SaveData): void {
   if (!behind && storageOk && stored !== null && stored !== lastSeen && isReadable(stored)) {
     replaceSave(data, keepMost(normalizeSave(data), saveFromJson(stored)));
   }
-  writeRaw(JSON.stringify(normalizeSave(data)));
+  const cleaned = normalizeSave(data);
+  // An explicit empty list also marks a current write after a backup restore.
+  writeRaw(JSON.stringify({ ...cleaned, coopReceipts: cleaned.coopReceipts ?? [] }));
 }
 
 export function resetSave(): SaveData {
   const fresh = freshSave();
-  writeRaw(JSON.stringify(fresh));
+  writeRaw(JSON.stringify({ ...fresh, coopReceipts: [] }));
   return fresh;
 }
 
@@ -221,7 +227,9 @@ export function resetSave(): SaveData {
 export function adoptStoredSave(target: SaveData, raw: string | null): 'ignored' | 'adopted' | 'merged' {
   if (raw === null || raw === lastSeen || !isReadable(raw)) return 'ignored';
   const theirs = saveFromJson(raw);
-  if ((JSON.parse(raw) as { version?: unknown }).version === 2) {
+  const incoming = JSON.parse(raw) as { version?: unknown; coopReceipts?: unknown };
+  const oldCoopFormat = Boolean(target.coopReceipts?.length) && !Array.isArray(incoming.coopReceipts);
+  if (incoming.version === 2 && !oldCoopFormat) {
     lastSeen = raw;
     replaceSave(target, theirs);
     return 'adopted';
@@ -297,8 +305,44 @@ export function keepMost(mine: SaveData, theirs: SaveData): SaveData {
       theirs.stats as unknown as Record<string, number>,
     ),
     claimed: union(mine.claimed, theirs.claimed),
+    coopReceipts: [...(mine.coopReceipts ?? []), ...(theirs.coopReceipts ?? [])],
     lessonDone: mine.lessonDone || theirs.lessonDone,
   });
+}
+
+// Co-op receipts and the loot they cover always travel in the same save.
+type CoopReceipt = NonNullable<SaveData['coopReceipts']>[number];
+const COOP_RECEIPT_LIMIT = 48;
+
+function cleanCoopReceipts(value: unknown): CoopReceipt[] {
+  if (!Array.isArray(value)) return [];
+  const starts = new Map<string, number>();
+  for (const entry of value as unknown[]) {
+    if (!isRecord(entry)) continue;
+    const { matchId, startAt } = entry;
+    if (typeof matchId !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(matchId)
+      || typeof startAt !== 'number' || !Number.isSafeInteger(startAt) || startAt < 0) continue;
+    starts.set(matchId, Math.max(starts.get(matchId) ?? 0, startAt));
+  }
+  return Array.from(starts, ([matchId, startAt]) => ({ matchId, startAt }))
+    .sort((a, b) => a.startAt - b.startAt || a.matchId.localeCompare(b.matchId))
+    .slice(-COOP_RECEIPT_LIMIT);
+}
+
+/** Called under the co-op save lock so open tabs cannot bank one match twice. */
+export function bankCoopFight(save: SaveData, receipt: CoopReceipt, report: FightReport): boolean {
+  const stored = readRaw();
+  if (!writePending && stored !== null && stored !== lastSeen && isReadable(stored)) {
+    adoptStoredSave(save, stored);
+  }
+  if (save.coopReceipts?.some(({ matchId }) => matchId === receipt.matchId)) {
+    if (writePending) writeSave(save);
+    return false;
+  }
+  applyFight(save, { ...report });
+  save.coopReceipts = cleanCoopReceipts([...(save.coopReceipts ?? []), receipt]);
+  writeSave(save);
+  return true;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

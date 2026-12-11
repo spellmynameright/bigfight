@@ -497,5 +497,7 @@ export interface SaveData {
   stats: SaveStats;
   /** Reward ids already paid: mastery levels, trophy rows, and the full board. */
   claimed: string[];
+  /** Recent co-op matches banked in the same save write as their loot. */
+  coopReceipts?: { matchId: string; startAt: number }[];
   lessonDone: boolean;
 }
