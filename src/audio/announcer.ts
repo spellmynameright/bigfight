@@ -37,10 +37,17 @@ export class Announcer {
     private readonly bus: GainNode,
     private readonly allowed: () => boolean,
     private readonly load = loadAudio,
+    /** Told when a line starts and when the last line of a run ends (the music ducks under the voice). */
+    private readonly speaking: (on: boolean) => void = () => undefined,
   ) {}
 
   warmCountdown(): void {
     for (const id of ['ann_3', 'ann_2', 'ann_1', 'ann_go'] as const) void this.buffer(id).catch(() => undefined);
+  }
+
+  /** Fetches and decodes every line, so none is ever late the first time it is called. */
+  warmAll(): void {
+    for (const id of ANNOUNCER_IDS) void this.buffer(id).catch(() => undefined);
   }
 
   play(id: AnnouncerId | undefined, follow?: AnnouncerId): void {
@@ -61,6 +68,7 @@ export class Announcer {
   clear(): void {
     this.pending.length = 0;
     this.loading = null;
+    if (this.active) this.speaking(false);
     this.active?.stop();
     this.active = null;
   }
@@ -78,7 +86,10 @@ export class Announcer {
   private advance(): void {
     if (this.active || this.loading || !this.allowed()) return;
     const next = this.pending.shift();
-    if (!next) return;
+    if (!next) {
+      this.speaking(false);
+      return;
+    }
     this.loading = next;
     void this.buffer(next.id).then(buffer => {
       if (this.loading !== next) return;
@@ -100,6 +111,7 @@ export class Announcer {
       };
       this.lastStarted.set(next.id, now);
       this.active = source;
+      this.speaking(true);
       source.start();
     }).catch(() => {
       if (this.loading !== next) return;

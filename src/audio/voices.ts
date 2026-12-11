@@ -1,6 +1,6 @@
 import { hold } from './assets';
 
-type Voice = {
+export type Voice = {
   source: AudioBufferSourceNode;
   gain: GainNode;
   priority: number;
@@ -15,7 +15,8 @@ export class SfxVoices {
 
   constructor(private readonly ctx: AudioContext, private readonly bus: GainNode) {}
 
-  play(buffer: AudioBuffer, priority: number, volume: number, pan: number, rate: number): void {
+  /** Starts a buffer (from `offset` seconds into it); null when every voice is busy with something more important. */
+  play(buffer: AudioBuffer, priority: number, volume: number, pan: number, rate: number, offset = 0): Voice | null {
     const now = this.ctx.currentTime;
     let start = now;
     if (this.active.size >= SFX_LIMIT) {
@@ -23,7 +24,7 @@ export class SfxVoices {
       for (const voice of this.active) {
         if (!weakest || voice.priority < weakest.priority) weakest = voice;
       }
-      if (!weakest || weakest.priority > priority) return;
+      if (!weakest || weakest.priority > priority) return null;
       this.active.delete(weakest);
       this.retiring.add(weakest);
       const param = weakest.gain.gain;
@@ -51,7 +52,18 @@ export class SfxVoices {
       gain.disconnect();
       stereo.disconnect();
     };
-    source.start(start);
+    source.start(start, offset);
+    return voice;
+  }
+
+  /** Fades one voice out quickly (a tell whose warning went away). */
+  release(voice: Voice, seconds = 0.03): void {
+    if (!this.active.delete(voice)) return;
+    this.retiring.add(voice);
+    const now = this.ctx.currentTime;
+    hold(voice.gain.gain, now);
+    voice.gain.gain.linearRampToValueAtTime(0, now + seconds);
+    voice.source.stop(now + seconds);
   }
 
   clear(): void {

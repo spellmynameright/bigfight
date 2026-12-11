@@ -2,9 +2,12 @@ import type { IAudio } from '../contracts';
 import { events, type GameEvents } from '../core/events';
 import type { SaveSettings, Vec2 } from '../data/types';
 import { Announcer, namedAnnouncement } from './announcer';
+import { BOSS_ID, bossSound, GROUND, VOICE_OF, type BossSound, type Ground } from './moments';
 import { Music } from './music';
-import { bakeEffects, hitPlayback, projectileSound, stereoPosition, weaponStart, type SoundId } from './sfx';
-import { SfxVoices } from './voices';
+import { isAngry, landSound, showSounds, Ticker, VoiceGate } from './routing';
+import { bakeEffects, bakeMenuEffects, hitPlayback, hitVariation, projectileSound, stereoPosition, weaponStart, type SoundId } from './sfx';
+import { SfxVoices, type Voice } from './voices';
+import { TELL_FAMILIES, WarningTells, type TellFamily, type TellStart } from './warningTells';
 
 type AudioSettings = Pick<SaveSettings, 'volMusic' | 'volSfx' | 'volVoice' | 'monoAudio' | 'muted'>;
 type WebAudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
@@ -20,6 +23,9 @@ const KO = 5;
 const masterLevel = 0.60;
 const gestures = ['touchend', 'click', 'keydown'] as const;
 
+const TELL_SOUND: Record<TellFamily, SoundId> = {
+  burst: 'tellBurst', swoop: 'tellSwoop', volley: 'tellVolley', punch: 'tellPunch', safe: 'tellSafe',
+};
 function ramp(param: AudioParam, value: number, now: number): void {
   const current = param.value;
   param.cancelScheduledValues(now);
@@ -46,6 +52,14 @@ export class AudioEngine implements IAudio {
   private pendingMusic: GameEvents['music'] = { mood: 'off' };
   private localSlot = 0;
   private panExtent = 13;
+  private ground: Ground = 'hard';
+  private boss: BossSound | null = null;
+  private lastStock = false;
+  private angry = false;
+  private readonly ticker = new Ticker();
+  private readonly voiceGate = new VoiceGate();
+  private readonly tells = new WarningTells();
+  private readonly tellVoices = new Map<TellFamily, Voice>();
 
   constructor(private readonly settings: () => AudioSettings) {
     if (typeof window !== 'undefined') {
@@ -59,6 +73,8 @@ export class AudioEngine implements IAudio {
       document.addEventListener('visibilitychange', this.visibilityChanged);
     }
     if (typeof OfflineAudioContext !== 'undefined') {
+      // The menu sounds land first (a cold load's first press), then the whole bank.
+      void bakeMenuEffects().then(buffers => { this.effects ??= buffers; }).catch(() => undefined);
       void bakeEffects().then(buffers => { this.effects = buffers; }).catch(() => undefined);
     }
     this.subscribeToEvents();
@@ -102,16 +118,27 @@ export class AudioEngine implements IAudio {
       const local = hit.attackerSlot === this.localSlot || hit.victimSlot === this.localSlot;
       this.sound(id, local ? LOCAL_HIT : HIT, hit.victimPos, 1, rate);
       if (!hit.blocked && hit.tier >= 2) this.music?.duck(hit.tier === 3 ? 3 : 2);
+      if (!hit.blocked && hit.victimSlot < 0 && hit.victimKind) this.hurtVoice(hit.victimKind, hit.tier, hit.victimPos, hitVariation(hit));
     });
-    events.on('ko', ({ pos, slot, stocksLeft }) => {
+    events.on('ko', ({ pos, slot, stocksLeft, kind }) => {
       this.sound(slot < 0 ? 'mobKo' : stocksLeft === 0 ? 'finalKo' : 'stockKo', KO, pos);
+      if (slot < 0 && kind) this.beatenVoice(kind, pos);
       if (this.canPlay()) this.music?.duck('ko');
-      if (slot === this.localSlot && stocksLeft === 1) this.announcer?.play('ann_final-stock');
+      if (slot === this.localSlot && stocksLeft === 1) {
+        this.announcer?.play('ann_final-stock');
+        this.lastStock = true;
+        this.updateLift();
+      }
     });
     events.on('jump', ({ pos, air, isPlayer }) => this.sound(air ? 'doubleJump' : 'jump', MOVEMENT, pos, isPlayer ? 1 : 0.6));
     events.on('land', ({ pos, speed, hard, isPlayer }) => {
       const strength = Math.min(1, 0.50 + speed / 24);
-      this.sound(hard ? 'hardLand' : 'land', MOVEMENT, pos, strength * (isPlayer ? 1 : 0.64));
+      this.sound(landSound(hard, speed), MOVEMENT, pos, strength * (isPlayer ? 1 : 0.64));
+    });
+    events.on('motion', ({ kind, pos, isPlayer, foot }) => {
+      const gain = isPlayer ? 1 : 0.75;
+      if (kind === 'step') this.sound(`step-${this.ground}`, MOVEMENT, pos, gain, foot ? 1.06 : 1);
+      else this.sound(kind, MOVEMENT, pos, gain);
     });
     events.on('attackStart', ({ pos, combo, weapon, weaponId }) => {
       const start = combo >= 2 ? 'swing2' : combo === 1 ? 'swing1' : 'swing0';
@@ -127,13 +154,43 @@ export class AudioEngine implements IAudio {
       this.sound('waveClear', UI);
       if (wave < totalWaves) this.announcer?.play('ann_wave-clear');
     });
-    events.on('ui', ({ kind }) => this.sound(kind, UI));
+    events.on('ui', ({ kind, step }) => {
+      if (kind !== 'tick') {
+        this.sound(kind, UI);
+        return;
+      }
+      if (!this.canPlay()) return;
+      const rate = this.ticker.rate(step, this.ctx!.currentTime);
+      if (rate !== null) this.sound('tick', UI, undefined, 1, rate);
+    });
+    events.on('showCue', ({ id }) => {
+      const priority = id === 'bossArrive' || id === 'slam' ? HIT : UI;
+      for (const cue of showSounds(id, this.boss)) this.sound(cue, priority);
+    });
+    events.on('warningMarks', ({ shapes, count }) => {
+      if (!this.canPlay()) {
+        this.tells.forget(this.stopTell);
+        return;
+      }
+      this.tells.update(shapes, count, this.ctx!.currentTime, this.startTell, this.stopTell);
+    });
     events.on('bossSpawned', ({ name }) => {
-      this.sound('bossIn', HIT);
+      this.boss = bossSound(name);
+      this.angry = false;
       this.announcer?.play('ann_boss-incoming', namedAnnouncement(name));
       this.setMood({ mood: 'boss' });
+      this.updateLift();
     });
-    events.on('bossDefeated', () => this.sound('bossOut', HIT));
+    events.on('bossHp', ({ frac }) => {
+      if (!this.boss || this.angry || !isAngry(this.boss, frac)) return;
+      this.angry = true;
+      this.updateLift();
+    });
+    events.on('bossDefeated', ({ name }) => {
+      this.sound('bossOut', HIT);
+      const boss = bossSound(name);
+      if (boss) this.beatenVoice(BOSS_ID[boss]);
+    });
     events.on('music', request => this.setMood(request));
     events.on('announce', ({ id, follow }) => this.announcer?.play(id, follow));
     events.on('levelCleared', () => {
@@ -148,7 +205,42 @@ export class AudioEngine implements IAudio {
     });
   }
 
+  private hurtVoice(kind: string, tier: number, pos: Vec2, variation: number): void {
+    const voice = VOICE_OF[kind];
+    if (!voice || !this.canPlay() || !this.voiceGate.allow(kind, tier, this.ctx!.currentTime)) return;
+    this.sound(`${voice[0]}Hurt`, SWING, pos, 1, voice[1] * (0.95 + 0.1 * variation));
+  }
+
+  private beatenVoice(kind: string, pos?: Vec2): void {
+    const voice = VOICE_OF[kind];
+    if (voice) this.sound(`${voice[0]}Beaten`, bossSound(kind) ? HIT : SWING, pos, 1, voice[1]);
+  }
+
+  private readonly startTell = ({ family, offset, x }: TellStart): void => {
+    const buffer = this.effects?.get(TELL_SOUND[family]);
+    if (!buffer || !this.canPlay()) return;
+    const voice = this.voices?.play(buffer, UI, 1, stereoPosition({ x, y: 0 }, this.panExtent), 1, offset);
+    if (voice) this.tellVoices.set(family, voice);
+  };
+
+  private readonly stopTell = (family: TellFamily): void => {
+    const voice = this.tellVoices.get(family);
+    if (!voice) return;
+    this.tellVoices.delete(family);
+    this.voices?.release(voice);
+  };
+
+  private updateLift(): void {
+    this.music?.lift(this.lastStock || this.angry);
+  }
+
   private setMood(request: GameEvents['music']): void {
+    if (request.mood !== 'boss') {
+      this.lastStock = false;
+      this.angry = false;
+    }
+    if (request.mood === 'battle' && request.theme) this.ground = GROUND[request.theme];
+    if (request.mood !== 'battle' && request.mood !== 'boss') this.tells.forget(this.stopTell);
     this.pendingMusic = request;
     this.localSlot = request.localSlot ?? this.localSlot;
     this.panExtent = Math.max(1, request.panExtent ?? this.panExtent);
@@ -166,6 +258,8 @@ export class AudioEngine implements IAudio {
   }
 
   private dropOneShots(): void {
+    this.tells.forget(this.stopTell);
+    for (const family of TELL_FAMILIES) this.tellVoices.delete(family);
     this.voices?.clear();
     this.announcer?.clear();
   }
@@ -221,7 +315,7 @@ export class AudioEngine implements IAudio {
     this.voice = voice;
     this.music = new Music(ctx, music);
     this.voices = new SfxVoices(ctx, sfx);
-    this.announcer = new Announcer(ctx, voice, () => this.canPlay());
+    this.announcer = new Announcer(ctx, voice, () => this.canPlay(), undefined, speaking => this.music?.voice(speaking));
     this.announcer.warmCountdown();
     this.syncSettings();
     ctx.addEventListener('statechange', () => {
@@ -252,6 +346,7 @@ export class AudioEngine implements IAudio {
     this.unlocked = true;
     this.needsGesture = false;
     this.music?.setMood(this.pendingMusic);
+    this.announcer?.warmAll();
   }
 
   private readonly visibilityChanged = (): void => {

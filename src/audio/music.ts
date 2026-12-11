@@ -7,6 +7,12 @@ export type Track = Exclude<MusicEvent['mood'], 'battle' | 'off'> | NonNullable<
 const STINGS = new Set<Track>(['victory', 'defeat']);
 const TRANSITION = 0.26;
 const FALLBACK_GAIN = 5;
+/** The music under a voice line, a tier 3 hit or a KO: about 4 dB down. */
+export const DUCK_LEVEL = 0.63;
+/** How fast the music comes back after a duck (time constant, seconds): 95% inside three of these. */
+export const DUCK_RETURN = 0.07;
+/** The lift on a last stock or a boss's angry phase: the top and bottom open up and the track comes forward a little. */
+export const LIFT = { shelfDb: 3, lowDb: 2, gain: 1.12, rise: 1.2, fall: 0.6 } as const;
 /** Decoded music kept for reuse, in seconds of audio. Two long tracks and the short ones fit; menu is kept first. */
 export const CACHE_SECONDS = 150;
 /** Long tracks loop from here, past any decoder priming at the head of the file. */
@@ -61,6 +67,11 @@ interface TrackVoice {
 export class Music {
   private readonly filter: BiquadFilterNode;
   private readonly duckGain: GainNode;
+  private readonly voiceGain: GainNode;
+  private readonly liftHigh: BiquadFilterNode;
+  private readonly liftLow: BiquadFilterNode;
+  private readonly liftGain: GainNode;
+  private lifted = false;
   private readonly fallbackGain: GainNode;
   private readonly sequencer: Sequencer;
   private readonly buffers = new Map<Track, AudioBuffer>();
@@ -81,9 +92,20 @@ export class Music {
     this.filter.frequency.value = 26;
     this.filter.Q.value = 0.55;
     this.duckGain = ctx.createGain();
+    this.voiceGain = ctx.createGain();
+    this.liftHigh = ctx.createBiquadFilter();
+    this.liftHigh.type = 'highshelf';
+    this.liftHigh.frequency.value = 3000;
+    this.liftHigh.gain.value = 0;
+    this.liftLow = ctx.createBiquadFilter();
+    this.liftLow.type = 'lowshelf';
+    this.liftLow.frequency.value = 120;
+    this.liftLow.gain.value = 0;
+    this.liftGain = ctx.createGain();
     this.fallbackGain = ctx.createGain();
     this.fallbackGain.gain.value = 0;
-    this.fallbackGain.connect(this.filter).connect(this.duckGain).connect(bus);
+    this.fallbackGain.connect(this.filter).connect(this.duckGain).connect(this.voiceGain)
+      .connect(this.liftHigh).connect(this.liftLow).connect(this.liftGain).connect(bus);
     this.sequencer = new Sequencer(ctx, this.fallbackGain);
   }
 
@@ -102,6 +124,7 @@ export class Music {
     this.requested = request;
     if (this.key !== key) {
       const now = this.ctx.currentTime;
+      if (key !== 'boss') this.lift(false);
       this.key = key;
       this.requestedAt = now;
       this.played = false;
@@ -131,22 +154,49 @@ export class Music {
 
   duck(tier: 2 | 3 | 'ko'): void {
     const now = this.ctx.currentTime;
-    const peak = tier === 'ko' ? 0.34 : tier === 3 ? 0.52 : 0.72;
-    const end = now + (tier === 'ko' ? 0.31 : tier === 3 ? 0.18 : 0.105);
+    const peak = tier === 2 ? 0.72 : DUCK_LEVEL;
+    const end = now + (tier === 'ko' ? 0.22 : tier === 3 ? 0.16 : 0.105);
     if (now >= this.duckUntil || peak <= this.duckLevel) {
       this.duckUntil = end;
       this.duckLevel = peak;
       hold(this.duckGain.gain, now);
       this.duckGain.gain.linearRampToValueAtTime(peak, now + 0.012);
       this.duckGain.gain.setValueAtTime(peak, end);
-      this.duckGain.gain.setTargetAtTime(1, end, 0.08);
+      this.duckGain.gain.setTargetAtTime(1, end, DUCK_RETURN);
     }
     if (tier === 'ko') {
       hold(this.filter.frequency, now);
       this.filter.frequency.exponentialRampToValueAtTime(340, now + 0.018);
       this.filter.frequency.setValueAtTime(340, end);
-      this.filter.frequency.setTargetAtTime(26, end, 0.10);
+      this.filter.frequency.setTargetAtTime(26, end, DUCK_RETURN);
     }
+  }
+
+  /** Under the announcer: down while a line plays, back as it ends. */
+  voice(speaking: boolean): void {
+    const now = this.ctx.currentTime;
+    const gain = this.voiceGain.gain;
+    hold(gain, now);
+    if (speaking) gain.linearRampToValueAtTime(DUCK_LEVEL, now + 0.05);
+    else gain.setTargetAtTime(1, now, DUCK_RETURN);
+  }
+
+  /** The track lifts (a last stock, a boss's angry phase) or settles back. A new track always starts settled. */
+  lift(on: boolean): void {
+    if (this.lifted === on) return;
+    this.lifted = on;
+    const now = this.ctx.currentTime;
+    const span = on ? LIFT.rise : LIFT.fall;
+    for (const [param, value] of [
+      [this.liftHigh.gain, on ? LIFT.shelfDb : 0], [this.liftLow.gain, on ? LIFT.lowDb : 0], [this.liftGain.gain, on ? LIFT.gain : 1],
+    ] as const) {
+      hold(param, now);
+      param.linearRampToValueAtTime(value, now + span);
+    }
+  }
+
+  get isLifted(): boolean {
+    return this.lifted;
   }
 
   private load(key: Track): void {

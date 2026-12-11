@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HitEvent } from '../core/events';
-import { Announcer } from './announcer';
+import { Announcer, ANNOUNCER_IDS } from './announcer';
 import { AudioEngine } from './AudioEngine';
-import { CACHE_SECONDS, LOOP_IN, LOOP_SECONDS, Music, seamlessLoop, trackFor, type Track } from './music';
+import { CACHE_SECONDS, DUCK_LEVEL, LOOP_IN, LOOP_SECONDS, Music, seamlessLoop, trackFor, type Track } from './music';
+import { events } from '../core/events';
 import { hitPlayback, projectileSound, stereoPosition, weaponStart } from './sfx';
 import { SfxVoices, SFX_LIMIT } from './voices';
 import { WEAPONS } from '../data/weapons';
 
 class Param {
   value = 1;
+  /** The last smooth return asked for: its target, when it starts and its time constant. */
+  target: [number, number, number] | undefined;
   cancelAndHoldAtTime(): void {}
   cancelScheduledValues(): void {}
   linearRampToValueAtTime(value: number): void { this.value = value; }
   exponentialRampToValueAtTime(value: number): void { this.value = value; }
-  setTargetAtTime(value: number): void { this.value = value; }
+  setTargetAtTime(value: number, at = 0, constant = 0): void { this.value = value; this.target = [value, at, constant]; }
   setValueAtTime(value: number): void { this.value = value; }
 }
 class Node {
@@ -285,3 +288,106 @@ test('decoded music stays inside its budget and keeps the menu', () => withWindo
   assert.deepEqual([...cached.keys()].sort(), ['menu', 'peak']);
   assert.ok([...cached.values()].reduce((sum, buffer) => sum + buffer.duration, 0) <= CACHE_SECONDS);
 }));
+
+/** Seconds after `start` until a smooth return from `from` is within 0.5 dB of 1. */
+function backBy(from: number, [, start, constant]: [number, number, number], now: number): number {
+  const within = 1 - 10 ** (-0.5 / 20);
+  return start - now + constant * Math.log((1 - from) / within);
+}
+
+test('music dips about 4 dB under the announcer, a big hit and a KO, and is back inside half a second', () => withWindow(async () => {
+  const { ctx, music } = musicRig(() => 60);
+  const parts = music as unknown as { voiceGain: Node; duckGain: Node; filter: Node };
+  assert.ok(Math.abs(20 * Math.log10(DUCK_LEVEL) + 4) < 0.1);
+  music.voice(true);
+  assert.equal(parts.voiceGain.gain.value, DUCK_LEVEL);
+  music.voice(false);
+  assert.equal(parts.voiceGain.gain.value, 1);
+  assert.ok(backBy(DUCK_LEVEL, parts.voiceGain.gain.target!, ctx.currentTime) < 0.5);
+  for (const tier of [3, 'ko'] as const) {
+    ctx.currentTime += 2;
+    music.duck(tier);
+    const [value] = parts.duckGain.gain.target!;
+    assert.equal(value, 1);
+    assert.ok(backBy(DUCK_LEVEL, parts.duckGain.gain.target!, ctx.currentTime) < 0.5, String(tier));
+  }
+  // The KO's high-pass lets go when the dip does, at the same pace.
+  assert.deepEqual(parts.filter.frequency.target!.slice(1), parts.duckGain.gain.target!.slice(1));
+}));
+
+test('the track lifts and settles: kept through the boss, gone on the next track', () => withWindow(async () => {
+  const { music, drain } = musicRig(() => 60);
+  const parts = music as unknown as { liftHigh: Node; liftGain: Node };
+  music.setMood({ mood: 'boss' });
+  await drain();
+  music.lift(true);
+  assert.equal(music.isLifted, true);
+  assert.ok(parts.liftHigh.gain.value > 0 && parts.liftGain.gain.value > 1);
+  music.setMood({ mood: 'boss' });
+  assert.equal(music.isLifted, true);
+  music.setMood({ mood: 'battle', theme: 'peak' });
+  assert.equal(music.isLifted, false);
+  assert.equal(parts.liftHigh.gain.value, 0);
+  assert.equal(parts.liftGain.gain.value, 1);
+}));
+
+test('the announcer says when it starts and when its last line ends, and can warm every line', async () => {
+  const ctx = new Context();
+  const said: boolean[] = [];
+  const loaded: string[] = [];
+  const drain = async () => { await Promise.resolve(); await Promise.resolve(); };
+  const announcer = new Announcer(ctx as unknown as AudioContext, node(), () => true,
+    async (_ctx, id) => { loaded.push(id); return buffer(); }, on => said.push(on));
+  announcer.play('ann_game', 'ann_player-1');
+  await drain();
+  assert.deepEqual(said, [true]);
+  ctx.sources[0]?.onended?.();
+  await drain();
+  assert.deepEqual(said, [true, true]);
+  ctx.sources[1]?.onended?.();
+  assert.deepEqual(said, [true, true, false]);
+  announcer.play('ann_go');
+  await drain();
+  announcer.clear();
+  assert.deepEqual(said, [true, true, false, true, false]);
+  announcer.warmAll();
+  assert.equal(new Set(loaded).size, ANNOUNCER_IDS.length);
+});
+
+test('a last stock or an angry boss lifts the music, and leaving the fight settles it', async () => {
+  const win = Object.assign(new EventTarget(), { setInterval: () => 0, setTimeout: () => 0 });
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  for (const [name, value] of Object.entries({ window: win, document: doc, navigator: {}, AudioContext: Context })) {
+    originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+  try {
+    const engine = new AudioEngine(() => ({ volMusic: 0.75, volSfx: 0.85, volVoice: 0.9, monoAudio: false, muted: false }));
+    win.dispatchEvent(new Event('click'));
+    await Promise.resolve();
+    const music = (engine as unknown as { music: Music }).music;
+    const ko = { pos: { x: 0, y: 0 }, slot: 0, isPlayer: true, color: 0, stocksLeft: 1, side: 'left' as const, dir: { x: -1, y: 0 } };
+    events.emit('music', { mood: 'battle', theme: 'peak', localSlot: 0 });
+    events.emit('ko', { ...ko, slot: 1 });
+    assert.equal(music.isLifted, false, 'someone else on a last stock');
+    events.emit('ko', ko);
+    assert.equal(music.isLifted, true);
+    events.emit('music', { mood: 'results' });
+    assert.equal(music.isLifted, false);
+    events.emit('bossSpawned', { name: 'Giant Eagle', title: '' });
+    events.emit('bossHp', { frac: 0.45 });
+    assert.equal(music.isLifted, false, 'the eagle holds out to 40%');
+    events.emit('bossHp', { frac: 0.39 });
+    assert.equal(music.isLifted, true);
+    events.emit('music', { mood: 'victory' });
+    assert.equal(music.isLifted, false);
+    events.emit('bossSpawned', { name: 'Lava Golem', title: '' });
+    assert.equal(music.isLifted, false, 'a new boss starts calm');
+  } finally {
+    for (const [name, original] of originals) {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});
