@@ -59,7 +59,6 @@ const panels: Record<string, (art: string, on: boolean) => string> = {
   frost: art => ice + `<path fill="#3264a4" d="M0 477H1600V699H0Z"/>
     ${line(22,i=>`<path d="M${i*197%1600} ${511+i*37%168}h${22+i*73%163}" stroke="#8aedff" stroke-width="4"/>`)}` + group(732,140,1.54,art),
   zapDrone: (art,on) => skyline(on) + group(724,97,1.82,art),
-  miniDragon: art => `<g class="bf-cloudbank">${clouds}</g>` + group(758,116,1.54,art),
   ghostBuddy: (art,on) => `<circle cx="1124" cy="383" r="252" fill="#ffceaa"/><g fill="#392462">${firs}</g>`
     + group(704,110,1.86,art) + (on ? echoes : ''),
 };

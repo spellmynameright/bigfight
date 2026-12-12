@@ -51,7 +51,22 @@ export const takes: Record<string, Take> = {
   frostSaber: { star: 'kaze', foes: [['captain', 1.94], ['slime', 3.6]], speed: .14 },
 };
 
-/** One real weapon input in a small, separate fight. Only the playback clock changes speed. */
+const shrineFight: Take = { star: 'shade', foes: [['skeleton', 3.2], ['captain', -3.25]], speed: 1 };
+
+// Map score beats at 144 bpm to simulation ticks. Keep the recovery in slow motion.
+const shrineKeys = [[0, 0], [1, 14], [2, 25], [3, 39], [4, 48], [6, 73], [7, 84], [8, 98], [9, 105], [12, 124]] as const;
+function shrineTick(time: number): number {
+  const beat = time * 2.4;
+  const keys = shrineKeys;
+  for (let i = 1; i < keys.length; i++) {
+    const [start, from] = keys[i - 1]!;
+    const [end, to] = keys[i]!;
+    if (beat <= end) return THREE.MathUtils.lerp(from, to, (beat - start) / (end - start));
+  }
+  return keys[keys.length - 1]![1];
+}
+
+/** A self-contained fight driven by the same inputs and hit resolver as a match. */
 export class WeaponShow {
   readonly scene = new THREE.Scene();
   private readonly shots = new ProjectileManager(this.scene, 2);
@@ -75,17 +90,22 @@ export class WeaponShow {
   private impact = Infinity;
   private released = false;
 
-  constructor(private weapon: WeaponDef, private camera: THREE.PerspectiveCamera, settings: FxSettings, calm: boolean) {
+  constructor(private weapon: WeaponDef | 'shade', private camera: THREE.PerspectiveCamera, settings: FxSettings, calm: boolean) {
     this.previousPosition = camera.position.clone();
-    this.take = takes[weapon.id]!;
+    this.take = weapon === 'shade' ? shrineFight : takes[weapon.id]!;
     const def = characterById(this.take.star);
     const hero = this.hero = new Fighter(def, 'player', buildCharacterRig(def));
     hero.slotIndex = 0;
-    hero.equipWeapon(weapon, buildWeaponModel(weapon));
+    if (weapon !== 'shade') hero.equipWeapon(weapon, buildWeaponModel(weapon));
+    if (weapon === 'shade') {
+      // Let a finisher carry the raider clear of the bridge. Match balance stays untouched.
+      this.hits.tuneImpact = (_, box, kb) => box.def.id === 'shadeFinisher'
+        ? { knockback: kb * 2.15, angle: 31, showcase: false } : undefined;
+    }
     this.cast = [hero, ...this.take.foes.map(([kind, x]) => {
       const enemy = enemyById(kind);
       const actor = new Fighter(enemyCharacter(enemy), 'enemy', buildApprovedRig(subjectById(kind), enemy.proportions.height));
-      actor.facing = -1;
+      actor.facing = x < 0 ? 1 : -1;
       actor.body.pos.x = x;
       return actor;
     })];
@@ -115,14 +135,14 @@ export class WeaponShow {
     const bus = calm ? new EventBus() : events;
     this.lens = new CameraRig(camera, { settings: () => view });
     this.fx = new FxDirector(this.scene, {
-      camera: this.lens, localSlot: 0, settings: () => view, teamColor: () => weapon.color, vibrate: null, bus,
+      camera: this.lens, localSlot: 0, settings: () => view, teamColor: () => weapon === 'shade' ? 0xe594ff : weapon.color, vibrate: null, bus,
     });
     this.motion = new MotionFx(this.fx);
     this.accents = weaponEffects(weapon, this.fx, bus);
     // Settle the enemies facing the hero before the camera opens.
     for (const foe of this.cast.slice(1)) {
       foe.rig.useFightStance?.();
-      foe.rig.setFacing(-1);
+      foe.rig.setFacing(foe.facing);
       foe.rig.update(.5);
     }
     if (calm) {
@@ -138,21 +158,39 @@ export class WeaponShow {
 
   update(dt: number): void {
     this.elapsed += dt;
-    const after = this.elapsed - this.impact;
-    const speed = this.frame < 23 ? .68 : after < 0 ? this.take.speed
-      : this.weapon.ability.projectile?.field ? 1.45 : after < .8 ? .21 : .55;
-    this.bank += dt * speed;
+    if (this.weapon === 'shade') {
+      this.bank = (1 + shrineTick(this.elapsed) - this.frame) * TIMESTEP;
+    } else {
+      const after = this.elapsed - this.impact;
+      const speed = this.frame < 23 ? .68 : after < 0 ? this.take.speed
+        : this.weapon.ability.projectile?.field ? 1.45 : after < .8 ? .21 : .55;
+      this.bank += dt * speed;
+    }
     while (this.bank >= TIMESTEP) {
       this.step();
       this.bank -= TIMESTEP;
     }
   }
 
+  private shrineInputs(): void {
+    const { hero, frame, cast } = this;
+    const first = cast[1]!;
+    const second = cast[2]!;
+    first.intents.moveX = first.damage ? 0 : -1;
+    first.intents.attackPressed = frame === 11;
+    second.intents.moveX = frame >= 17 && !second.damage ? 1 : 0;
+    second.intents.attackPressed = frame === 69;
+    hero.intents.moveX = frame < 10 ? 1 : frame >= 51 && frame < 70 ? -1 : 0;
+    hero.intents.aimX = frame < 51 ? 1 : -1;
+    hero.intents.attackPressed = frame >= 10 && frame < 41 || frame >= 69 && frame < 104;
+  }
+
   private step(): void {
     const { ctx, cast, hero, shots } = this;
     this.tween.capture();
     this.hits.beginStep();
-    hero.intents.weaponPressed = this.frame === 23;
+    if (this.weapon === 'shade') this.shrineInputs();
+    else hero.intents.weaponPressed = this.frame === 23;
     const bodies = [];
     for (const f of cast) {
       if (f !== hero && this.take.approachFrame) {
@@ -170,7 +208,7 @@ export class WeaponShow {
     ctx.trails.update(TIMESTEP);
     ctx.particles.update(TIMESTEP);
     const flight = shots.threats;
-    if (this.weapon.ability.projectile?.sticky && flight.length) this.released = true;
+    if (this.weapon !== 'shade' && this.weapon.ability.projectile?.sticky && flight.length) this.released = true;
     this.accents.flight(flight, this.frame);
     this.motion.update(cast, flight, TIMESTEP);
     this.fx.update(TIMESTEP);
@@ -190,6 +228,17 @@ export class WeaponShow {
 
   private frameCamera(): void {
     const { camera, elapsed } = this;
+    if (this.weapon === 'shade') {
+      const turn = THREE.MathUtils.smoothstep(elapsed, 1.54, 2.92);
+      const close = THREE.MathUtils.smoothstep(elapsed, 3.88, 4.95);
+      const x = .94 + 1.76 * THREE.MathUtils.smoothstep(elapsed, 0, 1.72) - 3.05 * turn
+        + .52 * close;
+      const impact = Math.max(0, 1 - Math.abs(elapsed - 10 / 3) * 2.2);
+      const height = Math.max(3.55, 5.8 / camera.aspect) - .55 * close - .48 * impact;
+      camera.position.set(x, height * .26 + .44, height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+      camera.lookAt(x, height * .26, 0);
+      return;
+    }
     const end = this.take.foes[this.take.foes.length - 1]![1];
     const opening = 1 - THREE.MathUtils.smoothstep(elapsed, 0, 1.16);
     const follow = THREE.MathUtils.smoothstep(elapsed - this.impact, 0, 1.2);

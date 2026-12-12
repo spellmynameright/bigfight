@@ -804,7 +804,12 @@ export class MenuStage {
     this.moved = true;
   }
 
-  render(): void {
+  setFightersVisible(visible: boolean): void {
+    for (const f of this.fighters) f.holder.visible = visible;
+    this.moved = true;
+  }
+
+  render(force = false): void {
     const renderer = shared;
     if (!renderer || !renderer.domElement.isConnected || !this.host.isConnected) return;
     if (renderer.domElement.parentElement !== this.host) return;
@@ -812,7 +817,7 @@ export class MenuStage {
     this.measure();
     // A lobby owns its camera and pedestals. They can animate on every
     // frame without changing one of this stage's own fighters.
-    if (!this.moved && !this.aimedOutside) return;
+    if (!force && !this.moved && !this.aimedOutside) return;
     this.moved = false;
     renderer.render(this.scene, this.camera);
   }

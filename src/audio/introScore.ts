@@ -33,7 +33,8 @@ export class IntroScore {
     if (id !== this.cached?.id) {
       this.cached?.abort.abort();
       const abort = new AbortController();
-      const buffer = fetch(`${import.meta.env.BASE_URL}music/intros/${encodeURIComponent(id)}.mp3`, { signal: abort.signal })
+      const version = id === 'shade' || id === 'miniDragon' ? '?v=2' : '';
+      const buffer = fetch(`${import.meta.env.BASE_URL}music/intros/${encodeURIComponent(id)}.mp3${version}`, { signal: abort.signal })
         .then(response => {
           if (!response.ok) throw new Error('Missing score');
           return response.arrayBuffer();

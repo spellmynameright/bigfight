@@ -1,3 +1,4 @@
+import { dragonFrame } from './kiteport';
 import { poseFall, poseJump, poseLanding, poseRun, type Pose } from '../rigs/poses';
 
 // Play the action on the score clock. Positions are percentages of the picture,
@@ -133,16 +134,6 @@ const tracks: Record<string, Track> = {
       [8.38,'bank',33,48,.71,.59], [9.57,'fly',35,46,.73,6.23],
     ],
   },
-  miniDragon: {
-    accent: 5, color: '#ffac36',
-    keys: [
-      [0,'bank',51,-10,.42,.82], [1.38,'fly',45,42,.45,.7], [2.01,'bank',37,53,.52,-.64],
-      [2.9,'fly',23,42,.7,-1.29], [3.4,'bank',25,52,.77,.52], [4.48,'fly',33,60,.81,.96],
-      [4.84,'bank',29,61,.71,.93], [5,'fly',35,51,.8,1.02], [5.65,'bank',14,64,.54,5.64],
-      [6.31,'fly',25,56,.54,6.98], [7.3,'fly',49,19,.45,7.34], [8.12,'bank',41,34,.64,4.85],
-      [9.02,'fly',28,47,.81,6.07], [9.76,'bank',29,44,.82,6.38],
-    ],
-  },
   ghostBuddy: {
     accent: 4.41, color: '#ffc6ff',
     keys: [
@@ -197,6 +188,7 @@ function segment(keys: Key[], t: number) {
 }
 
 export function storyFrame(id: string, t: number) {
+  if (id === 'miniDragon') return dragonFrame(t);
   const track = tracks[id];
   if (!track) return relic(id, t);
   const { a, b, p } = segment(track.keys, t);

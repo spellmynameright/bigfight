@@ -70,7 +70,7 @@
 [data-intro="nova"] .bf-origin-halo::before, [data-intro="comet"] .bf-origin-halo::before,
 [data-intro="ghostBuddy"] .bf-origin-halo::before { opacity: .07; }
 [data-intro="nova"] .bf-origin-halo { opacity: .42; }
-[data-intro="kaze"] .bf-origin svg, [data-intro="miniDragon"] .bf-origin svg { rotate: -3deg; }
+[data-intro="kaze"] .bf-origin svg { rotate: -3deg; }
 .bf-market-intro[data-chapter] .bf-intro-art {
   position: absolute;
   width: min(52vw, 80dvh);
@@ -218,14 +218,14 @@
 
 
 /* The third shot opens out to the full fight plane. The horizon follows the camera's floor. */
-.bf-market-intro[data-chapter="action"] .bf-intro-art {
+.bf-market-intro:is([data-chapter="action"],[data-chapter="duel"]) .bf-intro-art {
   inset: 0;
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
   translate: none;
 }
-.bf-market-intro[data-chapter="action"] .bf-intro-hero {
+.bf-market-intro:is([data-chapter="action"],[data-chapter="duel"]) .bf-intro-hero {
   animation: none;
   filter: none;
 }
@@ -275,12 +275,12 @@
 }
 
 /* The camera uses two fixed resolutions so a moving actor never resizes the canvas per frame. */
-:root:not(.bf-calm) .bf-market-intro:is([data-chapter="origin"], [data-chapter="turn"]) .bf-intro-art {
+:is(:root:not(.bf-calm) .bf-market-intro, .bf-market-intro[data-intro="miniDragon"]):is([data-chapter="origin"], [data-chapter="turn"]) .bf-intro-art {
   width: 100dvh;
   top: 50%;
   left: 50%;
 }
-:root:not(.bf-calm) .bf-market-intro:is([data-chapter="origin"], [data-chapter="turn"]) .bf-intro-hero {
+:is(:root:not(.bf-calm) .bf-market-intro, .bf-market-intro[data-intro="miniDragon"]):is([data-chapter="origin"], [data-chapter="turn"]) .bf-intro-hero {
   animation: none;
   transform-origin: center;
   filter: drop-shadow(0 .42dvh 0 var(--night)) drop-shadow(0 0 .75dvh var(--light));
@@ -470,3 +470,10 @@
   to { stroke-dashoffset: -1480; opacity: 0; }
 }
 .bf-calm .bf-vanish { display: none; }
+
+.bf-market-intro[data-intro="miniDragon"][data-shelf][data-chapter] .bf-origin svg {
+  animation: none;
+  transform: none;
+}
+[data-intro="miniDragon"] .bf-origin > :not(svg) { display: none; }
+.bf-market-intro[data-intro="miniDragon"] .bf-intro-hero { animation: none; }

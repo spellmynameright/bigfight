@@ -1,3 +1,4 @@
+import { directFlight } from './kiteport';
 import { events } from '../core/events';
 import { HELD_PRESS } from '../input/menuKeys';
 import { storyFrame } from './storyMotion';
@@ -7,7 +8,7 @@ import { stageOrigin } from './originSets';
 import { origins } from './origins';
 import './introStory.css';
 
-// Two bars per shot. The fifth bar hits on the switch to the signature move.
+// The shrine fight inserts an extra shot between the two story panels.
 const SHOT = 5;
 export const REVEAL = 2 * SHOT;
 
@@ -22,13 +23,16 @@ export class IntroStory {
   private readonly label: HTMLElement;
   private readonly plate: SVGSVGElement;
   private readonly origin;
+  private flight?: ReturnType<typeof directFlight>;
 
   constructor(private root: HTMLElement, private id: string, private calm: boolean,
     private reveal: () => void, close: () => void,
-    private action?: { seconds: number; title: string; name: string; start: () => void }) {
+    private action?: { seconds: number; title: string; name: string; start: () => void },
+    private duel?: { start: () => void; end: () => void },
+    private dragon?: { mouth: () => { x: number; y: number }; still: (t: number) => void }) {
     this.origin = origins[id]!;
     this.actor = root.querySelector<HTMLElement>('.bf-intro-hero')!;
-    if (action) root.style.setProperty('--story-duration', this.duration + 's');
+    if (action || duel) root.style.setProperty('--story-duration', this.duration + 's');
     const world = el('div', 'bf-origin', root);
     world.setAttribute('aria-hidden', 'true');
     el('div', 'bf-origin-sky', world);
@@ -76,7 +80,7 @@ export class IntroStory {
 
   get active(): boolean { return this.time < this.duration; }
 
-  private get duration(): number { return REVEAL + (this.action?.seconds ?? 0); }
+  private get duration(): number { return REVEAL + (this.action?.seconds ?? (this.duel ? SHOT : 0)); }
 
   start(): void {
     this.root.style.removeProperty('--story-offset');
@@ -90,8 +94,12 @@ export class IntroStory {
     events.emit('characterIntro', { id: this.id });
   }
 
-  private direct(): void {
-    const t = this.time;
+  aimFlight(t = this.time): void {
+    if (this.flight && this.dragon) this.flight(t, this.dragon.mouth(), innerWidth / innerHeight);
+  }
+
+  private direct(t = this.duel && this.time >= REVEAL ? this.time - SHOT : this.time): void {
+    this.aimFlight(t);
     const { x, y, size, alpha, cutIn, accent } = storyFrame(this.id, t);
     const portrait = size >= 1.32;
     this.actor.classList.toggle('bf-tight', portrait);
@@ -112,6 +120,15 @@ export class IntroStory {
     this.root.dataset.chapter = after ? 'turn' : 'origin';
     this.caption.textContent = after ? this.origin.after : this.origin.before;
     this.plate.innerHTML = stageOrigin(this.id, this.origin.paint(after), after);
+    if (this.dragon) {
+      this.flight = directFlight(this.plate);
+      if (this.calm) {
+        const t = after ? 6.2 : 1.65;
+        this.time = t;
+        this.dragon.still(t);
+        this.direct(t);
+      }
+    }
   }
 
   private clearShot(): void {
@@ -136,11 +153,28 @@ export class IntroStory {
     this.action.start();
   }
 
+  private confront(): void {
+    this.clearShot();
+    this.root.dataset.chapter = 'duel';
+    this.caption.textContent = 'Two raiders tried to put out the lights.';
+    this.duel!.start();
+  }
+
   update(dt: number): void {
     const previous = this.time;
     this.time += dt;
     if (this.time >= this.duration) this.finish();
-    else if (previous < REVEAL && this.time >= REVEAL) this.playAction(false);
+    else if (this.duel && this.time >= SHOT) {
+      if (this.time < REVEAL) {
+        if (previous < SHOT) this.confront();
+      } else {
+        if (previous < REVEAL) {
+          this.duel.end();
+          this.panel(true);
+        }
+        this.direct();
+      }
+    } else if (previous < REVEAL && this.time >= REVEAL) this.playAction(false);
     else if (this.time < REVEAL) {
       if (previous < SHOT && this.time >= SHOT) this.panel(true);
       this.direct();
@@ -151,11 +185,17 @@ export class IntroStory {
     if (!this.active) return;
     if (this.calm && this.time < SHOT) {
       this.time = SHOT;
+      if (this.duel) this.confront();
+      else this.panel(true);
+    } else if (this.calm && this.duel && this.time < REVEAL) {
+      this.time = REVEAL;
+      this.duel.end();
       this.panel(true);
     } else if (this.calm && this.action && this.time < REVEAL) {
       this.playAction();
     } else {
-      if (this.time < REVEAL) events.emit('characterIntro', { id: this.id, offset: REVEAL });
+      const offset = this.duel ? this.duration : REVEAL;
+      if (this.time < offset) events.emit('characterIntro', { id: this.id, offset });
       this.finish();
     }
   }

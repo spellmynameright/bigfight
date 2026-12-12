@@ -1,3 +1,4 @@
+import { kiteport } from './kiteport';
 import { shrine } from './shrine';
 
 /** Each painting has a quiet state and an answer, drawn in the same 400-unit frame. */
@@ -19,9 +20,6 @@ const fire = `<path fill="#ff4724" d="M0 38Q-48 33-33-25L-22-7Q2-38-8-63Q24-46 2
   <path fill="#fffddf" d="M0 38Q-14 30-10 14L-4 19L5-7Q26 29 0 38Z"/>`;
 const chick = `<path d="M-23 14Q-36 6-40-8L-24-2Q-26-32 0-32Q24-32 24-4L41-12Q38 7 23 15Q20 32 0 32T-23 14"/>
   <ellipse fill="#fff9e7" cy="13" rx="15" ry="16"/>${eyes}<path fill="#ffa539" d="M-7 0H7L0 7Z"/>`;
-const balloon = `<path d="M-18 41L-10 67H10L18 41" stroke="currentColor" stroke-width="3" fill="none"/>
-  <path d="M-18 41Q-80-43 0-52Q80-43 18 41Z" fill="#fc5065"/>
-  <path d="M-8 41Q-44-41 0-52Q44-41 8 41Z" fill="#fff6b0"/><path d="M-15 58H15L10 75H-10Z"/>`;
 const rocket = `<path d="M-17 7Q-44 22-40 53L0 32L40 53Q44 22 17 7" fill="#ff4653"/>
   <path fill="#fff7db" d="M-17 35Q-35-31 0-68Q35-31 17 35Z"/><path d="M-19-34Q-12-58 0-68Q12-58 19-34Z" fill="#ff4653"/>
   <circle r="14"/><circle r="9" fill="#38dffc"/><path d="M-16 35H16V44H-16Z"/>`;
@@ -155,8 +153,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     place: 'Kiteport',
     before: 'Mini Dragon hatched in a balloon falling out of the sky.',
     after: 'One fiery hiccup sent it straight back up.',
-    paint: on => motion('drifter',at(199,on ? 159 : 207,2.35,balloon+(on ? lit(at(0,44,.44,fire)) : ''),on ? -6 : 29))
-      + at(40,129,.56,balloon,-8) + at(359,248,.78,balloon,13),
+    paint: kiteport,
   },
   ghostBuddy: {
     place: 'Moonlit Graveyard',

@@ -1061,7 +1061,9 @@ function miniDragon(s: Sculpture): void {
   const head = s.group(s.body, [0, 1.98, 0.11], 'head');
   s.ell(head, [0, 0, 0], [0.68, 0.57, 0.51], coral);
   s.ell(head, [0, -0.16, 0.4], [0.51, 0.29, 0.48], coral);
-  s.ell(head, [0, -0.35, 0.44], [0.46, 0.1, 0.33], apricot);
+  const jaw = s.group(head, [0, -0.31, 0.16]);
+  jaw.name = 'dragon-jaw';
+  s.ell(jaw, [0, -0.04, 0.28], [0.46, 0.1, 0.33], apricot);
   s.face(head, [0, 0.16, 0.46], 0.96, 'sweet');
   for (const side of [-1, 1]) {
     s.ell(head, [side * 0.22, -0.05, 0.84], [0.049, 0.03, 0.022], membrane);

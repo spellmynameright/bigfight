@@ -1,3 +1,4 @@
+import { dragonFlight } from './kiteport';
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
 import { sidekickById } from '../data/sidekicks';
@@ -53,7 +54,9 @@ class MarketIntro {
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
   private readonly story: IntroStory;
+  private readonly dragon?: ReturnType<typeof dragonFlight>;
   private show?: WeaponShow;
+  private redraw = false;
   private age = 0;
   private readonly enterAt: number;
   private finishAt = Infinity;
@@ -117,20 +120,22 @@ class MarketIntro {
         const facing = new THREE.Group();
         facing.rotation.y = -Math.PI / 2 + 0.42;
         facing.add(rig.root);
+        const dragon = this.dragon = companion.builder === 'dragon' ? dragonFlight(rig.root, this.stage.camera) : undefined;
         const flap = this.flap = (time: number, dt: number) => {
-          rig.setPose({ motion: { kind: companion.builder === 'dragon' ? 'run' : 'ready', time } }, 1);
+          rig.setPose({ motion: { kind: 'ready', time } }, 1);
           rig.update(dt);
+          dragon?.pose(time);
         };
         flap(0, 0);
         const pivot = this.pivot = centre(facing, companion.builder === 'dragon' ? 1.16 : 1.29);
+        if (dragon) pivot.rotation.order = 'ZYX';
         this.fly = (t, dt) => {
-          flap(t, dt);
+          flap(dragon ? t + REVEAL : t, dt);
           const p = Math.min(t / this.enterAt, 1);
           const fade = (1 - p) ** 2;
-          if (companion.builder === 'dragon') {
-            pivot.rotation.y = -2.2 * fade + .25 * Math.sin(t * 2.2);
-            pivot.rotation.z = -.58 * Math.sin(2 * Math.PI * p) * (1 - p) + .07 * Math.sin(4 * t);
-            pivot.position.y = .08 * Math.sin(4 * t);
+          if (dragon) {
+            pivot.rotation.set(0, .64 * fade - .15, .21 * fade);
+            pivot.position.set(-.28 * fade, -.24 * fade + .023 * Math.sin(11.6 * t), -.84 * fade);
           } else if (item.id === 'zapDrone') {
             pivot.rotation.y = Math.PI * 2 * fade + .34 * Math.sin(t * 2);
             pivot.rotation.z = .16 * Math.sin(p * Math.PI * 3) * fade;
@@ -187,13 +192,16 @@ class MarketIntro {
     const done = menuButton(fresh ? 'GOT IT!' : 'BACK', close, { tone: 'sun', size: 'xl', className: 'bf-intro-done', parent: buttons });
     done.dataset.back = '';
     const take = shelf === 'weapons' ? takes[item.id] : undefined;
+    const endFight = () => {
+      if (!this.show) return;
+      this.show.dispose();
+      this.show = undefined;
+      if (this.pivot) this.pivot.visible = true;
+      else this.stage.setFightersVisible(true);
+    };
     this.story = new IntroStory(root, item.id, calm, () => {
       this.age = 0;
-      if (this.show && this.pivot) {
-        this.show.dispose();
-        this.show = undefined;
-        this.pivot.visible = true;
-      }
+      endFight();
       this.stage.restartEntrance(REVEAL);
       this.fly?.(0, 0);
       this.stage.update(0);
@@ -207,6 +215,27 @@ class MarketIntro {
         this.show = new WeaponShow(weaponById(item.id), this.stage.camera, settings, calm);
         this.stage.scene.add(this.show.scene);
         this.render();
+      },
+    }, item.id === 'shade' ? {
+      start: () => {
+        this.stage.setFightersVisible(false);
+        this.show = new WeaponShow('shade', this.stage.camera, settings, calm);
+        this.stage.scene.add(this.show.scene);
+        this.render();
+      },
+      end: () => {
+        endFight();
+        this.stage.restartEntrance(REVEAL / 2);
+        this.stage.update(0);
+      },
+    } : undefined, this.dragon && {
+      mouth: this.dragon.mouth,
+      still: t => {
+        const frame = storyFrame(item.id, t);
+        this.flap!(t, 0);
+        this.pivot!.rotation.set(0, frame.yaw, frame.tilt);
+        this.pivot!.position.set(0, 0, 0);
+        this.redraw = true;
       },
     });
     if (take) {
@@ -276,8 +305,12 @@ class MarketIntro {
     if (this.show) {
       const resized = this.stage.measure();
       if (this.calm && !resized) return;
-      this.show.draw(() => this.stage.render());
-    } else if (!this.calm || this.stage.measure()) this.stage.render();
+      this.show.draw(() => this.stage.render(true));
+    } else if (!this.calm || this.redraw || this.stage.measure()) {
+      if (this.calm && this.story.active) this.story.aimFlight();
+      this.stage.render();
+      this.redraw = false;
+    }
   }
 
   dispose(): void {

@@ -6,8 +6,8 @@ import { blankSpec, Shape, type FxSpec } from '../render/fx/FxField';
 import { fxTime } from '../render/fx/fxClock';
 
 // Extra strokes for the close-up, drawn in the fight's existing ink layers.
-export function weaponEffects(weapon: WeaponDef, fx: FxDirector, bus: EventBus) {
-  const { id, color } = weapon;
+export function weaponEffects(weapon: WeaponDef | 'shade', fx: FxDirector, bus: EventBus) {
+  const { id, color } = weapon === 'shade' ? { id: weapon, color: 0xd363ff } : weapon;
   const ink = (shape: Shape, x: number, y: number, w: number, h: number, life: number,
     style: Partial<FxSpec>, front = false) => {
     const field = front ? fx.front : fx.back;
@@ -16,10 +16,32 @@ export function weaponEffects(weapon: WeaponDef, fx: FxDirector, bus: EventBus) 
     }, fxTime());
   };
   let lastStrike = -1;
-  const hit = bus.on('hit', ({ victimPos: { x, y }, pos }) => {
+  const hit = bus.on('hit', ({ victimPos: { x, y }, pos, dir, launched }) => {
     // A blade and its wave can land together. Draw one accent on that frame.
     if (lastStrike === fxTime()) return;
     lastStrike = fxTime();
+    if (weapon === 'shade') {
+      const sign = Math.sign(dir.x);
+      const span = launched ? 3.8 : 2;
+      for (const edge of launched ? [1, -1] : [1]) {
+        ink(Shape.Trail, pos.x, pos.y, .38, .14, launched ? .19 : .09, {
+          rot: sign * edge * .59, color: 0xffe6fb, color2: color, w1: span, h1: .018,
+        }, true);
+      }
+      if (launched) {
+        ink(Shape.Star, pos.x, pos.y, .58, .58, .22, {
+          param: 4, color: 0xfffbcc, color2: 0xff60b3, w1: 1.6, h1: 1.6,
+        }, true);
+        for (let i = 0; i < 18; i++) {
+          const a = i * 2.4;
+          ink(Shape.Spark, pos.x, pos.y, .31, .12, .43, {
+            vx: sign * 3 + Math.cos(a) * 5, vy: 2 + Math.sin(a) * 5, gravity: 11,
+            color: i % 3 ? 0xff75dd : 0xffdb98, w1: .02, h1: .01,
+          }, true);
+        }
+      }
+      return;
+    }
     if (id === 'thunderHammer' || id === 'lightningStaff') {
       // Forks break out from the column on the same frame the opponent takes the hit.
       ink(Shape.Beam, x, y + 1.8, 1.2, 5, .35, { color: 0xffdc46 });

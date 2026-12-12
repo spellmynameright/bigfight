@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from story_scores import SCENES
+
 import numpy as np
 from scipy.signal import butter, fftconvolve, sosfilt
 
@@ -53,8 +55,6 @@ SCORES = {
               "0 . 0 3 7 . . 5", "8 . 10 12 . 15 14 10"),
     "nova": (58, 3, "glass", "choir", "waltz", [0,4,5,7,0,0],
              "4 7 14 . 12 .", "9 12 16 19 . 14"),
-    "shade": (54, 4, "silk", "reed", "wood", [0,-7,1,-5,0,0],
-              "12 . 7 8 . . 7 1", "13 12 . 8 7 . 5 ."),
     "titan": (45, 5, "iron", "growl", "march", [0,0,-2,-5,0,0],
               "0 . 0 . . 7 6 5 . 3", "10 . . 7 3 5 . 6 7 ."),
     "comet": (53, 4, "horn", "pulse", "gallop", [0,5,9,7,0,0],
@@ -65,17 +65,15 @@ SCORES = {
               "7 . . 11 12 .", "16 . 14 . 9 11"),
     "zapDrone": (59, 5, "spark", "pulse", "drive", [0,5,7,-3,0,0],
                  "4 7 . 4 12 11 7 . 2 .", "7 . 9 7 4 . 14 12 11 9"),
-    "miniDragon": (55, 4, "reed", "wood", "march", [0,7,5,2,0,0],
-                   "0 4 7 4 9 . 7 .", "12 11 12 . 16 . 14 7"),
     "ghostBuddy": (60, 3, "box", "whistle", "waltz", [0,-4,5,7,0,0],
                    "12 . 7 3 2 .", "8 . 7 5 11 ."),
 }
 MAJOR = {"rustyPistol", "practiceSword", "rocketLauncher", "stickyBomb", "lightningStaff", "freezeWand", "frostSaber",
-         "kaze", "nova", "comet", "frost", "zapDrone", "miniDragon"}
+         "kaze", "nova", "comet", "frost", "zapDrone"}
 TAU = 2 * np.pi
 
 
-def render(name):
+def arrange(name):
     key, beats, lead, reply, drums, roots, call, answer = SCORES[name]
     rng = np.random.default_rng(key * 103 + beats)
     mix = np.zeros((int(RATE * 16), 2))
@@ -192,6 +190,11 @@ def render(name):
     mix = sosfilt(butter(2, [33, 15100], btype="bandpass", fs=RATE, output="sos"), mix, axis=0)
     mix *= np.clip((len(mix)-np.arange(len(mix)))/(RATE*1.42),0,1)[:,None]
     mix = .84*np.tanh(mix*.23/np.sqrt(np.mean(mix**2)))
+    return mix
+
+
+def render(name):
+    mix = SCENES[name](RATE) if name in SCENES else arrange(name)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "2",
                     "-i", "-", "-b:a", "144k", str(OUT / (name+".mp3"))], input=mix.astype("<f4").tobytes(), check=True)
     print(name, round(20*np.log10(np.sqrt(np.mean(mix**2))), 1), "dB RMS", flush=True)
@@ -199,5 +202,5 @@ def render(name):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for character in sys.argv[1:] or SCORES:
+    for character in sys.argv[1:] or [*SCORES, *SCENES]:
         render(character)

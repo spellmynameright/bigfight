@@ -62,3 +62,15 @@ test('Shade takes opposing strides before the exit jump', () => {
   });
   assert.ok(Math.max(...strides) > 1.5 && Math.min(...strides) < -1.5, 'missing push-off');
 });
+
+test('Mini Dragon hatches, dives after the balloon, pulls level and glides past', () => {
+  const frame = (t: number) => storyFrame('miniDragon', t);
+  assert.equal(frame(.75).alpha, 0);
+  assert.equal(frame(1.4).alpha, 1);
+  assert.ok(frame(4.6).y > frame(3).y + 20);
+  assert.ok(frame(4).tilt < -1.35);
+  assert.ok(frame(6).tilt > -.7);
+  assert.ok(frame(7.61).y < frame(6).y - 10);
+  assert.ok(frame(9.98).x > frame(7.68).x + 40);
+  assert.ok(frames.every(t => Math.abs(frame(t).yaw) < Math.PI / 2));
+});

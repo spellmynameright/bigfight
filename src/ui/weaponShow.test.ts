@@ -59,3 +59,42 @@ for (const weapon of WEAPONS) {
     } finally { for (const stop of off) stop(); }
   });
 }
+
+test('Shade defends both ends of the bridge on the six beats of the fight', () => {
+  const camera = new THREE.PerspectiveCamera(26, 844 / 390, .1, 100);
+  camera.position.set(0, 1, 4);
+  const settings = fxSettings();
+  const hits: string[] = [];
+  const launches: number[] = [];
+  const beats: number[] = [];
+  let time = 0;
+  const off = events.on('hit', h => {
+    hits.push(h.victimKind ?? 'player');
+    beats.push(time * 2.4);
+    if (h.launched) launches.push(Math.sign(h.dir.x));
+  });
+  try {
+    for (const hz of [30, 60, 120]) {
+      hits.length = launches.length = beats.length = 0;
+      const still = new WeaponShow('shade', camera, DEFAULT_FX_SETTINGS, true);
+      still.draw(() => still.scene.updateMatrixWorld());
+      still.dispose();
+      assert.deepEqual(hits, [], 'silent still');
+      const show = new WeaponShow('shade', camera, DEFAULT_FX_SETTINGS, false);
+      try {
+        for (let n = 1; n <= hz * 5; n++) {
+          time = n / hz;
+          show.update(1 / hz);
+          if (n % 4 === 0) show.draw(() => show.scene.updateMatrixWorld());
+        }
+        assert.deepEqual(hits, ['skeleton','skeleton','skeleton','captain','captain','captain']);
+        assert.deepEqual(launches, [1, -1]);
+        for (const [i, beat] of [1,2,3,6,7,8].entries()) {
+          assert.ok(Math.abs(beats[i]! - beat) <= 2.4 / hz + .001, 'off beat at ' + hz);
+        }
+      } finally { show.dispose(); }
+      assert.deepEqual(camera.position.toArray(), [0, 1, 4]);
+      assert.equal(fxSettings(), settings);
+    }
+  } finally { off(); }
+});
