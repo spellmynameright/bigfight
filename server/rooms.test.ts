@@ -359,3 +359,65 @@ test('removing a player from the lobby keeps the existing lobby behavior', () =>
   assert.equal(lobby?.result, null);
   assert.deepEqual(lobby?.players.map((player) => player.playerId), ['a']);
 });
+
+test('the room opens Starfall levels and stages only when every save has reached them', () => {
+  const { rooms, room } = twoPlayerLobby();
+  rooms.setPlayer('a', { levelsBeaten: 25 });
+  for (const bad of [undefined, -1, 15, 16.9, 26, 999]) {
+    rooms.setPlayer('b', { levelsBeaten: bad });
+    const { settings } = rooms.setSettings('a', { mode: 'coop', levelId: 17, stageId: 'kiteport' });
+    assert.deepEqual([settings.levelId, settings.stageId], [1, 'rooftop']);
+  }
+  for (let cleared = 16; cleared <= 25; cleared++) {
+    rooms.setPlayer('b', { levelsBeaten: cleared });
+    for (const levelId of [17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) {
+      rooms.setSettings('a', { levelId: 1 });
+      assert.equal(rooms.setSettings('a', { levelId }).settings.levelId,
+        levelId <= Math.min(25, cleared + 1) ? levelId : 1);
+    }
+    for (const [stageId, at] of [['kiteport', 17], ['clockgarden', 20], ['moonspire', 23]] as const) {
+      rooms.setSettings('a', { stageId: 'rooftop' });
+      assert.equal(rooms.setSettings('a', { stageId }).settings.stageId, cleared >= at ? stageId : 'rooftop');
+    }
+  }
+  rooms.setSettings('a', { levelId: 25, stageId: 'moonspire' });
+  const joined = rooms.join({ playerId: 'c', roomId: room.id, releaseId: 'release-1', nickname: 'C' });
+  assert.deepEqual([joined.settings.levelId, joined.settings.stageId], [1, 'rooftop']);
+  rooms.removePlayer('a');
+  assert.equal(rooms.setSettings('b', { levelId: 25 }).settings.levelId, 1);
+  assert.equal(rooms.setSettings('b', { levelId: 16 }).settings.levelId, 16);
+});
+
+test('eligible teammates can launch Starfall and a progress reset cancels a pending start', () => {
+  const { rooms, tick } = directory();
+  const room = rooms.create({ playerId: 'a', releaseId: 'release-1', nickname: 'A', visibility: 'public' });
+  rooms.join({ playerId: 'b', roomId: room.id, releaseId: 'release-1', nickname: 'B' });
+  rooms.setPlayer('a', { characterId: 'volt', ready: true, levelsBeaten: 24 });
+  rooms.setPlayer('b', { characterId: 'kaze', ready: true, levelsBeaten: 24 });
+  rooms.setSettings('a', { mode: 'coop', levelId: 25 });
+  rooms.startCountdown('a');
+  assert.equal(rooms.setPlayer('b', { levelsBeaten: 0 }).phase, 'lobby');
+  rooms.setPlayer('b', { levelsBeaten: 24, ready: true });
+  rooms.setSettings('a', { levelId: 25 });
+  rooms.startCountdown('a');
+  tick(3000);
+  assert.equal(rooms.beginMatch(room.id).settings.levelId, 25);
+});
+
+test('an eligible join preserves the chosen island and a boss win needs a defeated boss', () => {
+  const { rooms, tick } = directory();
+  const room = rooms.create({ playerId: 'a', releaseId: 'release-1', nickname: 'A', visibility: 'public' });
+  rooms.setPlayer('a', { characterId: 'volt', ready: true, levelsBeaten: 18 });
+  rooms.setSettings('a', { mode: 'coop', levelId: 19 });
+  const joined = rooms.join({ playerId: 'b', roomId: room.id, releaseId: 'release-1', nickname: 'B', levelsBeaten: 18 });
+  assert.equal(joined.settings.levelId, 19);
+  assert.equal(rooms.listPublic()[0]?.stageId, 'kiteport');
+  ready(rooms, 'b', 'kaze');
+  rooms.startCountdown('a');
+  tick(3000);
+  const launch = rooms.beginMatch(room.id);
+  const win = { ...coopResult, levelId: 19, won: true };
+  assert.throws(() => rooms.finishMatch('a', launch.matchId, win), { code: 'invalidResult' });
+  const end = rooms.finishMatch('a', launch.matchId, { ...win, bossDefeated: true });
+  assert.equal(end.completedCoop?.match.settings.levelId, 19);
+});

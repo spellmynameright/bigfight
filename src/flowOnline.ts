@@ -2,7 +2,7 @@ import { equippedDance } from '../shared/dances';
 import type { CompletedCoop, CoopResultSummary, MatchResultSummary, VersusResultSummary } from '../shared/protocol';
 import { coopPayouts } from './core/save';
 import type { Game } from './Game';
-import { LEVELS } from './data/levels';
+import { LEVELS, WORLD_ONE_END } from './data/levels';
 import { stageById } from './data/stages';
 import { versusGoldFor } from './match/rules';
 import { withOnlineSkins } from './net/onlineSkins';
@@ -239,20 +239,27 @@ class OnlineFlow {
         materials: summary.parts,
         stats: { frames: summary.frames, bossKos: summary.bossDefeated ? 1 : 0, ...summary.slots[player.slot] },
       }) : null;
-      const counts = summary?.won === true && level.id <= save.levelsBeaten + 1;
+      const counts = summary?.won === true && level.id <= save.levelsBeaten;
+      const finale = counts && level.id === LEVELS.length;
+      const openStage = counts && level.id > WORLD_ONE_END && level.unlocks?.stageId;
+      let note = 'You keep your loot.';
+      if (stopped) note = 'The fight ended early. You keep your loot.';
+      else if (summary?.won && !counts) note = 'Beat the earlier levels to open this one on your map.';
+      else if (finale) note = 'You brought the stars back to Starfall Isles!';
+      else if (counts && level.id === WORLD_ONE_END) note = 'World 2 is open! Head to Starfall Isles.';
+      else if (openStage) note = `${stageById(openStage).name} is open!`;
+      else if (counts) note = 'This win counts on your map.';
       const current = this.state?.room;
       if (this.closed || current?.phase !== 'results' || current.matchId !== match.matchId) return;
       this.openResults(new CoopResultsScreen({
-        title: stopped ? 'FIGHT STOPPED' : summary?.won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
+        title: stopped ? 'FIGHT STOPPED' : finale ? 'YOU DID IT!' : summary?.won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
         won: summary?.won === true,
         levelName: level.name,
         theme: stageById(level.stageId).theme,
         players: match.players,
         localPlayerId: player.playerId,
         payouts: payouts ?? [],
-        note: stopped ? 'The fight ended early. You keep your loot.'
-          : summary?.won ? counts ? 'This win counts on your map.' : 'Beat the earlier levels to open this one on your map.'
-            : 'You keep your loot.',
+        note,
         onRoom: () => this.backToSameRoom(),
         onExit: () => this.exitOnline(),
       }));

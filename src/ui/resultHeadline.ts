@@ -1,3 +1,4 @@
+import { LEVELS, WORLD_ONE_END } from '../data/levels';
 import type { SaveRecords } from '../data/types';
 import type { FightOutcome } from '../match/outcome';
 import type { GameModeId, Payout, RecordName } from '../progress/types';
@@ -60,6 +61,12 @@ export function resultHeadline(input: HeadlineInput): Headline {
   const recordFell = (RECORDS_OF[mode] ?? []).some((name) => input.payouts.some((pay) => pay.kind === 'record' && pay.name === name));
   switch (mode) {
     case 'campaign':
+      if (won && input.levelId === LEVELS.length) {
+        return { title: 'YOU DID IT!', sub: 'You brought the stars back!', newBest: false, celebrate: true };
+      }
+      if (won && input.levelId === WORLD_ONE_END && input.payouts.some((p) => p.kind === 'clear' && p.levelId === WORLD_ONE_END)) {
+        return { title: 'WORLD 1 CLEAR!', sub: 'Starfall Isles is open!', newBest: false, celebrate: true };
+      }
       return won
         ? { title: 'LEVEL CLEAR!', sub: input.levelId !== undefined ? `Level ${input.levelId}: ${input.levelName ?? ''}`.trim() : undefined, newBest: false, celebrate: true }
         : { title: 'SO CLOSE!', sub: 'You can do it. Try again!', newBest: false, celebrate: false };

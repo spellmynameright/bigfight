@@ -12,6 +12,8 @@ import {
   type RoomVisibility,
   type Team,
 } from '../shared/protocol';
+import { partyProgress, roomChoiceOpen, roomLevelOpen, roomProgress, roomStageGate } from '../shared/campaign';
+import { levelById } from '../src/data/levels';
 
 const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 const DEFAULT_SETTINGS: RoomSettings = {
@@ -111,6 +113,7 @@ export class RoomDirectory {
     playerId: string;
     releaseId: string;
     nickname: string;
+    levelsBeaten?: number;
     roomId?: string;
     code?: string;
   }): RoomState {
@@ -123,7 +126,9 @@ export class RoomDirectory {
     const slot = lowestFreeSlot(room.players);
     if (slot < 0) throw new RoomError('full');
     const player = createPlayer(input.playerId, cleanNickname(input.nickname, `PLAYER ${slot + 1}`), slot);
+    player.levelsBeaten = roomProgress(input.levelsBeaten);
     room.players.push(player);
+    resetLockedChoices(room);
     room.joinOrder.push(input.playerId);
     this.roomIdByPlayer.set(input.playerId, room.id);
     this.touch(room);
@@ -145,7 +150,7 @@ export class RoomDirectory {
           mode: room.settings.mode,
           playerCount: room.players.filter((player) => player.connected).length,
           maxPlayers: MAX_PLAYERS,
-          stageId: room.settings.stageId,
+          stageId: room.settings.mode === 'coop' ? levelById(room.settings.levelId).stageId : room.settings.stageId,
           releaseId: room.releaseId,
         },
       });
@@ -166,6 +171,7 @@ export class RoomDirectory {
   }
 
   setPlayer(playerId: string, patch: {
+    levelsBeaten?: number;
     nickname?: string;
     characterId?: string | null;
     weaponId?: string;
@@ -194,6 +200,11 @@ export class RoomDirectory {
     ) {
       throw new RoomError('characterTaken');
     }
+    if (patch.levelsBeaten !== undefined) {
+      player.levelsBeaten = roomProgress(patch.levelsBeaten);
+      if (room.phase === 'countdown' && !roomChoiceOpen(room.settings, room.players)) this.cancelCountdownRecord(room);
+      resetLockedChoices(room);
+    }
     if (patch.nickname !== undefined) player.nickname = cleanNickname(patch.nickname, player.nickname);
     if (player.characterId !== nextCharacterId) delete player.skin;
     if (patch.characterId !== undefined) player.characterId = nextCharacterId;
@@ -220,11 +231,12 @@ export class RoomDirectory {
     if (room.phase !== 'lobby') throw new RoomError('invalidPhase');
     if (patch.mode === 'ffa' || patch.mode === 'teams' || patch.mode === 'coop') room.settings.mode = patch.mode;
     if (patch.stocks !== undefined && [1, 2, 3, 4, 5].includes(patch.stocks)) room.settings.stocks = patch.stocks;
-    if (patch.stageId !== undefined) {
+    const cleared = partyProgress(room.players);
+    if (typeof patch.stageId === 'string') {
       const stageId = cleanId(patch.stageId);
-      if (stageId) room.settings.stageId = stageId;
+      if (stageId && roomStageGate(stageId) <= cleared) room.settings.stageId = stageId;
     }
-    if (patch.levelId !== undefined && Number.isInteger(patch.levelId) && patch.levelId > 0) room.settings.levelId = patch.levelId;
+    if (patch.levelId !== undefined && roomLevelOpen(patch.levelId, cleared)) room.settings.levelId = patch.levelId;
     this.touch(room);
     return snapshot(room);
   }
@@ -238,7 +250,7 @@ export class RoomDirectory {
       || connected.some((player) => !player.ready || !player.characterId)) {
       throw new RoomError('notReady');
     }
-    if (hasDuplicateFighters(connected)) throw new RoomError('notReady');
+    if (hasDuplicateFighters(connected) || !roomChoiceOpen(room.settings, connected)) throw new RoomError('notReady');
     room.phase = 'countdown';
     room.countdownEndsAt = this.now() + Math.max(1_000, durationMs);
     room.result = null;
@@ -265,7 +277,7 @@ export class RoomDirectory {
       this.cancelCountdownRecord(room);
       throw new RoomError('notReady');
     }
-    if (hasDuplicateFighters(connected)) {
+    if (hasDuplicateFighters(connected) || !roomChoiceOpen(room.settings, connected)) {
       this.cancelCountdownRecord(room);
       throw new RoomError('notReady');
     }
@@ -468,6 +480,13 @@ export class RoomDirectory {
   }
 }
 
+/** A new teammate or a restored save can close either choice, even in the other mode. */
+function resetLockedChoices(room: RoomRecord): void {
+  const cleared = partyProgress(room.players);
+  if (!roomLevelOpen(room.settings.levelId, cleared)) room.settings.levelId = DEFAULT_SETTINGS.levelId;
+  if (roomStageGate(room.settings.stageId) > cleared) room.settings.stageId = DEFAULT_SETTINGS.stageId;
+}
+
 function createPlayer(playerId: string, nickname: string, slot: number): RoomPlayer {
   return {
     playerId,
@@ -551,6 +570,7 @@ function validResult(value: unknown, settings: RoomSettings, players: number): v
   const { kind, won, levelId, gold, parts, frames, bossDefeated, slots } = value;
   return kind === 'coop' && typeof won === 'boolean' && levelId === settings.levelId
     && boundedInt(gold, 9_999_999) && boundedInt(frames, 9_999_999) && typeof bossDefeated === 'boolean'
+    && (!won || !levelById(settings.levelId).bossId || bossDefeated)
     && isRecord(parts) && Object.entries(parts).every(([id, count]) =>
       LOOT_PARTS.some((part) => part === id) && boundedInt(count, 9_999))
     && Array.isArray(slots) && slots.length === players && slots.every((slot: unknown) =>

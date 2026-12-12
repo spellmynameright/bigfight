@@ -13,6 +13,18 @@ export interface LostFight {
   levelId?: number;
 }
 
+const ISLAND_TIPS: Readonly<Record<number, string>> = {
+  17: 'Jump into the wind at either edge to ride it up!',
+  18: 'Let the eagles swoop past. Ride the wind behind them!',
+  19: 'Dodge the slam, then jump over Gale Crab!',
+  20: 'Duck on a flower to stay on the ground.',
+  21: 'Ride a spring flower over the slimes. Watch for ghosts!',
+  22: 'Wait for the beat. Step between the marked spots!',
+  23: 'Fall through a star ring to slow down.',
+  24: 'Leave the slow zone to drop past the eagles!',
+  25: 'Move out of the dive mark. Hit Orbit Owl after landing!',
+};
+
 const GENERAL_TIPS: readonly LoseTip[] = [
   { iconName: 'jump', text: 'Knocked off the edge? Jump, then jump again to get back!' },
   { iconName: 'sword', text: 'Craft a new weapon in the Market and hit even harder.' },
@@ -27,6 +39,8 @@ const GENERAL_TIPS: readonly LoseTip[] = [
  */
 export function loseTip(fight: LostFight, payouts: readonly Payout[] = []): LoseTip {
   const level = fight.levelId !== undefined ? safeLevel(fight.levelId) : null;
+  const islandTip = level && ISLAND_TIPS[level.id];
+  if (level && islandTip) return { iconName: level.bossId ? 'skull' : 'jump', text: islandTip };
   if (level?.bossId || fight.mode === 'bossRush') {
     return { iconName: 'skull', text: 'Bosses wind up before a big hit. Jump away, then hit back!' };
   }

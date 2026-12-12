@@ -1,7 +1,7 @@
 import { equippedDance } from '../../shared/dances';
 import { SAVE_KEY } from '../config';
 import { CHARACTERS } from '../data/characters';
-import { LEVELS } from '../data/levels';
+import { LEVELS, WORLD_ONE_END } from '../data/levels';
 import { isValidSkinForCharacter, isValidTitleId } from '../data/skins';
 import { SIDEKICKS } from '../data/sidekicks';
 import type { LevelMedal, MaterialId, SaveData, SaveRecords, SaveSettings, SaveStats } from '../data/types';
@@ -20,6 +20,7 @@ const WILD_IDS = new Set(WILD_FIGHTS.map((fight) => fight.id));
 export function freshSave(): SaveData {
   return {
     version: 2,
+    campaignSize: LEVELS.length,
     gold: 0,
     materials: { boneShard: 0, slimeGoo: 0, ghostEssence: 0, feather: 0, energyCore: 0 },
     purchasedCharacters: [],
@@ -168,17 +169,32 @@ export function normalizeSave(input: unknown): SaveData {
 
   const ownedSidekicks = stringList(input.ownedSidekicks);
   const coopReceipts = cleanCoopReceipts(input.coopReceipts);
+  // A high counter from an older game cannot stand for wins in a new world.
+  // Recover a damaged counter only as far as consecutive real clear medals.
+  const knownSize = input.version === 2 && typeof input.campaignSize === 'number'
+    && Number.isInteger(input.campaignSize) && input.campaignSize >= WORLD_ONE_END && input.campaignSize <= LEVELS.length
+    ? input.campaignSize : WORLD_ONE_END;
+  const medals = cleanMedals(input.medals);
+  const reported = clampNumber(input.levelsBeaten, 0, 0, Number.MAX_SAFE_INTEGER);
+  let levelsBeaten = reported <= knownSize ? Math.floor(reported) : WORLD_ONE_END;
+  if (reported > knownSize) {
+    while (levelsBeaten < knownSize && medals[levelsBeaten + 1]?.clear) levelsBeaten++;
+  }
+  for (const key of Object.keys(medals)) {
+    if (Number(key) > Math.max(WORLD_ONE_END, levelsBeaten)) delete medals[key];
+  }
   const save: SaveData = {
     version: 2,
+    campaignSize: LEVELS.length,
     gold: clampNumber(input.gold, 0, 0, 9_999_999),
     materials: cleanMaterials(input.materials),
     purchasedCharacters: stringList(input.purchasedCharacters),
     craftedWeapons: withStarters(stringList(input.craftedWeapons)),
     ownedSidekicks,
     equippedSidekick: cleanSidekick(input.equippedSidekick, ownedSidekicks),
-    levelsBeaten: Math.floor(clampNumber(input.levelsBeaten, 0, 0, LEVELS.length)),
+    levelsBeaten,
     settings: cleanSettings(settingsIn, base.settings),
-    medals: cleanMedals(input.medals),
+    medals,
     mastery: cleanMastery(input.mastery),
     skins: cleanSkins(input.skins),
     title: typeof input.title === 'string' && isValidTitleId(input.title) ? input.title : null,
@@ -232,9 +248,10 @@ export function resetSave(): SaveData {
 export function adoptStoredSave(target: SaveData, raw: string | null): 'ignored' | 'adopted' | 'merged' {
   if (raw === null || raw === lastSeen || !isReadable(raw)) return 'ignored';
   const theirs = saveFromJson(raw);
-  const incoming = JSON.parse(raw) as { version?: unknown; coopReceipts?: unknown };
+  const incoming = JSON.parse(raw) as { version?: unknown; campaignSize?: unknown; coopReceipts?: unknown };
   const oldCoopFormat = Boolean(target.coopReceipts?.length) && !Array.isArray(incoming.coopReceipts);
-  if (incoming.version === 2 && !oldCoopFormat) {
+  const olderCampaign = incoming.campaignSize !== LEVELS.length && target.levelsBeaten > WORLD_ONE_END;
+  if (incoming.version === 2 && !oldCoopFormat && !olderCampaign) {
     lastSeen = raw;
     replaceSave(target, theirs);
     return 'adopted';

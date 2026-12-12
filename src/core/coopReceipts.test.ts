@@ -122,3 +122,20 @@ test('co-op results use only newly banked rewards, including the first clear', (
   const replay = coopPayouts(save, { ...receipt, matchId: 'coop-match-002' }, report);
   assert.ok(replay && !replay.some(p => p.kind === 'clear'));
 });
+
+test('co-op takes a returning team through both endings, once per match even after reload', () => {
+  let save = resetSave();
+  save.levelsBeaten = 15;
+  writeSave(save);
+  for (let levelId = 16; levelId <= 25; levelId++) {
+    const match = { matchId: 'isles-' + levelId, startAt: 1000 + levelId };
+    const win = { ...report, levelId, stats: { stocksLost: 0, frames: 3500 } };
+    assert.ok(bankCoopFight(save, match, win));
+    const gold = save.gold;
+    save = loadSave();
+    assert.equal(save.levelsBeaten, levelId);
+    assert.deepEqual(save.medals[levelId], { clear: true, fast: true, noKo: true, bestFrames: 3500 });
+    assert.equal(bankCoopFight(save, match, win), false);
+    assert.equal(save.gold, gold);
+  }
+});

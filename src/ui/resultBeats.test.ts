@@ -191,3 +191,15 @@ test('Perfect and New record are each called once, and never the launch record t
   assert.deepEqual(calls([launch]), []);
   assert.deepEqual(calls([perfect, launch]), ['ann_perfect']);
 });
+
+test('the first win over Lava Golem announces Starfall once', () => {
+  const save = freshSave();
+  save.levelsBeaten = 15;
+  const unlocks = () => payoutBeats(applyFight(save, {
+    mode: 'campaign', characterId: 'volt', won: true, levelId: 16,
+  }), everyRoute).filter((beat) => beat.type === 'unlock');
+  assert.deepEqual(unlocks(), [{
+    type: 'unlock', title: 'WORLD 2 OPEN!', text: 'Starfall Isles', picture: { kind: 'icon', name: 'star' },
+  }]);
+  assert.deepEqual(unlocks(), []);
+});

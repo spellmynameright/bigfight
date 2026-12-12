@@ -42,7 +42,7 @@ test('a colour changes glow and accent and the fighter core', () => {
 
 test('each fighter has three colours and two titles, plus the board colour and row titles', () => {
   assert.equal(SKINS.length, CHARACTERS.length * 3 + 1);
-  assert.equal(TITLES.length, CHARACTERS.length * 2 + 6);
+  assert.equal(TITLES.length, CHARACTERS.length * 2 + 7);
   assert.equal(SKINS.filter((skin) => skin.forCharacter === '*').length, 1);
   for (const character of CHARACTERS) {
     const skins = SKINS.filter((skin) => skin.forCharacter === character.id);

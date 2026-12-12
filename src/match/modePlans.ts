@@ -1,7 +1,7 @@
 import { createSimRngSet, type SimRng } from '../core/rng';
 import { CHARACTERS } from '../data/characters';
-import { LEVELS } from '../data/levels';
-import { MODES, MODE_TUNING, RIVALS, RIVAL_FALLBACK, WILD_FIGHTS, type WildId } from '../data/modes';
+import { LEVELS, stageUnlockLevel } from '../data/levels';
+import { MODES, MODE_TUNING, RIVALS, RIVAL_FALLBACK, rushCourse, WILD_FIGHTS, type WildId } from '../data/modes';
 import { POWERUPS } from '../data/powerups';
 import { STAGES } from '../data/stages';
 import type { BossId, LevelDef } from '../data/types';
@@ -60,7 +60,8 @@ function catalog(request: ModeRequest) {
   const { access } = request;
   const fighters = CHARACTERS.map(({ id }) => id).filter((id) => access.unlockedFighterIds.includes(id));
   const weapons = WEAPONS.map(({ id }) => id).filter((id) => access.ownedWeaponIds.includes(id));
-  const stages = STAGES.map(({ id }) => id).filter((id) => access.unlockedStageIds.includes(id));
+  const stages = STAGES.filter((stage) =>
+    access.unlockedStageIds.includes(stage.id) && stageUnlockLevel(stage) <= access.highestLevelBeaten).map(({ id }) => id);
   if (!fighters.includes(request.characterId) || !weapons.includes(request.weaponId)
     || stages.length === 0 || !Number.isSafeInteger(request.seed) || request.seed < 0
     || !Number.isInteger(access.highestLevelBeaten) || access.highestLevelBeaten < 0
@@ -216,22 +217,25 @@ export function beginBossRush(): BossRushState {
 }
 
 export function bossRushLegs(request: ModeRequest) {
-  const bosses = bossLevels(request.access);
-  if (request.access.highestLevelBeaten < MODES.bossRush.opensAfter || bosses.length === 0) {
+  const { highestLevelBeaten, bossesBeaten } = request.access;
+  const course = rushCourse(highestLevelBeaten);
+  if (highestLevelBeaten < MODES.bossRush.opensAfter || course.some(({ bossId }) => !bossesBeaten.includes(bossId))) {
     throw new Error('Boss rush is locked');
   }
-  return bosses.length === 4 ? [...bosses, bosses[3]!] : bosses;
+  return course;
 }
 
 export function planBossRushLeg(request: ModeRequest, state: BossRushState): MatchConfig {
   const list = catalog(request);
-  const level = bossRushLegs(request)[state.bossesBeaten];
+  const course = bossRushLegs(request);
+  const level = course[state.bossesBeaten];
   if (!level || state.ended) throw new Error('Boss rush is over');
   return checked({
     mode: 'campaign', players: [local(request)], levelId: 0, level: bossLeg(level),
     stocks: state.stocks, crates: true, powerupIds: list.powerupIds,
     seed: (request.seed ^ Math.imul(state.bossesBeaten + 1, 0x9e3779b9)) >>> 0,
-    rules: { bossHealthScale: state.bossesBeaten === 4 ? tuning.bossRush.finalHealth : tuning.bossRush.health },
+    rules: { bossHealthScale: course[state.bossesBeaten - 1]?.bossId === level.bossId
+      ? tuning.bossRush.finalHealth : tuning.bossRush.health },
   });
 }
 

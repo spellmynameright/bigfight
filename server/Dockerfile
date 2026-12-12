@@ -24,6 +24,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY shared ./shared
+# Browser and room server use the same pure campaign table.
+COPY src/data/levels.ts ./src/data/levels.ts
 
 EXPOSE 8080
 CMD ["node", "--import", "tsx", "server/main.ts"]

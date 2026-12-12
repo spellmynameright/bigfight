@@ -35,6 +35,7 @@ const ROW_TITLE_NAMES: Record<TrophyRowId, string> = {
   road: 'Road Hero',
   score: 'Score Hero',
   wild: 'Wild Hero',
+  isles: 'Star Hero',
 };
 
 export interface SkinDef {

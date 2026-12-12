@@ -128,6 +128,7 @@ function handleControl(connection: Connection, raw: RawData): void {
           playerId: connection.playerId,
           releaseId: connection.releaseId,
           nickname: message.nickname,
+          levelsBeaten: message.levelsBeaten,
           ...(message.roomId !== undefined ? { roomId: message.roomId } : {}),
           ...(message.code !== undefined ? { code: message.code } : {}),
         });

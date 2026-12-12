@@ -63,3 +63,17 @@ function player(slot: 0 | 1 | 2 | 3, nickname: string, team: 'A' | 'B' | null): 
     danceSeq: 0,
   };
 }
+
+test('a launch rechecks the whole party before building Starfall on each device', () => {
+  const ready = launch('ffa', [player(0, 'A', null), player(1, 'B', null)]);
+  ready.settings.stageId = 'moonspire';
+  ready.players[0]!.levelsBeaten = 25;
+  assert.throws(() => buildMatchConfig(ready), /unlocked/);
+  ready.players[1]!.levelsBeaten = 23;
+  assert.equal(buildMatchConfig(ready).stageId, 'moonspire');
+  ready.settings.mode = 'coop';
+  ready.settings.levelId = 25;
+  assert.throws(() => buildMatchConfig(ready), /unlocked/);
+  ready.players[1]!.levelsBeaten = 24;
+  assert.equal(buildMatchConfig(ready).levelId, 25);
+});

@@ -1,4 +1,5 @@
 import { CHARACTERS } from './characters';
+import { WORLD_ONE_END } from './levels';
 import { SIDEKICKS } from './sidekicks';
 import type { SaveData } from './types';
 import { WEAPONS } from './weapons';
@@ -24,6 +25,7 @@ export const TROPHY_ROWS: readonly { id: TrophyRowId; titleName: string }[] = [
   { id: 'road', titleName: 'Road Hero' },
   { id: 'score', titleName: 'Score Hero' },
   { id: 'wild', titleName: 'Wild Hero' },
+  { id: 'isles', titleName: 'Star Hero' },
 ];
 
 function craftedNonStarters(save: SaveData): number {
@@ -51,7 +53,7 @@ function anyMedal(save: SaveData, key: 'noKo' | 'fast'): boolean {
 }
 
 /**
- * 36 tiles, six to a row. Each comment names the mode that writes the fact.
+ * Six tiles to a row. Each comment names the mode that writes the fact.
  * Market purchases are not a fight mode; the comment says so.
  */
 export const TROPHIES: readonly TrophyTile[] = [
@@ -87,9 +89,9 @@ export const TROPHIES: readonly TrophyTile[] = [
     id: 'story_end',
     rowId: 'story',
     name: 'Champion',
-    howTo: 'Beat the last level.',
+    howTo: 'Beat World 1.',
     source: 'campaign sets levelsBeaten',
-    done: (save) => save.levelsBeaten >= 16,
+    done: (save) => save.levelsBeaten >= WORLD_ONE_END,
   },
   // Campaign sets medals.noKo.
   {
@@ -381,6 +383,22 @@ export const TROPHIES: readonly TrophyTile[] = [
     source: 'wild sets save.wild',
     done: (save) => save.wild.includes('freezeTag') || save.wild.includes('eagleStorm'),
   },
+  // Starfall pairs each stage prize with the boss that guards that island.
+  ...([
+    [17, 'Kite Pilot', 'Beat level 17.'],
+    [19, 'Shell Breaker', 'Beat Gale Crab.'],
+    [20, 'Time Keeper', 'Beat level 20.'],
+    [22, 'Bell Ringer', 'Beat Bell Bloom.'],
+    [23, 'Moon Walker', 'Beat level 23.'],
+    [25, 'Star Maker', 'Beat Orbit Owl.'],
+  ] as const).map(([level, name, howTo]): TrophyTile => ({
+    id: `isles_${level}`,
+    rowId: 'isles',
+    name,
+    howTo,
+    source: 'campaign sets levelsBeaten',
+    done: (save) => save.levelsBeaten >= level,
+  })),
 ];
 
 export function rowClaimId(rowId: TrophyRowId): string {

@@ -65,3 +65,15 @@ test('the campaign keeps its words', () => {
   assert.equal(resultHeadline(base({ mode: 'campaign', won: true, levelId: 3, levelName: 'Bone Yard' })).sub, 'Level 3: Bone Yard');
   assert.equal(resultHeadline(base({ mode: 'campaign', won: false, levelId: 3 })).title, 'SO CLOSE!');
 });
+
+test('World 1 opens the Isles once and the finale restores the star chart', () => {
+  const win = (levelId: number, first: boolean, won = true) => resultHeadline(base({
+    mode: 'campaign', levelId, won, payouts: first ? [{ kind: 'clear', levelId }] : [],
+  }));
+  assert.equal(win(16, true).title, 'WORLD 1 CLEAR!');
+  assert.match(win(16, true).sub!, /Starfall Isles/);
+  assert.doesNotMatch(win(16, false).sub!, /open/i);
+  assert.equal(win(25, true).title, 'YOU DID IT!');
+  assert.match(win(25, true).sub!, /stars/i);
+  assert.equal(win(25, false, false).title, 'SO CLOSE!');
+});

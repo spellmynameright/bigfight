@@ -1,5 +1,14 @@
 import type { MatchRules } from '../match/MatchConfig';
-import type { BossId } from './types';
+import { LEVELS, WORLD_ONE_END } from './levels';
+import type { BossId, LevelDef } from './types';
+
+/** Keep the five-leg World 1 course. Each new champion takes over the rematch. */
+export function rushCourse(cleared: number) {
+  const bosses = LEVELS.filter((level): level is LevelDef & { bossId: BossId } =>
+    level.bossId !== undefined && level.id <= cleared);
+  const last = bosses[bosses.length - 1];
+  return last && last.id >= WORLD_ONE_END ? [...bosses, last] : bosses;
+}
 
 export const MODES = {
   campaign: { name: 'Campaign', description: 'Fight your way to the final boss.', opensAfter: 0 },

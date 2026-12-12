@@ -1,7 +1,7 @@
 import type { DanceId } from './dances';
 /** Shared browser/server protocol. Keep runtime values and pure data only. */
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 8;
 export const MAX_PLAYERS = 4;
 /** Room transport and stage setup share the same frame-zero deadline. */
 export const MATCH_START_LEAD_MS = 500;
@@ -38,6 +38,8 @@ export interface RoomPlayer {
   connected: boolean;
   danceSeq: number;
   danceId?: DanceId;
+  /** Local campaign progress for Starfall choices. Zero before World 1 is complete. */
+  levelsBeaten?: number;
 }
 
 export interface VersusResultSummary {
@@ -118,9 +120,9 @@ export type C2S =
   | { t: 'hello'; protocol: number; releaseId: string; resumeToken?: string }
   | { t: 'listRooms' }
   | { t: 'createRoom'; nickname: string; visibility: RoomVisibility; name?: string }
-  | { t: 'joinRoom'; nickname: string; roomId?: string; code?: string }
+  | { t: 'joinRoom'; nickname: string; levelsBeaten?: number; roomId?: string; code?: string }
   | { t: 'leaveRoom' }
-  | { t: 'setPlayer'; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean; danceId?: DanceId }
+  | { t: 'setPlayer'; levelsBeaten?: number; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean; danceId?: DanceId }
   | { t: 'emote'; matchId: string; danceId: DanceId }
   | { t: 'setSettings'; settings: Partial<RoomSettings> }
   | { t: 'startMatch' }

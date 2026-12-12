@@ -28,7 +28,9 @@ export const WILD_FIGHT_IDS = [
 
 export type WildFightId = (typeof WILD_FIGHT_IDS)[number];
 
-export const TROPHY_ROW_IDS = ['story', 'fighters', 'gear', 'road', 'score', 'wild'] as const;
+// The original board still pays Super Star. Extra shelves have their own prizes.
+export const BOARD_ROWS = ['story', 'fighters', 'gear', 'road', 'score', 'wild'] as const;
+export const TROPHY_ROW_IDS = [...BOARD_ROWS, 'isles'] as const;
 
 export type TrophyRowId = (typeof TROPHY_ROW_IDS)[number];
 

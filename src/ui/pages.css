@@ -405,7 +405,7 @@
   paint-order: stroke fill;
 }
 :where(.bf-setup) .bf-setup-actions { align-items: flex-end; gap: var(--gap); }
-:where(.bf-setup) .bf-setup-strip { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: calc(var(--gap) * 0.7); align-items: end; }
+:where(.bf-setup) .bf-setup-strip { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(var(--gap) * 0.7); align-items: end; }
 :where(.bf-setup) .bf-stage-card { aspect-ratio: 5 / 4; container-type: inline-size; }
 :where(.bf-setup) .bf-stage-card .bf-pic-words { padding-inline: 0.4em; }
 :where(.bf-setup) .bf-stage-card .bf-pic-name { font-size: min(var(--fs-h3), 15cqi); }
@@ -541,6 +541,15 @@
   paint-order: stroke fill;
 }
 
+/* With up to eight fights, keep the name under its own boss on small screens. */
+.bf-setup .bf-boss-long .bf-boss-spot { flex: 1 1 0; min-width: 0; margin: 0; }
+.bf-setup .bf-boss-long .bf-boss-plaque {
+  max-width: 96%;
+  padding-inline: 0.25em;
+  font-size: min(var(--fs-small), calc(11cqw / var(--spots)));
+}
+.bf-setup .bf-boss-long .bf-boss-plaque b { font-size: min(var(--fs-h3), calc(13cqw / var(--spots))); }
+
 /* Big Launch: the bag, the ground marked in metres and a flag where each best throw landed. */
 :where(.bf-setup) .bf-launch-field { position: absolute; inset: 14% 2% 0 24%; }
 .bf-setup .bf-launch-hero { width: 34%; left: -4%; height: 92%; }
@@ -652,7 +661,7 @@
 
 /* Phones: the same choices, packed tighter. */
 @media (max-height: 520px) {
-  :where(.bf-setup) .bf-setup-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 6px; }
+  :where(.bf-setup) .bf-setup-strip { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px 6px; }
   :where(.bf-setup) .bf-stage-card { aspect-ratio: auto; min-height: 44px; }
   :where(.bf-setup) .bf-stage-card .bf-pic-words { padding: 0.2em 0.35em; }
   :where(.bf-setup) .bf-road-stop .bf-pic-drawing { position: absolute; top: 7%; right: 7%; height: 36%; margin: 0; }

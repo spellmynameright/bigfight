@@ -1,4 +1,4 @@
-import { LEVELS } from '../data/levels';
+import { LEVELS, stageUnlockLevel } from '../data/levels';
 import { MODES, WILD_FIGHTS } from '../data/modes';
 import { STAGES } from '../data/stages';
 import type { SaveData, SaveRecords, StageTheme } from '../data/types';
@@ -16,9 +16,9 @@ export const ROAD_PLACES: readonly StageTheme[] = ['rooftop', 'cavern', 'graveya
 /** Display every stage, including how to open ones the player cannot pick yet. */
 export function stageChoices(save: SaveData) {
   return STAGES.map((stage) => {
-    const level = LEVELS.find((entry) => entry.unlocks?.stageId === stage.id);
-    const open = stage.unlockedAtStart || (level !== undefined && save.levelsBeaten >= level.id);
-    return { stage, open, hint: open ? '' : level ? `Beat level ${level.id}.` : 'Keep playing Campaign.' };
+    const gate = stageUnlockLevel(stage);
+    const open = save.levelsBeaten >= gate;
+    return { stage, open, hint: open ? '' : Number.isFinite(gate) ? `Beat level ${gate}.` : 'Keep playing Campaign.' };
   });
 }
 

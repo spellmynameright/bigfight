@@ -1,4 +1,5 @@
 import { CHARACTERS } from './data/characters';
+import { LEVELS } from './data/levels';
 import { POWERUPS } from './data/powerups';
 import { WEAPONS } from './data/weapons';
 import type { CharacterDef, PowerupId, SaveData, WeaponDef } from './data/types';
@@ -8,6 +9,11 @@ import { MODE_UNLOCKS, WILD_FIGHTS } from './progress/modes';
  * Progression rules in one place: what's unlocked is DERIVED from the save's
  * facts (levelsBeaten + purchases + crafts), never duplicated into flags.
  */
+
+/** Check again on entry. A level picker can outlive a save restored in another tab. */
+export function isCampaignLevelOpen(id: number, save: SaveData): boolean {
+  return Number.isInteger(id) && id > 0 && id <= LEVELS.length && id <= save.levelsBeaten + 1;
+}
 
 export function isCharacterUnlocked(def: CharacterDef, save: SaveData): boolean {
   switch (def.unlock.type) {

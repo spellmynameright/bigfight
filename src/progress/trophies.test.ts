@@ -12,9 +12,9 @@ import { TROPHY_ROW_IDS, WILD_FIGHT_IDS } from './types';
 
 const NON_STARTERS = WEAPONS.filter((weapon) => !weapon.starter).map((weapon) => weapon.id);
 
-test('the board is 36 tiles, six to a row, all still to do on a new save', () => {
-  assert.equal(TROPHIES.length, 36);
-  assert.equal(TROPHY_ROWS.length, 6);
+test('the board is 42 tiles, six to a row, all still to do on a new save', () => {
+  assert.equal(TROPHIES.length, 42);
+  assert.equal(TROPHY_ROWS.length, 7);
   for (const rowId of TROPHY_ROW_IDS) {
     assert.equal(TROPHIES.filter((tile) => tile.rowId === rowId).length, 6);
   }
@@ -104,6 +104,10 @@ function storyDone(): SaveData {
 }
 
 function reach(id: string, save: SaveData): void {
+  if (id.startsWith('isles_')) {
+    save.levelsBeaten = Number(id.slice(6));
+    return;
+  }
   const ids = CHARACTERS.map((character) => character.id);
   switch (id) {
     case 'story_1':
@@ -222,6 +226,10 @@ function reach(id: string, save: SaveData): void {
 }
 
 function miss(id: string, save: SaveData): void {
+  if (id.startsWith('isles_')) {
+    save.levelsBeaten = Number(id.slice(6)) - 1;
+    return;
+  }
   const ids = CHARACTERS.map((character) => character.id);
   switch (id) {
     case 'story_1':

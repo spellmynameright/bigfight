@@ -1,7 +1,7 @@
 import { equippedDance } from '../../shared/dances';
 import { events } from '../core/events';
 import { characterById } from '../data/characters';
-import { LEVELS, levelById } from '../data/levels';
+import { LEVELS, levelById, WORLD_ONE_END } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { StageTheme } from '../data/types';
 import type { FightOutcome } from '../match/outcome';
@@ -649,7 +649,8 @@ export class ResultsScreen implements Screen {
     card.style.backgroundImage = `url("${plateUrl(stage.theme, 'far')}")`;
     const words = el('div', 'bf-rs-next-words', card);
     if (next) {
-      el('span', '', words).textContent = `Up next · Level ${next.id}${next.bossId ? ' · Boss fight' : ''}`;
+      el('span', '', words).textContent = header.levelId === WORLD_ONE_END
+        ? 'World 2 · Starfall Isles' : `Up next · Level ${next.id}${next.bossId ? ' · Boss fight' : ''}`;
       el('strong', '', words).textContent = next.name;
       const bossId = next.bossId;
       if (bossId) {
@@ -759,7 +760,7 @@ export class ResultsScreen implements Screen {
       fn();
     };
     if (header.won && onNext) {
-      menuButton('NEXT LEVEL ▶', go(onNext), { tone: 'go', size: 'xl', parent: actions, className: 'bf-results-next' });
+      menuButton(header.levelId === WORLD_ONE_END ? 'WORLD 2 ▶' : 'NEXT LEVEL ▶', go(onNext), { tone: 'go', size: 'xl', parent: actions, className: 'bf-results-next' });
     }
     if (onRetry) {
       const loud = !(header.won && onNext);

@@ -28,7 +28,7 @@ const METALS: Record<TrophyMetal | 'shadow', { body: string; shade: string; ligh
 };
 
 /** Ribbon colours for medals, one pair per row, from the fight's candy set. */
-const RIBBONS = [['#ff4b5c', '#2f7bff'], ['#3fbf5e', '#ffc93e'], ['#8b5cf6', '#16b3b8'], ['#ff8a2b', '#2f7bff'], ['#e8473a', '#ffc93e'], ['#16b3b8', '#ff5a8a']];
+const RIBBONS = [['#ff4b5c', '#2f7bff'], ['#3fbf5e', '#ffc93e'], ['#8b5cf6', '#16b3b8'], ['#ff8a2b', '#2f7bff'], ['#e8473a', '#ffc93e'], ['#16b3b8', '#ff5a8a'], ['#32e5c0', '#ef477e']];
 
 function emblem(name: string, cx: number, cy: number, size: number): string {
   return iconSvg(name).replace('<svg ', `<svg x="${cx - size / 2}" y="${cy - size / 2}" width="${size}" height="${size}" `);

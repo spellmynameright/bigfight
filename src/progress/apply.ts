@@ -1,3 +1,4 @@
+import { isCampaignLevelOpen } from '../progression';
 import { CHARACTERS } from '../data/characters';
 import { LEVELS } from '../data/levels';
 import type { MaterialId, SaveData } from '../data/types';
@@ -158,7 +159,7 @@ function applyCampaign(
   }
   const level = LEVELS.find((entry) => entry.id === report.levelId);
   // A level can only be fought once the one before it is beaten.
-  if (!level || level.id > save.levelsBeaten + 1) return { front, newStars: 0, time: null };
+  if (!level || !isCampaignLevelOpen(level.id, save)) return { front, newStars: 0, time: null };
 
   if (report.won && report.levelId > save.levelsBeaten) {
     save.levelsBeaten = report.levelId;
@@ -228,7 +229,7 @@ function applyRecords(save: SaveData, report: FightReport, fighterKnown: boolean
     // one. Runs of the same length race each other.
     const need = bossesForFullRush(save.levelsBeaten);
     const frames = Math.min(FRAME_CAP, nonNeg(report.stats?.frames));
-    if (report.won && need > 0 && bosses >= need && frames > 0) {
+    if (report.won && need > 0 && bosses === need && frames > 0) {
       const records = save.records;
       const longer = need > records.bossRushCourse;
       const quicker = need === records.bossRushCourse && (records.bossRushFrames === 0 || frames < records.bossRushFrames);

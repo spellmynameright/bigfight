@@ -1,5 +1,5 @@
 import type { Game } from './Game';
-import { LEVELS, levelById } from './data/levels';
+import { levelById } from './data/levels';
 import { MODES } from './data/modes';
 import { LAUNCHPAD, stageById } from './data/stages';
 import { bankOutcome, startBossRush, startEndless, startLaunch, startLesson, startQuick, startRoad, startWild,
@@ -14,7 +14,7 @@ import { rememberHero } from './ui/heroMemory';
 import { HUB_MODES } from './ui/hubModes';
 import { keepLastFrame } from './ui/lastFrame';
 import { modeAccess, modeResultsHeader, wildChoices, type OfflineMode } from './ui/modePages';
-import { isModeUnlocked } from './progression';
+import { isCampaignLevelOpen, isModeUnlocked } from './progression';
 import { applyFight } from './progress/apply';
 import { startOnlineFlow } from './flowOnline';
 import { CharacterSelectScreen } from './screens/CharacterSelectScreen';
@@ -234,6 +234,7 @@ export function goLevelMap(game: Game): void {
 type ReviewLevel = (selection: string) => void;
 
 export function goCharacterSelect(game: Game, levelId: number, characterId?: string, review?: ReviewLevel): void {
+  if (!isCampaignLevelOpen(levelId, game.save)) return goLevelMap(game);
   // The backdrop decodes while fighter and weapon are picked. A failed load
   // only leaves the painted stand-in, so it is not an error here.
   void preloadStage(levelById(levelId).stageId).catch(() => undefined);
@@ -247,6 +248,7 @@ export function goCharacterSelect(game: Game, levelId: number, characterId?: str
 }
 
 export function goWeaponSelect(game: Game, levelId: number, characterId: string, review?: ReviewLevel): void {
+  if (!isCampaignLevelOpen(levelId, game.save)) return goLevelMap(game);
   game.screens.replace(
     new WeaponSelectScreen({
       onPick: (weaponId) => startLevel(game, levelId, characterId, weaponId),
@@ -265,6 +267,7 @@ export function startLevel(
   characterId: string,
   weaponId: string,
 ): void {
+  if (!isCampaignLevelOpen(levelId, game.save)) return goLevelMap(game);
   const stageId = levelById(levelId).stageId;
   if (stageDecoded(stageId)) {
     openLevel(game, levelId, characterId, weaponId);
@@ -284,6 +287,7 @@ function openLevel(
   characterId: string,
   weaponId: string,
 ): void {
+  if (!isCampaignLevelOpen(levelId, game.save)) return goLevelMap(game);
   rememberHero(characterId, weaponId);
   game.screens.replace(
     new GameplayScreen({
@@ -336,7 +340,7 @@ function handleLevelEnd(
   game.persist();
 
   const won = result.won;
-  const hasNext = won && result.levelId < LEVELS.length;
+  const hasNext = won && isCampaignLevelOpen(result.levelId + 1, save);
   // The results wipe the fight's last picture away: keep it before the fight leaves.
   keepLastFrame(game);
   // A revisit reads the original receipt. It cannot run applyFight or persist again.

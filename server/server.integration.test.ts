@@ -147,6 +147,27 @@ test('real websocket clients can discover, join, and resume the same room', asyn
   assert.equal((await fetch(`http://127.0.0.1:${launched.port}/%ZZ`)).status, 400);
 });
 
+test('Starfall stays selected across an eligible join and closes on a save reset over WebSocket', async (t) => {
+  const launched = await launchServer();
+  t.after(() => stopServer(launched.child));
+  const host = await connect(launched.port, 'release-test');
+  t.after(() => host.client.socket.close());
+  const guest = await connect(launched.port, 'release-test');
+  t.after(() => guest.client.socket.close());
+  host.client.send({ t: 'createRoom', nickname: 'Alpha', visibility: 'public' });
+  host.client.send({ t: 'setPlayer', levelsBeaten: 18 });
+  host.client.send({ t: 'setSettings', settings: { mode: 'coop', levelId: 19 } });
+  const selected = await host.client.waitFor((m): m is RoomMessage => m.t === 'room' && m.room.settings.levelId === 19);
+  guest.client.send({ t: 'joinRoom', nickname: 'Bravo', roomId: selected.room.id, levelsBeaten: 18 });
+  const joined = await guest.client.waitFor((m): m is RoomMessage => m.t === 'room');
+  assert.equal(joined.room.settings.levelId, 19);
+  guest.client.send({ t: 'setPlayer', levelsBeaten: 16 });
+  const reset = await host.client.waitFor((m): m is RoomMessage => m.t === 'room' && m.room.players[1]?.levelsBeaten === 16);
+  assert.equal(reset.room.settings.levelId, 1);
+  host.client.send({ t: 'setSettings', settings: { levelId: 17 } });
+  await guest.client.waitFor((m) => m.t === 'room' && m.room.settings.levelId === 17);
+});
+
 test('a test copy of the site asks search engines to leave it out, the real one does not', async (t) => {
   const hidden = await launchServer({ HIDE_FROM_SEARCH: '1' });
   t.after(() => stopServer(hidden.child));
@@ -173,9 +194,9 @@ test('the server refuses the old online protocol before admitting that page to a
     socket.once('open', resolve);
     socket.once('error', reject);
   });
-  client.send({ t: 'hello', protocol: 5, releaseId: 'release-test' });
+  client.send({ t: 'hello', protocol: 6, releaseId: 'release-test' });
   assert.deepEqual(await client.waitFor((message) => message.t === 'protocolMismatch'),
-    { t: 'protocolMismatch', expected: 6 });
+    { t: 'protocolMismatch', expected: 7 });
 });
 
 test('resuming while the other player is disconnected keeps everyone informed, not stranded', async (t) => {

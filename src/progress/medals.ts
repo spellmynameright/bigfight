@@ -1,5 +1,6 @@
 import { TIMESTEP } from '../config';
 import { LEVELS } from '../data/levels';
+import { rushCourse } from '../data/modes';
 import type { LevelDef, SaveData } from '../data/types';
 import type { FightReport, StarKind } from './types';
 
@@ -77,13 +78,9 @@ export function starTotals(save: SaveData): { earned: number; possible: number }
   return { earned, possible: LEVELS.length * 3 };
 }
 
-/**
- * Bosses in a full Boss Rush. One leg per campaign boss already beaten.
- * After all four, the rush adds the last boss again, so a full run is 5.
- */
+/** The saved time must cover exactly the course the player saw. */
 export function bossesForFullRush(levelsBeaten: number): number {
-  const beaten = [4, 8, 12, 16].filter((levelId) => levelId <= levelsBeaten).length;
-  return beaten === 4 ? 5 : beaten;
+  return rushCourse(levelsBeaten).length;
 }
 
 function nonNeg(value: number | undefined): number {

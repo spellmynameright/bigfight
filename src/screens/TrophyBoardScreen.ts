@@ -2,7 +2,7 @@ import { events } from '../core/events';
 import { BOARD_SKIN_ID, skinById } from '../data/skins';
 import { ROW_CLAIM_GOLD, TROPHIES, TROPHY_ROWS, rowClaimId } from '../data/trophies';
 import type { Game } from '../Game';
-import { BOARD_CLAIM_ID, claimBoard, claimRow, readyRowIds, tilesInRow } from '../progress/trophies';
+import { BOARD_CLAIM_ID, boardReady, claimBoard, claimRow, readyRowIds, tilesInRow } from '../progress/trophies';
 import type { TrophyRowId } from '../progress/types';
 import { unlockedCharacters } from '../progression';
 import { el } from '../ui/dom';
@@ -25,6 +25,7 @@ const ROW_ICONS: Record<TrophyRowId, readonly string[]> = {
   road: ['map', 'star', 'crown', 'pad', 'flag', 'skull'],
   score: ['bolt', 'star', 'skull', 'clock', 'jump', 'crown'],
   wild: ['dice', 'bolt', 'flag', 'star', 'crown', 'jump'],
+  isles: ['jump', 'skull', 'clock', 'bolt', 'star', 'crown'],
 };
 
 const PLANK = `<svg class="bf-shelf-plank" viewBox="0 0 1000 44" preserveAspectRatio="none" aria-hidden="true">
@@ -47,7 +48,7 @@ const PHONE = '(max-height: 520px)';
  * The trophy room: one shelf for each row of six trophies, with the row's
  * prize chest standing on the shelf as its seventh piece. A full shelf's
  * chest is the button that pays the prize. The Super Star look, for claiming
- * every shelf, is worn by a fighter on a stand.
+ * the first six shelves, is worn by a fighter on a stand.
  */
 export class TrophyBoardScreen implements Screen {
   private root: HTMLElement | null = null;
@@ -85,7 +86,7 @@ export class TrophyBoardScreen implements Screen {
     const pages = (): (TrophyRowId | 'star')[][] => {
       const ids = TROPHY_ROWS.map(({ id }) => id);
       if (matchMedia(PHONE).matches) return [...ids.map((id) => [id]), ['star']];
-      return [ids.slice(0, 2), ids.slice(2, 4), ids.slice(4, 6)];
+      return Array.from({ length: Math.ceil(ids.length / 2) }, (_, page) => ids.slice(page * 2, page * 2 + 2));
     };
     const pageOf = (id: TrophyRowId | 'star') => {
       const all = pages();
@@ -106,10 +107,10 @@ export class TrophyBoardScreen implements Screen {
         shelf.classList.toggle('bf-shelf-shown', page.includes((shelf as HTMLElement).dataset.row as TrophyRowId));
       }
       star.classList.toggle('bf-star-shown', page.includes('star'));
-      const shelfPages = all.filter((each) => !each.includes('star'));
+      const first = TROPHY_ROWS.findIndex(({ id }) => id === page[0]) + 1;
       if (page.includes('star')) count.textContent = 'Super Star';
-      else if (page.length === 1) count.textContent = `Shelf ${index + 1} of ${shelfPages.length}`;
-      else count.textContent = `Shelves ${index * page.length + 1} to ${index * page.length + page.length} of ${TROPHY_ROWS.length}`;
+      else if (page.length === 1) count.textContent = `Shelf ${first} of ${TROPHY_ROWS.length}`;
+      else count.textContent = `Shelves ${first} to ${first + page.length - 1} of ${TROPHY_ROWS.length}`;
       previous.disabled = index === 0;
       next.disabled = index === all.length - 1;
       if (previous.disabled && previous === document.activeElement) next.focus();
@@ -221,7 +222,7 @@ export class TrophyBoardScreen implements Screen {
 
       const starWords = el('div', 'bf-star-words', star);
       el('h2', 'bf-star-name', starWords).textContent = look.name;
-      const allRows = TROPHY_ROWS.every(({ id }) => save.claimed.includes(rowClaimId(id)));
+      const allRows = boardReady(save);
       // The button and the line after it share one place, as tall as the button, so the name never moves.
       const slot = el('div', 'bf-star-slot', starWords);
       const earnedLine = () => {
@@ -252,7 +253,7 @@ export class TrophyBoardScreen implements Screen {
           }), () => (next.disabled ? previous : next).focus());
         }, { tone: 'sun', size: 'lg', parent: slot });
         claim.dataset.prize = 'board';
-      } else el('p', 'bf-star-line', slot).textContent = 'Collect every row prize to get this look for all fighters.';
+      } else el('p', 'bf-star-line', slot).textContent = 'Open the first six chests to get this look for all fighters.';
 
       show();
       if (popped) {

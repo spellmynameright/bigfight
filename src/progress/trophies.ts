@@ -8,7 +8,7 @@ import {
   rowClaimId,
 } from '../data/trophies';
 import type { Payout, TrophyRowId } from './types';
-import { TROPHY_ROW_IDS } from './types';
+import { BOARD_ROWS, TROPHY_ROW_IDS } from './types';
 
 export const BOARD_CLAIM_ID = 'trophy:board';
 
@@ -56,15 +56,17 @@ export function claimRow(save: SaveData, rowId: string): Payout[] {
   return [{ kind: 'rowReward', rowId, gold, titleId: `title_row_${rowId}` }];
 }
 
+export function boardReady(save: SaveData): boolean {
+  return BOARD_ROWS.every((rowId) => save.claimed.includes(rowClaimId(rowId)));
+}
+
 /**
- * The whole board pays one colour, and only after every row reward is claimed.
+ * The original board pays one colour after all six row rewards are claimed.
  * Tiles being done is not enough: each row has to have been claimed.
  */
 export function claimBoard(save: SaveData): Payout[] {
   if (save.claimed.includes(BOARD_CLAIM_ID)) return [];
-  for (const rowId of TROPHY_ROW_IDS) {
-    if (!save.claimed.includes(rowClaimId(rowId))) return [];
-  }
+  if (!boardReady(save)) return [];
   save.claimed.push(BOARD_CLAIM_ID);
   return [{ kind: 'board', skinId: BOARD_SKIN_ID }];
 }

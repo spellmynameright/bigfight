@@ -2,6 +2,7 @@ import '../../ui/battleLobby.css';
 import { icon } from '../../ui/icons';
 import { plateUrl, PLATE_LAYERS } from '../../stages/plates';
 import { DanceMenu, danceMark } from '../../ui/danceMenu';
+import { partyProgress, roomChoiceOpen, roomLevelOpen, roomProgress, roomStageGate } from '../../../shared/campaign';
 import type { RoomPlayer, RoomState, RoomVisibility } from '../../../shared/protocol';
 import { events } from '../../core/events';
 import { CHARACTERS, characterById } from '../../data/characters';
@@ -58,6 +59,7 @@ export class OnlineLobbyScreen implements Screen {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeMatch: (() => void) | null = null;
+  private reportedProgress: number | null = null;
   private renderedSignature = '';
   private dances?: DanceMenu;
   private danceSeqByPlayer = new Map<string, number>();
@@ -109,7 +111,17 @@ export class OnlineLobbyScreen implements Screen {
     this.game = null;
   }
 
-  update(_game: Game, dt: number): void {
+  update(game: Game, dt: number): void {
+    // A returning co-op result may bank after the host has reopened the room.
+    // Also refresh a changed save from another tab before the countdown ends.
+    const state = this.state;
+    if (state?.connection === 'connected' && (state.room?.phase === 'lobby' || state.room?.phase === 'countdown')) {
+      const progress = roomProgress(game.save.levelsBeaten);
+      if (this.reportedProgress !== progress) {
+        this.reportedProgress = progress;
+        if ((localPlayer(state)?.levelsBeaten ?? 0) !== progress) this.session.setPlayer({ levelsBeaten: progress });
+      }
+    } else this.reportedProgress = null;
     const camera = this.room?.camera;
     if (!camera || this.view !== 'waiting' || !this.stage) return;
     this.room?.measure();
@@ -124,6 +136,7 @@ export class OnlineLobbyScreen implements Screen {
     const previousRoomId = this.roomId;
     this.state = state;
     this.roomId = state.room?.id ?? null;
+    if (this.roomId !== previousRoomId) this.reportedProgress = null;
 
     if (!state.room) {
       this.view = 'browser';
@@ -218,6 +231,7 @@ export class OnlineLobbyScreen implements Screen {
     const main = el('main', 'bf-online-browser', root);
     const roomsPanel = el('section', 'bf-online-panel bf-online-games', main);
     roomsPanel.dataset.content = '';
+    const save = this.game!.save;
     const titleRow = el('div', 'bf-online-panel-title', roomsPanel);
     el('h2', '', titleRow).textContent = 'OPEN GAMES';
     button('REFRESH', () => this.session.refreshRooms(), 'bf-online-small-button', titleRow);
@@ -234,7 +248,7 @@ export class OnlineLobbyScreen implements Screen {
       el('span', 'bf-online-room-count', row).textContent = `${room.playerCount} / ${room.maxPlayers}`;
       el('span', 'bf-online-room-meta', row).textContent = `${modeCopy(room.mode)} · ${stageName(room.stageId)}`;
       el('span', 'bf-online-room-join', row).textContent = 'JOIN';
-      row.addEventListener('click', () => this.session.joinPublic(this.validNickname(), room.id));
+      row.addEventListener('click', () => this.session.joinPublic(this.validNickname(), room.id, roomProgress(save.levelsBeaten)));
     }
 
     const join = el('aside', 'bf-online-panel bf-online-join', main);
@@ -256,7 +270,7 @@ export class OnlineLobbyScreen implements Screen {
     code.autocapitalize = 'characters';
     code.setAttribute('aria-label', 'Private room code');
     const joinCode = (): void => {
-      if (code.value.trim()) this.session.joinPrivate(this.validNickname(), code.value);
+      if (code.value.trim()) this.session.joinPrivate(this.validNickname(), code.value, roomProgress(save.levelsBeaten));
     };
     code.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') joinCode();
@@ -275,7 +289,6 @@ export class OnlineLobbyScreen implements Screen {
     button('HOST PRIVATE', () => host('private'), 'bf-online-action bf-online-secondary', hostRow);
 
     // Your last fighter waits under the form, ready to go.
-    const save = this.game!.save;
     const hero = heroFor(save);
     const waiting = el('div', 'bf-online-join-hero', join);
     waiting.setAttribute('aria-hidden', 'true');
@@ -526,8 +539,10 @@ export class OnlineLobbyScreen implements Screen {
     const { mode, stocks, stageId, levelId } = room.settings;
     const level = mode === 'coop' ? LEVELS.find(candidate => candidate.id === levelId) : null;
     const stage = STAGES.find(candidate => candidate.id === (level?.stageId ?? stageId)) ?? STAGES[0]!;
+    const cleared = partyProgress(room.players);
     const venue = this.setting(settings, editable, level ? 'LEVEL' : 'STAGE',
-      level ? LEVELS.map(l => [String(l.id), l.id + ' · ' + l.name.toUpperCase()]) : STAGES.map(s => [s.id, s.name.toUpperCase()]),
+      level ? LEVELS.map(l => [String(l.id), l.id + ' · ' + l.name.toUpperCase(), roomLevelOpen(l.id, cleared) ? undefined : l.id - 1])
+        : STAGES.map(s => [s.id, s.name.toUpperCase(), roomStageGate(s.id) <= cleared ? undefined : roomStageGate(s.id)]),
       level ? String(levelId) : stageId, value => this.session.setSettings(level ? { levelId: Number(value) } : { stageId: value }));
     venue.classList.add('bf-venue');
     const scene = el('span', 'bf-venue-art', venue);
@@ -546,6 +561,7 @@ export class OnlineLobbyScreen implements Screen {
     const connected = room.players.filter((player) => player.connected);
     const reason = connected.length < room.players.length ? 'Player reconnecting'
       : connected.length < 2 ? 'Need one more player'
+      : !roomChoiceOpen(room.settings, room.players) ? 'Locked for a player'
       : connected.some(p => !p.ready || !p.characterId) ? 'Waiting for everyone'
       : '';
     if (room.phase === 'countdown') {
@@ -567,7 +583,7 @@ export class OnlineLobbyScreen implements Screen {
     parent: HTMLElement,
     editable: boolean,
     label: string,
-    options: readonly (readonly [string, string])[],
+    options: readonly (readonly [string, string, number?])[],
     value: string,
     onChange: (value: string) => void,
   ): HTMLElement {
@@ -580,7 +596,11 @@ export class OnlineLobbyScreen implements Screen {
       // Keep the platform picker and its keyboard and screen-reader support.
       const select = el('select', '', wrap);
       select.setAttribute('aria-label', label);
-      for (const [key, text] of options) select.add(new Option(text, key));
+      for (const [key, text, gate] of options) {
+        const option = new Option(gate === undefined ? text : text + ' · Everyone must beat level ' + gate, key);
+        option.disabled = gate !== undefined;
+        select.add(option);
+      }
       select.value = value;
       select.addEventListener('change', () => onChange(select.value));
     }

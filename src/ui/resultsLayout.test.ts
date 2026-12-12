@@ -78,3 +78,11 @@ test('every tip has a drawn icon and short, plain words', () => {
     assert.ok(!/[\u2013\u2014]/.test(tip.text), tip.text);
   }
 });
+
+test('each island loss teaches a distinct move, including the bosses', () => {
+  const tips = LEVELS.slice(16).map(({ id }) => loseTip({ mode: 'campaign', levelId: id }).text);
+  assert.equal(new Set(tips).size, 9);
+  assert.match(tips[0]!, /wind/i);
+  assert.match(tips[3]!, /duck/i);
+  assert.match(tips[6]!, /slow/i);
+});

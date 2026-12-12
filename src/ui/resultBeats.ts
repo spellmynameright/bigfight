@@ -1,6 +1,6 @@
 import { characterById } from '../data/characters';
 import { WILD_FIGHTS as WILD_TABLE } from '../data/modes';
-import { levelById } from '../data/levels';
+import { levelById, WORLD_ONE_END } from '../data/levels';
 import { powerupById } from '../data/powerups';
 import { skinById, titleById } from '../data/skins';
 import { stageById } from '../data/stages';
@@ -242,6 +242,9 @@ export function payoutBeat(payout: Payout): Beat {
 export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) => boolean): Beat[] {
   const beats: Beat[] = [];
   const unlocks = levelById(levelId).unlocks;
+  if (levelId === WORLD_ONE_END) {
+    beats.push({ type: 'unlock', title: 'WORLD 2 OPEN!', text: 'Starfall Isles', picture: { kind: 'icon', name: 'star' } });
+  }
   if (unlocks?.characterId) {
     beats.push({
       type: 'unlock',

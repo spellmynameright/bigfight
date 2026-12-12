@@ -477,6 +477,8 @@ export interface SaveStats {
 
 export interface SaveData {
   version: 2;
+  /** Highest level the writing game knew. Older version 2 saves ended at 16. */
+  campaignSize: number;
   gold: number;
   materials: Record<MaterialId, number>;
   /** Characters bought with gold (level/starter unlocks are derived from levelsBeaten). */
@@ -488,7 +490,7 @@ export interface SaveData {
   levelsBeaten: number;
   equippedDance?: import('../../shared/dances').DanceId;
   settings: SaveSettings;
-  /** Keyed by level id as a string ("1" through "16"). */
+  /** Keyed by level id as a string. */
   medals: Record<string, LevelMedal>;
   /** Fighter id to mastery experience. */
   mastery: Record<string, number>;

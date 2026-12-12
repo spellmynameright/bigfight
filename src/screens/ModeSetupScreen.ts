@@ -1,7 +1,7 @@
 import { events } from '../core/events';
 import { bossById } from '../data/enemies';
-import { LEVELS } from '../data/levels';
-import { MODES, MODE_TUNING, type WildId } from '../data/modes';
+import { LEVELS, WORLD_ONE_END } from '../data/levels';
+import { MODES, MODE_TUNING, rushCourse, type WildId } from '../data/modes';
 import { stageById } from '../data/stages';
 import type { SaveData } from '../data/types';
 import type { Game } from '../Game';
@@ -385,7 +385,7 @@ export class ModeSetupScreen implements Screen {
       const stop = pictureCard(stops, {
         tag: 'li',
         name: boss ? bossById(boss).name : ROAD_STOPS[kind],
-        theme: ROAD_PLACES[index],
+        theme: boss && last ? stageById(last.stageId).theme : ROAD_PLACES[index],
         photo: boss ? () => bossShot(boss) : undefined,
         drawing: boss ? undefined : pictureSvg(kind === 'ffa' ? 'threeOnOne' : kind === 'team' ? 'pad' : kind === 'rival' ? 'skull' : 'flag'),
       }, `bf-road-stop bf-road-stop-${index + 1}`);
@@ -398,26 +398,33 @@ export class ModeSetupScreen implements Screen {
   private bosses(world: HTMLElement, save: SaveData, fighterId: string): void {
     const line = el('ol', 'bf-boss-line', world);
     line.dataset.scene = '';
-    const bosses = LEVELS.flatMap((level) => level.bossId ? [{ level, id: level.bossId }] : []);
-    const lineup = [...bosses, bosses[bosses.length - 1]!];
-    const prints = [fighterFootprint(fighterId), ...lineup.map(({ id }) => bossFootprint(id))];
+    // Preserve the original locked silhouettes until the first world is clear.
+    const lineup = rushCourse(Math.max(WORLD_ONE_END, save.levelsBeaten));
+    const prints = [fighterFootprint(fighterId), ...lineup.map(({ bossId }) => bossFootprint(bossId))];
+    if (lineup.length > 5) {
+      line.classList.add('bf-boss-long');
+      line.style.setProperty('--spots', String(prints.length));
+    }
     const tallest = Math.max(...prints.map(({ height }) => height));
-    // Each spot gives back part of a unit on each side (--boss-give, a fifth, more on a tall window), so the figures stand close.
-    const sides = prints.reduce((sum, { side }) => sum + side, 0);
-    line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / (${sides.toFixed(3)} - ${prints.length * 2} * var(--boss-give))))`);
+    // Long courses use equal slots. Size them for the widest portrait.
+    const span = lineup.length > 5
+      ? (prints.length * Math.max(...prints.map(({ side }) => side))).toFixed(3)
+      : `${prints.reduce((sum, { side }) => sum + side, 0).toFixed(3)} - ${prints.length * 2} * var(--boss-give)`;
+    line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / (${span})))`);
     const you = el('li', 'bf-boss-spot bf-boss-you', line);
     standing(you, () => fighterShot(fighterId), fighterFootprint(fighterId), 'var(--unit)');
     el('span', 'bf-boss-plaque', you).textContent = 'You';
-    lineup.forEach(({ level, id }, index) => {
+    lineup.forEach((level, index) => {
+      const id = level.bossId;
       const locked = level.id > save.levelsBeaten;
-      const again = index >= bosses.length;
+      const again = lineup[index - 1]?.bossId === id;
       const spot = el('li', `bf-boss-spot${locked ? ' bf-boss-locked' : ''}`, line);
       standing(spot, () => bossShot(id), bossFootprint(id), 'var(--unit)');
       el('span', 'bf-boss-number', spot).textContent = String(index + 1);
       const plaque = el('span', 'bf-boss-plaque', spot);
-      el('b', '', plaque).textContent = again ? `${bossById(id).name} Again` : bossById(id).name;
+      el('b', '', plaque).textContent = bossById(id).name;
       if (locked) el('span', '', plaque).textContent = `Beat level ${level.id}.`;
-      else if (again) el('span', '', plaque).textContent = 'Even stronger!';
+      else if (again) el('span', '', plaque).textContent = 'Rematch!';
     });
   }
 

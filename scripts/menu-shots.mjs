@@ -181,7 +181,7 @@ async function openPage(size, state) {
         save.records.road = { volt: 54, kaze: 76, grim: 42 };
         save.records.endless = { volt: 17, kaze: 8 };
         save.records.launch = { volt: 765, kaze: 627, grim: 731, ace: 572, blaze: 511, nova: 683, comet: 621 };
-        save.records.bossRushBest = save.records.bossRushCourse = 5;
+        save.records.bossRushBest = save.records.bossRushCourse = 8;
         save.records.bossRushFrames = 5100;
       }
     }
@@ -209,7 +209,7 @@ async function show(page, screen, opts = {}) {
     const B = window.__bf;
     const g = B.game;
     const flow = B.flow;
-    const level = Math.min(g.save.levelsBeaten + 1, 16);
+    const level = Math.min(g.save.levelsBeaten + 1, g.save.campaignSize ?? 16);
     const fighter = g.save.mastery.kaze !== undefined ? 'kaze' : 'volt';
     switch (screen) {
       case 'title':
@@ -355,7 +355,7 @@ async function show(page, screen, opts = {}) {
           g.screens.replace(new ResultsScreen({
             header: { won, characterId: fighter, mode: 'campaign', levelId: level },
             payouts,
-            onNext: won ? back : undefined,
+            onNext: won && level < save.campaignSize ? back : undefined,
             onRetry: back,
             onMap: back,
             onMarket: back,
@@ -2154,7 +2154,8 @@ async function offlineFlow(page, mode) {
   if (mode === 'endless') assert(first.level.stageId === 'cavern' && first.rules.endless, 'Wrong Endless Waves picks');
   if (mode === 'wild') assert(first.stageId === 'cavern' && first.rules.startDamage === 120, 'Wrong Wild Fight rule');
   const outcomes = [];
-  for (let leg = 0; leg < 6; leg++) {
+  const fights = mode === 'road' ? 6 : mode === 'bossRush' ? 8 : 1;
+  for (let leg = 0; leg < fights; leg++) {
     const outcome = await driveOfflineFight(page, mode);
     assert(outcome.mode === mode, `Started ${outcome.mode} instead of ${mode}`);
     outcomes.push({ won: outcome.won, gold: outcome.goldEarned, materials: outcome.materialsEarned, frames: outcome.stats.frames,
@@ -2165,7 +2166,7 @@ async function offlineFlow(page, mode) {
     await clickText(page, 'NEXT FIGHT ▶');
     await waitForFight(page);
   }
-  assert(outcomes.length === (mode === 'road' ? 6 : mode === 'bossRush' ? 5 : 1), 'Wrong number of fights');
+  assert(outcomes.length === fights, 'Wrong number of fights');
   const finished = await page.evaluate(() => {
     const { game } = window.__bf;
     const { header, payouts } = game.screens.top.options;
@@ -2188,7 +2189,7 @@ async function offlineFlow(page, mode) {
   for (const id of ['road', 'endless', 'launch']) {
     if (mode === id) assert(finished.stored.records[id].volt > 0, `No ${mode} record banked`);
   }
-  if (mode === 'bossRush') assert(finished.stored.records.bossRushFrames > 0 && finished.stored.records.bossRushBest === 5, 'Boss Rush record did not bank');
+  if (mode === 'bossRush') assert(finished.stored.records.bossRushFrames > 0 && finished.stored.records.bossRushBest === fights, 'Boss Rush record did not bank');
   await finishResults(page);
   // The fight's points are one chip: on their own, or with the level they reached.
   assert(await page.locator('.bf-rs-chips .bf-rs-chip-level:not(.bf-rs-chip-waiting)').count() === 1, 'Results did not show the payout');
@@ -2330,7 +2331,7 @@ async function progressPagesFlow(page) {
   await page.locator('.bf-map-screen').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('button[aria-label^="Trophies "]').click();
-  if (await page.locator('.bf-trophy').count() !== 36) throw new Error('Missing trophies');
+  if (await page.locator('.bf-trophy').count() !== 42) throw new Error('Missing trophies');
   if (!(await page.locator('.bf-trophy-earned').count()) || !(await page.locator('.bf-trophy.bf-page-locked').count())) {
     throw new Error('The board does not show both earned and locked trophies');
   }
@@ -2347,7 +2348,7 @@ async function progressPagesFlow(page) {
   await page.keyboard.press('Escape');
   await clickText(page, 'SEE FIGHTER ▶');
   if (await look.getAttribute('aria-pressed') !== 'true') throw new Error('Coming back lost the selected look');
-  return { stars: 'campaign map', trophies: 36, fighter: 'volt', selected, saved };
+  return { stars: 'campaign map', trophies: 42, fighter: 'volt', selected, saved };
 }
 
 async function openOfflineTest(page, mode) {
@@ -2841,7 +2842,7 @@ async function backupFlow(page, found) {
   await clickText(page, 'CHECK THE CODE');
   if (!(await confirmShown())) found.push('a good code did not ask before loading');
   const summary = await page.evaluate(() => document.querySelector('.bf-confirm-card')?.textContent ?? '');
-  if (!/16 levels beaten/.test(summary)) found.push(`summary does not say what the code holds: ${summary.slice(0, 80)}`);
+  if (!/25 levels beaten/.test(summary)) found.push(`summary does not say what the code holds: ${summary.slice(0, 80)}`);
   await clickText(page, 'KEEP MY GAME');
   if (await confirmShown()) found.push('KEEP MY GAME left the question open');
   if (JSON.stringify(await snapshot()) !== JSON.stringify(start)) found.push('cancel changed the save');

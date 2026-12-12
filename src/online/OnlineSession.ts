@@ -9,6 +9,7 @@ import {
   type RoomVisibility,
   type S2C,
 } from '../../shared/protocol';
+import { roomChoiceOpen } from '../../shared/campaign';
 import { ALL_POWERUP_IDS, assertMatchConfig, type MatchConfig } from '../match/MatchConfig';
 import { HybridMeshTransport } from '../net/hybrid';
 import { LobbySocket, type LobbyConnectionState, type LobbySocketOptions } from '../net/LobbySocket';
@@ -93,14 +94,14 @@ export class OnlineSession {
     this.send({ t: 'createRoom', nickname, visibility, ...(name ? { name } : {}) });
   }
 
-  joinPublic(nickname: string, roomId: string): void {
+  joinPublic(nickname: string, roomId: string, levelsBeaten = 0): void {
     this.clearError();
-    this.send({ t: 'joinRoom', nickname, roomId });
+    this.send({ t: 'joinRoom', nickname, roomId, levelsBeaten });
   }
 
-  joinPrivate(nickname: string, code: string): void {
+  joinPrivate(nickname: string, code: string, levelsBeaten = 0): void {
     this.clearError();
-    this.send({ t: 'joinRoom', nickname, code: code.trim().toUpperCase() });
+    this.send({ t: 'joinRoom', nickname, levelsBeaten, code: code.trim().toUpperCase() });
   }
 
   leaveRoom(): void {
@@ -286,6 +287,9 @@ export class OnlineSession {
 }
 
 export function buildMatchConfig(launch: MatchLaunch): MatchConfig {
+  if (!roomChoiceOpen(launch.settings, launch.players)) {
+    throw new Error('Pick a level or stage everyone has unlocked.');
+  }
   const mode = launch.settings.mode;
   const players = [...launch.players]
     .sort((a, b) => a.slot - b.slot)
