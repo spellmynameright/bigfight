@@ -2387,10 +2387,7 @@ const { Body } = await import('../physics/Body');
 const { PhysicsWorld } = await import('../physics/PhysicsWorld');
 const { buildColliders } = await import('../physics/collision');
 const { thumbZones, touchLayout } = await import('../input/touchLayout');
-const { SkeletonKing } = await import('../entities/bosses/SkeletonKing');
-const { LavaGolem } = await import('../entities/bosses/LavaGolem');
-const { GiantGhost } = await import('../entities/bosses/GiantGhost');
-const { GiantEagle } = await import('../entities/bosses/GiantEagle');
+const { BOSS_CLASSES } = await import('../entities/bosses/roster');
 
 /** The fight camera's own limit outside the shake: a share of the view per sixtieth of a second (`MAX_VIEW_STEP`). */
 const VIEW_STEP = 0.025;
@@ -2420,7 +2417,7 @@ function bossEntrance(level: number, size: { width: number; height: number; touc
   body.pos.x = playerX;
   body.pos.y = 0.5;
   const player = { alive: true, stocks: 3, isInvulnerable: false, body, rig: { setPose() {} }, def: { name: 'Volt', palette: { glow: 0x28c7fa } } };
-  const Boss = { skeletonKing: SkeletonKing, giantGhost: GiantGhost, giantEagle: GiantEagle, lavaGolem: LavaGolem }[def.bossId!];
+  const Boss = BOSS_CLASSES[def.bossId!];
   const boss = new Boss(() => {}, () => null, () => {});
   const world = new PhysicsWorld();
   const colliders = buildColliders(stage);

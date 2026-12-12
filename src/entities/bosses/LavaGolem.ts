@@ -6,8 +6,7 @@ import type { WorldCtx } from '../Entity';
 import { Boss, type BossDefeatedCallback, type BossDropCallback, type BossRequestMinionCallback } from '../Boss';
 
 /**
- * THE MOLTEN KING — the campaign's final boss, tuned to be the hardest fight
- * in the game: a full attack cycle (punch → lava volley → meteor eruption),
+ * THE MOLTEN KING closes the first world: a full attack cycle (punch → lava volley → meteor eruption),
  * magma-slime summons, an enrage at half health (faster telegraphs, bigger
  * volleys, angry eyes), and a charging RAMPAGE that only unlocks below 40%.
  * Everything still telegraphs clearly — hard, never unfair (Ryder's rule).

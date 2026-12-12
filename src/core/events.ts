@@ -1,4 +1,4 @@
-import type { MaterialId, PowerupId, StageTheme, Vec2 } from '../data/types';
+import type { BossId, MaterialId, PowerupId, StageTheme, Vec2 } from '../data/types';
 import type { AnnouncerId } from '../audio/announcer';
 import type { WarningShape } from '../render/warningMarks';
 
@@ -45,6 +45,8 @@ export interface GameEvents {
   bossSpawned: { name: string; title: string };
   bossDefeated: { name: string };
   bossHp: { frac: number };
+  /** A committed move, its first live frame, or the start of a punish window. */
+  bossMove: { bossId: BossId; attackId: string; phase: 'warn' | 'strike' | 'recover'; seconds: number; pos: Vec2 };
   /** UI blips. `step` (0 to 1) is how far a count-up has climbed, for `tick`. */
   ui: {
     kind: 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock' | 'reward' | 'medal' | 'levelUp' | 'launchCheer'

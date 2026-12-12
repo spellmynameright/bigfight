@@ -261,7 +261,7 @@ export interface EnemyDef {
   splitChildId?: string;
 }
 
-export type BossId = 'skeletonKing' | 'giantGhost' | 'giantEagle' | 'lavaGolem';
+export type BossId = 'skeletonKing' | 'giantGhost' | 'giantEagle' | 'lavaGolem' | 'galeCrab' | 'bellBloom' | 'orbitOwl';
 
 export interface BossDef {
   id: BossId;

@@ -50,16 +50,11 @@ export abstract class Boss extends Fighter {
 
   protected readonly bossRig: BossRig;
 
-  private readonly bossHitRect: Rect = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
   private readonly bossHitAlready = new Set<object>();
-  private readonly bossHitbox: ActiveHitbox = {
-    attacker: this,
-    def: DUMMY_ATTACK,
-    faction: 'enemy',
-    teamId: 0,
-    alreadyHit: this.bossHitAlready,
-    worldRect: () => this.bossHitRect,
-  };
+  // The resolver reads all submitted rectangles after physics. Simultaneous strikes need
+  // separate boxes, but share the victims of this swing so a chord can only hit once.
+  private readonly strikes = [this.makeStrike()];
+  private strikeCount = 0;
   private readonly minions: MinionSlot[] = [];
   private readonly minionSpawnPos: Vec2 = { x: 0, y: 0 };
 
@@ -121,6 +116,7 @@ export abstract class Boss extends Fighter {
   override update(ctx: WorldCtx, dt: number): void {
     if (!this.alive) return;
     this.currentCtx = ctx;
+    this.strikeCount = 0;
     this.requestedPoseMode = null;
     this.intangible = false;
     this.desiredOpacity = 1;
@@ -269,7 +265,9 @@ export abstract class Boss extends Fighter {
       this.preservedVelY,
       this.minions.length,
       this.targetRotation,
+      this.bossHitAlready.size,
     );
+    for (const victim of this.bossHitAlready) out.push(netIdOf(victim));
   }
 
   override syncState(io: StateIO, registry: SimRegistry): void {
@@ -338,6 +336,17 @@ export abstract class Boss extends Fighter {
     this.requestedPoseBlend = blend;
   }
 
+  private makeStrike(): { rect: Rect; box: ActiveHitbox } {
+    const rect = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    return {
+      rect,
+      box: {
+        attacker: this, def: DUMMY_ATTACK, faction: 'enemy', teamId: this.teamId,
+        alreadyHit: this.bossHitAlready, worldRect: () => rect,
+      },
+    };
+  }
+
   protected beginBossHit(): void {
     this.bossHitAlready.clear();
   }
@@ -350,12 +359,14 @@ export abstract class Boss extends Fighter {
     width: number,
     height: number,
   ): void {
-    this.bossHitRect.minX = centerX - width * 0.5;
-    this.bossHitRect.maxX = centerX + width * 0.5;
-    this.bossHitRect.minY = centerY - height * 0.5;
-    this.bossHitRect.maxY = centerY + height * 0.5;
-    this.bossHitbox.def = attack;
-    ctx.requestHitbox(this.bossHitbox);
+    const index = this.strikeCount++;
+    const { rect, box } = this.strikes[index] ??= this.makeStrike();
+    rect.minX = centerX - width * 0.5;
+    rect.maxX = centerX + width * 0.5;
+    rect.minY = centerY - height * 0.5;
+    rect.maxY = centerY + height * 0.5;
+    box.def = attack;
+    ctx.requestHitbox(box);
   }
 
   protected requestMinion(enemyId: string, cap: number, x: number, y: number): boolean {
@@ -507,6 +518,12 @@ function speedFor(id: BossId): number {
       return 6.2;
     case 'lavaGolem':
       return 2.8;
+    case 'galeCrab':
+      return 4.8;
+    case 'bellBloom':
+      return 3;
+    case 'orbitOwl':
+      return 7;
   }
 }
 
@@ -520,5 +537,11 @@ function bulkFor(id: BossId): number {
       return 3.1;
     case 'lavaGolem':
       return 3.3;
+    case 'galeCrab':
+      return 3.5;
+    case 'bellBloom':
+      return 2.7;
+    case 'orbitOwl':
+      return 3.2;
   }
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { enemyById } from '../data/enemies';
-import type { LevelDef } from '../data/types';
+import type { BossId, LevelDef } from '../data/types';
 import { simPhase } from '../net/simPhase';
 import { Mob } from './Mob';
 
@@ -25,11 +25,14 @@ import { Mob } from './Mob';
  * Minions that split must ALSO list their split children here (the wave-based
  * split math below never sees boss minions).
  */
-const BOSS_MINIONS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+const BOSS_MINIONS: Readonly<Record<BossId, Readonly<Record<string, number>>>> = {
   skeletonKing: { skeleton: 3 },
   giantGhost: {},
   giantEagle: { miniEagle: 4 },
   lavaGolem: { magmaSlime: 2, magmaSlimeSmall: 4 },
+  galeCrab: {},
+  bellBloom: {},
+  orbitOwl: {},
 };
 
 export class MobPool {
@@ -64,7 +67,7 @@ export class MobPool {
       caps.set(childId, (caps.get(childId) ?? 0) + count);
     }
     if (level.bossId) {
-      const minions = BOSS_MINIONS[level.bossId] ?? {};
+      const minions = BOSS_MINIONS[level.bossId];
       for (const id of Object.keys(minions)) {
         caps.set(id, (caps.get(id) ?? 0) + minions[id]!);
       }

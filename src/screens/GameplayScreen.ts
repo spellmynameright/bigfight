@@ -72,10 +72,7 @@ import { fighterColor } from '../ui/hud/readouts';
 import { fightCovered } from '../ui/hud/HudView';
 import { touchFightState } from '../input/touchLayout';
 import { Boss } from '../entities/Boss';
-import { GiantEagle } from '../entities/bosses/GiantEagle';
-import { GiantGhost } from '../entities/bosses/GiantGhost';
-import { LavaGolem } from '../entities/bosses/LavaGolem';
-import { SkeletonKing } from '../entities/bosses/SkeletonKing';
+import { BOSS_CLASSES } from '../entities/bosses/roster';
 import { resetEntityIds } from '../entities/Entity';
 import { Fighter } from '../entities/Fighter';
 import { Mob } from '../entities/Mob';
@@ -1213,16 +1210,7 @@ export class GameplayScreen implements Screen {
     const drops = (def: BossDef, x: number, y: number) => this.spawnBossDrops(def, x, y);
     const requestMinion = (enemyId: string, pos: Vec2) => this.spawnBossMinion(game, enemyId, pos);
     const defeated = (boss: Boss) => this.handleBossDefeated(game, boss);
-    switch (bossId) {
-      case 'skeletonKing':
-        return new SkeletonKing(drops, requestMinion, defeated);
-      case 'giantGhost':
-        return new GiantGhost(drops, requestMinion, defeated);
-      case 'giantEagle':
-        return new GiantEagle(drops, requestMinion, defeated);
-      case 'lavaGolem':
-        return new LavaGolem(drops, requestMinion, defeated);
-    }
+    return new BOSS_CLASSES[bossId](drops, requestMinion, defeated);
   }
 
   private spawnBossMinion(game: Game, enemyId: string, pos: Vec2): Mob | null {

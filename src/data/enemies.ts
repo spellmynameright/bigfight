@@ -1,7 +1,7 @@
 /**
  * BIG FIGHT — enemy & boss bestiary (design: Ryder).
  *
- * 8 regular enemies + 4 bosses. Enemy attacks telegraph via
+ * Enemy attacks telegraph via
  * `brain.telegraphTime` before the AttackDef windup plays.
  */
 
@@ -359,7 +359,7 @@ export const BOSSES: readonly BossDef[] = [
     drops: { feather: 6, energyCore: 3 },
   },
   {
-    // The campaign's final challenge — tuned harder than every boss before it.
+    // The last boss of the first world.
     id: 'lavaGolem',
     name: 'Lava Golem',
     title: 'THE MOLTEN KING',
@@ -369,6 +369,39 @@ export const BOSSES: readonly BossDef[] = [
     palette: { core: 0x3d3244, glow: 0xff6a2e, accent: 0xffd94a },
     gold: 500,
     drops: { energyCore: 5, slimeGoo: 6, boneShard: 4 },
+  },
+  {
+    id: 'galeCrab',
+    name: 'Gale Crab',
+    title: 'THE GALE GUARD',
+    defeatThreshold: 380,
+    weight: 460,
+    scale: 2.45,
+    palette: { core: 0x29385a, glow: 0x32e5c0, accent: 0xef477e },
+    gold: 550,
+    drops: { energyCore: 6, feather: 6, boneShard: 5 },
+  },
+  {
+    id: 'bellBloom',
+    name: 'Bell Bloom',
+    title: 'THE BELL KEEPER',
+    defeatThreshold: 420,
+    weight: 470,
+    scale: 2.7,
+    palette: { core: 0x253f56, glow: 0xef477e, accent: 0xffdf70 },
+    gold: 625,
+    drops: { energyCore: 7, slimeGoo: 8, ghostEssence: 5 },
+  },
+  {
+    id: 'orbitOwl',
+    name: 'Orbit Owl',
+    title: 'THE LAST ECLIPSE',
+    defeatThreshold: 470,
+    weight: 480,
+    scale: 2.9,
+    palette: { core: 0x171843, glow: 0x64cfff, accent: 0xffdf70 },
+    gold: 750,
+    drops: { energyCore: 9, feather: 10, ghostEssence: 8 },
   },
 ];
 
