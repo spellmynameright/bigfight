@@ -938,7 +938,7 @@ export class Fighter extends Entity {
   stopEmote(): void {
     if (!this.emote) return;
     this.emote = null;
-    this.rig.weaponSocket.visible = true;
+    if (this.rig.weaponSocket) this.rig.weaponSocket.visible = true;
     this.syncGroupToBody();
     this.rig.setFacing(this.facing);
     this.rig.update(0);
@@ -967,12 +967,13 @@ export class Fighter extends Entity {
     this.rig.setPose(pose, blend);
     // Free the hand for a bare combo. The equipped item returns on release,
     // interruption or a special, including after a rollback.
-    this.rig.weaponSocket.visible = !pose.motion?.comboId || !this.equippedWeapon?.ability.projectile || !!this.modelOverride;
+    // Boss rigs also run this step but have no equipment socket.
+    const socket = this.rig.weaponSocket;
+    if (socket) socket.visible = !emote && (!pose.motion?.comboId || !this.equippedWeapon?.ability.projectile || !!this.modelOverride);
     const lift = emote ? (emote.dance.bob?.(time) ?? 0) * 0.5 : 0;
     const clearance = this.updateShadow(ctx, lift);
     this.rig.update(dt);
     if (emote) {
-      this.rig.weaponSocket.visible = false;
       const turn = Math.min(1, emote.age / 0.15);
       const side = this.facing === 1 ? 0 : -Math.PI;
       this.group.rotation.y = side + (-Math.PI / 2 - side) * turn + (emote.dance.spin?.(time) ?? 0);

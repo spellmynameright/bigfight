@@ -560,3 +560,25 @@ for (const level of LEVELS) {
     }
   });
 }
+
+test('each Starfall boss enters on a rendered frame with the live fighter visuals enabled', () => {
+  assert.equal(simPhase.resimulating, false);
+  for (const { id, half } of fights) {
+    const player = new Fighter(CHARACTERS[0]!, 'player');
+    const boss = new BOSS_CLASSES[id](() => {}, () => null, () => {});
+    const manager = new ProjectileManager(new Scene());
+    try {
+      const ctx = world(floor(half), [], manager, [player]);
+      boss.body.pos.x = 3;
+      boss.update(ctx, TIMESTEP);
+      physics.step([boss.body], ctx.stage.colliders, TIMESTEP);
+      boss.afterPhysics(ctx);
+      assert.equal(boss.group.visible, true, id);
+      assert.equal(boss.group.position.x, boss.body.pos.x, id);
+    } finally {
+      boss.dispose();
+      manager.dispose();
+      player.dispose();
+    }
+  }
+});
