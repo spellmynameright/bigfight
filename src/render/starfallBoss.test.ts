@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Scene } from 'three';
-import { HitResolver } from '../combat/HitResolver';
+import { Group, Scene } from 'three';
+import { framesFrozen, hitstopFor, HitResolver } from '../combat/HitResolver';
 import type { ActiveHitbox, Rect } from '../combat/types';
 import { TIMESTEP } from '../config';
+import { events } from '../core/events';
 import { createSimRngSet } from '../core/rng';
-import { CHARACTERS } from '../data/characters';
+import { characterById, CHARACTERS } from '../data/characters';
 import { bossById } from '../data/enemies';
 import { LEVELS } from '../data/levels';
+import { powerupById } from '../data/powerups';
 import { stageById } from '../data/stages';
+import { weaponById } from '../data/weapons';
 import type { WorldCtx } from '../entities/Entity';
 import { Fighter } from '../entities/Fighter';
+import { Player } from '../entities/Player';
 import { ProjectileManager } from '../entities/Projectile';
 import { bloomScore } from '../entities/bosses/BellBloom';
 import { attack, Encounter, type Score } from '../entities/bosses/Encounter';
@@ -18,6 +22,7 @@ import { crabScore } from '../entities/bosses/GaleCrab';
 import { LavaGolem } from '../entities/bosses/LavaGolem';
 import { owlScore } from '../entities/bosses/OrbitOwl';
 import { BOSS_CLASSES } from '../entities/bosses/roster';
+import { NetIntentSource } from '../net/inputCodec';
 import { simPhase } from '../net/simPhase';
 import { SimRegistry, StateIO } from '../net/snapshots';
 import { Body } from '../physics/Body';
@@ -281,6 +286,132 @@ function world(colliders: StageColliders, hits: ActiveHitbox[], manager: Project
     get trails(): never { throw new Error('rollback drew trails'); },
   };
 }
+
+test('Bell Bloom warns and strikes through Giant Hammer swings with Frost Saber waves', t => {
+  const previous = simPhase.resimulating;
+  simPhase.resimulating = true;
+  const boss = new BOSS_CLASSES.bellBloom(() => {}, () => null, () => {});
+  const player = new Player(characterById('kaze'), new NetIntentSource());
+  const manager = new ProjectileManager(new Scene());
+  const hits: ActiveHitbox[] = [];
+  const ctx = world(buildColliders(stageById('clockgarden')), hits, manager, [player]);
+  const resolver = new HitResolver();
+  let frame = 0;
+  let active = 0;
+  const moves: { phase: string; frame: number; active: number; steps: number }[] = [];
+  const off = events.on('bossMove', m => {
+    moves.push({ phase: m.phase, frame, active, steps: Math.round(m.seconds / TIMESTEP) });
+  });
+  try {
+    const saber = weaponById('frostSaber');
+    player.equipWeapon(saber, new Group());
+    player.koReset({ x: -1.8, y: 0 });
+    boss.koReset(ctx.stage.respawnPoint);
+    const fighters = [player, boss];
+    for (frame = 1; frame <= 375 && player.damage === 0; frame++) {
+      // The L22 capture shows the powerup swinging every 24 steps, each with a freezing wave.
+      if (frame === 49) player.applyPowerup(powerupById('giantHammer'));
+      hits.length = 0;
+      const stopped = boss.hitstopTimer > 0;
+      if (!stopped && boss.state !== 'hitstun') active++;
+      for (const fighter of fighters) fighter.update(ctx, TIMESTEP);
+      manager.update(ctx, TIMESTEP, fighters);
+      physics.step(fighters.filter(f => f.hitstopTimer <= 0).map(f => f.body), ctx.stage.colliders, TIMESTEP);
+      for (const fighter of fighters) fighter.afterPhysics(ctx);
+      manager.submitHitboxes(ctx);
+      if (stopped) assert.ok(!hits.some(h => h.attacker === boss));
+      resolver.beginStep();
+      for (const box of hits) resolver.submit(box);
+      const before = boss.damage;
+      resolver.resolve(fighters);
+      if (boss.damage !== before) {
+        assert.equal(boss.damage - before, 20, 'hammer and wave both deal full damage');
+        assert.equal(boss.hitstopTimer, hitstopFor(15));
+        assert.equal(boss.state, 'hitstun');
+        if (before === 0) assert.equal(boss.stateTime, -saber.slashWave!.attack.freezeTime!);
+      }
+    }
+    assert.ok(boss.damage >= 100, 'sustained point-blank pressure');
+    assert.deepEqual(moves.map(m => m.phase), ['warn', 'strike'], 'still waiting after ' + boss.damage + ' damage');
+    assert.equal(moves[1]!.active - moves[0]!.active, moves[0]!.steps, 'full warning outside hitstop and stun');
+    assert.equal(player.damage, 24, 'the first toll lands on the stationary attacker');
+    t.diagnostic(`Warning at ${moves[0]!.frame}, toll at ${moves[1]!.frame}, ${boss.damage} damage taken`);
+  } finally {
+    off();
+    boss.dispose();
+    player.dispose();
+    manager.dispose();
+    simPhase.resimulating = previous;
+  }
+});
+
+test('Starfall stagger resistance survives rollback and clears on a break or a boss recovery', () => {
+  const previous = simPhase.resimulating;
+  simPhase.resimulating = true;
+  const players = [-4, 4].map(x => {
+    const p = new Fighter(CHARACTERS[0]!, 'player');
+    p.body.pos.x = x;
+    return p;
+  });
+  const manager = new ProjectileManager(new Scene());
+  const registry = new SimRegistry();
+  const impact = { damage: 15, kb: 14, angleRad: 0, hitstun: 0.35, launched: false };
+  try {
+    for (const { id, half } of fights) {
+      const boss = new BOSS_CLASSES[id](() => {}, () => null, () => {});
+      const hits: ActiveHitbox[] = [];
+      const ctx = world(floor(half), hits, manager, players);
+      let recovering = false;
+      const off = events.on('bossMove', m => { recovering = m.phase === 'recover'; });
+      function step() {
+        hits.length = 0;
+        boss.update(ctx, TIMESTEP);
+        if (boss.hitstopTimer <= 0) physics.step([boss.body], ctx.stage.colliders, TIMESTEP);
+        boss.afterPhysics(ctx);
+      }
+      function hit() {
+        boss.hitstopTimer = hitstopFor(impact.damage);
+        boss.onHit(impact);
+        return -boss.stateTime;
+      }
+      try {
+        assert.equal(hit(), impact.hitstun, id);
+        for (let i = 0; i < 24; i++) step();
+        const io = new StateIO();
+        boss.syncState(io, registry);
+        for (let i = 0; i < 80; i++) step();
+        assert.equal(hit(), impact.hitstun, id + ' takes full stun after a break');
+        io.beginRead();
+        boss.syncState(io, registry);
+        function untilRecovery() {
+          recovering = false;
+          const trace: number[] = [];
+          for (let i = 0; i < 900 && !recovering; i++) {
+            if (i % 24 === 0) trace.push(hit());
+            step();
+            boss.digestInto(trace);
+          }
+          assert.ok(recovering && boss.hurtbox.enabled, id + ' must leave an opening');
+          assert.equal(hit(), impact.hitstun, id + ' takes full stun at recovery');
+          return trace;
+        }
+        const first = untilRecovery();
+        // Seven frames of hitstop plus seventeen stunned leaves seven of the 24-step allowance.
+        assert.equal(framesFrozen(first[0]!), 7, id);
+        io.beginRead();
+        boss.syncState(io, registry);
+        assert.deepEqual(untilRecovery(), first, id);
+      } finally {
+        off();
+        boss.dispose();
+      }
+    }
+  } finally {
+    for (const p of players) p.dispose();
+    manager.dispose();
+    simPhase.resimulating = previous;
+  }
+});
 
 test('a chord keeps all rectangles through delayed resolution but hits each fighter only once, including after rollback', () => {
   const move = attack('chord', 'slam', 14, 10, 74);
