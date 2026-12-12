@@ -132,6 +132,8 @@ export class Fighter extends Entity {
   stateTime = 0;
   jumpsUsed = 0;
   hitstopTimer = 0;
+  /** View only. The body absorbs contact without advancing the move clock. */
+  private impactFrames = 0;
   invulnTimer = 0;
   comboIndex = 0;
   private followUp = FollowUp.None;
@@ -235,6 +237,7 @@ export class Fighter extends Entity {
     this.stateTime = io.f64(this.stateTime);
     this.jumpsUsed = io.i32(this.jumpsUsed);
     this.hitstopTimer = io.f64(this.hitstopTimer);
+    if (io.reading) this.impactFrames = framesFrozen(this.hitstopTimer);
     this.invulnTimer = io.f64(this.invulnTimer);
     this.comboIndex = io.i32(this.comboIndex);
     this.followUp = io.i32(this.followUp);
@@ -394,6 +397,21 @@ export class Fighter extends Entity {
         this.rig.setPose(this.selectPose(this.stateTime), HIT_FOLD_BLEND);
         const art = this.modelOverride ?? this.weaponModel;
         if (art) poseHeldArt(this.rig.root, art, undefined, false);
+      } else if (!simPhase.resimulating && this.state === 'attack' && this.impactFrames &&
+          (this.currentAttack?.vertical || this.currentAttack?.duck)) {
+        const progress = Math.max(0, 1 - framesFrozen(this.hitstopTimer) / this.impactFrames);
+        const pose = this.selectPose(this.stateTime);
+        if (pose.motion) pose.motion.sideOn = this.staysSideOn(ctx);
+        // Brace against the direction of travel, then let the shoulders
+        // catch up before releasing. The striking limb stays extended.
+        const rising = this.currentAttack.vertical === 'sky' || this.currentAttack.vertical === 'rise';
+        const bend = (rising ? -.11 : .095) * 4 * progress * (1 - progress);
+        pose.torso!.z! += bend;
+        pose.head!.z! -= bend * .6;
+        pose.hips!.z! -= bend * .4;
+        this.rig.setPose(pose, .72);
+        const art = this.modelOverride ?? this.weaponModel;
+        if (art) poseHeldArt(this.rig.root, art, pose.motion, false, this.updateShadow(ctx));
       }
       return;
     }
@@ -535,9 +553,10 @@ export class Fighter extends Entity {
     }
     if (move?.linkFrames !== undefined || move?.vertical) this.connected = true;
     if (!simPhase.resimulating) {
+      this.impactFrames = framesFrozen(this.hitstopTimer);
       // The striker flashes yellow, the struck white: both hold through the hitstop.
       this.rig.flashColor(STRIKE_FLASH, 0.035, this.def.routes ? .16 : 1);
-      this.rig.holdFlash?.(framesFrozen(this.hitstopTimer) * TIMESTEP);
+      this.rig.holdFlash?.(this.impactFrames * TIMESTEP);
       fighterFx.hitShake(this, this.body.grounded, 1 / 3);
     }
   }
@@ -729,7 +748,7 @@ export class Fighter extends Entity {
     if (attack.vertical === 'rise') {
       // A jump can be tapped just before impact. Capture the attack
       // separately so a quick second press survives the hit freeze too.
-      if (this.attackPhaseTime + 2 * TIMESTEP + FRAME_EPSILON < attack.windup) return;
+      if (this.attackPhaseTime + 5 * TIMESTEP + FRAME_EPSILON < attack.windup) return;
       if (!this.comboQueued && this.intents.jumpPressed && this.intents.moveY >= -.5) {
         this.followUp = FollowUp.Jump;
       }
@@ -858,7 +877,7 @@ export class Fighter extends Entity {
       this.endAttack();
       // Carry a deliberate chase into the jump. With no steering input
       // stay above the launch point, even at a ledge.
-      this.body.vel.x = this.intents.moveX * this.def.speed * .6;
+      this.body.vel.x = this.intents.moveX * this.def.speed * .32;
       this.groundJump();
       if (aerial) {
         this.faceAim(aim);

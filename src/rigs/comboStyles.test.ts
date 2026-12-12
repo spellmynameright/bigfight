@@ -20,3 +20,26 @@ test('every combo move has a distinct windup, contact and follow-through on the 
     }
   }
 });
+
+test('directional strikes move through the windup, extension and recovery at 60 Hz', () => {
+  for (const { routes } of CHARACTERS) {
+    for (const move of [routes!.low, routes!.rise, routes!.sky, routes!.dive]) {
+      const count = Math.round((move.windup + move.active + move.recover) * 60);
+      const contact = Math.round(move.windup * 60);
+      const steps: number[] = [];
+      let previous: number[] | undefined;
+      for (let i = 0; i <= count; i++) {
+        const pose = poseAttack(move.poseId, i / count, move);
+        const angles = [pose.armL, pose.armR, pose.foreArmL, pose.foreArmR, pose.legL, pose.legR,
+          pose.shinL, pose.shinR, pose.torso, pose.head].flatMap(j => [j!.x!, j!.y!, j!.z!]);
+        const last = previous;
+        if (last) steps.push(Math.max(...angles.map((v, n) => Math.abs(v - last[n]!))));
+        previous = angles;
+      }
+      const moving = (start: number, end: number) => steps.slice(start, end).filter(d => d > .018).length;
+      assert.ok(moving(0, contact) >= 6, move.id + ' skips the approach');
+      assert.ok(moving(contact, count) >= 16, move.id + ' skips the release');
+      assert.ok(Math.max(...steps) < .95, move.id + ' snaps a joint by ' + Math.max(...steps));
+    }
+  }
+});

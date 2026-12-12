@@ -264,6 +264,7 @@ for (const def of CHARACTERS) {
             assert.equal(actor.currentAttack, def.routes!.sky);
             for (let i = 0; i < 15 && rival.damage === rise.damage; i++) step(0, 0, 127);
             assert.equal(rival.damage, rise.damage + def.routes!.sky.damage);
+            assert.ok(rival.body.pos.y - actor.body.pos.y > 1.1, def.id + ' chased past the opponent');
           } else {
             assert.equal(actor.currentAttack, null);
             assert.ok(actor.body.grounded);
@@ -317,3 +318,45 @@ for (const def of CHARACTERS) {
     }
   });
 }
+
+test('on contact the striker absorbs the hit while the attack and physics clocks hold', () => {
+  for (const def of CHARACTERS) {
+    for (const y of [127, -127]) {
+      const { actor, rival, step, dispose } = duel(def.id);
+      try {
+        step(2, y);
+        for (let i = 0; i < 20 && !rival.damage; i++) step();
+        assert.ok(actor.hitstopTimer > 0);
+        const pos = { ...actor.body.pos };
+        const phase = actor.stateTime;
+        const torso = actor.rig.joints.torso;
+        const before = torso.quaternion.clone();
+        step();
+        assert.equal(actor.stateTime, phase);
+        assert.deepEqual({ ...actor.body.pos }, pos);
+        assert.ok(before.angleTo(torso.quaternion) > .002, actor.currentAttack?.id + ' froze on impact');
+      } finally { dispose(); }
+    }
+  }
+});
+
+test('a jump tapped during the drive leads into an overhead hit against every fighter', () => {
+  for (const def of CHARACTERS) {
+    const { rise, sky } = def.routes!;
+    for (const target of CHARACTERS) {
+      const { actor, rival, step, dispose } = duel(def.id, target.id);
+      const matchup = def.id + ' vs ' + target.id;
+      try {
+        rival.body.pos.x = .95;
+        step(2, 127);
+        for (let i = 0; i < Math.round(rise.windup / TIMESTEP) - 6; i++) step();
+        step(1, 0, 127);
+        step(2, 127, 127);
+        for (let i = 0; i < 40 && rival.damage <= rise.damage; i++) step(0, 0, 127);
+        assert.equal(rival.damage, rise.damage + sky.damage, matchup);
+        assert.equal(actor.currentAttack, sky, matchup);
+        assert.ok(rival.body.pos.y - actor.body.pos.y > 1.1, matchup);
+      } finally { dispose(); }
+    }
+  }
+});

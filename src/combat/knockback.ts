@@ -17,6 +17,15 @@ export function computeKnockback(
   attackerPower: number,
   victimWeight: number,
 ): number {
+  if (atk.vertical === 'rise') {
+    // Keep the opening lift within a jumping fighter's reach across the
+    // roster. Damage growth still gets the full weight advantage.
+    // Outside the playable weight range, preserve the extra leverage
+    // against small enemies and the inertia of much heavier bosses.
+    const weight = Math.min(115, Math.max(85, victimWeight));
+    const base = atk.baseKb * (.25 + .75 * weight / 100);
+    return (base + atk.kbGrowth * victimDamageAfterHit) * attackerPower * (100 / victimWeight);
+  }
   return (atk.baseKb + atk.kbGrowth * victimDamageAfterHit) * attackerPower * (100 / victimWeight);
 }
 

@@ -547,7 +547,7 @@ export class ApprovedRig implements Rig {
     input.phase = motion.phase ?? 0;
     input.speed = motion.speed ?? 1;
     input.vx = vx;
-    input.vy = kind === 'hit' ? this.hitLift : motion.vy ?? 0;
+    input.vy = kind === 'hit' || kind === 'tumble' ? this.hitLift : motion.vy ?? 0;
     input.age = HIT_KINDS.has(kind) ? Math.max(0, time - this.hitStart) : Math.max(0, time);
     input.power = this.hitPower;
     input.fromBehind = this.hitBehind;
@@ -591,7 +591,12 @@ export class ApprovedRig implements Rig {
       // Pull the knees up with the blow. Without this the two high kicks
       // fold the fighter around the pelvis and the boot stops at chest height.
       if (motion.vertical === 'sky') {
-        this.poseRoot.position.y += (motion.poseId === 'kick' ? .34 : .16) * push - .06 * load;
+        const lift = this.subject.id === 'ace' ? .42 : motion.poseId === 'kick' ? .34
+          : this.subject.id === 'blaze' ? .28 : this.subject.id === 'comet' ? .23 : .16;
+        this.poseRoot.position.y += lift * push - .06 * load;
+      } else if (motion.vertical === 'dive' && motion.poseId === 'kick') {
+        // Move the hips over the leading boot as the knees straighten.
+        this.poseRoot.position.x += (this.subject.id === 'titan' ? .19 : .11) * push;
       }
     }
     // A swing on the ground (no climb or fall) keeps its feet down too.

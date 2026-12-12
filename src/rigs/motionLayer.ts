@@ -831,9 +831,13 @@ function tumble(o: Overlay, p: Persona, input: MotionInput): void {
   // Pushed back: a backward roll. From behind: forward. Spins faster the harder it was.
   const dir = input.fromBehind ? 1 : -1;
   const rate = 7 + 6 * power - p.heavy * 2;
-  const start = 0.06;
-  o.spin += dir * rate * Math.max(0, a - start);
-  o.lean += dir * 0.3 * bump(a, 0, start * 2);
+  // Let the legs trail on a steep launch. Ease into the roll once the
+  // fighter has cleared the follow-up, keeping side impacts immediate.
+  const lift = ease((input.vy - 12) / 4);
+  const roll = Math.max(0, a - 0.06 - lift * 0.21);
+  const ramp = Math.min(roll, 0.09);
+  o.spin += dir * rate * (roll - lift * ramp * (1 - ramp / 0.18));
+  o.lean += dir * 0.3 * bump(a, 0, 0.12);
   for (let i = 0; i < 2; i += 1) {
     const side = i === 0 ? 1 : -1;
     o.arms[i]!.swing += 0.7 * Math.sin(a * 15 + side * 1.6);

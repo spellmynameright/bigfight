@@ -325,7 +325,7 @@ export function attackBlend(pose: Pose, smooth: number): number {
   return lerp(join, 1, .84 * snap);
 }
 
-export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'> & { id?: string; vertical?: AttackDef['vertical'] }): Pose {
+export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover' | 'vertical' | 'duck'> & { id?: string }): Pose {
   const frames = attackFrames[poseId] ?? attackFrames.finisher!;
   let visualPhase = clamp(phase, 0, 1);
   if (timing && visualPhase < 1) {
@@ -339,7 +339,7 @@ export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDe
   const id = timing?.id;
   if (id && Object.prototype.hasOwnProperty.call(COMBO_KEYS, id)) {
     const keys = COMBO_KEYS[id]!;
-    const pose = blendFrames(keys, visualPhase);
+    const pose = timing?.vertical || timing?.duck ? flowFrames(keys, visualPhase) : blendFrames(keys, visualPhase);
     const v = visualPhase;
     const [load, hit, through, recoil] = HIP_PITCH[id]!;
     const pitch = v < .12 ? load * smoothstep(v / .12)
@@ -482,6 +482,47 @@ function reset(): void {
 function throughEase(share: number): number {
   const y = clamp(share, 0, 1);
   return 0.5 - Math.sin(Math.asin(1 - 2 * y) / 3);
+}
+
+// Keep velocity through passing poses. At a reversal the tangent goes to
+// zero, so a knee or elbow cannot swing beyond the authored joint limits.
+function tangent(incoming: number, outgoing: number): number {
+  return incoming * outgoing > 0 ? 2 * incoming * outgoing / (incoming + outgoing) : 0;
+}
+
+function curve(before: AttackKeyframe | undefined, a: AttackKeyframe, b: AttackKeyframe,
+  after: AttackKeyframe | undefined, joint: JointName, axis: Axis, t: number): number {
+  const start = read(a.pose, joint, axis);
+  const end = read(b.pose, joint, axis);
+  if (start === end) return start;
+  const span = b.at - a.at;
+  const slope = (end - start) / span;
+  const left = before ? tangent((start - read(before.pose, joint, axis)) / (a.at - before.at), slope) : 0;
+  const right = after ? tangent(slope, (read(after.pose, joint, axis) - end) / (after.at - b.at)) : 0;
+  return lerp(start, end, smoothstep(t)) + span * t * (1 - t) * ((1 - t) * left - t * right);
+}
+
+function flowFrames(frames: readonly AttackKeyframe[], phase: number): Pose {
+  reset();
+  // Shoulders and gaze lead, hands and heels trail. All clocks meet
+  // exactly at contact, including the fast upward kick after a launcher.
+  const u = phase < .3 ? phase / .3 : (phase - .3) / .7;
+  const lag = u * (1 - u) * (phase < .3 ? .046 : .12);
+  for (const joint of JOINTS) {
+    const p = joint === 'head' || joint === 'torso' ? phase + lag
+      : joint === 'shinL' || joint === 'shinR' || joint === 'foreArmL' || joint === 'foreArmR'
+        ? phase - lag : phase;
+    let i = 0;
+    while (i < frames.length - 2 && p > frames[i + 1]!.at) i++;
+    const a = frames[i]!;
+    const b = frames[i + 1]!;
+    const t = (p - a.at) / (b.at - a.at);
+    const out = scratch[joint];
+    out.x = curve(frames[i - 1], a, b, frames[i + 2], joint, 'x', t);
+    out.y = curve(frames[i - 1], a, b, frames[i + 2], joint, 'y', t);
+    out.z = curve(frames[i - 1], a, b, frames[i + 2], joint, 'z', t);
+  }
+  return scratch;
 }
 
 function blendFrames(frames: readonly AttackKeyframe[], phase: number): Pose {
