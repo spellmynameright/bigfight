@@ -59,7 +59,10 @@ import { bindControlSettings } from '../input/controlSettings';
 import { touchThumbZones } from '../input/touch';
 import { Body } from '../physics/Body';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { arenaFor, rideArena, type Arena } from '../physics/starfall';
 import { CameraRig } from '../render/CameraRig';
+import { ArenaMarks } from '../render/arenaMarks';
+import { motionReduced } from '../render/fx/viewSettings';
 import { FxDirector } from '../render/fx/FxDirector';
 import { Particles } from '../render/Particles';
 import { Trails } from '../render/Trails';
@@ -181,6 +184,9 @@ export class GameplayScreen implements Screen {
   private readonly isSynthSolo: boolean;
   private readonly localSlot: number;
   private stage: BuiltStage | null = null;
+  private arena: Arena | null = null;
+  private arenaMarks: ArenaMarks | null = null;
+  private spentWind = 0;
   private players: Player[] = [];
   private sidekicks: (Sidekick | null)[] = [];
   /** Slots driven by a computer-controlled fighter, in slot order. */
@@ -321,6 +327,9 @@ export class GameplayScreen implements Screen {
     this.rng = rng;
 
     this.stage = buildStage(stageDef, game.renderer.scene);
+    this.arena = arenaFor(stageDef.id, this.level?.id);
+    this.spentWind = 0;
+    if (this.arena) this.arenaMarks = new ArenaMarks(game.renderer.scene, this.arena, match.players.length);
     this.particles = new Particles(game.renderer.scene);
     this.trails = new Trails(game.renderer.scene);
     const viewSeed = match.seed >= 0 ? match.seed : 0;
@@ -643,6 +652,9 @@ export class GameplayScreen implements Screen {
     this.projectileManager = null;
     this.threatMarks?.dispose();
     this.threatMarks = null;
+    this.arenaMarks?.dispose();
+    this.arenaMarks = null;
+    this.arena = null;
     this.motionFx = null;
     this.motionCues = null;
     this.fighterRings?.dispose();
@@ -755,7 +767,12 @@ export class GameplayScreen implements Screen {
     }
     for (let i = 0; i < this.players.length; i += 1) {
       const player = this.players[i]!;
+      const grounded = player.body.grounded;
+      const frozen = player.hitstopTimer > 0;
       if (player.alive) player.update(ctx, dt);
+      if (this.arena && !this.levelEnding && !frozen) {
+        this.spentWind = rideArena(this.arena, this.matchState.fightFrames, player, grounded, gravity ?? 1, this.spentWind);
+      }
       const slot = this.matchState.slots[i]!;
       if (slot.lastHitTimer > 0) {
         slot.lastHitTimer = Math.max(0, slot.lastHitTimer - dt);
@@ -893,6 +910,7 @@ export class GameplayScreen implements Screen {
     const stage = this.ctx?.stage;
     if (!stage) return;
     const motion = !game.save.settings.reducedMotion;
+    this.drawArena(game);
     if (this.boss && this.bossSpawned) this.boss.drawWarnings(stage, dt, motion);
     else this.boss?.hideWarnings();
     // Once the fight is over the rings go: the end beat's close shot is the fighters' own.
@@ -903,6 +921,11 @@ export class GameplayScreen implements Screen {
     const shots = this.projectileManager.threats;
     this.threatMarks?.draw(shots, stage, dt, motion);
     this.motionFx?.update(this.players, shots, dt);
+  }
+
+  private drawArena(game: Game): void {
+    this.arenaMarks?.draw(this.levelEnding ? 0 : this.matchState.fightFrames,
+      this.players, this.spentWind, !motionReduced(game.save.settings));
   }
 
   /** Everything after deterministic simulation: camera, HUD, audio cues, flow. */
@@ -982,6 +1005,7 @@ export class GameplayScreen implements Screen {
   private syncSnapshot(io: StateIO): void {
     const registry = this.registry;
     syncMatchState(this.matchState, io);
+    if (this.arena?.kind === 'wind') this.spentWind = io.i32(this.spentWind);
     this.goldEarned = io.f64(this.goldEarned);
     this.materialsEarned.boneShard = io.f64(this.materialsEarned.boneShard ?? 0);
     this.materialsEarned.slimeGoo = io.f64(this.materialsEarned.slimeGoo ?? 0);
@@ -1024,6 +1048,7 @@ export class GameplayScreen implements Screen {
 
   /** Post-rollback view repair — sync all visuals to the restored sim state. */
   reconcileView(): void {
+    if (this.enterGame) this.drawArena(this.enterGame);
     for (let i = 0; i < this.players.length; i += 1) this.players[i]!.reconcileView();
     for (let i = 0; i < this.mobs.length; i += 1) this.mobs[i]!.reconcileView();
     this.practiceBag?.reconcileView();
@@ -1736,6 +1761,7 @@ export class GameplayScreen implements Screen {
     push('waves', (out) => this.waveSpawner?.digestInto(out));
     push('match', (out) => {
       digestMatchState(this.matchState, out);
+      if (this.arena?.kind === 'wind') out.push(this.spentWind);
       out.push(
         this.goldEarned,
         this.materialsEarned.boneShard ?? 0,
