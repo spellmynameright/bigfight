@@ -9,7 +9,7 @@ import { applyFight } from '../progress/apply';
 import { isSkinUnlocked, isTitleUnlocked } from '../progress/mastery';
 import { WILD_FIGHTS } from '../progress/modes';
 import { isRewardId } from '../progress/trophies';
-import type { FightReport } from '../progress/types';
+import type { FightReport, Payout } from '../progress/types';
 
 const MATERIAL_IDS: readonly MaterialId[] = ['boneShard', 'slimeGoo', 'ghostEssence', 'feather', 'energyCore'];
 const STARTER_WEAPONS = ['rustyPistol', 'practiceSword'];
@@ -340,18 +340,23 @@ function cleanCoopReceipts(value: unknown): CoopReceipt[] {
 
 /** Called under the co-op save lock so open tabs cannot bank one match twice. */
 export function bankCoopFight(save: SaveData, receipt: CoopReceipt, report: FightReport): boolean {
+  return coopPayouts(save, receipt, report) !== null;
+}
+
+/** Return only what this tab banked, under the same lock and receipt check as the save. */
+export function coopPayouts(save: SaveData, receipt: CoopReceipt, report: FightReport): Payout[] | null {
   const stored = readRaw();
   if (!writePending && stored !== null && stored !== lastSeen && isReadable(stored)) {
     adoptStoredSave(save, stored);
   }
   if (save.coopReceipts?.some(({ matchId }) => matchId === receipt.matchId)) {
     if (writePending) writeSave(save);
-    return false;
+    return null;
   }
-  applyFight(save, { ...report });
+  const payouts = applyFight(save, { ...report });
   save.coopReceipts = cleanCoopReceipts([...(save.coopReceipts ?? []), receipt]);
   writeSave(save);
-  return true;
+  return payouts;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

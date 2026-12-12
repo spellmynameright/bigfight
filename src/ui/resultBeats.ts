@@ -46,7 +46,7 @@ export type Beat =
   | { type: 'stars'; levelId: number; kinds: StarKind[]; firstClear: boolean }
   | { type: 'record'; name: RecordName; text: string; value: string }
   | { type: 'trophy'; title: string; text: string; iconName: string; gold: number }
-  | { type: 'unlock'; title: string; text: string; picture: UnlockPicture };
+  | { type: 'unlock'; title: string; text: string; picture: UnlockPicture; short?: string };
 
 export type UnlockPicture =
   | { kind: 'fighter'; id: string }
@@ -245,7 +245,7 @@ export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) =
   if (unlocks?.characterId) {
     beats.push({
       type: 'unlock',
-      title: 'NEW FIGHTER!',
+      title: 'NEW FIGHTER!', short: characterById(unlocks.characterId).name,
       text: `${characterById(unlocks.characterId).name.toUpperCase()} joins your team!`,
       picture: { kind: 'fighter', id: unlocks.characterId },
     });
@@ -253,27 +253,28 @@ export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) =
   if (unlocks?.powerupId) {
     beats.push({
       type: 'unlock',
-      title: 'NEW POWER-UP!',
+      title: 'NEW POWER-UP!', short: powerupById(unlocks.powerupId).name,
       text: `${powerupById(unlocks.powerupId).name} can drop in fights now!`,
       picture: { kind: 'icon', name: 'bolt' },
     });
   }
   if (unlocks?.stageId) {
     const stage = stageById(unlocks.stageId);
-    beats.push({ type: 'unlock', title: 'NEW STAGE!', text: `${stage.name} is open!`, picture: { kind: 'stage', theme: stage.theme } });
+    beats.push({ type: 'unlock', title: 'NEW STAGE!', short: stage.name, text: `${stage.name} is open!`, picture: { kind: 'stage', theme: stage.theme } });
   }
   for (const mode of MODE_UNLOCKS) {
     if (mode.opensAfterLevel !== levelId || !hasRoute(mode.id)) continue;
     const card = HUB_MODES.find((entry) => entry.id === mode.id);
     if (!card) continue;
     const scene = HUB_SCENES.find((id) => id === mode.id);
-    beats.push({ type: 'unlock', title: 'NEW WAY TO PLAY!', text: `${card.name} is open!`, picture: scene ? { kind: 'mode', id: scene } : { kind: 'icon', name: 'map' } });
+    beats.push({ type: 'unlock', title: 'NEW WAY TO PLAY!', short: card.name, text: `${card.name} is open!`, picture: scene ? { kind: 'mode', id: scene } : { kind: 'icon', name: 'map' } });
   }
   const wild = WILD_FIGHTS.filter((fight) => fight.opensAfterLevel === levelId);
   if (wild.length > 0 && levelId > 0 && hasRoute('wild')) {
     beats.push({
       type: 'unlock',
       title: wild.length === 1 ? 'NEW WILD FIGHT!' : 'NEW WILD FIGHTS!',
+      short: wild.map(fight => wildFightName(fight.id)).join(' + '),
       text: `${wild.map((fight) => wildFightName(fight.id)).join(' and ')} ${wild.length === 1 ? 'is' : 'are'} open!`,
       picture: { kind: 'mode', id: 'wild' },
     });

@@ -447,7 +447,8 @@ class StageFighter {
     // Under a hop, or a cheer while celebrating, the pose the fighter holds carries on.
     const move = act?.kind === 'hop' || peak ? null : act;
     const dancing = move ? move.kind === 'dance' : this.pose === 'dance' || this.pose === 'win';
-    this.rig.weaponSocket.visible = !dancing;
+    const stowed = move?.kind === 'hit' && this.weaponId && weaponById(this.weaponId).ability.projectile;
+    this.rig.weaponSocket.visible = !dancing && this.pose !== 'goodSport' && !stowed;
     if (dancing) {
       const dance = danceFor(this.characterId, this.danceId);
       const time = calm ? 0 : move?.age ?? this.t;

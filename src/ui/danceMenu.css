@@ -65,9 +65,6 @@
 .bf-dance-tile span { position: absolute; bottom: 26%; left: 50%; transform: translateX(-50%); white-space: nowrap;
   padding: .18em .58em; border-radius: 1em; background: #17183d; color: #ffed9e; font: 900 max(11px, 3 * var(--d))/1.25 var(--text-font); }
 .bf-dance-book p { margin: calc(2.4 * var(--d)) 0 0; font: 800 max(12px, 3.2 * var(--d))/1.25 var(--text-font); }
-.bf-dance-earned { position: absolute; bottom: 1%; left: 50%; transform: translateX(-50%) rotate(-3deg); padding: .3em .7em;
-  white-space: nowrap; background: #482097; border: 3px solid #ffe76c; border-radius: .7em; color: white;
-  font: italic 900 min(4.4dvh, 3vw)/1 var(--display); text-transform: uppercase; box-shadow: 0 4px #111337; }
 @media (hover:hover) {
   .bf-dance-tile:enabled:hover { filter: brightness(1.25); }
   .bf-dance-now:hover { background: #7342c4; }

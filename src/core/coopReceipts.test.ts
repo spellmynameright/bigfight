@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SAVE_KEY } from '../config';
 import { exportSave, importSave } from './backup';
-import { adoptStoredSave, bankCoopFight, freshSave, keepMost, loadSave, normalizeSave, resetSave, writeSave } from './save';
+import { adoptStoredSave, bankCoopFight, coopPayouts, freshSave, keepMost, loadSave, normalizeSave, resetSave, writeSave } from './save';
 import type { FightReport } from '../progress/types';
 
 const storage = new Map<string, string>();
@@ -108,4 +108,17 @@ test('a failed co-op save write retries the payment and receipt together', () =>
   assert.equal(bankCoopFight(save, receipt, report), false);
   assert.equal(loadSave().gold, 27);
   assert.deepEqual(loadSave().coopReceipts, [receipt]);
+});
+
+test('co-op results use only newly banked rewards, including the first clear', () => {
+  const save = freshSave();
+  writeSave(save);
+  const paid = coopPayouts(save, receipt, report);
+  assert.ok(paid?.some(p => p.kind === 'clear' && p.levelId === 1));
+  assert.ok(paid?.some(p => p.kind === 'gold' && p.amount === 25));
+  const before = structuredClone(save);
+  assert.equal(coopPayouts(save, receipt, report), null);
+  assert.deepEqual(save, before);
+  const replay = coopPayouts(save, { ...receipt, matchId: 'coop-match-002' }, report);
+  assert.ok(replay && !replay.some(p => p.kind === 'clear'));
 });

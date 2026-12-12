@@ -231,23 +231,26 @@ export function goLevelMap(game: Game): void {
   );
 }
 
-export function goCharacterSelect(game: Game, levelId: number, characterId?: string): void {
+type ReviewLevel = (selection: string) => void;
+
+export function goCharacterSelect(game: Game, levelId: number, characterId?: string, review?: ReviewLevel): void {
   // The backdrop decodes while fighter and weapon are picked. A failed load
   // only leaves the painted stand-in, so it is not an error here.
   void preloadStage(levelById(levelId).stageId).catch(() => undefined);
   game.screens.replace(
     new CharacterSelectScreen({
-      onPick: (picked) => goWeaponSelect(game, levelId, picked),
+      onPick: (picked) => goWeaponSelect(game, levelId, picked, review),
+      onResults: review,
       onBack: () => goLevelMap(game),
     }, { levelId, characterId }),
   );
 }
 
-export function goWeaponSelect(game: Game, levelId: number, characterId: string): void {
+export function goWeaponSelect(game: Game, levelId: number, characterId: string, review?: ReviewLevel): void {
   game.screens.replace(
     new WeaponSelectScreen({
       onPick: (weaponId) => startLevel(game, levelId, characterId, weaponId),
-      onBack: () => goCharacterSelect(game, levelId, characterId),
+      onBack: () => goCharacterSelect(game, levelId, characterId, review),
     }, { levelId, characterId }),
   );
 }
@@ -332,20 +335,22 @@ function handleLevelEnd(
   });
   game.persist();
 
-  // The results screen plays what the fight paid, beat by beat, with its own sounds.
   const won = result.won;
   const hasNext = won && result.levelId < LEVELS.length;
   // The results wipe the fight's last picture away: keep it before the fight leaves.
   keepLastFrame(game);
-  game.screens.replace(
-    new ResultsScreen({
-      header: { won, characterId, mode: 'campaign', levelId: result.levelId },
-      payouts,
-      weaponId,
-      onNext: hasNext ? () => goCharacterSelect(game, result.levelId + 1, characterId) : undefined,
-      onRetry: () => startLevel(game, result.levelId, characterId, weaponId),
+  // A revisit reads the original receipt. It cannot run applyFight or persist again.
+  const { levelId } = result;
+  const frames = result.stats.frames;
+  const review: ReviewLevel = selection => {
+    game.screens.replace(new ResultsScreen({
+      header: { won, characterId, mode: 'campaign', levelId },
+      frames, payouts, weaponId,
+      onNext: hasNext ? () => goCharacterSelect(game, levelId + 1, selection, review) : undefined,
+      onRetry: () => startLevel(game, levelId, characterId, weaponId),
       onMap: () => goLevelMap(game),
       onMarket: () => game.screens.replace(new MarketScreen(() => goLevelMap(game))),
-    }),
-  );
+    }));
+  };
+  review(characterId);
 }

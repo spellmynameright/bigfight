@@ -2087,18 +2087,13 @@ body.bf-aiming {
 /* Online co-op: the whole team large in the middle, names on their plinths, the prize landing in front of them. */
 .bf-coop-head { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.2em var(--gap); transform-origin: top center; transition: transform 0.26s var(--m-out); }
 .bf-coop-head .bf-results-title { font-size: var(--fs-title); }
-.bf-show-playing .bf-coop-head { transform: scale(0.72); }
-.bf-coop-results.bf-show-playing .bf-coop-head > .bf-results-sub { display: inline-block; }
 .bf-coop-box { position: relative; flex: 1; min-height: 0; }
 .bf-coop-box .bf-show-burst { width: min(80%, 120vh); top: 48%; }
-.bf-coop-spot { position: absolute; inset: 46% 8% 0; z-index: 2; pointer-events: none; }
 .bf-coop-names { position: absolute; inset: 0; z-index: 1; margin: 0; padding: 0; list-style: none; pointer-events: none; }
 .bf-coop-name { position: absolute; left: var(--x, 50%); top: var(--y, 92%); translate: -50% -50%; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.15em 0.7em; border: var(--bw) solid var(--ink); border-radius: 999px; background: var(--paper); font: italic 900 var(--fs-h3) / 1.1 var(--display); box-shadow: 0 var(--bw) 0 var(--ink); }
 .bf-coop-name-you { background: var(--sun); }
 .bf-coop-foot { position: relative; z-index: 1; flex: none; display: flex; align-items: center; justify-content: center; gap: var(--gap); min-width: 0; }
-.bf-coop-foot .bf-show-chips { flex: 0 1 auto; min-width: 0; }
 .bf-coop-foot .bf-results-actions { flex: none; }
-.bf-coop-note-text { max-width: 16em; font: italic 900 var(--fs-h2) / 1.15 var(--display); -webkit-text-stroke: calc(var(--bw) * 0.9) var(--ink); paint-order: stroke fill; }
 
 /* ---- online versus results: the fight's ending on its own stage ---- */
 .bf-online-results { align-items: stretch; }

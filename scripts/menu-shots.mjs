@@ -453,8 +453,11 @@ async function show(page, screen, opts = {}) {
           theme: 'cavern',
           players,
           localPlayerId: 'me',
-          gold: won ? 140 : 34,
-          parts: won ? { slimeGoo: 4, boneShard: 2, ghostEssence: 1 } : {},
+          payouts: won ? [
+            { kind: 'gold', amount: 140 },
+            { kind: 'materials', materials: { slimeGoo: 4, boneShard: 2, ghostEssence: 1 } },
+            { kind: 'clear', levelId: 2 },
+          ] : [{ kind: 'gold', amount: 34 }],
           note: won ? 'This win counts on your map.' : 'You keep your loot.',
           onRoom: back,
           onExit: back,
@@ -1939,8 +1942,8 @@ async function clickText(page, text) {
 /**
  * Presses through what the pictures cannot show: a locked mode cannot be
  * started by click or key, a mode with no route draws no card, the save
- * backup copies and loads and refuses a damaged code, and the results beats
- * play in order with their sounds and skip on one press.
+ * backup copies and loads and refuses a damaged code, and every level prize
+ * stays readable, even after advancing to the next fighter selection.
  */
 async function runFlows(size) {
   const checks = [
@@ -3169,273 +3172,113 @@ async function stillPosesFlow(page, found) {
 }
 
 async function resultsFlow(page, found) {
-  // `act`: { at, how } presses the way forward once a beat is on stage, `how` being
-  // 'button' (a real press on it), 'keys' (Enter) or 'pad' (the pad's A), then once more.
-  const play = (won, skipAt, act = null, look = false) => page.evaluate(async ({ won, skipAt, act, look }) => {
-    const g = window.__bf.game;
-    const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
-    const { applyFight } = await import('/bigfight/src/progress/apply.ts');
-    const { levelById } = await import('/bigfight/src/data/levels.ts');
-    const { parFramesForLevel } = await import('/bigfight/src/progress/medals.ts');
-    const { payoutBeats, beatSound, showSteps } = await import('/bigfight/src/ui/resultBeats.ts');
-    const { modeRoute } = await import('/bigfight/src/ui/modeRoutes.ts');
-    const { events } = await import('/bigfight/src/core/events.ts');
-    const { menuConfirm } = await import('/bigfight/src/input/menuKeys.ts');
-    // Every run starts from the same save, so each win is a first clear.
-    window.__baseSave ??= structuredClone(g.save);
-    const save = structuredClone(window.__baseSave);
-    const levelId = save.levelsBeaten + 1;
-    const def = levelById(levelId);
-    // Kaze just short of fighter level 3, so this fight wins a new colour to try on.
-    if (look) save.mastery.kaze = 140;
-    const payouts = applyFight(save, {
-      mode: 'campaign',
-      characterId: 'kaze',
-      won,
-      levelId,
-      gold: won ? def.goldReward : 41,
-      materials: won ? { boneShard: 3 } : { boneShard: 1 },
-      stats: won ? { stocksLost: 0, frames: Math.max(60, parFramesForLevel(def) - 600), kos: 0, mobKos: 14 } : { stocksLost: 3, frames: 3000, mobKos: 4 },
-    });
-    // The pay is in the save before the show starts: the screen only shows it.
-    const paidBefore = save.gold;
-    g.save = save;
-    const beats = payoutBeats(payouts, (mode) => Boolean(modeRoute(mode)));
-    // Each step's own sound (every trophy is one step, more than two unlocks of one kind are one);
-    // stars one per star; a level beat one per level it flips through.
-    const want = showSteps(beats).flatMap(([beat]) => (beat.type === 'stars' ? beat.kinds.map(() => 'medal')
-      : beat.type === 'mastery' ? beat.steps.map(() => 'levelUp') : [beatSound(beat)].filter(Boolean)));
-    // The chips the end shows: one for each kind of prize, never more than six.
-    const chipsWanted = new Set(beats.flatMap((beat) => {
-      if (beat.type === 'loot') return [beat.gold > 0 ? 'gold' : null, Object.values(beat.materials).some((n) => n > 0) || beat.gold <= 0 ? 'loot' : null];
-      if (beat.type === 'mastery') return [beat.gold > 0 ? 'gold' : null, Object.values(beat.materials).some((n) => n > 0) ? 'loot' : null, 'level'];
-      if (beat.type === 'trophy') return [beat.gold > 0 ? 'gold' : null, 'trophies'];
-      return [{ xp: 'level', stars: 'stars', record: beats.some((b) => b.type === 'stars') ? 'stars' : 'best', unlock: 'unlocks' }[beat.type]];
-    }).filter(Boolean)).size;
-    // The sounds beats make as they land; a count-up's ticks and other menu sounds are not beats.
-    const beatKinds = ['reward', 'medal', 'trophy', 'levelUp', 'unlock'];
-    const heard = [];
-    const off = events.on('ui', (event) => { if (beatKinds.includes(event.kind)) heard.push(event.kind); });
-    const loud = () => heard.length;
-    const onStage = () => {
-      const on = g.screens.top?.on;
-      return on && !on.leaving ? on.box.dataset.beat : null;
-    };
-    const ended = () => [...document.querySelectorAll('.bf-rs-chips')].some((row) => row.dataset.done !== undefined);
-    const chipCount = () => document.querySelectorAll('.bf-rs-chips > .bf-rs-chip:not(.bf-rs-chip-waiting)').length;
-    const buttons = () => [...document.querySelectorAll('.bf-results-actions button')].map((b) => b.textContent.trim());
-    const key = (code, key) => window.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }));
-    // A tap on the stage beside the fighter, away from every button.
-    const tap = () => {
-      const spot = document.querySelector('.bf-rs-spot');
-      const box = spot.getBoundingClientRect();
-      spot.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, composed: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, pointerId: 1, isPrimary: true }));
-    };
-    const realPress = (button) => {
-      const box = button.getBoundingClientRect();
-      const at = { bubbles: true, cancelable: true, composed: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, pointerId: 1, isPrimary: true };
-      button.dispatchEvent(new PointerEvent('pointerdown', at));
-      button.dispatchEvent(new PointerEvent('pointerup', at));
-      button.dispatchEvent(new MouseEvent('click', at));
-    };
-    const main = () => document.querySelector('.bf-results-actions button');
-    // Where the main button stands, without its breathing.
-    const placeOf = (button) => {
-      const before = button.style.animation;
-      button.style.animation = 'none';
-      const box = button.getBoundingClientRect();
-      button.style.animation = before;
-      return [box.left, box.top, box.width, box.height].map((n) => Math.round(n));
-    };
-    let navs = 0;
-    const skip = {};
-    const done = new Promise((resolve) => {
-      g.screens.replace(new ResultsScreen({
-        header: { won, characterId: 'kaze', mode: 'campaign', levelId },
-        payouts,
-        onNext: won ? () => (navs += 1) : undefined,
-        onRetry: () => (navs += 1),
-        onMap: () => (navs += 1),
-        onMarket: () => (navs += 1),
-      }));
-      const started = performance.now();
-      skip.buttonsAtStart = buttons();
-      // Every button on the screen's first frame, the way forward first: there,
-      // solid, still, on top, in its final place.
-      const row = [...document.querySelectorAll('.bf-results-actions button')];
-      if (row.length) {
-        skip.frame0 = row.map((button) => {
-          let opacity = 1;
-          const moving = [];
-          for (let node = button; node && node.id !== 'ui'; node = node.parentElement) {
-            opacity *= Number(getComputedStyle(node).opacity);
-            for (const animation of node.getAnimations()) if (animation.animationName !== 'bf-breathe' && animation.playState === 'running') moving.push(animation.animationName);
-          }
-          const box = button.getBoundingClientRect();
-          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return { name: button.textContent.trim(), opacity: +opacity.toFixed(2), moving, pressable: Boolean(hit && button.contains(hit)), place: placeOf(button) };
-        });
-      }
-      // What the fighter wears on each beat: a new look only on its own beat.
-      const own = g.save.skins.kaze;
-      skip.tried = false;
-      skip.worn = [];
-      const tick = () => {
-        const elapsed = performance.now() - started;
-        const top = g.screens.top;
-        const beat = onStage();
-        if (top?.wearing !== own) {
-          skip.tried = true;
-          if (beat && beat !== 'mastery' && beat !== 'unlock' && !skip.worn.includes(beat)) skip.worn.push(beat);
-        }
-        if (act && skip.act === undefined && elapsed > act.at && (onStage() || elapsed > act.at + 3000)) {
-          // The way forward pressed in the middle of the show: the first press
-          // finishes the pay at once and goes nowhere; the next one goes on.
-          skip.act = elapsed;
-          skip.onStageAtAct = onStage();
-          const button = main();
-          if (!button) {
-            skip.navsAfterFirst = 'no button to press';
-            resolve(elapsed);
-            return;
-          }
-          const press = () => (act.how === 'button' ? realPress(main()) : act.how === 'keys' ? key('Enter', 'Enter') : menuConfirm());
-          press();
-          skip.endedAfterFirst = ended();
-          skip.navsAfterFirst = navs;
-          skip.chipsAfterFirst = chipCount();
-          skip.purseAfterFirst = Number((document.querySelector('.bf-results-purse .bf-counter-value')?.textContent ?? '').replace(/\D/g, ''));
-          skip.purseFinal = window.__bf.game.save.gold;
-          // The next press: Enter's own click is the browser's, so the keys press with J.
-          (act.how === 'keys' ? () => key('KeyJ', 'j') : press)();
-          skip.navsAfterSecond = navs;
-          resolve(elapsed);
-          return;
-        }
-        // The first tap waits for a beat on stage: between two beats there is nothing to skip.
-        if (skipAt !== null && skip.first === undefined && elapsed > skipAt && onStage()) {
-          skip.first = elapsed;
-          skip.stageBefore = onStage();
-          skip.chipsBefore = chipCount();
-          skip.heardBefore = loud();
-          tap();
-          skip.stageAfter = onStage();
-          skip.endedAfterFirst = ended();
-          skip.heardAfterFirst = loud();
-        } else if (skip.first !== undefined && skip.second === undefined && elapsed > skip.first + 200) {
-          skip.second = elapsed;
-          skip.heardBeforeSecond = loud();
-          tap();
-          skip.heardAfterSecond = loud();
-          skip.endedAfterSecond = ended();
-        }
-        if (ended() || elapsed > 30000) resolve(elapsed);
-        else requestAnimationFrame(tick);
+  const cases = [];
+  for (const [levelId, kind, how] of [[4, 'win', 'touch'], [3, 'win', 'pad'], [1, 'repeat', 'keys'], [2, 'loss', 'touch'], [16, 'win', 'keys']]) {
+    const result = await page.evaluate(async ({ levelId, kind, how }) => {
+      const g = window.__bf.game;
+      const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
+      const { freshSave } = await import('/bigfight/src/core/save.ts');
+      const { applyFight } = await import('/bigfight/src/progress/apply.ts');
+      const { menuConfirm } = await import('/bigfight/src/input/menuKeys.ts');
+      const won = kind !== 'loss';
+      const save = g.save = freshSave();
+      save.levelsBeaten = levelId - 1;
+      if (levelId === 3) save.mastery.kaze = 140;
+      const report = {
+        mode: 'campaign', levelId, characterId: 'kaze', won, gold: 41, materials: { boneShard: 3 },
+        stats: { frames: 2340, stocksLost: won ? 0 : 3, mobKos: 8 },
       };
-      tick();
-    });
-    const elapsed = await done;
-    // The skip hint sinks away over a few frames once the show is over.
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    off();
-    skip.wearingAtEnd = g.screens.top?.wearing === g.save.skins.kaze;
-    if (skip.frame0) skip.placeAtEnd = [...document.querySelectorAll('.bf-results-actions button')].map(placeOf);
-    return {
-      beats: beats.map((beat) => beat.type),
-      want,
-      heard,
-      skip,
-      elapsed,
-      paidBefore,
-      saveGold: g.save.gold,
-      chips: chipCount(),
-      chipsWanted,
-      rows: document.querySelectorAll('.bf-rs-chips').length,
-      cards: [...document.querySelectorAll('.bf-rs-beat:not(.bf-rs-beat-tip) [data-piece]')].filter((piece) => piece.getClientRects().length > 0 && getComputedStyle(piece).visibility !== 'hidden').length,
-      hint: Boolean(document.querySelector('.bf-results-skip')),
-      title: document.querySelector('.bf-results-title')?.textContent ?? '',
-      actions: [...document.querySelectorAll('.bf-results-actions button')].map((b) => b.textContent.trim()),
-      stars: document.querySelectorAll('.bf-rs-chip-stars').length,
-      keep: Boolean(document.querySelector('.bf-results-keep')),
-      tip: document.querySelector('.bf-results-tip-text')?.textContent ?? '',
-      navs,
-    };
-  }, { won, skipAt, act, look });
-
-  // A first clear played through: every beat lands in order with its sound,
-  // then shrinks into one row of chips, one chip per beat.
-  const full = await play(true, null, null, true);
-  if (!full.skip.tried) found.push('the first clear never tried a new look on the fighter');
-  if (full.skip.worn.length) found.push(`the fighter still wears the new look on the ${full.skip.worn.join(', ')} beat`);
-  if (!full.skip.wearingAtEnd) found.push('the fighter ends the show in a look that is not their own');
-  if (!full.beats.includes('stars') || !full.beats.includes('mastery')) found.push(`first clear beats missing stars or level-up: ${full.beats.join(',')}`);
-  if (JSON.stringify(full.heard) !== JSON.stringify(full.want)) found.push(`sounds ${full.heard.join(',')} but beats want ${full.want.join(',')}`);
-  if (full.chips !== full.chipsWanted || full.chips > 6 || full.rows !== 1) found.push(`the end shows ${full.chips} chips in ${full.rows} rows for ${full.chipsWanted} kinds of prize`);
-  if (full.cards !== 0) found.push(`${full.cards} beat cards still shown at the end`);
-  if (full.hint) found.push('skip hint still shown at the end');
-  if (full.paidBefore !== full.saveGold) found.push(`the show changed the gold: ${full.paidBefore} before, ${full.saveGold} after`);
-  if (JSON.stringify(full.actions) !== JSON.stringify(['NEXT LEVEL ▶', 'AGAIN', 'MARKET', 'MAP'])) found.push(`win buttons ${full.actions.join(' | ')}`);
-  if (full.navs !== 0) found.push('the beats pressed a button');
-  if (JSON.stringify(full.skip.buttonsAtStart) !== JSON.stringify(['NEXT LEVEL ▶', 'AGAIN', 'MARKET', 'MAP'])) found.push(`buttons on the first frame: ${full.skip.buttonsAtStart.join(' | ') || 'none'}`);
-  // Every button, the way forward first, is pressable from frame 0: solid, still, on top, and where it ends.
-  const f0 = full.skip.frame0;
-  if (!f0) found.push('no way forward on the first frame');
-  else {
-    f0.forEach((button, index) => {
-      if (button.opacity < 0.99) found.push(`${button.name} is ${Math.round(button.opacity * 100)}% opaque on the first frame`);
-      if (button.moving.length) found.push(`${button.name} is still arriving on the first frame: ${button.moving.join(', ')}`);
-      if (!button.pressable) found.push(`${button.name} is covered on the first frame`);
-      const end = full.skip.placeAtEnd?.[index];
-      if (!end) found.push(`${button.name} is gone at the end`);
-      else if (button.place.some((n, i) => Math.abs(n - end[i]) > 1)) found.push(`${button.name} moves: ${button.place.join(',')} on the first frame, ${end.join(',')} at the end`);
-    });
+      if (kind === 'repeat') applyFight(save, report);
+      const payouts = applyFight(save, report);
+      const before = JSON.stringify(save);
+      const clicks = [];
+      const next = won && levelId < window.__bf.data.LEVELS.length;
+      g.screens.replace(new ResultsScreen({
+        header: { won, levelId, mode: 'campaign', characterId: 'kaze' },
+        frames: report.stats.frames, payouts,
+        onNext: next ? () => clicks.push('next') : undefined,
+        onRetry: () => clicks.push('retry'), onMarket: () => clicks.push('market'), onMap: () => clicks.push('map'),
+      }));
+      const errors = [];
+      const read = () => [...document.querySelectorAll('.bf-prize strong')].map(node => node.textContent);
+      const first = read();
+      if (levelId === 4 && (!first.includes('Comet') || !first.includes('Ghost Ship'))) errors.push('missing first-frame fighter or stage');
+      if (levelId === 3 && (!first.includes('Ace') || !first.includes('Glitch Pop') || !first.includes('Lime Kaze'))) errors.push('missing fighter, dance or mastery colour');
+      if (kind === 'repeat' && first.includes('Moon Slide')) errors.push('repeat clear awarded the dance twice');
+      if (!won && !document.querySelector('.bf-results-tip-text')) errors.push('missing loss tip');
+      if (won && levelId === 16 && !document.querySelector('.bf-rs-next')?.textContent.includes('Campaign complete')) errors.push('missing last-level star total');
+      if (document.querySelector('.bf-results-skip, .bf-rs-beat, .bf-rs[data-hold-keys]')) errors.push('still showing a reward sequence');
+      const buttons = [...document.querySelectorAll('.bf-results-actions button')];
+      const expected = next ? ['NEXT LEVEL ▶','AGAIN','MARKET','MAP'] : [won ? 'AGAIN' : 'TRY AGAIN','MARKET','MAP'];
+      if (JSON.stringify(buttons.map(b => b.textContent.trim())) !== JSON.stringify(expected)) errors.push('wrong actions');
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        if (!button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) errors.push('covered button ' + button.textContent);
+      }
+      document.querySelector('.bf-recap').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      for (let i = 0; i < 180; i++) g.screens.update(1 / 60);
+      if (JSON.stringify(first) !== JSON.stringify(read()) || clicks.length) errors.push('prizes changed or advanced without a choice');
+      const main = buttons[0];
+      if (how === 'touch') {
+        main.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        main.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        main.click();
+      } else {
+        main.focus();
+        if (how === 'pad') menuConfirm();
+        else window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyJ', key: 'j', bubbles: true }));
+      }
+      if (clicks.join() !== (next ? 'next' : 'retry')) errors.push(how + ' did not navigate exactly once');
+      if (JSON.stringify(save) !== before) errors.push('the screen changed the save');
+      return { first, errors, clicks };
+    }, { levelId, kind, how });
+    for (const error of result.errors) found.push(`Level ${levelId}: ${error}`);
+    cases.push(result);
   }
-
-  // The way forward pressed mid-show, by a real press, by Enter and by the pad's A:
-  // the first press finishes the pay at once (every chip, the whole purse) and goes
-  // nowhere; the next one goes on. The pay was in the save all along.
-  for (const how of ['button', 'keys', 'pad']) {
-    const early = await play(true, null, { at: 2600, how });
-    const e = early.skip;
-    if (e.act === undefined) found.push(`${how}: the mid-show press never happened`);
-    else if (e.navsAfterFirst === 'no button to press') found.push(`${how}: no way forward to press mid-show`);
-    else {
-      if (!e.onStageAtAct) found.push(`${how}: pressed when no beat was on stage`);
-      if (!e.endedAfterFirst) found.push(`${how}: the first press did not finish the show`);
-      if (e.navsAfterFirst !== 0) found.push(`${how}: the first press went on before the pay was shown`);
-      if (e.purseAfterFirst !== e.purseFinal) found.push(`${how}: the first press left the purse at ${e.purseAfterFirst}, not ${e.purseFinal}`);
-      if (e.chipsAfterFirst !== early.chipsWanted) found.push(`${how}: the first press left ${e.chipsAfterFirst} of ${early.chipsWanted} prizes in the row`);
-      if (e.navsAfterSecond !== 1) found.push(`${how}: the second press went ${e.navsAfterSecond} times, not once`);
+  // Exercise the real campaign callbacks too. The results are still available
+  // after Next Level, including after changing fighter and backing out of gear.
+  await page.evaluate(async () => {
+    const { game, flow } = window.__bf;
+    const { freshSave } = await import('/bigfight/src/core/save.ts');
+    game.save = freshSave();
+    game.save.levelsBeaten = 3;
+    game.save.settings.controlsSeen = true;
+    flow.startLevel(game, 4, 'kaze', 'rustyPistol');
+  });
+  await page.waitForFunction(() => window.__bf.game.screens.top?.players?.[0]);
+  await page.evaluate(() => {
+    const { game } = window.__bf;
+    game.screens.top.beginLevelCleared(game);
+  });
+  const receipt = () => page.evaluate(() => ({
+    cards: [...document.querySelectorAll('.bf-prize strong')].map(node => node.textContent),
+    save: JSON.stringify(window.__bf.game.save),
+  }));
+  const next = page.locator('.bf-results-next');
+  const review = page.getByRole('button', { name: 'RESULTS', exact: true });
+  await next.waitFor();
+  const original = await receipt();
+  if (!original.cards.includes('Comet') || !original.cards.includes('Ghost Ship')) found.push('Level 4 did not award both unlocks');
+  // The green buttons pulse continuously, so their boxes never settle.
+  const clickCentre = async button => {
+    const box = await button.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  for (const route of ['fighter', 'gear']) {
+    await clickCentre(next);
+    await review.waitFor();
+    if (route === 'fighter') {
+      await page.getByRole('button', { name: 'COMET', exact: true }).click();
+    } else {
+      if (!await page.evaluate(() => window.__bf.game.screens.top.selectedId === 'comet')) found.push('Review reset the selected fighter');
+      await clickCentre(page.locator('.bf-select-go'));
+      await page.locator('.bf-weapon-screen .bf-back').click();
     }
-    if (early.paidBefore !== early.saveGold) found.push(`${how}: pressing mid-show changed the gold`);
+    await review.click();
+    await next.waitFor();
+    if (JSON.stringify(await receipt()) !== JSON.stringify(original)) found.push('Changed rewards or save after returning from ' + route);
   }
-
-  // A tap beside the fighter skips only the beat on stage (the next one lands at
-  // once); a second tap skips to the end at once, with one sound for the rest.
-  const skip = await play(true, 1700);
-  const s = skip.skip;
-  if (s.first === undefined) found.push('the skip presses never happened');
-  else if (s.endedAfterFirst) found.push('one press skipped the whole show');
-  else if (s.second === undefined) found.push('the second skip press never happened');
-  else {
-    if (!s.stageBefore || s.stageAfter === s.stageBefore) found.push(`one press did not move on a beat: ${s.stageBefore} then ${s.stageAfter}`);
-    if (s.heardAfterFirst - s.heardBefore > 1) found.push(`the first press played ${s.heardAfterFirst - s.heardBefore} sounds`);
-    if (!s.endedAfterSecond) found.push('the second press did not skip to the end');
-    if (s.heardAfterSecond - s.heardBeforeSecond > 1) found.push(`the second press played ${s.heardAfterSecond - s.heardBeforeSecond} sounds, expected one at most`);
-    if (skip.elapsed - s.first > 1500) found.push(`the skips took ${Math.round(skip.elapsed - s.first)} ms to finish the show`);
-  }
-  if (skip.chips !== skip.chipsWanted) found.push(`after the skips the row shows ${skip.chips} of ${skip.chipsWanted} prizes`);
-  if (skip.paidBefore !== skip.saveGold) found.push('skipping changed the gold');
-  if (skip.navs !== 0) found.push('a skip tap also pressed a button');
-
-  // A loss: what was kept, no stars, no penalty, no next level.
-  const lost = await play(false, null);
-  if (lost.title !== 'SO CLOSE!') found.push(`loss title "${lost.title}"`);
-  if (lost.beats[0] !== 'loot' || lost.stars !== 0) found.push(`loss beats ${lost.beats.join(',')}`);
-  if (lost.actions.includes('NEXT LEVEL ▶') || lost.actions[0] !== 'TRY AGAIN') found.push(`loss buttons ${lost.actions.join(' | ')}`);
-  if (!lost.keep || !lost.tip) found.push(`loss shows keep card ${lost.keep} and tip "${lost.tip}"`);
-  if (lost.paidBefore !== lost.saveGold) found.push('a loss changed the gold');
-  if (full.keep || full.tip) found.push('a win shows the loss cards');
+  return cases;
 }
 
 /**
@@ -4339,7 +4182,7 @@ async function resultsWalk(page, won) {
   if (!ended) throw new Error(`the fight did not end in a ${won ? 'win' : 'loss'}`);
   const levels = await page.evaluate(() => window.__bf.game.screens.top.options.payouts.filter((payout) => payout.kind === 'mastery').map((payout) => payout.level));
   if (won && levels.length < 2) throw new Error(`the win gained ${levels.length} fighter levels, not two`);
-  const unlocks = await page.evaluate(() => window.__bf.game.screens.top.beats.filter((beat) => beat.type === 'unlock').length);
+  const unlocks = await page.locator('.bf-prize').count();
   if (won && unlocks < 1) throw new Error('the win unlocked nothing');
   await page.waitForFunction(() => [...document.querySelectorAll('.bf-rs-chips')].some((row) => row.dataset.done !== undefined), null, { timeout: 40000 });
   await page.waitForTimeout(3000);
@@ -4812,7 +4655,14 @@ async function showEndChecks(page, size) {
     }
     const beats = [...root.querySelectorAll('.bf-rs-beat:not(.bf-rs-beat-tip)')].filter((node) => [...node.querySelectorAll('[data-piece]')].some(shown));
     if (beats.length) out.push(`the end still shows ${beats.length} beat${beats.length === 1 ? '' : 's'}`);
+    const prizes = [...root.querySelectorAll('.bf-prize')].filter(shown);
+    if (root.querySelector('.bf-results-skip, .bf-rs-beat')) out.push('the level recap still plays sequential rewards');
+    for (const node of root.querySelectorAll('.bf-prizes, .bf-recap-stats, .bf-recap')) {
+      if (node.scrollHeight > node.clientHeight + 2 || node.scrollWidth > node.clientWidth + 2) out.push(node.className + ' clips level rewards');
+    }
     const pieces = [
+      ...prizes.map(node => [node.textContent, node]),
+      ...[...root.querySelectorAll('.bf-recap-heading, .bf-recap-stats, .bf-prize-panel h2')].filter(shown).map(node => [node.className, node]),
       ...[...root.querySelectorAll('.bf-rs-head > *')].filter(shown).map((node) => [node.className.split(' ')[0], node]),
       ...[...root.querySelectorAll('.bf-results-purse')].filter(shown).map((node) => ['purse', node]),
       ...chips.map((node) => [`chip ${node.dataset.chip}`, node]),

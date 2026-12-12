@@ -118,6 +118,9 @@ const SVG: Record<string, string> = {
     <circle cx="21" cy="21" r="5" fill="${INK}"/><circle cx="43" cy="21" r="5" fill="${INK}"/>
     <circle cx="32" cy="32" r="5" fill="${INK}"/>
     <circle cx="21" cy="43" r="5" fill="${INK}"/><circle cx="43" cy="43" r="5" fill="${INK}"/>`,
+  music: `
+    <path d="M20 44V14L56 6V44H48V21L28 26V44Z" fill="#64efff" stroke="${INK}" stroke-width="5"/>
+    <g fill="#ffcf39" stroke="${INK}" stroke-width="5"><ellipse cx="17" cy="47" rx="12" ry="10"/><ellipse cx="45" cy="41" rx="12" ry="10"/></g>`,
   sound: `
     <path d="M8 24h12l14-12v40L20 40H8z" fill="#ffd84a" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>
     <path d="M42 22c5 6 5 14 0 20M48 14c10 10 10 26 0 36" fill="none" stroke="${INK}" stroke-width="5" stroke-linecap="round"/>`,

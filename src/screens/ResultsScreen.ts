@@ -1,4 +1,4 @@
-import { DANCE_BOOK, equippedDance } from '../../shared/dances';
+import { equippedDance } from '../../shared/dances';
 import { events } from '../core/events';
 import { characterById } from '../data/characters';
 import { LEVELS, levelById } from '../data/levels';
@@ -30,6 +30,7 @@ import {
 } from '../ui/resultShow';
 import { unlockPicture, unlockThumb, warmUnlock } from '../ui/unlockBeat';
 import '../ui/results.css';
+import { drawRewards, levelRecap } from '../ui/levelRecap';
 import type { Screen } from './Screen';
 
 /** Who fought, in what, and how it went. Nothing else about the mode. */
@@ -44,6 +45,7 @@ export interface ResultsHeader {
 
 export interface ResultsOptions {
   header: ResultsHeader;
+  frames?: number;
   /** What the fight paid, as `applyFight` returned it. */
   payouts: readonly Payout[];
   /** What a score mode's run reached: waves, bosses, road score. */
@@ -220,7 +222,7 @@ export class ResultsScreen implements Screen {
     fighterBox.setAttribute('aria-hidden', 'true');
     el('div', 'bf-rs-burst', fighterBox);
     this.stageHost = el('div', 'bf-rs-stage', fighterBox);
-    // The weapon the fight ended with stays in hand, so the wipe never takes it away.
+    // Keep the loadout so the fighter's default props stay stowed through the dance.
     const weaponId = this.options.weaponId ?? null;
     // The room over the head follows the fighter's own height, so a small fighter stands as large as a tall one.
     const tall = fighter.proportions.height / 1.8;
@@ -234,6 +236,10 @@ export class ResultsScreen implements Screen {
     // The right part: purse, title, the chips' row and the beat area.
     const side = el('section', 'bf-rs-side', root);
     this.side = side;
+    if (header.mode === 'campaign' && header.levelId !== undefined) {
+      this.showLevel(game, root, side, top, header.levelId);
+      return;
+    }
     const topRow = el('div', 'bf-rs-top', side);
     const purseRow = el('div', 'bf-results-purse', topRow);
     this.beats = payoutBeats(this.options.payouts, (mode) => Boolean(modeRoute(mode)));
@@ -293,6 +299,52 @@ export class ResultsScreen implements Screen {
     window.addEventListener('keydown', this.onSkipKey, { capture: true });
     window.addEventListener('click', this.onSkipClick, { capture: true });
     events.emit('music', { mood: header.won ? 'victory' : 'defeat' });
+  }
+
+  /** Level prizes stay under the score until the player chooses a destination. */
+  private showLevel(game: Game, root: HTMLElement, side: HTMLElement, top: Headline, id: number): void {
+    this.finished = true;
+    root.classList.add('bf-level-end');
+    side.classList.add('bf-recap');
+    const recap = levelRecap(this.options.payouts);
+    this.beats = recap.beats;
+    const wallet = el('div', 'bf-results-purse bf-recap-wallet', root);
+    counter(wallet, 'gold', formatCount(game.save.gold), 'Gold');
+    const header = el('header', 'bf-recap-heading', side);
+    el('div', 'bf-recap-location', header).textContent = `Level ${id} · ${levelById(id).name}`;
+    const title = el('h1', 'bf-results-title', header);
+    title.textContent = top.title;
+    const score = el('div', 'bf-recap-score', header);
+    if (top.celebrate) {
+      const stars = el('span', 'bf-recap-stars', score);
+      const held = game.save.medals[String(id)];
+      stars.setAttribute('aria-label', STAR_ORDER.filter(k => held?.[k]).length + ' of 3 level stars');
+      for (const kind of STAR_ORDER) icon(held?.[kind] ? 'star' : 'starEmpty', '', stars);
+      this.stage?.dance(this.fighterOpts.danceId!, true);
+    } else {
+      el('span', 'bf-results-keep', score).textContent = 'You keep your loot!';
+    }
+    const record = recap.beats.find(b => b.type === 'record' && b.name === 'time');
+    const frames = this.options.frames;
+    if (frames || record?.type === 'record') {
+      const timer = el('span', 'bf-recap-time', score);
+      icon('clock', '', timer);
+      el('span', '', timer).textContent = record?.type === 'record' ? 'New best ' + record.value : formatClock((frames ?? 0) / 60);
+    }
+    drawRewards(side, recap, this.fighterId);
+    this.spot = el('div', 'bf-recap-footer', top.celebrate ? root.querySelector<HTMLElement>('.bf-rs-fighter')! : side);
+    if (top.celebrate) this.showNextLevel();
+    else this.tip(this.spot);
+    this.actions = el('div', 'bf-results-actions', root);
+    this.drawActions();
+    const last = takeLastFrame();
+    if (last) this.wipe = new Wipe(root, last, SHOW_TIME.wipe, this.calm);
+    land(this.clock, title, 0.06, { calm: this.calm });
+    events.emit('music', { mood: top.celebrate ? 'victory' : 'defeat' });
+    const stars = recap.beats.find(b => b.type === 'stars');
+    const call = (stars && beatCall(stars, recap.beats, false)) || (record && beatCall(record, [], false));
+    if (call) events.emit('announce', call.follow ? { id: call.id, follow: call.follow } : { id: call.id });
+    events.emit('ui', { kind: recap.prizes.length ? 'unlock' : recap.level ? 'levelUp' : stars ? 'medal' : 'reward' });
   }
 
   private theme(): StageTheme {
@@ -572,15 +624,7 @@ export class ResultsScreen implements Screen {
       if (loudest) events.emit('ui', { kind: loudest });
     }
     this.dress(this.game?.save.skins[this.fighterId]);
-    if (this.top?.celebrate) {
-      this.showNextLevel();
-      this.stage?.dance(this.fighterOpts.danceId!, true);
-      const unlock = DANCE_BOOK.find(dance => this.options.payouts.some(p => p.kind === 'clear' && p.levelId === dance.level));
-      if (unlock && this.root) {
-        const badge = el('div', 'bf-dance-earned', this.root.querySelector<HTMLElement>('.bf-rs-fighter')!);
-        badge.textContent = `New dance · ${unlock.name}`;
-      }
-    }
+    if (this.top?.celebrate) this.stage?.dance(this.fighterOpts.danceId!, true);
     // The hint has nothing left to skip: it sinks away over 12 frames.
     const hint = this.skipHint;
     this.skipHint = null;
@@ -593,7 +637,7 @@ export class ResultsScreen implements Screen {
     if (this.root) delete this.root.dataset.holdKeys;
   }
 
-  /** When the last reward lands, show what the next button leads to. */
+  /** Preview the next destination below the prizes. */
   private showNextLevel(): void {
     const { header, onNext } = this.options;
     if (!this.spot || !this.game || header.mode !== 'campaign' || !header.won || header.levelId === undefined) return;
@@ -618,7 +662,7 @@ export class ResultsScreen implements Screen {
       el('span', '', words).textContent = 'Campaign complete';
       el('strong', '', words).textContent = `${earned} of ${possible} stars`;
     }
-    arrive(this.clock, card, this.clock.now, { calm: this.calm, rise: 12 });
+
   }
 
   /** A press: the first finishes the beat on show (it goes into its chip at once), the second lands the rest. */
