@@ -51,7 +51,10 @@ export class FighterXrays {
   private platformsOf: CoverStage | null = null;
 
   /** `humans` are the fighters that get a silhouette, each with its player's colour. */
-  constructor(private readonly humans: readonly { fighter: CoverSubject; color: THREE.ColorRepresentation }[]) {}
+  constructor(
+    private readonly humans: readonly { fighter: CoverSubject; color: THREE.ColorRepresentation }[],
+    private readonly showThroughLedges = false,
+  ) {}
 
   /** Each frame, after the bodies have moved. `hide` turns every silhouette off (the fight is over). */
   update(boss: CoverSubject | null, enemies: readonly CoverSubject[], stage: CoverStage, hide = false): void {
@@ -77,7 +80,7 @@ export class FighterXrays {
         xray.setCover(false, false);
         continue;
       }
-      const look = coverShows(coverOf(boxOf(fighter, 0), bodies, this.platforms));
+      const look = coverShows(coverOf(boxOf(fighter, 0), bodies, this.platforms), this.showThroughLedges);
       xray.setCover(look.shown, look.throughPlatforms);
     }
   }

@@ -155,6 +155,7 @@ const { COUNT_END, END_ARRIVE_AT, LOSS_WORDS_AT, PLATE_AT, SPLASH_GONE, WINNER_A
 type Settings = typeof DEFAULT_FX_SETTINGS;
 
 interface TestFighter {
+  state?: string;
   alive: boolean;
   stocks: number;
   isInvulnerable: boolean;
@@ -185,6 +186,7 @@ const STAGE = {
 const BASE = new THREE.Vector3(0, 3, 16);
 
 function setup(opts: {
+  trackAction?: boolean;
   settings?: Partial<Settings>; touch?: boolean; mode?: 'ffa' | 'campaign'; characters?: string[]; skins?: string[]; shots?: string[];
   /** Where each fighter starts (default two at -4 and 4 in a versus fight, one at 0 in the campaign). */
   xs?: number[];
@@ -195,6 +197,7 @@ function setup(opts: {
   const mode = opts.mode ?? 'ffa';
   const players = (opts.xs ?? (mode === 'ffa' ? [-4, 4] : [0])).map(fighter);
   const director = new ShowDirector({
+    trackAction: opts.trackAction,
     scene, camera, stage: STAGE, settings: () => settings, touch: opts.touch ?? false, localSlot: 0, mode,
     level: null, fighters: players.map((_, slot) => ({ slot, characterId: opts.characters?.[slot] ?? 'volt', nickname: '', teamId: slot + 1, skin: opts.skins?.[slot] })),
     totalWaves: 3, endless: false, endBeat: 2.2, respawnOffsetX: () => 0, parent: uiRoot as unknown as HTMLElement,
@@ -1623,6 +1626,48 @@ test('every picture of a fighter (the opening and the winner card) wears the loo
   assert.ok(shots.includes('blaze:'), 'a fighter with no look wears its own colours');
   assert.ok(!shots.includes('volt:'), 'never the player without their look');
   t.director.dispose();
+});
+
+test('Starfall knockback keeps YOU clear of the health bar and points up when the fighter climbs behind it', () => {
+  clearDom();
+  const bar = new FakeElement('div');
+  bar.dataset.hudBlock = 'boss';
+  bar.box = { left: 500, top: 16, right: 1420, bottom: 100, width: 920, height: 84 };
+  const card = new FakeElement('div');
+  card.dataset.hudBlock = 'card';
+  card.box = { left: 20, top: 16, right: 400, bottom: 100, width: 380, height: 84 };
+  const button = new FakeElement('button');
+  button.box = { left: 900, top: 195, right: 1020, bottom: 275, width: 120, height: 80 };
+  hudBlocks = [bar, card, button];
+  const t = setup({ mode: 'campaign', trackAction: true, settings: { camera: 'steady' } });
+  try {
+    t.feed.frame = 600;
+    const me = t.players[0]!;
+    const tag = t.word('sh-you');
+    me.state = 'hitstun';
+    t.step();
+    assert.equal(tag.styles.get('visibility'), 'visible');
+    assert.equal(t.director.statusInset, 100 / 1080);
+    me.state = 'launched';
+    me.body.pos.y = 8;
+    t.step();
+    assert.equal(tag.classes.has('is-below'), true);
+    assert.ok(drawnBox(tag).t > bar.box.bottom);
+    assert.ok(drawnBox(tag).t > button.box.bottom, 'the locator also clears the touch control below');
+    assert.equal(button.classes.has('fh--behind'), false);
+    assert.equal(bar.classes.has('fh--behind'), true);
+    assert.equal(card.classes.has('fh--behind'), false);
+    me.body.pos.y = 0;
+    t.step();
+    assert.equal(tag.classes.has('is-below'), false);
+    me.state = 'idle';
+    t.step();
+    assert.equal(bar.classes.has('fh--behind'), false);
+    assert.equal(tag.styles.get('visibility'), 'hidden');
+  } finally {
+    hudBlocks = [];
+    t.director.dispose();
+  }
 });
 
 test('YOU over the player at the start, after dropping back in, and while drawn small; not otherwise', () => {

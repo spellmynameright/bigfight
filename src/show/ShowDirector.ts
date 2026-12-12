@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { ATTACK_TOKENS } from '../config';
 import { events as globalEvents, type EventBus, type GameEvents, type ShowCueId } from '../core/events';
-import type { LevelDef, PlatformDef, PowerupId } from '../data/types';
+import type { FighterStateName, LevelDef, PlatformDef, PowerupId } from '../data/types';
 import { MODE_TUNING, type FightMode } from '../data/modes';
 import { endlessStockBonus, waveTier } from '../match/waves';
 import type { MatchModeId } from '../match/MatchConfig';
@@ -102,6 +102,7 @@ import {
 
 /** A fighter as the show reads it (the sim's `Player` fits this). */
 export interface ShowFighter extends ShotSubject {
+  readonly state?: FighterStateName;
   readonly stocks: number;
   readonly isInvulnerable: boolean;
   readonly body: ShotSubject['body'] & { readonly grounded: boolean; readonly vel: { readonly x: number; readonly y: number } };
@@ -204,6 +205,8 @@ export interface ShowOptions {
   stage: CameraStage & { readonly respawnPoint: { readonly x: number; readonly y: number }; readonly name: string };
   settings: () => FxSettings;
   touch: boolean;
+  /** Starfall and Boss Rush: keep the action clear of the status strip during launches. */
+  trackAction?: boolean;
   localSlot: number;
   mode: MatchModeId;
   fightMode?: FightMode;
@@ -462,6 +465,10 @@ export class ShowDirector {
   /** Which of the fighter boxes is the player's own fighter, or -1. */
   private localRect = -1;
   private readonly hudRects = new RectList();
+  private readonly statusPanels = new Map<HTMLElement, Rect>();
+  private readonly actionRects = new RectList();
+  private statusBottom = 0;
+  private bossBarUp = false;
   private readonly fighterRects = new RectList();
   /** Wave enemies' boxes, made only while the kind words look for a spot. */
   private readonly crowdRects = new RectList();
@@ -534,6 +541,7 @@ export class ShowDirector {
     const parent = opts.parent === undefined ? document.getElementById('ui') : opts.parent;
     this.root = document.createElement('div');
     this.root.className = `sh${opts.touch ? ' sh--touch' : ''}`;
+    if (opts.trackAction) this.root.classList.add('sh--track');
     this.root.setAttribute('aria-hidden', 'true');
     parent?.appendChild(this.root);
 
@@ -593,6 +601,7 @@ export class ShowDirector {
     for (const off of this.unsubs) off();
     this.unsubs.length = 0;
     this.seeThrough?.dispose();
+    for (const el of this.statusPanels.keys()) el.classList.remove('fh--behind');
     this.dangerRim.dispose();
     for (const e of this.enemyRims) e.rim.dispose();
     this.burst.dispose();
@@ -642,7 +651,11 @@ export class ShowDirector {
       || this.waveFrame >= 0 || this.pickupNow !== null || this.anyLifeTag(feed, frame) || this.isOut(feed)
       || this.tiredFrame >= 0 && (frame - this.tiredFrame) * FRAME < TIRED_SECONDS;
     this.hudAge += 1;
-    if (anyUp && this.hudAge > 20) this.readHud();
+    const bossBarUp = !!feed.boss?.alive;
+    const layoutChanged = this.opts.trackAction && (this.hudAge === Infinity || bossBarUp !== this.bossBarUp);
+    if (layoutChanged || (anyUp && this.hudAge > 20)) this.readHud();
+    this.bossBarUp = bossBarUp;
+    if (this.opts.trackAction) this.clearAction(feed);
 
     this.taken.clear();
     this.drawCountdown(frame, reduced);
@@ -1944,6 +1957,7 @@ export class ShowDirector {
   /**
    * "YOU" in the player's colour just over their fighter's head, pointing down
    * at it: at the start, after dropping back in, and while it is small on screen.
+   * In Starfall and Boss Rush, also during knockback, pointing up if necessary.
    */
   private drawYou(feed: ShowFeed, frame: number): void {
     const word = this.you;
@@ -1960,17 +1974,34 @@ export class ShowDirector {
     const headX = this.v.x;
     const headY = this.v.y;
     const back = this.backFrame[slot]!;
-    const opacity = youTagOpacity((frame - SPLASH_GONE) * FRAME, back < 0 ? -1 : (frame - back) * FRAME, feetY - headY);
+    const hit = this.opts.trackAction && (p.state === 'hitstun' || p.state === 'launched');
+    const opacity = hit ? 1 : youTagOpacity((frame - SPLASH_GONE) * FRAME, back < 0 ? -1 : (frame - back) * FRAME, feetY - headY);
     if (opacity <= 0) {
       hide(word);
       return;
     }
     this.setWord(word, YOU_TEXT, '', '');
     if (word.dirty) this.measure(word);
-    // Just over the head; never over the top of the screen.
-    const y = Math.max(GAP + word.h * 0.5, headY - word.h * 0.5 - 10 * this.su - 4);
-    word.sprite.place(opacity, headX, y, 1);
-    this.claim(headX, y, word.w + GAP, word.h + GAP);
+    const arrow = 10 * this.su + 4;
+    let x = headX;
+    let y = Math.max(GAP + word.h * 0.5, headY - word.h * 0.5 - arrow);
+    let scale = 1;
+    if (this.opts.trackAction) {
+      // Keep pointing at the same column, even when the head goes off the top.
+      const edge = GAP + word.w * 0.5;
+      x = Math.max(edge, Math.min(this.width - edge, headX));
+      this.avoidFor(false);
+      // Leave a pixel for rounding the sprite to page coordinates.
+      this.avoid.push(0, headY - arrow + 1, this.width, feetY + arrow);
+      placeBox(this.place, x, word.w, word.h, y, GAP, this.height - GAP, this.avoid);
+      y = this.place.y;
+      scale = this.place.scale;
+      const flip = y > feetY;
+      const classes = word.sprite.el.classList;
+      if (classes.contains('is-below') !== flip) classes.toggle('is-below', flip);
+    }
+    word.sprite.place(opacity, x, y, scale);
+    this.claim(x, y, word.w * scale + GAP, word.h * scale + GAP);
   }
 
   /**
@@ -2450,11 +2481,37 @@ export class ShowDirector {
     v.y = (1 - v.y) * 0.5 * this.height;
   }
 
+  /** Fraction of the view occupied by the top status strip on the last layout read. */
+  get statusInset(): number {
+    return this.height > 0 ? this.statusBottom / this.height : 0;
+  }
+
+  /** A quick launch can outrun the camera. Dim only a panel that actually crosses a body. */
+  private clearAction(feed: ShowFeed): void {
+    const rects = this.actionRects;
+    rects.clear();
+    if (!feed.ended) {
+      for (const p of feed.players) if (p.alive) this.pushBody(p, rects);
+      if (feed.boss?.alive) this.pushBody(feed.boss, rects);
+    }
+    for (const [el, panel] of this.statusPanels) {
+      const behind = rects.hits(panel);
+      if (el.classList.contains('fh--behind') !== behind) el.classList.toggle('fh--behind', behind);
+    }
+  }
+
+  private pushBody(s: ShotSubject, rects: RectList): void {
+    const { pos, halfW, height } = s.body;
+    this.pushArea(pos.x - halfW, pos.y, pos.x + halfW, pos.y + height, rects);
+  }
+
   /** The HUD's blocks, the touch buttons and the stick, read from the page now and then while a moment is up. */
   private readHud(): void {
     this.hudAge = 0;
     const rects = this.hudRects;
     rects.clear();
+    this.statusPanels.clear();
+    this.statusBottom = 0;
     this.top = 0;
     this.bottom = this.height;
     if (typeof document === 'undefined') return;
@@ -2464,7 +2521,13 @@ export class ShowDirector {
       // Hidden buttons keep their boxes (the touch controls go with visibility, out of the fight): they cover nothing.
       if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) rects.push(r.left, r.top, r.right, r.bottom);
+      if (r.width <= 0 || r.height <= 0) continue;
+      const box = rects.push(r.left, r.top, r.right, r.bottom);
+      const kind = el.dataset.hudBlock;
+      if (this.opts.trackAction && (kind === 'card' || kind === 'boss' || kind === 'info')) {
+        this.statusPanels.set(el, box);
+        if (box.t < this.height / 2) this.statusBottom = Math.max(this.statusBottom, box.b);
+      }
     }
   }
 
@@ -2499,7 +2562,7 @@ export class ShowDirector {
     this.top = 0;
     this.bottom = height;
     this.hudAge = Number.POSITIVE_INFINITY;
-    for (const word of [this.count, this.word, this.plate, this.winPanel, this.bossPlate, this.pickup, ...this.lifeTags, ...this.cardTags]) {
+    for (const word of [this.count, this.word, this.plate, this.winPanel, this.bossPlate, this.pickup, this.you, ...this.lifeTags, ...this.cardTags]) {
       word.dirty = true;
     }
   }

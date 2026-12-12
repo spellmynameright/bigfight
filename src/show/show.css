@@ -404,6 +404,12 @@
   border-width: max(5px, calc(9 * var(--su)));
   border-top-color: var(--sc);
 }
+.sh-you.is-below::before, .sh-you.is-below::after {
+  top: auto;
+  bottom: 100%;
+  transform: translateX(-50%) rotate(180deg);
+}
+.sh-you.is-below::after { bottom: calc(100% - max(3px, calc(4 * var(--su)))); }
 
 /* ---- "2 LIVES LEFT" by the HUD card, and the drop-in arrow ---- */
 .sh-life, .sh-cardtag {

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { CAM_FOV } from '../config';
+import { bossById } from '../data/enemies';
+import { LEVELS } from '../data/levels';
 import { STAGES } from '../data/stages';
 import type { SaveSettings } from '../data/types';
 import { thumbZones, touchLayout } from '../input/touchLayout';
@@ -125,6 +127,34 @@ test('beside a boss on a high platform the player is at least as big as in the l
     const head = screen(cam, 2, 9.7).y;
     const liveHead = 0.5 + (9.7 - live.y) / liveH;
     assert.ok(head <= Math.max(0.92, liveHead) + 1e-6, `${where}: the boss's head at ${(head * 100).toFixed(1)}%, the live game's at ${(liveHead * 100).toFixed(1)}%`);
+  }
+});
+
+test('Boss Rush keeps high bosses below the measured status strip and the other fighter above the controls', () => {
+  for (const level of LEVELS) {
+    if (!level.bossId) continue;
+    const stage = STAGES.find(s => s.id === level.stageId)!;
+    const high = stage.platforms.reduce((a, b) => a.y > b.y ? a : b);
+    const boss = fighter(high.x, high.y, 1.8 * bossById(level.bossId).scale);
+    const player = fighter(0);
+    // Include the smaller game viewports with the review header above the game.
+    for (const [width, height, touch, strip] of [
+      [640, 336, true, 62], [640, 360, true, 62], [1180, 629, true, 62],
+      [1180, 660, true, 62], [1440, 869, false, 68], [1280, 720, false, 66],
+    ] as const) {
+      const cam = camera(width / height);
+      const r = new CameraRig(cam, { touch });
+      r.setStage(stage);
+      run(r, [player], 1);
+      for (let i = 0; i < 180; i += 1) {
+        r.follow([player], boss, [], strip / height);
+        r.update(DT);
+      }
+      const top = (1 - screen(cam, high.x, high.y + boss.body.height).y) * height;
+      assert.ok(top >= strip + 6, `${level.bossId} at ${width}: head at ${top.toFixed(1)}px, strip ends at ${strip}px`);
+      assert.ok(screen(cam, 0, 0).y >= (touch ? FEET_LOW_TOUCH : FEET_LOW_DESK) - 1e-6);
+      assert.ok(cam.position.z <= CAM_FAR);
+    }
   }
 });
 

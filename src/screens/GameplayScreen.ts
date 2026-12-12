@@ -328,6 +328,7 @@ export class GameplayScreen implements Screen {
 
     this.stage = buildStage(stageDef, game.renderer.scene);
     this.arena = arenaFor(stageDef.id, this.level?.id);
+    const trackAction = this.arena !== null || this.opts.fightMode === 'bossRush';
     this.spentWind = 0;
     if (this.arena) this.arenaMarks = new ArenaMarks(game.renderer.scene, this.arena, match.players.length);
     this.particles = new Particles(game.renderer.scene);
@@ -441,7 +442,7 @@ export class GameplayScreen implements Screen {
     // A human player's fighter hidden behind a boss or big enemy shows through it in its ring's colour.
     this.fighterXrays = new FighterXrays(match.players.flatMap((p, i) => p.cpuLevel === undefined && this.players[i]
       ? [{ fighter: this.players[i]!, color: fighterColor(match.mode === 'teams', i, p.teamId) }]
-      : []));
+      : []), trackAction);
 
     const players = this.players;
     this.ctx = {
@@ -550,6 +551,7 @@ export class GameplayScreen implements Screen {
     if (DEBUG) this.createDebug(game);
     // Practice fights have no countdown and bring their own coach and counters.
     if (!this.matchState.practice) this.show = new Show({
+      trackAction,
       scene: game.renderer.scene,
       camera: game.renderer.camera,
       stage: stageDef,
@@ -1605,7 +1607,7 @@ export class GameplayScreen implements Screen {
       const { x, y } = bag.body.vel;
       this.cameraRig?.followLaunch(player, bag, practice.launched, x, y);
     } else {
-      this.cameraRig?.follow(this.players, bag ?? this.boss, this.mobs);
+      this.cameraRig?.follow(this.players, bag ?? this.boss, this.mobs, this.show?.statusInset);
     }
   }
 

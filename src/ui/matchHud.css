@@ -19,6 +19,8 @@
 }
 #ui > .fh, .fh * { pointer-events: none; }
 .fh [hidden] { display: none !important; }
+/* Keep the readout in place while a launch crosses it. Pause restores full contrast. */
+#ui:not(:has(.bf-pause)) .fh .fh--behind { opacity: 0.42; }
 
 /* ---- fighter cards ---- */
 .fh-cards { display: flex; gap: calc(18 * var(--u)); }

@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
+import { STAGES } from '../data/stages';
 import type { WorldCtx } from '../entities/Entity';
 import { Player } from '../entities/Player';
 import { subjectById } from '../mockup/styles/catalog';
+import { buildColliders } from '../physics/collision';
+import { arenaFor } from '../physics/starfall';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { castLight } from './castFinish';
 import { FighterXrays, type CoverSubject } from './fighterXray';
@@ -161,6 +164,26 @@ test('the fill is drawn at the body\'s own size and the ink copy wider, both fla
   assert.match(material.vertexShader, /inkPx \*= 1\.0 - xrayFill;/, 'the fill copy is not widened');
   assert.match(material.fragmentShader, /vFill > 0\.5 \? outlineXrayColor : outlineXrayInk/);
   assert.match(material.fragmentShader, /shown\(/, 'in the colours each tier shows');
+});
+
+test('Starfall ledges show the hidden part of a crossing fighter and leave a standing fighter alone', () => {
+  const group = buildApprovedRig(subjectById('kaze'), 1.8).root;
+  const pos = { x: 0, y: 0 };
+  const fighter = { alive: true, group, body: { pos, halfW: 0.42, height: 1.8 } };
+  const xrays = new FighterXrays([{ fighter, color: 0x3aa0ff }], true);
+  for (const stage of STAGES.filter(s => arenaFor(s.id))) {
+    const colliders = buildColliders(stage);
+    for (const ledge of colliders.oneWays) {
+      pos.x = (ledge.minX + ledge.maxX) / 2;
+      pos.y = ledge.y - 1;
+      xrays.update(null, [], colliders);
+      assert.equal(xrayOf(group)!.visible, true, stage.name);
+      pos.y = ledge.y;
+      xrays.update(null, [], colliders);
+      assert.equal(xrayOf(group)!.visible, false, stage.name);
+    }
+  }
+  xrays.dispose();
 });
 
 test('a human player\'s silhouette switches on behind a boss or big enemy, and never in the open', () => {

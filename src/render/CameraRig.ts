@@ -2,7 +2,8 @@
  * Follow camera for the battle. It dollies (the field of view never changes)
  * so a standing fighter is about 18% of the screen when the fight is close (a
  * fifth on a phone), and pulls back only as far as it must to fit spread-out
- * fighters, never farther than the live game's camera stood for the same fight.
+ * fighters. A measured status strip can require extra height for a high boss
+ * or a launch, still within the dynamic camera's distance limit.
  * It frames the living match fighters, the boss, and the mobs nearest a player
  * (always the two nearest the player holding this screen, as the live game
  * did), keeps the platform under them in frame, and never lets a standing
@@ -82,7 +83,7 @@ const MAX_MOB_SUBJECTS = 3;
 const NEAREST_MOBS = 2;
 /**
  * The live game's camera: it framed the feet of the same subjects with this margin (world units) all
- * round, between these distances. The camera never stands farther back than it did.
+ * round, between these distances. The usual limit before making room for the HUD.
  */
 const LIVE_MARGIN = 4;
 const LIVE_NEAR = 16;
@@ -393,12 +394,14 @@ export class CameraRig {
   /**
    * Choose what to frame: every living match fighter, the boss, up to three
    * living mobs nearest a player (and near enough to matter), and always the
-   * two living mobs nearest the local player, as the live game did.
+   * two living mobs nearest the local player, as the live game did. A positive
+   * statusInset reserves that share of the view at the top for the HUD.
    */
   follow(
     players: readonly CameraSubject[],
     boss: CameraSubject | null,
     mobs: readonly CameraSubject[],
+    statusInset = 0,
   ): void {
     const keep = this.keep;
     keep.length = 0;
@@ -445,6 +448,7 @@ export class CameraRig {
     }
     if (!Number.isFinite(box.minX)) return; // nobody to frame: hold the last view
     const keptTop = box.topY;
+    const keptFeet = box.feetY;
     for (let s = 0; s < MAX_MOB_SUBJECTS; s += 1) if (pick[s]) addSubject(box, pick[s]!, this.floorLine);
     for (let s = 0; s < NEAREST_MOBS; s += 1) if (near[s]) addSubject(box, near[s]!, this.floorLine);
     // Mobs widen the view and reach for room above, but the top the feet may come down for is the fighters' and the boss's.
@@ -466,6 +470,13 @@ export class CameraRig {
       }
     }
     const lesson = this.coachHeadroom;
+    // Keep a little room for hats and the shake below the actual status strip.
+    // Only the vertical span of living fighters and the boss can earn extra
+    // distance here. A distant mob must not pull the camera farther back.
+    const head = lesson ? LESSON_HEAD_MAX : this.touch ? HEAD_TALL_TOUCH : HEAD_TALL_DESK;
+    const headTall = statusInset > 0 ? Math.min(head, 1 - Math.min(statusInset, 0.35) - 0.04) : head;
+    const feet = this.touch ? FEET_LOW_TOUCH : FEET_LOW_DESK;
+    const needed = statusInset > 0 ? (keptTop - keptFeet) / (headTall - feet) / viewHeight(1, this.camera.fov) : 0;
     this.target = frameTarget(
       box,
       this.camera.fov,
@@ -473,9 +484,9 @@ export class CameraRig {
       this.touch,
       stage?.blast ?? null,
       this.touch ? CAM_NEAR_TOUCH : CAM_NEAR,
-      Math.min(CAM_FAR, this.liveFar),
-      lesson ? LESSON_HEAD_MAX : HEAD_MAX,
-      lesson ? LESSON_HEAD_MAX : this.touch ? HEAD_TALL_TOUCH : HEAD_TALL_DESK,
+      Math.min(CAM_FAR, Math.max(this.liveFar, needed)),
+      Math.min(HEAD_MAX, headTall),
+      headTall,
     );
     if (this.coachHeadroom && this.touch) this.target.x += .85;
     this.clearThumbs(players[this.localIndex]);
@@ -713,8 +724,8 @@ export class CameraRig {
   /**
    * Shift (and if needed pull back) so no fighter the last frame showed whole is cut off. One that comes
    * into the fight out of view (a respawn high in the sky) is brought in by the smoothing instead, so the
-   * view never jumps to it. Holding a fighter in never takes the camera farther back than the live game's
-   * stood, nor puts a standing fighter's feet down among the cards: a fighter going higher than that
+   * view never jumps to it. Holding a fighter in respects the target's distance limit and never
+   * puts a standing fighter's feet down among the cards: a fighter going higher than that
    * leaves by the top.
    */
   private keepInFrame(fov: number, aspect: number): void {

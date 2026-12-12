@@ -6,7 +6,8 @@
  * fighter's box may be drawn in front of it: the silhouette is switched on and
  * the depth test then shows it only where that body really covers it. Stage
  * platforms are scenery the player expects to pass behind: the silhouette
- * shows through them only when they hide more than half of the fighter.
+ * normally shows through them only when they hide more than half of the
+ * fighter. On stages with aerial fights even a thin ledge can hide a face.
  */
 
 /** An axis-aligned box in world units (x across, y up). */
@@ -60,7 +61,7 @@ export function coverOf(
 }
 
 /** Whether the silhouette shows at all, and whether it may show through platforms as well as bodies. */
-export function coverShows(cover: Cover): { shown: boolean; throughPlatforms: boolean } {
-  const throughPlatforms = cover.platform > COVER_PLATFORM_SHARE;
+export function coverShows(cover: Cover, showThroughLedges = false): { shown: boolean; throughPlatforms: boolean } {
+  const throughPlatforms = cover.platform > (showThroughLedges ? 0 : COVER_PLATFORM_SHARE);
   return { shown: cover.body || throughPlatforms, throughPlatforms };
 }
