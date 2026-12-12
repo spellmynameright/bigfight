@@ -37,10 +37,21 @@ const gantry = `<path fill="#161736" d="M0 0H1600V105H0ZM0 110H178V692H0ZM1540 1
   <path d="M0 529H1600M0 571H1600" stroke="#504c77" stroke-width="12"/>
   <path d="M67 610H1599" stroke="#ffad49" stroke-width="14" stroke-dasharray="49 23"/>`;
 const echoes = line(6,i=>`<path class="bf-echo" style="animation-delay:${i*.29}s" fill="none" stroke="#fff9ac" stroke-width="7" d="M403 421Q715 ${144+i*97} 975 292"/>`);
+// Each rooftop sends one spark back to Volt. Delay the flight until that
+// building has power and aim the last arrivals at the opened gauntlets.
+const sparks = line(11, n => {
+  const i = n < 3 ? n + 1 : n + 4;
+  const x = i * 115 + 22, y = 275 + i * 113 % 274;
+  const arc = `M${x} ${y}Q${(x + 542) / 2} ${36 + n * 59 % 220} ${n < 3 ? 402 : 666} ${270 + n * 27 % 81}`;
+  const delay = .36 + .19 * n;
+  return `<g class="bf-return" fill="none" stroke-linecap="round">
+    <path style="animation-delay:${delay}s" pathLength="100" stroke="#38ddff" stroke-width="8" d="${arc}"/>
+    <path style="animation-delay:${delay}s" pathLength="100" stroke="#fffaca" stroke-width="13" d="${arc}"/>
+    </g>`;
+});
+
 const panels: Record<string, (art: string, on: boolean) => string> = {
-  volt: (art,on) => skyline(on) + group(831,94,1.49,art) + (on ?
-    `<g class="bf-return"><path d="M481 525L870 351L793 409L1191 152L1041 353L1316 304L794 508L875 446Z" fill="#46dfff"/>
-      <path d="M539 510L986 348L931 406L1167 351L809 477L928 382Z" fill="#fff"/></g>` : ''),
+  volt: (art,on) => skyline(on) + group(831,94,1.49,art) + (on ? sparks : ''),
   kaze: art => `<g class="bf-cloudbank">${clouds}</g>
     <path fill="#152742" d="M0 473L274 271L430 444L572 373L1023 703H0Z"/>
     <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>${art}`,

@@ -275,8 +275,8 @@ export function storyPose(id: string, t: number): Pose {
   const charge = id === 'volt' ? (a[1] === 'lift' ? 1 : b[1] === 'lift' ? ease(p) : 0) : 0;
   return {
     dance: true, torso: { z: v(0), y: -.28 * v(2) }, head: { z: v(1), y: v(2) },
-    armL: { z: v(3,.08), x: -v(7) + .29 * charge, y: -1.23 * charge },
-    armR: { z: v(4,.04), x: v(7) - .29 * charge, y: 1.23 * charge },
+    armL: { z: v(3,.08), x: -v(7) + .71 * charge, y: -1.23 * charge },
+    armR: { z: v(4,.04), x: v(7) - .71 * charge, y: 1.23 * charge },
     foreArmL: { z: v(5,.17) }, foreArmR: { z: v(6,.13) },
     legL: { z: v(8) + step }, legR: { z: v(8) * .8 },
     shinL: { z: -1.61 * v(8) - .61 * step }, shinR: { z: -1.51 * v(8) },
