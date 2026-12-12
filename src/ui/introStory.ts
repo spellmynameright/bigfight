@@ -1,3 +1,5 @@
+import { Vector3 } from 'three';
+import type { WeaponShow } from './weaponShow';
 import { directRescue } from './cloudPeak';
 import { landings, relicScenes } from './introLandmarks';
 import { directFlight } from './kiteport';
@@ -26,6 +28,10 @@ export class IntroStory {
   private readonly label: HTMLElement;
   private readonly plate: SVGSVGElement;
   private readonly origin;
+  private readonly wipe: HTMLElement;
+  private readonly point = new Vector3();
+  private siphons: SVGPathElement[][] = [];
+  private recharge?: SVGGraphicsElement | null;
   private rocket?: SVGGraphicsElement | null;
   private rescue?: ReturnType<typeof directRescue>;
   private flight?: ReturnType<typeof directFlight>;
@@ -87,6 +93,8 @@ export class IntroStory {
       }
     }
     const overlay = el('div', 'bf-origin-overlay', root);
+    this.wipe = el('div', 'bf-reward-wipe', root);
+    this.wipe.setAttribute('aria-hidden', 'true');
     this.label = el('div', 'bf-origin-place', overlay);
     this.caption = el('p', 'bf-origin-caption', overlay);
     this.caption.setAttribute('role', 'status');
@@ -107,6 +115,8 @@ export class IntroStory {
 
   start(): void {
     this.root.style.removeProperty('--story-offset');
+    this.wipe.style.removeProperty('transform');
+    delete this.root.dataset.curtain;
     this.label.textContent = this.origin.place;
     this.time = 0;
     this.root.dataset.holdKeys = '';
@@ -121,6 +131,15 @@ export class IntroStory {
     if (this.flight && this.dragon) this.flight(t, this.dragon.mouth(), innerWidth / innerHeight);
   }
 
+  connectGrid(show: WeaponShow): void {
+    this.siphons.forEach((pair, i) => {
+      const live = show.trackOpponent(i, this.point);
+      const { x, y } = this.point;
+      const d = live ? `M1216 337Q${(1216+x)/2} ${i ? -132 : 158} ${x} ${y}` : '';
+      for (const path of pair) path.setAttribute('d', d);
+    });
+  }
+
   private direct(t = this.time): void {
     const { x, y, size, alpha, cutIn, accent } = storyFrame(this.id, t);
     const portrait = size >= 1.32;
@@ -131,6 +150,11 @@ export class IntroStory {
     this.shadow.style.transform = `translateX(${x}vw) scale(${size})`;
     this.shadow.style.opacity = String(alpha * Math.max(0, Math.min(1, (y + size * 30 - 52) / 21)));
     this.rescue?.(t);
+    if (this.recharge) {
+      const p = Math.min(1, Math.max(0, (t - 4.63) / .36));
+      this.recharge.style.strokeDasharray = `${p * 100} 120`;
+      this.recharge.style.opacity = String(Math.min(1, p * 5, Math.max(0, (5.56 - t) * 3)));
+    }
     if (this.rocket) {
       // Comet lands on the mail rocket. Keep the deck under the rider as
       // the camera pulls back, in the post office's local drawing coordinates.
@@ -163,6 +187,10 @@ export class IntroStory {
       if (this.calm) this.say(call.line);
     }
     this.plate.innerHTML = stageOrigin(this.id, this.origin.paint(after), after);
+    if (this.id === 'volt') {
+      this.siphons = Array.from(this.plate.querySelectorAll('.bf-siphon'), g => Array.from(g.querySelectorAll('path')));
+      this.recharge = this.plate.querySelector('.bf-recharge');
+    }
     if (this.id === 'kaze') {
       this.rescue = directRescue(this.plate);
       if (this.calm) this.rescue(after ? 9.8 : 2.4);
@@ -198,6 +226,7 @@ export class IntroStory {
   playAction(repeat = true): void {
     if (!this.action) return;
     this.clearShot();
+    delete this.root.dataset.curtain;
     this.time = REVEAL;
     this.root.dataset.holdKeys = '';
     if (repeat) this.root.style.setProperty('--story-offset', -REVEAL + 's');
@@ -221,10 +250,16 @@ export class IntroStory {
     const previous = this.time;
     this.time += dt;
     if (this.time >= this.duration) return this.finish();
+    const left = this.duration - this.time;
+    if (left < .23) {
+      this.root.dataset.curtain = '';
+      this.wipe.style.transform = `translateX(${-100 * (left / .23) ** 2}%) skewX(-21deg)`;
+    }
     let t = this.time;
     if (this.duel && t >= this.duel.at) {
       if (previous < this.duel.at) this.confront();
       t -= SHOT;
+      if (t >= this.duel.at - .48 && this.id !== 'shade' && this.caption.textContent) this.caption.textContent = '';
       if (t < this.duel.at) return;
       if (previous < this.duel.at + SHOT) {
         this.duel.end(t);
@@ -265,6 +300,7 @@ export class IntroStory {
   private finish(): void {
     this.time = this.duration;
     this.clearShot();
+    this.wipe.style.removeProperty('transform');
     delete this.root.dataset.chapter;
     delete this.root.dataset.holdKeys;
     this.root.setAttribute('aria-describedby', 'bf-intro-line');

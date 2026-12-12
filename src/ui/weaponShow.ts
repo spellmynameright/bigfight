@@ -223,6 +223,19 @@ export class WeaponShow {
     }
   }
 
+  // Project the visible, interpolated actor into the story painting. The
+  // current breaks on contact, even if a finisher carries the actor offscreen.
+  trackOpponent(index: number, point: THREE.Vector3): boolean {
+    const foe = this.cast[1 + index];
+    if (!foe || foe.damage) return false;
+    this.camera.updateMatrixWorld();
+    point.copy(foe.group.position);
+    point.y += foe.body.height * .58;
+    point.project(this.camera);
+    point.set(800 * (1 + point.x), 450 * (1 - point.y), 0);
+    return true;
+  }
+
   private frameCamera(): void {
     const { camera, elapsed } = this;
     if (this.weapon === 'shade') {
@@ -241,19 +254,28 @@ export class WeaponShow {
       const beat = 5 / pulses[pulses.length - 1]!;
       const second = rushes[1];
       // Lead the turn into the next approach, then settle back on the rescuer.
-      const turn = second ? THREE.MathUtils.smoothstep(elapsed,
-        pulses[frames.findIndex(f => f > second[3]) - 1]! * beat,
-        pulses[frames.findIndex(f => f > second[3])]! * beat) : 0;
+      const pivot = second ? frames.findIndex(f => f > second[3]) : 0;
+      const turn = pivot > 0 ? THREE.MathUtils.smoothstep(elapsed,
+        pulses[pivot - 1]! * beat, pulses[pivot]! * beat) : 0;
       const side = THREE.MathUtils.lerp(Math.sign(rushes[0]![1]), Math.sign(second?.[1] ?? 0), turn);
       const finish = pulses[pulses.length - 2]! * beat;
       const strike = Math.exp(-((elapsed - finish) ** 2) * 15);
       const settle = THREE.MathUtils.smoothstep(elapsed, finish + .24, 5);
       const open = 1 - THREE.MathUtils.smoothstep(elapsed, 0, pulses[0]! * beat);
-      const x = this.hero.group.position.x + side * (.7 + open * .55 - settle * .58);
+      const flank = second && second[1] * rushes[0]![1] < 0;
+      const wide = flank ? 1 - THREE.MathUtils.smoothstep(elapsed, .18, 1.24) : 0;
+      const x = (this.hero.group.position.x + side * (.7 + open * .55 - settle * .58)) * (1 - wide);
+      // Move around the planted fighter as they turn back to the rescue.
+      const orbit = side * (.28 * open + .86 * settle);
+      const focus = this.hero.group.position.x;
       const height = Math.max(5.5 / camera.aspect, this.hero.body.height * 1.67, 3.5)
         + open * .52 - strike * .34 - settle * .37;
-      camera.position.set(x, height * .245 + .49, height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
-      camera.lookAt(x, height * .245, 0);
+      const span = Math.max(height, wide * 9.3 / camera.aspect);
+      const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      const offset = x - focus;
+      camera.position.set(focus + Math.cos(orbit) * offset + Math.sin(orbit) * distance,
+        span * .245 + .49, Math.cos(orbit) * distance - Math.sin(orbit) * offset);
+      camera.lookAt(focus + Math.cos(orbit) * offset, span * .245, -Math.sin(orbit) * offset);
       return;
     }
     const end = this.take.foes[this.take.foes.length - 1]![1];

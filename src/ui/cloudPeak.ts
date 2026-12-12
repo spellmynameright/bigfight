@@ -24,6 +24,10 @@ export function cloudPeak(after: boolean) {
     <path fill="#136367" d="M1660 223Q1620 97 1501 104L1520 131Q1450 112 1404 166Q1455 154 1461 175L1413 208Q1540 188 1553 235Z"/>
     <path fill="#67d685" d="M1605 122Q1516 61 1404 166L1500 137L1471 155Z"/>
     <path fill="#432341" d="M1133 308Q1256 240 1449 312L1425 368H1178Z"/>
+    <g data-gust fill="none" stroke-linecap="round" stroke="#d1fff4">
+      <path stroke-width="11" pathLength="100" d="M1610 152Q1413 118 1224 204C1066 268 953 29 1083 50C1178 71 998 211 673 187"/>
+      <path stroke-width="5" pathLength="100" d="M1510 115Q1330 125 1192 206T788 255"/>
+    </g>
     <g data-parent>${bird(true)}</g>
     ${after ? '<g data-breeze fill="none" stroke-linecap="round"><path stroke="#51ffe9" opacity=".56" stroke-width="36" d="M858 332C1042 488 1121 15 1288 273"/><path stroke="#fff" stroke-width="8" d="M858 332C1042 488 1121 15 1288 273"/></g>' : ''}
     <g data-chick>${bird(false)}</g>
@@ -51,6 +55,8 @@ export function rescueFrame(t: number) {
 export function directRescue(svg: SVGSVGElement) {
   const baby = svg.querySelector('[data-chick]')!;
   const parent = svg.querySelector('[data-parent]')!;
+  const wind = svg.querySelector('[data-gust]')!;
+  const adultWing = parent.querySelector('.bf-peep-wing')!;
   const wing = baby.querySelector('.bf-peep-wing')!;
   const breeze = svg.querySelector('[data-breeze]');
   const heart = svg.querySelector('[data-love]')!;
@@ -58,6 +64,11 @@ export function directRescue(svg: SVGSVGElement) {
   const smiles = svg.querySelectorAll('.bf-peep-smile');
   return (t: number) => {
     const { x,y,lift,hug,flutter } = rescueFrame(t);
+    const gust = smooth((t - .25) / 2.03);
+    wind.setAttribute('stroke-dasharray', '39 140');
+    wind.setAttribute('stroke-dashoffset', String(39 - gust * 139));
+    wind.setAttribute('opacity', String(.81 * Math.sin(gust * Math.PI)));
+    adultWing.setAttribute('transform', `rotate(${flutter * (16 + 22 * Math.sin(t * 10)) - 36 * hug} -14 4)`);
     baby.setAttribute('transform', `translate(${x} ${y}) rotate(${flutter * 21 * Math.sin(t * 7) - 15 * hug}) scale(1.26)`);
     wing.setAttribute('transform', `rotate(${flutter * (27 + 53 * Math.sin(t * 22))} -14 4)`);
     parent.setAttribute('transform', `translate(${1379 - hug * 8} ${235 + hug * 7}) rotate(${hug * -17 - 8 * flutter}) scale(-1.75 1.75)`);

@@ -56,8 +56,16 @@ const powerCell = (on: boolean) => group(1216,312,1,`
   ${line(5,i=>`<rect x="-43" y="${86-i*31}" width="86" height="23" rx="4" class="bf-cell" style="animation-delay:${i*.12}s" fill="${on ? '#60fff4' : i ? '#34305e' : '#ff455a'}"/>`)}
   <path d="M14-42L-32 43H-2L-16 99L34 18H6Z" fill="#fff99d" stroke="#262452" stroke-width="6"/>
   <path d="M-53 157H53M-53 183H53M-53 209H53" stroke="#55517a" stroke-width="10"/>
-  ${on ? '' : line(3,i=>`<path d="M-16 10Q-192 ${-260+i*119} -494 ${26+i*91}" fill="none" stroke="#84f9ff" class="bf-drain" style="animation-delay:-${i*.27}s" stroke-width="7"/>`)}
 `);
+const grid = (on: boolean) => `<g>${skyline(on)}</g>
+  ${on ? sparks : `<g class="bf-failure">${skyline(true)}</g>`}
+  ${powerCell(on)}
+  ${on ? '' : line(2,()=>`<g class="bf-siphon" fill="none" stroke-linecap="round">
+    <path stroke="#f16aff" stroke-width="12"/><path stroke="#fff4b1" stroke-width="6" pathLength="100"/></g>`)}
+  <g class="bf-recharge" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path pathLength="100" d="M560 411L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#25f2ff" stroke-width="32"/>
+    <path pathLength="100" d="M560 411L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#fffbd3" stroke-width="12"/>
+  </g>`;
 const mine = paired(`<path fill="#291937" d="M0 0H521L405 71L382 202L322 77L123 194L64 323L0 266Z"/>
   <path d="M32 73Q220 209 504 92" fill="none" stroke="#221536" stroke-width="7"/>
   ${line(4,i=>group(117+i*98,119+Math.sin(i)*17,.79,
@@ -78,7 +86,7 @@ const graves = paired(`<path d="M0 603H311M0 559H311" stroke="#201330" stroke-wi
   ${line(7,i=>group(i*47,553+Math.sin(i)*19,1,'<path d="M-7 117V-12L-20-8L0-47L20-8L7-12V117Z"/>'))}`);
 
 const panels: Record<string, (art: string, on: boolean) => string> = {
-  volt: (art,on) => skyline(on) + group(831,94,1.49,art) + powerCell(on) + (on ? sparks : ''),
+  volt: (art,on) => group(831,94,1.49,art) + grid(on),
   kaze: art => `<g class="bf-cloudbank">${clouds}</g>
     <path fill="#152742" d="M0 473L274 271L430 444L572 373L1023 703H0Z"/>
     <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>${art}`,

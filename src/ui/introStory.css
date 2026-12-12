@@ -572,8 +572,38 @@
 @keyframes bf-spokes { to { rotate: -360deg; } }
 [data-chapter="turn"] .bf-spokes { animation: bf-spokes .95s ease-out both; }
 [data-chapter="turn"] .bf-cell { animation: bf-lamp-on .48s ease-out backwards; }
-.bf-drain { stroke-dasharray: 49 670; animation: bf-drain 1.48s ease-in infinite; }
-@keyframes bf-drain { to { stroke-dashoffset: -719; } }
+.bf-failure { animation: bf-blackout .96s ease-in both; }
+@keyframes bf-blackout {
+  0%, 46% { opacity: 1; }
+  66% { opacity: .25; }
+  74% { opacity: .52; }
+  to { opacity: 0; }
+}
+.bf-siphon, .bf-recharge { opacity: 0; }
+[data-chapter="duel"] .bf-siphon { opacity: 1; }
+.bf-siphon path + path { stroke-dasharray: 7 13; animation: bf-drain .39s linear infinite; }
+@keyframes bf-drain { to { stroke-dashoffset: -20; } }
+.bf-market-intro[data-intro="volt"][data-chapter] .bf-origin > svg { animation: none; }
+.bf-calm .bf-failure { display: none; }
+.bf-market-intro > .bf-reward-wipe {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  z-index: 6;
+  inset: -2% -32%;
+  background:
+    repeating-linear-gradient(-8deg, transparent 0 9%, #fff1 9.1% 9.7%, transparent 10% 16%),
+    linear-gradient(90deg, var(--light) 2%, var(--prize) 2% 5%, var(--deep) 5% 9%,
+      var(--night) 9% 52%, var(--deep) 84% 92%, var(--prize) 92% 97%, var(--light) 97%);
+  animation: none;
+}
+.bf-market-intro[data-curtain] > .bf-reward-wipe { display: block; }
+.bf-market-intro[data-curtain]:not([data-chapter]) > .bf-reward-wipe { animation: bf-reward-sweep .45s ease-in both; }
+@keyframes bf-reward-sweep {
+  from { transform: translateX(0) skewX(-21deg); }
+  to { transform: translateX(100%) skewX(-21deg); }
+}
+[data-curtain]:not([data-chapter]) .bf-intro-buttons { animation: bf-line-in .24s .58s backwards; }
 .bf-aurora { animation: bf-aurora 3.4s ease-in-out infinite alternate; }
 @keyframes bf-aurora { to { translate: 0 78px; } }
 .bf-ripple { animation: bf-ripple 1.8s ease-in-out infinite alternate; }
@@ -581,4 +611,4 @@
 .bf-orbit { animation: bf-orbit 3s linear infinite; }
 @keyframes bf-orbit { to { stroke-dashoffset: -216; } }
 .bf-clockwork { animation: bf-spokes 36s linear infinite; }
-.bf-calm :is(.bf-steam,.bf-spokes,.bf-drain,.bf-aurora,.bf-ripple,.bf-orbit,.bf-clockwork) { animation: none; }
+.bf-calm :is(.bf-steam,.bf-spokes,.bf-siphon path,.bf-aurora,.bf-ripple,.bf-orbit,.bf-clockwork) { animation: none; }

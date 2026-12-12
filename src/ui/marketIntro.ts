@@ -322,7 +322,10 @@ export class MarketIntro {
     this.drawnChapter = chapter;
     if (this.show) {
       this.stage.measure();
-      this.show.draw(() => this.stage.render(true));
+      this.show.draw(() => {
+        if (this.root.dataset.intro === 'volt') this.story.connectGrid(this.show!);
+        this.stage.render(true);
+      });
     } else if (this.acting) {
       this.stage.measure();
       const time = this.story.active ? this.age : REVEAL + this.age;

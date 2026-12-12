@@ -225,6 +225,17 @@ def arrange(name):
             place(end, air*np.exp(-4*t), .21)
             for j in range(4):
                 hit(end-beat*(1-j/4), 85-j*6, .17+.06*j, (j-2)*.25)
+    if name == "volt":
+        # Power falling away, the return surge, then the title's five-note answer.
+        for i, n in enumerate((19, 15, 12, 7, 0)):
+            note(.42 + .12*i, n, .13, "spark", .34, .38)
+        for i, n in enumerate((0, 7, 12, 15, 19, 24)):
+            note(9.65 + .07*i, n, .32, "spark", .51, -.43 + i*.17)
+        hit(10.02, 46, .96, 0, .58)
+        for i, n in enumerate((0, 3, 7, 10, 12)):
+            note(14.8 + .05*i, n, .54, "horn", .28, -.4 + i*.2)
+        for i, n in enumerate((7, 10, 12, 15, 19, 12)):
+            note(17.75 + .25*i, n, .44, "pulse", .26, (-1)**i*.35)
     # A short stereo room and a tempo-locked cross echo. Ring out before the menu comes back.
     delay = round(beat*.75*RATE)
     mix[delay:] += mix[:-delay, ::-1] * .16

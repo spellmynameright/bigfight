@@ -14,7 +14,7 @@ interface Duel {
 export const duels: Record<string, Duel> = {
   volt: {
     line: 'Two ghosts were draining the city’s last battery.',
-    color: 0x45ecff, rushes: [['ghost', 2.7, 0, 0, 10, 1], ['frostGhost', -2.95, 7, 39, 57, 0]],
+    color: 0x45ecff, rushes: [['ghost', 2.7, 0, 0, 10, 1], ['frostGhost', -3.39, 7, 39, 57, 0]],
     pulses: [2, 4, 10, 12, 15, 20], frames: [15, 27, 62, 73, 90, 125],
   },
   grim: {
