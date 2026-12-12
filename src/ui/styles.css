@@ -2479,38 +2479,12 @@ body.bf-aiming {
 @keyframes bf-star-trail { to { stroke-dashoffset: -2.25; } }
 .bf-link-dark, .bf-link-lit { stroke: #171843; stroke-width: 0.52; stroke-linejoin: round; fill: #968cbc; }
 .bf-link-lit { fill: #fff7a6; stroke: #0b686c; filter: drop-shadow(0 0 1px #32e5c0); }
-.bf-starfall .bf-world .bf-node-beaten::before {
-  content: '';
-  position: absolute;
-  inset: -30%;
-  background: linear-gradient(155deg, white 18%, #ffdf70 50%, #32e5c0 82%);
-  clip-path: polygon(50% 0, 62% 25%, 85% 15%, 76% 38%, 100% 50%, 76% 62%, 85% 85%, 62% 76%, 50% 100%, 38% 76%, 15% 85%, 24% 62%, 0 50%, 24% 38%, 15% 15%, 38% 25%);
-  pointer-events: none;
-}
-.bf-starfall .bf-world .bf-node-beaten:not(.bf-node-boss) .bf-node-disc { background: radial-gradient(circle at 35% 22%, white, #79ffe0 45%, #16aaa7); }
-.bf-starfall .bf-world .bf-node-next::after { border-color: #bffaff; }
-.bf-starfall .bf-world .bf-node-locked .bf-node-disc { background: radial-gradient(circle at 33% 23%, #505381, #171843 85%); }
-.bf-starfall .bf-world .bf-node-locked.bf-node-boss::before { background: radial-gradient(circle, #9386d6 44%, #46447e 68%); }
 .bf-map-screen .bf-level-card { overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: thin; }
 .bf-map-screen .bf-level-card > * { flex-shrink: 0; }
 .bf-map-screen .bf-level-card-head { grid-template-rows: auto auto auto; row-gap: 0; }
 .bf-map-screen .bf-level-card-kicker { grid-row: 1; align-self: end; }
 .bf-map-screen .bf-level-card-name { grid-row: 2; }
 .bf-map-screen .bf-level-card-stage { grid-row: 3; }
-.bf-starfall .bf-level-card {
-  gap: calc(var(--gap) * 0.6);
-  padding: calc(var(--pad) * 0.8);
-  background:
-    repeating-linear-gradient(115deg, #ffffff08 0 14px, transparent 14px 34px),
-    radial-gradient(ellipse at 25% 0%, #50519d, transparent 68%),
-    linear-gradient(165deg, #312667, #171843);
-}
-.bf-starfall .bf-level-card-name { font-size: calc(var(--fs-h2) * 0.89); }
-.bf-starfall .bf-level-card-kicker { color: #ffdf70; }
-.bf-stage-hint { margin: 0; font: 800 var(--fs-body) / 1.15 var(--text-font); color: #86ffe1; }
-.bf-starfall .bf-level-prize { font-size: calc(var(--fs-body) * 1.12); }
-.bf-starfall .bf-level-prize-icon { width: 1.6em; height: 1.6em; }
-
 @media (max-height: 500px) {
   .bf-map-screen .bf-screen-title { font-size: min(4vw, 28px); }
   .bf-map-chapter { margin-top: 0.12em; letter-spacing: 0.04em; }
@@ -2546,6 +2520,229 @@ body.bf-aiming {
   .bf-map-screen .bf-map { grid-template-columns: minmax(0, 1fr) minmax(216px, 0.86fr); }
 }
 
+/* Starfall is one continuous flight across three islands. The fight
+   strip sits below the route, so every station stays in view. */
+.bf-menu.bf-starfall {
+  --route-unit: min(1vw, 1.92dvh);
+  --route-ink: #0d1136;
+  --route-mint: #80ffe5;
+  gap: 0;
+}
+.bf-starfall .bf-topbar { position: relative; z-index: 2; gap: clamp(6px, 1vw, 18px); }
+.bf-starfall .bf-topbar .bf-back, .bf-starfall .bf-topbar .bf-map-travel,
+.bf-starfall .bf-topbar .bf-counter {
+  color: white;
+  border: 2px solid #111340;
+  background: linear-gradient(#383d83, #222958);
+  box-shadow: inset 0 1px 0 #91b7ffb3, 0 2px 0 #090e31;
+}
+.bf-starfall .bf-topbar .bf-back { border-radius: 50%; }
+.bf-starfall .bf-map-travel { margin-left: 0; order: 1; padding-inline: 0.86em; }
+.bf-starfall .bf-topbar-right { order: 3; }
+.bf-starfall .bf-topbar .bf-counter { background: #0a1036cf; border-color: #616fb6; box-shadow: none; }
+.bf-starfall .bf-counter-words { color: #bdcfff; }
+.bf-starfall .bf-screen-title {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  transform: none;
+  text-align: center;
+  font-size: clamp(23px, 4.3 * var(--route-unit), 70px);
+  letter-spacing: .04em;
+  color: white;
+  text-shadow: 0 .08em 0 #4853a2, 0 .14em 0 #101341;
+}
+.bf-starfall .bf-screen-title::after { display: none; }
+.bf-starfall .bf-map-chapter {
+  font: 900 clamp(11px, 1.35 * var(--route-unit), 24px)/1 var(--text-font);
+  color: #ffe782;
+  margin: .47em 0 0;
+  letter-spacing: .1em;
+  text-shadow: 0 .1em 0 var(--route-ink);
+}
+.bf-starfall .bf-map {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) clamp(94px, 14 * var(--route-unit), 245px);
+  gap: clamp(4px, .75vw, 16px);
+}
+.bf-starfall .bf-world {
+  width: min(100cqw, 359cqh);
+  min-width: 536px;
+  align-self: center;
+  justify-self: center;
+}
+@media (min-height: 501px) {
+  .bf-starfall .bf-world .bf-island { scale: 1.1; }
+  .bf-starfall .bf-island[data-theme='kiteport'] { transform-origin: 18% center; }
+  .bf-starfall .bf-island[data-theme='moonspire'] { transform-origin: 82% center; }
+}
+.bf-starfall .bf-world .bf-node {
+  width: max(44px, 7dvh, 15.8cqh);
+  --ring: max(2px, .82cqh);
+}
+.bf-starfall .bf-world .bf-node-boss { width: max(47px, 8.4dvh, 19cqh); }
+.bf-starfall .bf-world .bf-node-beaten::before,
+.bf-starfall .bf-world .bf-node-boss::before,
+.bf-starfall .bf-world .bf-node-next::after { content: none; }
+.bf-starfall .bf-world .bf-node-disc {
+  background: linear-gradient(155deg, #5662aa, #253165 70%);
+  border: var(--ring) solid #bdcff9;
+  box-shadow: 0 0 0 var(--ring) var(--route-ink), 0 calc(2.2 * var(--ring)) 0 var(--route-ink), inset 0 .2em 0 #ffffff38;
+}
+.bf-starfall .bf-world .bf-node-locked .bf-node-disc { background: linear-gradient(140deg, #484a83, #1f2151); }
+.bf-starfall .bf-world .bf-node-locked:not(.bf-node-boss) .bf-node-disc { inset: 8%; }
+.bf-starfall .bf-world .bf-node:not(.bf-node-boss) .bf-node-num {
+  display: block;
+  color: #fff;
+  background: transparent;
+  font-size: max(19px, 8.1cqh);
+  text-shadow: 0 .09em 0 #141740;
+}
+.bf-starfall .bf-world .bf-node-locked:not(.bf-node-boss) .bf-node-num { color: #e1eaff; font-size: max(16px, 6.75cqh); }
+.bf-starfall .bf-world .bf-node-boss .bf-node-disc { background: linear-gradient(140deg, #fc797b, #85205d); border-color: #ffb364; }
+.bf-starfall .bf-world .bf-node-boss-face { filter: none; }
+.bf-starfall .bf-world .bf-node-boss .bf-node-num {
+  top: -8%; bottom: auto; left: -8%; translate: 0 0;
+  padding: .06em .32em; color: white; background: var(--route-ink);
+  border: 0; font-size: max(13px, 4.6cqh);
+}
+.bf-starfall .bf-world .bf-node .bf-node-lock {
+  z-index: 2;
+  inset: auto -4% -10% auto;
+  display: grid;
+  place-items: center;
+  width: 44%;
+  height: 44%;
+  padding: 4%;
+  background: var(--route-ink);
+  border-radius: 50%;
+}
+.bf-starfall .bf-world .bf-node-beaten:not(.bf-node-boss) .bf-node-disc {
+  background: linear-gradient(#08768b, #124578); border-color: var(--route-mint);
+}
+.bf-starfall .bf-world .bf-node-next:not(.bf-node-boss) .bf-node-disc { background: linear-gradient(#ff837b, #f73657 60%, #b41552); }
+.bf-starfall .bf-world .bf-node-selected .bf-node-disc {
+  border-color: #fff9bd;
+  box-shadow: 0 0 0 var(--ring) #ffbd36, 0 0 0 calc(1.85 * var(--ring)) #231544, 0 0 1.5em #fff483;
+}
+.bf-starfall .bf-world .bf-node-selected::before {
+  content: '';
+  position: absolute;
+  width: 57%; height: 34%; top: -48%; left: 21.5%;
+  background: linear-gradient(#fff8a9 20%, #ffb223 75%);
+  pointer-events: none;
+  clip-path: polygon(0 0, 50% 22%, 100% 0, 50% 100%);
+}
+.bf-starfall .bf-world-live .bf-node-selected::before { animation: bf-point 1s ease-in-out infinite alternate; }
+@keyframes bf-point { to { transform: translateY(22%); } }
+.bf-starfall .bf-world .bf-node-stars { top: 90%; z-index: 2; gap: 0; }
+
+.bf-starfall .bf-world .bf-node-star { width: max(12px, 5.7cqh); height: max(12px, 5.7cqh); }
+.bf-starfall .bf-world .bf-node-boss .bf-node-lock { bottom: -4%; }
+.bf-starfall .bf-world .bf-node-selected { filter: drop-shadow(0 2px 1px #140e40); }
+@media (max-height: 460px) {
+  .bf-starfall .bf-world .bf-node:not(.bf-node-boss) .bf-node-disc { inset: 8%; }
+  .bf-starfall .bf-world .bf-node-boss .bf-node-disc { inset: 3%; }
+  .bf-starfall .bf-world .bf-node .bf-node-lock { width: 39%; height: 39%; inset: auto -2% -5% auto; }
+  .bf-starfall .bf-world .bf-node-stars { top: 82%; }
+}
+.bf-map-screen.bf-starfall .bf-level-card {
+  --u: var(--route-unit);
+  display: grid;
+  grid-template-columns: 18% 32% 25% 1fr;
+  grid-template-rows: 32% 68%;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  transform: none;
+  border: max(2px, .3vw) solid var(--route-ink);
+  border-radius: clamp(14px, 2vw, 34px);
+  background: linear-gradient(110deg, #294d93, #1c265f 49%, #121743);
+  box-shadow: inset 0 2px 0 #85bcf1a6, 0 3px 0 var(--route-ink);
+  overflow: hidden;
+}
+.bf-starfall .bf-card-swap { animation: bf-trip-in .19s ease-out; }
+@keyframes bf-trip-in { from { opacity: .6; translate: 0 5%; } }
+.bf-route-art {
+  position: relative;
+  height: 100%;
+  grid-row: 1/-1;
+  clip-path: polygon(0 0, 100% 0, 86% 100%, 0 100%);
+}
+.bf-route-emblem {
+  position: absolute;
+  left: 45%; top: 50%;
+  translate: -50% -50%;
+  height: 98%;
+  aspect-ratio: 1;
+  background-size: 300% 400%;
+  filter: drop-shadow(0 3px 2px #0e123c66);
+}
+.bf-route-detail { grid-row: 1/-1; padding: 0 3% 0 2%; }
+.bf-starfall .bf-route-detail .bf-level-card-kicker {
+  font: 900 clamp(12px, 1.64 * var(--u), 26px)/1.1 var(--text-font);
+  color: #ffdf70; letter-spacing: .035em;
+}
+.bf-starfall .bf-route-detail .bf-level-card-name {
+  font-size: clamp(21px, min(3.75vw, 7.4dvh), 63px);
+  margin: .13em 0 .22em;
+  text-shadow: 0 .075em 0 var(--route-ink);
+  -webkit-text-stroke-width: .095em;
+}
+.bf-starfall .bf-route-detail .bf-stage-hint {
+  margin: 0;
+  font: 800 clamp(13px, 1.92 * var(--u), 32px)/1.13 var(--text-font);
+  color: var(--route-mint);
+}
+.bf-starfall .bf-level-card .bf-goals {
+  grid-row: 1/-1;
+  height: 73%;
+  justify-content: space-between;
+  padding-inline: 8%;
+  gap: 0;
+  border-left: 1px solid #96baff59;
+  border-right: 1px solid #96baff59;
+}
+.bf-starfall .bf-level-card .bf-goal {
+  display: flex; align-items: center; gap: .5em;
+  border: 0; border-radius: 0; padding: 0; background: none;
+  color: white;
+  font: 800 clamp(13px, 2.02 * var(--u), 31px)/1.15 var(--text-font);
+}
+.bf-starfall .bf-level-card .bf-goal .bf-goal-star { order: -1; width: 1.26em; height: 1.26em; }
+.bf-starfall .bf-goal:not(.bf-goal-done) .bf-goal-star path { fill: #343971; stroke: #b8c9ff; }
+.bf-route-prize {
+  display: flex; align-items: center; justify-content: center;
+  align-self: end; gap: .32em;
+  color: #ffdf70;
+  font: 850 clamp(12px, 1.88 * var(--u), 31px)/1.12 var(--text-font);
+}
+.bf-route-prize .bf-icon { width: 1.32em; height: 1.32em; }
+.bf-starfall .bf-level-card .bf-level-card-fight.bf-btn-xl {
+  width: 86%; margin: 0 auto; padding: 0;
+  min-height: max(44px, 7.05 * var(--u));
+  font-size: clamp(23px, 3.8 * var(--u), 65px);
+  border-radius: clamp(10px, 1.6vw, 27px);
+}
+
+@media (max-width: 735px) {
+  .bf-map-screen.bf-starfall .bf-level-card { grid-template-columns: 16% 34% 25% 1fr; }
+  .bf-starfall .bf-route-detail .bf-level-card-name { font-size: 3.6vw; margin: .13em 0 .18em; }
+  .bf-starfall .bf-route-detail .bf-level-card-kicker { font-size: 11px; letter-spacing: 0; }
+  .bf-starfall .bf-route-emblem { height: auto; width: 91%; }
+  .bf-starfall .bf-level-card .bf-goals { padding-inline: 6%; }
+  .bf-starfall .bf-level-card .bf-goal { gap: .28em; }
+}
+@media (max-width: 600px) {
+  .bf-starfall .bf-route-detail .bf-level-card-name { font-size: 3.45vw; }
+  .bf-starfall .bf-level-card .bf-goals { padding-inline: 4%; }
+  .bf-starfall .bf-route-prize { gap: .16em; }
+}
+@media (max-height: 300px) {
+  .bf-starfall .bf-world .bf-node-boss { width: 45px; }
+  .bf-starfall .bf-world .bf-node { --ring: 1.6px; }
+  .bf-starfall .bf-world .bf-node:not(.bf-node-boss) .bf-node-disc { inset: 11%; }
+}
 /* ============ online lobby and online results in the menu look ============
    Style only: the online screens keep their own layout code, texts and
    names. Scoped under #ui so these win over the older online rules above

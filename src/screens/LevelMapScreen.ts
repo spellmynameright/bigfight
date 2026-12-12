@@ -2,6 +2,7 @@ import { TIMESTEP } from '../config';
 import { events } from '../core/events';
 import { characterById } from '../data/characters';
 import { BOSSES } from '../data/enemies';
+import { islandRoute, type IslandEvent } from '../data/islandRoutes';
 import { LEVELS, levelById, WORLD_ONE_END } from '../data/levels';
 import { powerupById } from '../data/powerups';
 import { stageById } from '../data/stages';
@@ -12,7 +13,7 @@ import { parSecondsForLevel, starTotals } from '../progress/medals';
 import { plateUrl } from '../stages/plates';
 import {
   boardStops, mapFor, mapNodes, nodePositions, openingLevel, pathStep, pointOnPiece, roadPathData, roadPieces,
-  stageHint, STARFALL, travelLevel, WORLD, worldLevels, type MapNode, type Point, type World,
+  STARFALL, travelLevel, WIDE_STARFALL, WORLD, worldLevels, type MapNode, type Point, type World,
 } from '../ui/campaignMap';
 import { el } from '../ui/dom';
 import { icon } from '../ui/icons';
@@ -129,7 +130,7 @@ export class LevelMapScreen implements Screen {
     const lit = Math.min(game.save.levelsBeaten, LEVELS.length) - WORLD_ONE_END;
     const total = LEVELS.length - WORLD_ONE_END;
     el('span', 'bf-map-chapter', title).textContent = starfall
-      ? `WORLD 2 · ${lit}/${total} LEVELS LIT`
+      ? `WORLD 2 · ${lit}/${total} CLEARED`
       : 'WORLD 1';
     const travel = root.querySelector<HTMLButtonElement>('.bf-map-travel')!;
     travel.replaceChildren();
@@ -161,7 +162,7 @@ export class LevelMapScreen implements Screen {
   /** The islands, the path and a node for every level, in the world that suits the screen. */
   private drawWorld(game: Game, view: HTMLElement): void {
     const calm = calmMotion(game);
-    const shape = mapFor(this.selected, this.phone.matches);
+    const shape = this.selected > WORLD_ONE_END ? WIDE_STARFALL : mapFor(this.selected, this.phone.matches);
     view.querySelector('.bf-world')?.remove();
     this.nodes.clear();
     const world = el('div', 'bf-world', view);
@@ -255,7 +256,7 @@ export class LevelMapScreen implements Screen {
       const bossId = level.bossId;
       photoInto(face, () => bossPortrait(bossId));
     }
-    if (locked) icon('lock', 'bf-node-lock', disc);
+    if (locked) icon('lock', 'bf-node-lock', !fallback && level.id > WORLD_ONE_END ? button : disc);
     // A level's number sits on its disc; a boss's on a tag above the face.
     el('span', 'bf-node-num', node.boss || fallback ? button : disc).textContent = String(level.id);
     if (fallback) el('span', 'bf-node-name', button).textContent = locked ? '???' : level.name.toUpperCase();
@@ -382,10 +383,26 @@ export class LevelMapScreen implements Screen {
     card.classList.add('bf-card-swap');
 
     const level = levelById(levelId);
-    const stage = stageById(level.stageId);
     const medal = game.save.medals[String(level.id)];
     const beaten = level.id <= game.save.levelsBeaten;
 
+    const route = islandRoute(level.stageId, levelId);
+    if (route) {
+      islandBrief(card, level, medal, route.event, route.hint);
+    } else {
+      this.classicBrief(card, level, medal, beaten);
+    }
+    menuButton('FIGHT!', () => this.fight(level.id), {
+      tone: 'hot',
+      size: 'xl',
+      iconName: 'sword',
+      parent: card,
+      className: 'bf-level-card-fight',
+    });
+  }
+
+  private classicBrief(card: HTMLElement, level: LevelDef, medal: LevelMedal | undefined, beaten: boolean): void {
+    const stage = stageById(level.stageId);
     const head = el('div', 'bf-level-card-head', card);
     const art = el('div', 'bf-level-card-art', head);
     const plate = el('img', 'bf-level-card-plate', art);
@@ -406,8 +423,6 @@ export class LevelMapScreen implements Screen {
       ? `${bossName(level)} waits at ${stage.name}`
       : stage.name;
 
-    const hint = stageHint(stage.id, level.id);
-    if (hint) el('p', 'bf-stage-hint', card).textContent = hint;
     el('p', 'bf-goals-title', card).textContent = 'Earn a star for each goal';
     const goals = el('ul', 'bf-goals', card);
     const [clear, noKo, fast] = starFlags(medal);
@@ -432,14 +447,6 @@ export class LevelMapScreen implements Screen {
         el('span', 'bf-level-prize-text', prize).textContent = reward.text;
       }
     }
-
-    menuButton('FIGHT!', () => this.fight(level.id), {
-      tone: 'hot',
-      size: 'xl',
-      iconName: 'sword',
-      parent: card,
-      className: 'bf-level-card-fight',
-    });
   }
 
   exit(): void {
@@ -458,13 +465,56 @@ export class LevelMapScreen implements Screen {
   update(): void {}
 }
 
+// The same landmark the player will encounter in the fight.
+const islandTiles: Record<IslandEvent, number> = {
+  ferry: 0, breaker: 6, thunder: 1, pendulum: 2, fountain: 3, honey: 4, gates: 9, comets: 10, eclipse: 11,
+};
+
+function islandBrief(card: HTMLElement, level: LevelDef, medal: LevelMedal | undefined, event: IslandEvent, hint: string): void {
+  const art = el('div', 'bf-route-art', card);
+  const stage = stageById(level.stageId);
+  const plate = el('img', 'bf-level-card-plate', art);
+  plate.alt = '';
+  plate.src = plateUrl(stage.theme, 'card', level.id);
+  plate.addEventListener('error', () => plate.remove(), { once: true });
+  const emblem = el('span', 'bf-route-emblem', art);
+  const tile = islandTiles[event];
+  emblem.style.backgroundImage = `url("${import.meta.env.BASE_URL}backgrounds/starfall-events.webp")`;
+  emblem.style.backgroundPosition = `${tile % 3 * 50}% ${Math.floor(tile / 3) * 100 / 3}%`;
+
+  const detail = el('div', 'bf-route-detail', card);
+  el('div', 'bf-level-card-kicker', detail).textContent =
+    `LEVEL ${level.id} · ${level.bossId ? bossName(level).toUpperCase() : stage.name.toUpperCase()}`;
+  el('h2', 'bf-level-card-name', detail).textContent = level.name.toUpperCase();
+  el('p', 'bf-stage-hint', detail).textContent = hint;
+
+  const goals = el('ul', 'bf-goals', card);
+  goals.setAttribute('aria-label', 'Star goals');
+  const [clear, noKo, fast] = starFlags(medal);
+  goal(goals, '', 'Win the fight', clear);
+  goal(goals, '', 'Keep every life', noKo);
+  goal(goals, '', `Under ${formatClock(parSecondsForLevel(level))}`, fast);
+  const prize = el('div', 'bf-route-prize', card);
+  if (medal && medal.bestFrames > 0) {
+    icon('trophy', 'bf-icon', prize);
+    el('span', '', prize).textContent = `Best ${formatClock(medal.bestFrames * TIMESTEP)}`;
+  } else if (level.unlocks?.stageId) {
+    icon('lock', 'bf-icon', prize);
+    el('span', '', prize).textContent = `Unlock ${stage.name}`;
+  } else {
+    icon('gold', 'bf-icon', prize);
+    el('span', '', prize).textContent = `Win ${level.goldReward} gold`;
+  }
+}
+
 function starFlags(medal: LevelMedal | undefined): [boolean, boolean, boolean] {
   return [Boolean(medal?.clear), Boolean(medal?.noKo), Boolean(medal?.fast)];
 }
 
 function goal(parent: HTMLElement, iconName: string, text: string, done: boolean): void {
   const row = el('li', `bf-goal${done ? ' bf-goal-done' : ''}`, parent);
-  icon(iconName, 'bf-goal-icon', row);
+  row.setAttribute('aria-label', `${text}, ${done ? 'star earned' : 'star not yet earned'}`);
+  if (iconName) icon(iconName, 'bf-goal-icon', row);
   el('span', 'bf-goal-text', row).textContent = text;
   icon(done ? 'star' : 'starEmpty', 'bf-goal-star', row);
 }

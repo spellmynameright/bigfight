@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { islandRoute } from '../data/islandRoutes';
 import { freshSave } from '../core/save';
 import { LEVELS, WORLD_ONE_END } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { SaveData } from '../data/types';
 import {
   boardStops, ISLAND_SPOTS, islandForLevel, mapFor, mapNodes, nodePositions, openingLevel, pathStep,
-  pointOnPiece, roadPathData, roadPieces, stageHint, STARFALL, travelLevel, WIDE_STARFALL, WIDE_WORLD,
+  pointOnPiece, roadPathData, roadPieces, STARFALL, travelLevel, WIDE_STARFALL, WIDE_WORLD,
   WORLD, worldLevels, type Point, type World,
 } from './campaignMap';
 
@@ -129,7 +130,8 @@ test('stops never touch: on the computer world at 1920x1080 and on the smallest 
   const sizes = [
     ['computer', WORLD, 8.8, 74, 114], ['phone', WIDE_WORLD, 3, 44, 62],
     ['1180x660', STARFALL, 4.59, 45, 62], ['1280x720', STARFALL, 5, 49, 66],
-    ['667x375', WIDE_STARFALL, 3, 44, 62], ['568x320', WIDE_STARFALL, 2.5, 44, 62],
+    ['667x375', WIDE_STARFALL, 2, 44, 47], ['568x296', WIDE_STARFALL, 536 / WIDE_STARFALL.width, 44, 47],
+    ['1920x1080', WIDE_STARFALL, 5.8, 100, 118],
   ] as const;
   for (const [name, world, pxPerUnit, stop, boss] of sizes) {
     const stops = [...nodePositions(world).values()];
@@ -250,7 +252,7 @@ test('every Starfall stage has a short tip matching its mechanic', () => {
   const mechanics = [/ferry.*jump.*gust/i, /jump.*wave.*gust/i, /dodge.*bolt/i, /jump.*clock/i, /ride.*jet/i, /honey.*heal/i, /down.*warp/i, /dodge.*star/i, /down.*eclipse/i];
   STARFALL.islands.forEach((island) => {
     for (const id of island.levels) {
-      const hint = stageHint(island.theme, id);
+      const hint = islandRoute(island.theme, id)?.hint;
       assert.ok(hint && hint.length <= 34);
       assert.match(hint, mechanics[id - WORLD_ONE_END - 1]!);
     }

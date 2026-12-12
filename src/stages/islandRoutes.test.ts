@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TIMESTEP } from '../config';
 import { characterById } from '../data/characters';
-import { ISLAND_ROUTES } from '../data/islandRoutes';
+import { ISLAND_ROUTES, islandRoute } from '../data/islandRoutes';
 import { Player } from '../entities/Player';
 import { NetIntentSource } from '../net/inputCodec';
 import { StateIO } from '../net/snapshots';
@@ -11,7 +11,6 @@ import { FERRY_HEIGHT, GATE_X, IslandEvents } from '../physics/islandEvents';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { LEVELS, WORLD_ONE_END } from '../data/levels';
 import { stageById } from '../data/stages';
-import { stageHint } from '../ui/campaignMap';
 
 test('every Starfall visit has a distinct route, an actionable tip and isolated stage data', () => {
   const layouts = new Set<string>();
@@ -19,7 +18,7 @@ test('every Starfall visit has a distinct route, an actionable tip and isolated 
   for (const level of LEVELS.slice(WORLD_ONE_END)) {
     const base = stageById(level.stageId);
     const stage = stageById(level.stageId, level.id);
-    const hint = stageHint(stage.id, level.id)!;
+    const hint = islandRoute(stage.id, level.id)!.hint;
     assert.notEqual(stage, base, level.name);
     assert.equal(stage.theme, base.theme);
     assert.ok(hint && hint.length <= 34, level.name);

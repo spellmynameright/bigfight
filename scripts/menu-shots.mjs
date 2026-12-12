@@ -1359,6 +1359,22 @@ async function drawnSizes(page, size, screen) {
         else if (words.scrollWidth > words.clientWidth + 1) out.push(`star goal "${words.textContent}" is cut off`);
       }
     }
+    if ((screen === 'map' || screen === 'mapcard') && document.querySelector('.bf-starfall .bf-world')) {
+      const view = document.querySelector('.bf-map-view');
+      const card = document.querySelector('.bf-level-card');
+      if (card.scrollHeight > card.clientHeight + 1) out.push('Starfall fight details scroll');
+      if (size.width >= 568 && view.scrollWidth > view.clientWidth + 1) out.push('Starfall route scrolls sideways');
+      const nodes = [...view.querySelectorAll('.bf-node')];
+      if (nodes.length !== 9) out.push(`Starfall shows ${nodes.length} levels`);
+      for (const node of nodes) {
+        const r = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (size.width >= 568 && hit?.closest('button') !== node) out.push(`Starfall level ${node.dataset.level} is covered`);
+      }
+      if (card.querySelectorAll('.bf-goal').length !== 3 || !card.querySelector('.bf-stage-hint')?.textContent) {
+        out.push('Starfall is missing a goal or stage tip');
+      }
+    }
     if (screen === 'map' && document.querySelector('.bf-world')) {
       const floor = size.phone ? 44 : Math.max(44, 72 * (size.height / 1080));
       for (const node of document.querySelectorAll('.bf-world .bf-node')) {

@@ -1,5 +1,4 @@
 import { LEVELS, levelById, WORLD_ONE_END } from '../data/levels';
-import { islandRoute } from '../data/islandRoutes';
 import type { LevelDef, SaveData, StageTheme } from '../data/types';
 
 /**
@@ -68,9 +67,9 @@ export const ISLAND_SPOTS: Readonly<Record<IslandPicture, readonly Spot[]>> = {
   volcano: [[0.5, 0.58]],
   volcano2: [[0.5, 0.54]],
   ice: [[0.3, 0.6], [0.72, 0.6]],
-  kiteport: [[0.21, 0.59], [0.48, 0.52], [0.76, 0.60]],
-  clockgarden: [[0.21, 0.62], [0.5, 0.54], [0.79, 0.62]],
-  moonspire: [[0.22, 0.58], [0.51, 0.51], [0.79, 0.59]],
+  kiteport: [[0.205, 0.59], [0.5, 0.52], [0.795, 0.60]],
+  clockgarden: [[0.205, 0.62], [0.5, 0.54], [0.795, 0.62]],
+  moonspire: [[0.205, 0.58], [0.5, 0.51], [0.795, 0.59]],
 };
 
 /** The visits, in road order: picture and levels. Both worlds place these. */
@@ -127,8 +126,8 @@ export const WIDE_WORLD: World = place(459, 100, [
 export const STARFALL = place(150, 100, [
   [34, 66, 68], [75, 33, 66], [116, 66, 68],
 ], STARFALL_VISITS);
-export const WIDE_STARFALL = place(276, 100, [
-  [48, 52, 96], [138, 48, 96], [228, 52, 96],
+export const WIDE_STARFALL = place(314, 100, [
+  [49, 53, 94], [157, 46, 92], [265, 53, 94],
 ], STARFALL_VISITS);
 
 export function worldLevels(world: World): readonly LevelDef[] {
@@ -144,10 +143,6 @@ export function mapFor(levelId: number, phone: boolean): World {
 export function travelLevel(save: SaveData, from: number): number | null {
   if (save.levelsBeaten < WORLD_ONE_END) return null;
   return from > WORLD_ONE_END ? WORLD_ONE_END : openingLevel(save);
-}
-
-export function stageHint(stageId: string, levelId: number): string | undefined {
-  return islandRoute(stageId, levelId)?.hint;
 }
 
 /** The fallback board snakes back at the end of each row. */
