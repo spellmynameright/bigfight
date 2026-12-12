@@ -60,6 +60,8 @@ export interface GameEvents {
     localSlot?: number;
     panExtent?: number;
   };
+  /** Entered the Starfall map or went straight to its first fight. */
+  starfallArrival: { levelsBeaten: number };
   announce: { id: AnnouncerId; follow?: AnnouncerId };
   screenShake: { amount: number };
   /** A moment of the fight's show landed on screen this frame: a place for its sound. Never sent during a resim. */

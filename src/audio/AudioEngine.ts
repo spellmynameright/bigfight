@@ -2,9 +2,10 @@ import type { IAudio } from '../contracts';
 import type { GameEvents } from '../core/events';
 import { events } from '../core/events';
 import { freshSave } from '../core/save';
+import { WORLD_ONE_END } from '../data/levels';
 import type { SaveSettings } from '../data/types';
 import { Music, type LiveMood } from './music';
-import { Sfx, type LiveUiKind } from './sfx';
+import { Sfx, STARFALL_BOSSES, type LiveUiKind, type StarfallCue } from './sfx';
 import { getAnnouncerBuffer, liveLine, type LiveLine } from './announcer';
 
 type Mood = GameEvents['music']['mood'];
@@ -84,6 +85,7 @@ export class AudioEngine implements IAudio {
   private _muted = false;
   private unlockComplete = false;
   private activeSfxVoices = 0;
+  private readonly playedStarfall = new Set<StarfallCue>();
   private pendingMood: LiveMood = 'off';
   private mix: AudioSettings | null = null;
 
@@ -216,11 +218,23 @@ export class AudioEngine implements IAudio {
       const sound = UI_SOUND[kind];
       if (sound) this.playSfx('ui', (sfx) => sfx.ui(sound));
     });
-    events.on('bossSpawned', () => {
-      this.playSfx('normal', (sfx) => sfx.bossRoar());
+    events.on('starfallArrival', ({ levelsBeaten }) => {
+      if (levelsBeaten === WORLD_ONE_END) this.playStarfall('arrival');
+    });
+    events.on('bossSpawned', ({ name }) => {
+      const entrance = STARFALL_BOSSES.find((boss) => boss === name);
+      if (entrance) this.playStarfall(entrance);
+      else this.playSfx('normal', (sfx) => sfx.bossRoar());
       this.setMood('boss');
     });
     events.on('music', ({ mood }) => {
+      // Each fight opens with battle music. Visiting the map or retrying
+      // reuses the same arrival, even if Next skipped the map the first time.
+      if (mood === 'battle') {
+        for (const cue of this.playedStarfall) {
+          if (cue !== 'arrival') this.playedStarfall.delete(cue);
+        }
+      }
       const live = moodFor(mood);
       if (live) this.setMood(live);
     });
@@ -228,12 +242,20 @@ export class AudioEngine implements IAudio {
       const line = liveLine(id);
       if (line) this.playAnnouncer(line);
     });
-    events.on('levelCleared', () => {
+    events.on('levelCleared', ({ levelId }) => {
+      if (levelId === 25) this.playStarfall('finale');
       this.setMood('victory');
     });
     events.on('levelFailed', () => {
       this.setMood('defeat');
     });
+  }
+
+  /** These one-shots have their own place on the SFX bus so a burst of loot cannot crowd out the ending. */
+  private playStarfall(cue: StarfallCue): void {
+    if (!this.sfx || this.ctx?.state !== 'running' || this.playedStarfall.has(cue)) return;
+    this.playedStarfall.add(cue);
+    this.sfx.starfall(cue);
   }
 
   private playSfx(priority: SfxPriority, play: (sfx: Sfx) => number): void {

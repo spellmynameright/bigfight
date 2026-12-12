@@ -101,6 +101,11 @@ const NEW_MOMENTS: readonly (EngineCase & { plays: string | null })[] = [
     .map((id) => ({ name: `showCue ${id}`, event: 'showCue', payload: { id }, plays: null })),
   { name: 'warningMarks', event: 'warningMarks', payload: { shapes: [], count: 0 }, plays: null },
   { name: 'bossHp', event: 'bossHp', payload: { frac: 0.2 }, plays: null },
+  ...['warn', 'strike', 'recover'].map((phase) => ({
+    name: `bossMove ${phase}`, event: 'bossMove', plays: null,
+    payload: { bossId: 'orbitOwl', attackId: 'orbitOwlStars', phase, seconds: 0.2, pos: POS },
+  })),
+  { name: 'return to Starfall', event: 'starfallArrival', payload: { levelsBeaten: 17 }, plays: null },
   { name: 'bossDefeated', event: 'bossDefeated', payload: { name: 'Skeleton King' }, plays: null },
   { name: 'screenShake', event: 'screenShake', payload: { amount: 1 }, plays: null },
   { name: 'music results', event: 'music', payload: { mood: 'results' }, plays: null },
@@ -137,7 +142,7 @@ test('every event of the game is either a live sound or a listed new moment', ()
     hit: true, ko: true, jump: true, land: true, attackStart: true, respawn: true, shoot: true, explosion: true,
     loot: true, crateLanded: true, powerup: true, waveCleared: true, levelCleared: true, levelFailed: true,
     bossSpawned: true, bossDefeated: true, bossHp: true, ui: true, music: true, announce: true, screenShake: true,
-    showCue: true, warningMarks: true, motion: true,
+    showCue: true, warningMarks: true, motion: true, bossMove: true, starfallArrival: true,
   };
   for (const event of Object.keys(all)) assert.ok(live.has(event) || listed.has(event), `${event} is covered`);
   for (const [kind, sound] of Object.entries(UI_SOUND)) {

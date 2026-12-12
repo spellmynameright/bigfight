@@ -2,6 +2,8 @@ import { clamp } from '../core/math';
 
 /** The menu sounds the live game makes. */
 export type LiveUiKind = 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock';
+export const STARFALL_BOSSES = ['Gale Crab', 'Bell Bloom', 'Orbit Owl'] as const;
+export type StarfallCue = typeof STARFALL_BOSSES[number] | 'arrival' | 'finale';
 type UiKind = LiveUiKind;
 type SourceNode = AudioBufferSourceNode | OscillatorNode;
 
@@ -371,6 +373,77 @@ export class Sfx {
     if (!this.canSchedule()) return 0;
     this.scheduleArp([784, 1047], 0.08, 0.12, 0.075);
     return 0.24;
+  }
+
+  /** Short accents over the existing tunes. Keep all layers on the same audio clock. */
+  starfall(cue: StarfallCue): void {
+    const start = this.ctx.currentTime + 0.001;
+    const tone = (at: number, hz: number, duration: number, peak: number, end = hz, attack = 0.006): void => {
+      this.scheduleTone({
+        type: 'sine', startFreq: hz, endFreq: end, when: start + at, duration, peak, attack,
+      });
+    };
+
+    switch (cue) {
+      case 'arrival':
+      case 'finale': {
+        // Three points of light, E-A-G. Leave the question open until the
+        // last win, then answer the announcer with the missing E and high C.
+        const offset = cue === 'finale' ? 0.65 : 0;
+        const star = (at: number, hz: number, length: number): void => {
+          tone(offset + at, hz, length, 0.063);
+          tone(offset + at, hz * 2.01, length * 0.45, 0.018);
+        };
+        star(0, 659, 0.32);
+        star(0.125, 880, 0.35);
+        star(0.375, 784, 0.5);
+        if (cue === 'finale') {
+          star(0.625, 659, 0.33);
+          star(0.75, 1047, 0.7);
+          tone(offset + 0.75, 262, 0.66, 0.055);
+          tone(offset + 0.75, 392, 0.6, 0.035);
+        }
+        break;
+      }
+      case 'Gale Crab': {
+        // Wind catches the sail, then the little claw snaps before the big one.
+        const wind = this.createNoiseSource();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(450, start);
+        filter.frequency.exponentialRampToValueAtTime(2800, start + 0.38);
+        this.envelope(gain.gain, start, 0.16, 0.14, 0.48);
+        wind.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.bus);
+        this.cleanup([wind], [filter, gain]);
+        wind.start(start);
+        wind.stop(start + 0.48 + TAIL_SECONDS);
+        tone(0.17, 1550, 0.065, 0.1, 450);
+        tone(0.19, 520, 0.12, 0.11, 245);
+        tone(0.35, 1200, 0.08, 0.12, 350);
+        tone(0.365, 350, 0.25, 0.16, 92);
+        break;
+      }
+      case 'Bell Bloom':
+        // Skip a beat before the low bell. The short off-pitch partials
+        // give each strike its brass edge without a long clang over the fight.
+        for (const [at, hz] of [[0, 659], [0.125, 880], [0.5, 440]] as const) {
+          tone(at, hz, 0.55, 0.085);
+          tone(at, hz * 2.72, 0.19, 0.031);
+          tone(at, hz * 4.07, 0.095, 0.014);
+        }
+        break;
+      case 'Orbit Owl':
+        // Two hollow, falling calls under a rising arc of starlight.
+        tone(0, 392, 0.31, 0.13, 294, 0.046);
+        tone(0, 784, 0.24, 0.032, 588, 0.046);
+        tone(0.29, 330, 0.62, 0.155, 196, 0.065);
+        tone(0.29, 660, 0.46, 0.035, 392, 0.065);
+        tone(0.49, 880, 0.34, 0.031, 1760, 0.085);
+        break;
+    }
   }
 
   /**
