@@ -8,6 +8,7 @@ import { ownedWeapons } from '../progression';
 import { characterCssColor, WEAPON_CATEGORY_COLORS, WEAPON_CATEGORY_WORDS } from '../ui/cardColors';
 import { el } from '../ui/dom';
 import { calmMotion, menuButton, menuRoot, topBar } from '../ui/menuKit';
+import { showIntro } from '../ui/marketIntro';
 import { MenuStage } from '../ui/menuStage';
 import { weaponPortrait } from '../ui/portraits';
 import { buildRosterGrid, type RosterGrid } from '../ui/rosterGrid';
@@ -90,7 +91,14 @@ export class WeaponSelectScreen implements Screen {
       if (this.selectedId) this.callbacks.onPick(this.selectedId);
     }, { tone: 'hot', size: 'xl', parent: layout.actions, className: 'bf-select-go' });
 
-    el('p', 'bf-pages-roster-note bf-roster-note', right).textContent = 'Make dark weapons in the Market. Empty spaces are for later.';
+    el('p', 'bf-pages-roster-note bf-roster-note', right).textContent = 'Craft more in the Market.';
+    const intro = menuButton('INTRO', () => {
+      if (!this.root || !this.stage || !this.selectedId) return;
+      const item = weaponById(this.selectedId);
+      showIntro(game, this.root, this.stage, intro, 'weapons', {
+        id: item.id, name: item.name, line: item.tagline,
+      }, false);
+    }, { parent: right, tone: 'sun', iconName: 'again' });
     this.select(this.selectedId, false);
   }
 

@@ -10,7 +10,7 @@ interface IntroTheme {
   seconds: number;
   // Fractions of the entrance, before the first hit. The pose functions share scratch storage.
   arrive?: (p: number) => { pose: Pose; yaw: number };
-  scenery: () => string;
+  scenery?: () => string;
 }
 
 // Coordinates share the model's square frame. Keep the centre clear for the live rig.
@@ -28,7 +28,31 @@ const rock = '<path fill="#301941" stroke="#190f33" stroke-width="3" d="M-14 -15
 const flake = `<g fill="none" stroke="#eeffff" stroke-width="3">${repeat(6, i => `<path transform="rotate(${60*i})" d="M0 0V-23M-7 -17L0 -10L7 -17"/>`)}</g>`;
 const arc = (d: string, color: string) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="16" opacity=".6"/><path d="${d}" fill="none" stroke="white" stroke-width="5"/>`;
 
+// The dockyard, garden and winter legends each borrow a different light from their home stage.
+function relic(title: string, world: PlateTheme, ink: string, light: string, seconds: number): IntroTheme {
+  return { title, world, ink, light, seconds };
+}
+
+const relics = {
+  rustyPistol: relic('Grandpa’s Star', 'kiteport', '#2d1838', '#ffce67', .94),
+  practiceSword: relic('Eleven Names', 'peak', '#102942', '#a8ffda', .71),
+  laserRifle: relic('Prism Tower', 'rooftop', '#201456', '#f778ed', .47),
+  rocketLauncher: relic('Skyfall', 'finale', '#121646', '#73cfff', .78),
+  energyKatana: relic('Twin Moons', 'moonspire', '#210e49', '#c895ff', .58),
+  thunderHammer: relic('Echo Cave', 'cavern', '#210d3d', '#ffcc3e', 1.1),
+  stickyBomb: relic('Bubble Trouble', 'kiteport', '#44143e', '#ff659d', .82),
+  mineLayer: relic('Midnight Garden', 'clockgarden', '#122d38', '#bef16a', .93),
+  lightningStaff: relic('Spark Bloom', 'peak', '#141548', '#ffee64', .49),
+  freezeWand: relic('The Last Snowflake', 'ice', '#102a60', '#89efff', .92),
+  fireWave: relic('Ember Coast', 'volcano', '#380d31', '#ff8137', .66),
+  blackHoleOrb: relic('Lost Stars', 'moonspire', '#130d36', '#d68aff', 1.18),
+  magmaCannon: relic('Mount Rumble', 'volcano', '#330926', '#ff523f', 1),
+  frostSaber: relic('Northern Lights', 'ice', '#0e2141', '#67ffe5', .84),
+};
+
+
 export const introThemes: Readonly<Record<string, IntroTheme>> = {
+  ...relics,
   volt: {
     title: 'High Voltage', world: 'rooftop', ink: '#071351', light: '#43e8ff', seconds: .45,
     arrive: p => ({ pose: p < .65 ? poseRun(p * .53, 1.3) : poseLanding(p - .65), yaw: 1.05 * (1-p) ** 2 }),

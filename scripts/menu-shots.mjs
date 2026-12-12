@@ -3523,7 +3523,17 @@ async function marketFlow(page, found) {
       const saved = localStorage.getItem('bigfight_save_v1');
       const replay = dialog.querySelector('.bf-intro-replay');
       if (!replay) out.faults.push(`missing replay for ${item.id}`);
+      const skip = () => {
+        if (dialog.dataset.chapter !== 'origin' || !dialog.querySelector('.bf-origin-caption')?.textContent ||
+            !document.activeElement?.matches('.bf-origin-skip')) out.faults.push(`missing story for ${item.id}`);
+        menuConfirm();
+        if (dialog.dataset.chapter || !document.activeElement?.matches('.bf-intro-done')) {
+          out.faults.push(`skip did not land on ${item.id}`);
+        }
+      };
+      skip();
       replay?.click();
+      skip();
       close();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (saved !== localStorage.getItem('bigfight_save_v1')) out.faults.push(`replay or close changed the save for ${item.id}`);

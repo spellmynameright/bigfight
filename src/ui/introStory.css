@@ -1,0 +1,227 @@
+/* The two story shots share the reveal's renderer. Only the scenery and framing change. */
+.bf-origin, .bf-origin-overlay { display: none; }
+.bf-market-intro[data-chapter] :is(.bf-intro-copy, .bf-intro-scenery),
+.bf-market-intro[data-chapter] .bf-intro-art::before,
+.bf-market-intro[data-chapter] .bf-intro-art::after { display: none; }
+[data-chapter] :is(.bf-origin, .bf-origin-overlay) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bf-origin {
+  background: var(--night);
+  color: color-mix(in srgb, var(--night) 78%, #07061c);
+}
+.bf-origin-sky, .bf-origin-near {
+  position: absolute;
+  inset: -3%;
+  background: var(--sky) center / cover;
+  opacity: .65;
+  animation: bf-pan 10s ease-in-out both;
+}
+.bf-origin-near {
+  background: var(--near) center bottom / 100% 100% no-repeat;
+  opacity: .85;
+  animation-direction: reverse;
+  mask-image: linear-gradient(90deg, black, transparent 26% 76%, black);
+}
+.bf-origin-halo {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 68% 59%, var(--prize), transparent 40%),
+    linear-gradient(138deg, var(--night), transparent 65%);
+}
+.bf-origin-halo::before {
+  content: '';
+  position: absolute;
+  top: 43%;
+  left: 69%;
+  width: min(30vw, 51dvh);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: linear-gradient(#fffbdc, var(--light) 50%, transparent 93%);
+  box-shadow: 0 -1.5vmin 7vmin color-mix(in srgb, var(--light) 75%, transparent);
+  opacity: .8;
+}
+.bf-origin svg {
+  position: absolute;
+  width: min(39vw, 69dvh);
+  left: 69%;
+  top: 45%;
+  translate: -50% -50%;
+  overflow: visible;
+  fill: currentColor;
+  mask-image: radial-gradient(ellipse, black 52%, transparent 74%);
+  animation: bf-origin-pull 5s ease-out both;
+}
+.bf-lit {
+  filter: drop-shadow(0 0 9px #ffcf54);
+  animation: bf-lantern 2.3s ease-in-out infinite alternate;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+[data-chapter="turn"] .bf-origin-halo { animation: bf-dawn 5s ease-out both; }
+[data-chapter="turn"] .bf-origin svg { animation-name: bf-origin-push; }
+[data-intro="nova"] .bf-origin-halo::before, [data-intro="comet"] .bf-origin-halo::before,
+[data-intro="ghostBuddy"] .bf-origin-halo::before { opacity: .07; }
+[data-intro="nova"] .bf-origin-halo { opacity: .42; }
+[data-intro="kaze"] .bf-origin svg, [data-intro="miniDragon"] .bf-origin svg { rotate: -3deg; }
+.bf-market-intro[data-chapter] .bf-intro-art {
+  position: absolute;
+  width: min(52vw, 80dvh);
+  top: 46%;
+  left: 30%;
+  translate: -50% -50%;
+  z-index: 1;
+}
+.bf-market-intro[data-chapter] .bf-intro-hero {
+  transform-origin: 50% 60%;
+  animation: bf-origin-wide 5s ease-out both;
+  filter: drop-shadow(0 1.2cqw 0 var(--night)) drop-shadow(0 0 1.3cqw var(--prize));
+}
+.bf-market-intro[data-chapter="turn"] .bf-intro-hero { animation-name: bf-origin-close; }
+.bf-origin-overlay {
+  z-index: 3;
+  background:
+    linear-gradient(#080618ed, transparent 22% 62%, #080618c9 79%, #080618 97%),
+    radial-gradient(ellipse, transparent 49%, #060329a1);
+}
+.bf-origin-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-block: 2.2dvh solid #080618;
+}
+.bf-origin-place {
+  position: absolute;
+  left: calc(var(--safe-l) + 4vw);
+  top: calc(var(--safe-t) + 6dvh);
+  padding-left: .66em;
+  border-left: .23em solid var(--prize);
+  font: italic 900 clamp(17px, 4.5dvh, 52px)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .055em;
+  text-shadow: 0 .1em 0 var(--night);
+}
+.bf-origin-overlay .bf-origin-skip {
+  position: absolute;
+  pointer-events: auto;
+  right: calc(var(--safe-r) + 3.6vw);
+  top: calc(var(--safe-t) + 3.7dvh);
+  background: #0c092bba;
+  border: 2px solid #ffffffa8;
+  box-shadow: none;
+  color: white;
+  font-size: clamp(16px, 3.5dvh, 36px);
+  min-height: max(44px, 7.4dvh);
+  min-width: 4.6em;
+}
+.bf-origin-caption {
+  position: absolute;
+  bottom: calc(var(--safe-b) + 5.2dvh);
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  width: min(84%, 36em);
+  text-align: center;
+  text-wrap: balance;
+  font: 800 clamp(17px, min(3.3vw, 5.4dvh), 51px)/1.13 var(--text-font);
+  color: #fffcf1;
+  text-shadow: 0 .1em .14em #06051c;
+  animation: bf-line-in .48s ease-out both;
+}
+[data-chapter="turn"] .bf-origin-caption { animation-name: bf-line-turn; }
+.bf-origin-overlay::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: max(3px, .6dvh);
+  background: var(--prize);
+  transform-origin: left;
+  animation: bf-story-time 10s linear both;
+}
+@keyframes bf-story-time { from { scale: 0 1; } }
+@keyframes bf-line-in { from { opacity: 0; transform: translateY(25%); } }
+@keyframes bf-line-turn { from { opacity: .1; transform: translateY(25%); } }
+@keyframes bf-pan { from { transform: translateX(2%); } to { transform: translateX(-2%) scale(1.04); } }
+@keyframes bf-origin-wide { from { transform: translateX(-8%) scale(.67); } to { transform: scale(.84); } }
+@keyframes bf-origin-close { from { transform: scale(.98); } to { transform: scale(1.09); } }
+@keyframes bf-origin-pull { from { transform: scale(1.09); } to { transform: scale(.95); } }
+@keyframes bf-origin-push { from { opacity: .38; transform: scale(.83); } to { transform: scale(1.02); } }
+@keyframes bf-dawn { from { filter: brightness(1.7); } to { filter: brightness(1.08); } }
+@keyframes bf-lantern { to { transform: translateY(-5px) rotate(3deg); } }
+@media (max-aspect-ratio: 1/1) {
+  .bf-market-intro[data-chapter] .bf-intro-art { top: 53%; width: 69vw; }
+  .bf-origin svg { width: 58vw; top: 35%; }
+  .bf-origin-halo::before { width: 48vw; top: 34%; }
+  .bf-origin-caption { font-size: 5vw; bottom: 10dvh; }
+  .bf-origin-place { font-size: 5vw; }
+}
+
+/* The ledge catches the colour of the sky. Its lip stays under the feet on the dolly in. */
+.bf-origin-ground {
+  position: absolute;
+  inset: 67% 0 0;
+  background: linear-gradient(175deg, var(--prize), var(--night) 35%);
+  clip-path: polygon(0 14%, 7% 18%, 17% 8%, 22% 10%, 28% 6%, 37% 7%, 44% 13%, 48% 32%, 67% 51%, 81% 34%, 92% 26%, 100% 12%, 100% 100%, 0 100%);
+}
+.bf-origin-ground::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--night);
+  clip-path: polygon(0 25%, 18% 13%, 28% 10%, 38% 11%, 41% 24%, 46% 26%, 50% 45%, 100% 60%, 100% 100%, 0 100%);
+}
+.bf-origin-ground::after {
+  content: '';
+  position: absolute;
+  inset: -8% 58% 83% 18%;
+  background: radial-gradient(closest-side, #04031d, transparent);
+}
+[data-chapter="turn"] .bf-origin-ground { translate: 0 3dvh; }
+[data-shelf="sidekicks"] .bf-origin-ground { translate: 0 7dvh; }
+.bf-origin-specks {
+  position: absolute;
+  inset: 28% auto auto 4%;
+  width: .5vmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--light);
+  box-shadow: 14vw 32vh var(--prize), 8vw 11vh, 12vw 16vh, 17vw 9vh, 28vw -7vh,
+    33vw -5vh, 34vw 39vh, 36vw 33vh, 37vw 22vh, 40vw 25vh, 43vw 36vh var(--prize),
+    41vw 14vh, 49vw 22vh, 53vw -5vh, 82vw 8vh, 83vw 17vh, 87vw 28vh, 90vw 26vh;
+  color: var(--light);
+  animation: bf-specks 6s linear infinite;
+}
+@keyframes bf-specks {
+  from { translate: -3vw 14dvh; opacity: 0; }
+  40% { opacity: .92; }
+  to { translate: 2vw -13dvh; opacity: 0; }
+}
+[data-intro="ace"] .bf-train { animation: bf-train 4.9s ease-out both; }
+[data-intro="ace"][data-chapter="turn"] .bf-train { animation-name: bf-brakes; }
+@keyframes bf-train { from { translate: 88px 0; } to { translate: -35px 0; } }
+@keyframes bf-brakes { from { translate: 62px 0; } 31% { translate: -13px 0; } 48% { translate: 4px 0; } }
+[data-chapter="turn"] .bf-gate { animation: bf-lift 1.5s cubic-bezier(.28,.08,.22,1) both; }
+@keyframes bf-lift { from { translate: 0 193px; } }
+[data-chapter="turn"] .bf-wake { animation: bf-wake 1s var(--m-out) both; }
+@keyframes bf-wake { from { opacity: 0; translate: 0 18px; } }
+[data-chapter="turn"] .bf-song { animation: bf-song 1.6s ease-in-out infinite alternate; }
+@keyframes bf-song { to { translate: 0 -17px; } }
+.bf-drifter { animation: bf-loose 5s ease-in-out both; }
+[data-chapter="turn"] .bf-drifter { animation-name: bf-soar; }
+@keyframes bf-loose { from { translate: -24px -48px; } to { translate: 5px 28px; } }
+@keyframes bf-soar { from { translate: -49px 88px; } to { translate: 14px -19px; } }
+.bf-calm .bf-origin-overlay::after { display: none; }
+
+[data-chapter] .bf-intro-art > :not(.bf-intro-hero) { display: none; }
+.bf-market-intro[data-shelf="weapons"] { --entry: bf-intro-forge; }
+.bf-market-intro[data-shelf="weapons"]:not([data-chapter]) .bf-intro-hero {
+  transform-origin: center;
+  animation-duration: calc(var(--arrival) * .6);
+}
+[data-shelf="weapons"] .bf-origin-ground { translate: 0 10dvh; }

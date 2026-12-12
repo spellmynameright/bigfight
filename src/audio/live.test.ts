@@ -108,6 +108,7 @@ const NEW_MOMENTS: readonly (EngineCase & { plays: string | null })[] = [
   { name: 'return to Starfall', event: 'starfallArrival', payload: { levelsBeaten: 17 }, plays: null },
   { name: 'bossDefeated', event: 'bossDefeated', payload: { name: 'Skeleton King' }, plays: null },
   { name: 'screenShake', event: 'screenShake', payload: { amount: 1 }, plays: null },
+  { name: 'close origin', event: 'characterIntro', payload: { id: null }, plays: null },
   { name: 'music results', event: 'music', payload: { mood: 'results' }, plays: null },
 ];
 
@@ -141,7 +142,7 @@ test('every event of the game is either a live sound or a listed new moment', ()
   const all: Record<keyof GameEvents, true> = {
     hit: true, ko: true, jump: true, land: true, attackStart: true, respawn: true, shoot: true, explosion: true,
     loot: true, crateLanded: true, powerup: true, waveCleared: true, levelCleared: true, levelFailed: true,
-    bossSpawned: true, bossDefeated: true, bossHp: true, ui: true, music: true, announce: true, screenShake: true,
+    bossSpawned: true, bossDefeated: true, bossHp: true, ui: true, characterIntro: true, music: true, announce: true, screenShake: true,
     showCue: true, warningMarks: true, motion: true, bossMove: true, starfallArrival: true,
   };
   for (const event of Object.keys(all)) assert.ok(live.has(event) || listed.has(event), `${event} is covered`);

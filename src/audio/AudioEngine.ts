@@ -237,6 +237,7 @@ export class AudioEngine implements IAudio {
         this.sfx?.starfall(attackId);
       }
     });
+    events.on('characterIntro', ({ id, offset }) => { this.music?.characterIntro(id, offset); });
     events.on('music', ({ mood }) => {
       // Each fight opens with battle music. Visiting the map or retrying
       // reuses the same arrival, even if Next skipped the map the first time.

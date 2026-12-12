@@ -9,8 +9,8 @@ import { el, uiRoot } from './dom';
 import { icon } from './icons';
 import type { Game } from '../Game';
 import { plateUrl } from '../stages/plates';
-import { characterCssColor } from './cardColors';
 import { introThemes } from './introThemes';
+import { IntroStory, REVEAL, storyPose } from './introStory';
 import { calmMotion, menuButton } from './menuKit';
 import { disposeWeapon, MenuStage } from './menuStage';
 import { tippedPrize } from './portraits';
@@ -23,7 +23,7 @@ const BANNERS = {
 } as const;
 
 type Shelf = keyof typeof BANNERS;
-interface Prize { id: string; name: string; line: string; color: string }
+interface Prize { id: string; name: string; line: string }
 
 /** Keep the turn centred on the visible model, excluding glows and the rig's invisible joints. */
 function centre(subject: THREE.Object3D, span: number): THREE.Group {
@@ -48,14 +48,14 @@ class MarketIntro {
   private readonly pivot?: THREE.Group;
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
+  private readonly story: IntroStory;
   private age = 0;
-  private enterAt = Infinity;
+  private readonly enterAt: number;
   private finishAt = Infinity;
 
   constructor(private readonly shelf: Shelf, item: Prize, private readonly calm: boolean, close: () => void, fresh: boolean) {
     const root = this.root;
     root.dataset.shelf = shelf;
-    root.style.setProperty('--prize', item.color);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
     root.setAttribute('aria-labelledby', 'bf-intro-kind bf-intro-name');
@@ -63,19 +63,20 @@ class MarketIntro {
 
     const art = el('div', 'bf-intro-art', root);
     art.setAttribute('aria-hidden', 'true');
-    const theme = shelf === 'weapons' ? undefined : introThemes[item.id];
-    if (theme) {
-      root.dataset.intro = item.id;
-      root.style.setProperty('--night', theme.ink);
-      root.style.setProperty('--prize', theme.light);
-      root.style.setProperty('--arrival', theme.seconds + 's');
-      root.style.setProperty('--sky', `url("${plateUrl(theme.world, 'far', theme.level)}")`);
+    const theme = introThemes[item.id]!;
+    root.dataset.intro = item.id;
+    root.style.setProperty('--night', theme.ink);
+    root.style.setProperty('--prize', theme.light);
+    this.enterAt = 1.15 + theme.seconds;
+    root.style.setProperty('--arrival', this.enterAt + 's');
+    root.style.setProperty('--near', `url("${plateUrl(theme.world, 'near', theme.level)}")`);
+    root.style.setProperty('--sky', `url("${plateUrl(theme.world, 'far', theme.level)}")`);
+    if (theme.scenery) {
       const scene = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       scene.setAttribute('viewBox', '0 0 600 600');
       scene.classList.add('bf-intro-scene');
       scene.innerHTML = theme.scenery();
       el('div', 'bf-intro-scenery', art).append(scene);
-      this.enterAt = theme.seconds;
     } else {
       el('div', 'bf-intro-rays', art);
       el('div', 'bf-intro-burst', art);
@@ -85,7 +86,13 @@ class MarketIntro {
     if (shelf === 'fighters') {
       this.stage.fighter(item.id, {
         ring: false, pose: 'stance', turn: 0.38, already: true, scale: 1.03,
-        entrance: theme?.arrive && { seconds: theme.seconds, sample: theme.arrive },
+        entrance: theme.arrive && {
+          seconds: REVEAL + this.enterAt,
+          sample: p => {
+            const t = p * (REVEAL + this.enterAt);
+            return t < REVEAL ? storyPose(t) : theme.arrive!((t - REVEAL) / this.enterAt);
+          },
+        },
       });
       const def = characterById(item.id);
       const last = def.combo[def.combo.length - 1]!;
@@ -133,7 +140,7 @@ class MarketIntro {
       this.stage.camera.position.z = 1 / Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov / 2));
     }
 
-    if (!theme) {
+    if (shelf === 'weapons') {
       // Fragments leave the impact point in streaks, then the four larger stars hold the silhouette.
       for (let i = 0; i < 18; i++) {
         const shard = el('i', 'bf-intro-shard', art);
@@ -148,7 +155,7 @@ class MarketIntro {
     const banner = el('div', 'bf-intro-banner', copy);
     banner.id = 'bf-intro-kind';
     icon(symbol, '', banner);
-    el('span', '', banner).textContent = theme && !fresh ? theme.title.toUpperCase() : words;
+    el('span', '', banner).textContent = !fresh ? theme.title.toUpperCase() : words;
     const name = el('h2', 'bf-intro-name', copy);
     name.id = 'bf-intro-name';
     name.textContent = item.name;
@@ -172,32 +179,51 @@ class MarketIntro {
     const buttons = el('div', 'bf-intro-buttons', copy);
     const done = menuButton(fresh ? 'GOT IT!' : 'BACK', close, { tone: 'sun', size: 'xl', className: 'bf-intro-done', parent: buttons });
     done.dataset.back = '';
-    if (!calm) {
-      const replay = menuButton('', () => {
-        this.age = 0;
-        this.stage.restartEntrance();
-        art.classList.remove('bf-intro-finish');
-        // Completed entrance animations are no longer in getAnimations().
-        root.classList.add('bf-intro-reset');
-        void root.offsetWidth;
-        root.classList.remove('bf-intro-reset');
-        this.update(0);
-      }, { iconName: 'again', className: 'bf-icon-button bf-intro-replay', tone: 'grape', parent: buttons });
-      replay.setAttribute('aria-label', 'Replay intro');
-    }
-    done.focus({ preventScroll: true });
+    this.story = new IntroStory(root, item.id, calm, () => {
+      this.age = 0;
+      this.stage.restartEntrance(REVEAL);
+      this.fly?.(0, 0);
+      this.stage.update(0);
+      done.focus({ preventScroll: true });
+    }, close);
+    const replay = menuButton('', () => {
+      this.age = 0;
+      this.stage.restartEntrance();
+      this.story.start();
+      art.classList.remove('bf-intro-finish');
+      // Completed entrance animations are no longer in getAnimations().
+      root.classList.add('bf-intro-reset');
+      void root.offsetWidth;
+      root.classList.remove('bf-intro-reset');
+      this.update(0);
+    }, { iconName: 'again', className: 'bf-icon-button bf-intro-replay', tone: 'grape', parent: buttons });
+    replay.setAttribute('aria-label', 'Replay intro');
     this.update(0);
     this.stage.render();
   }
 
   update(dt: number): void {
     if (this.calm) return;
+    if (this.story.active) {
+      this.age += dt;
+      if (this.shelf === 'weapons' && this.pivot) {
+        this.pivot.rotation.y = .48 * Math.sin(.76 * this.age);
+        this.pivot.rotation.z = -.18 * Math.cos(.57 * this.age);
+        this.pivot.position.y = .046 * Math.sin(2.1 * this.age);
+        this.pivot.position.z = 0;
+      }
+      this.fly?.(this.enterAt + this.age, dt);
+      this.stage.update(dt);
+      this.story.update(dt);
+      return;
+    }
+    if (!this.pivot && this.age >= this.enterAt && this.age < this.finishAt + .4) dt *= .66;
     const previous = this.age;
     this.age += dt;
     const t = this.age;
     if (this.pivot) {
       if (this.shelf === 'weapons') {
-        const wind = Math.max(0, 1 - Math.max(0, t - .19) / .67) ** 3;
+        const wind = Math.max(0, 1 - Math.max(0, t - .19) / (this.enterAt - .19)) ** 3;
         // Start deeper in the shot so long tips stay in frame during the turn.
         this.pivot.position.z = -1.45 * wind;
         this.pivot.rotation.y = -wind * Math.PI * 1.8 + Math.sin(t * 1.7) * 0.21;
@@ -219,6 +245,7 @@ class MarketIntro {
   }
 
   dispose(): void {
+    this.story.dispose();
     this.free?.();
     this.stage.dispose();
     this.root.remove();
@@ -251,7 +278,7 @@ export function fighterIntro(game: Game, root: HTMLElement, stage: MenuStage, fr
   return (id: string, trigger: HTMLButtonElement) => {
     const def = characterById(id);
     showIntro(game, root, stage, trigger, 'fighters', {
-      id, name: def.name, color: characterCssColor(def), line: def.tagline,
+      id, name: def.name, line: def.tagline,
     }, fresh);
   };
 }

@@ -241,8 +241,8 @@ class StageFighter {
     this.update(0, calm);
   }
 
-  restartEntrance(): void {
-    this.t = 0;
+  restartEntrance(offset = 0): void {
+    this.t = offset;
     this.act = null;
     this.snap = true;
   }
@@ -774,9 +774,9 @@ export class MenuStage {
     return points;
   }
 
-  restartEntrance(): void {
+  restartEntrance(offset = 0): void {
     this.owed = 0;
-    this.fighters[0]?.restartEntrance();
+    this.fighters[0]?.restartEntrance(offset);
   }
 
   /** The fighter standing at `x` plays a one-off move. */

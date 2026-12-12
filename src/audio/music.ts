@@ -1,3 +1,4 @@
+import { IntroScore } from './introScore';
 import { mulberry32 } from '../core/math';
 
 /** The live game's tunes, and silence. */
@@ -66,6 +67,7 @@ export class Music {
   private readonly noiseBuffer: AudioBuffer;
   private currentMood: Mood = 'off';
   private pendingMood: Mood | null = null;
+  private intro?: IntroScore;
   private activeGain: GainNode | null = null;
   private nextStepTime = 0;
   private moodStep = 0;
@@ -81,6 +83,17 @@ export class Music {
   ) {
     this.noiseBuffer = this.createNoiseBuffer();
     window.setInterval(() => this.scheduler(), SCHEDULER_MS);
+  }
+
+  /** Insert the fade only on the first story, leaving normal play on its original path. */
+  characterIntro(id: string | null, offset?: number): void {
+    if (!this.intro) {
+      if (!id) return;
+      this.intro = new IntroScore(this.ctx, this.bus);
+      this.activeGain?.disconnect(this.bus);
+      this.activeGain?.connect(this.intro.backing);
+    }
+    void this.intro.cue(id, offset);
   }
 
   /**
@@ -154,7 +167,7 @@ export class Music {
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(MIN_GAIN, when);
     gain.gain.exponentialRampToValueAtTime(this.moodLevel(mood), when + fadeSeconds);
-    gain.connect(this.bus);
+    gain.connect(this.intro?.backing ?? this.bus);
     this.activeGain = gain;
   }
 
