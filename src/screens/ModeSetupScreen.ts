@@ -112,7 +112,7 @@ export class ModeSetupScreen implements Screen {
     root.style.setProperty('--page-accent', art.color);
     if (mode === 'quick' || mode === 'endless') this.keepOpenStage(save);
     changeWorld(root, mode === 'quick' || mode === 'endless' ? stageById(picks.stageId).theme : WORLDS[mode], true);
-    topBar(root, { title: MODES[mode].name, onBack: this.onBack });
+    const { right } = topBar(root, { title: MODES[mode].name, onBack: this.onBack });
 
     const body = el('div', 'bf-setup-body', root);
     const world = el('div', 'bf-setup-world', body);
@@ -143,11 +143,16 @@ export class ModeSetupScreen implements Screen {
       cheers.push([picks.characterId ? `road:${picks.characterId}` : 'road', sceneBadge(badges, 'trophy', 'Best road score', best ? (best / 10).toFixed(1) : 'None yet'), (value) => (value / 10).toFixed(1)]);
       this.road(world, save, fighterId);
     } else if (mode === 'bossRush') {
-      // The race against the clock: on a big screen this badge hangs in the sky as a stopwatch.
-      sceneBadge(badges, 'clock', 'Best time', save.records.bossRushFrames
-        ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'None yet', 'bf-rush-clock');
-      cheers.push(['bossRush', sceneBadge(badges, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest)), String]);
-      this.bosses(world, save, fighterId);
+      // Keep the original locked silhouettes until the first world is clear.
+      const lineup = rushCourse(Math.max(WORLD_ONE_END, save.levelsBeaten));
+      const rows = lineup.length > 5 ? 2 : 1;
+      // A second row needs the whole stage. Put both records beside the title.
+      const records = rows === 2 ? right : badges;
+      if (rows === 2) footer.prepend(badges);
+      sceneBadge(records, 'clock', 'Best time', save.records.bossRushFrames
+        ? `${formatClock(save.records.bossRushFrames / 60)} · ${save.records.bossRushCourse} bosses` : 'None yet', rows === 1 ? 'bf-rush-clock' : '');
+      cheers.push(['bossRush', sceneBadge(records, 'trophy', 'Most bosses beaten', String(save.records.bossRushBest)), String]);
+      this.bosses(world, save, fighterId, lineup, rows);
     } else if (mode === 'wild') {
       sceneBadge(badges, 'trophy', 'Fights won', `${save.wild.length} of ${wildChoices(save).length}`);
       // On a big screen you stand beside the posters, the way the other set-up pages show you.
@@ -394,37 +399,43 @@ export class ModeSetupScreen implements Screen {
     });
   }
 
-  /** The bosses stand in a line at their true sizes, with your fighter for scale. */
-  private bosses(world: HTMLElement, save: SaveData, fighterId: string): void {
+  /** The bosses share a scale, even when the course wraps to a second row. */
+  private bosses(world: HTMLElement, save: SaveData, fighterId: string, lineup: ReturnType<typeof rushCourse>, rows: 1 | 2): void {
     const line = el('ol', 'bf-boss-line', world);
     line.dataset.scene = '';
-    // Preserve the original locked silhouettes until the first world is clear.
-    const lineup = rushCourse(Math.max(WORLD_ONE_END, save.levelsBeaten));
-    const prints = [fighterFootprint(fighterId), ...lineup.map(({ bossId }) => bossFootprint(bossId))];
-    if (lineup.length > 5) {
+    const fighter = fighterFootprint(fighterId);
+    const prints = lineup.map(({ bossId }) => bossFootprint(bossId));
+    if (rows === 2) {
       line.classList.add('bf-boss-long');
-      line.style.setProperty('--spots', String(prints.length));
+      line.style.setProperty('--columns', String(Math.ceil(lineup.length / rows)));
+      line.style.setProperty('--tallest', Math.max(...prints.map(({ height }) => height)).toFixed(3));
+      line.style.setProperty('--widest', Math.max(...prints.map(({ side }) => side)).toFixed(3));
+    } else {
+      const all = [fighter, ...prints];
+      const tallest = Math.max(...all.map(({ height }) => height));
+      const span = `${all.reduce((sum, { side }) => sum + side, 0).toFixed(3)} - ${all.length * 2} * var(--boss-give)`;
+      line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / (${span})))`);
     }
-    const tallest = Math.max(...prints.map(({ height }) => height));
-    // Long courses use equal slots. Size them for the widest portrait.
-    const span = lineup.length > 5
-      ? (prints.length * Math.max(...prints.map(({ side }) => side))).toFixed(3)
-      : `${prints.reduce((sum, { side }) => sum + side, 0).toFixed(3)} - ${prints.length * 2} * var(--boss-give)`;
-    line.style.setProperty('--unit', `min(calc(72cqh / ${tallest.toFixed(3)}), calc(96cqw / (${span})))`);
     const you = el('li', 'bf-boss-spot bf-boss-you', line);
-    standing(you, () => fighterShot(fighterId), fighterFootprint(fighterId), 'var(--unit)');
+    if (rows === 2) you.style.setProperty('--unit', `calc(min(12cqw, 44cqh) / ${fighter.side.toFixed(3)})`);
+    standing(you, () => fighterShot(fighterId), fighter, 'var(--unit)');
     el('span', 'bf-boss-plaque', you).textContent = 'You';
     lineup.forEach((level, index) => {
       const id = level.bossId;
       const locked = level.id > save.levelsBeaten;
       const again = lineup[index - 1]?.bossId === id;
       const spot = el('li', `bf-boss-spot${locked ? ' bf-boss-locked' : ''}`, line);
-      standing(spot, () => bossShot(id), bossFootprint(id), 'var(--unit)');
-      el('span', 'bf-boss-number', spot).textContent = String(index + 1);
+      standing(spot, () => bossShot(id), prints[index]!, 'var(--unit)');
+      const number = el('span', 'bf-boss-number', spot);
+      number.textContent = String(index + 1);
       const plaque = el('span', 'bf-boss-plaque', spot);
+      if (rows === 2) plaque.append(number);
       el('b', '', plaque).textContent = bossById(id).name;
       if (locked) el('span', '', plaque).textContent = `Beat level ${level.id}.`;
-      else if (again) el('span', '', plaque).textContent = 'Rematch!';
+      else if (again) {
+        spot.classList.add('bf-boss-rematch');
+        el('span', '', plaque).textContent = 'Rematch!';
+      }
     });
   }
 

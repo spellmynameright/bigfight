@@ -541,14 +541,80 @@
   paint-order: stroke fill;
 }
 
-/* With up to eight fights, keep the name under its own boss on small screens. */
-.bf-setup .bf-boss-long .bf-boss-spot { flex: 1 1 0; min-width: 0; margin: 0; }
-.bf-setup .bf-boss-long .bf-boss-plaque {
-  max-width: 96%;
-  padding-inline: 0.25em;
-  font-size: min(var(--fs-small), calc(11cqw / var(--spots)));
+/* Long courses put the records up top and the goal beside Pick Fighter. */
+.bf-setup-bossRush .bf-setup-actions .bf-setup-badges { flex: 1; margin-right: var(--gap); }
+.bf-setup-bossRush .bf-setup-actions .bf-setup-line { max-width: none; }
+.bf-setup-bossRush .bf-topbar-right .bf-scene-badge { padding-inline: 0.35em 0.7em; }
+@media (max-width: 720px) {
+  .bf-setup-bossRush .bf-topbar-right .bf-scene-badge-icon { width: 1.8em; height: 1.8em; }
+  .bf-setup-bossRush .bf-topbar-right .bf-scene-badge-label { font-size: 11px; }
+  .bf-setup-bossRush .bf-topbar-right .bf-scene-badge-value { font-size: 18px; }
 }
-.bf-setup .bf-boss-long .bf-boss-plaque b { font-size: min(var(--fs-h3), calc(13cqw / var(--spots))); }
+
+/* Leave the fighter at the start. Wrap the fights in reading order and
+   centre a shorter second row. Both rows use the same measured rig scale. */
+.bf-pages .bf-boss-long {
+  --fighter-space: 12%;
+  padding: 0 0 0 var(--fighter-space);
+  flex-wrap: wrap;
+  align-content: space-evenly;
+  align-items: center;
+  --caption-h: max(38px, calc(var(--fs-h3) * 2.4));
+  --unit: min(
+    calc((50cqh - var(--caption-h) - var(--gap) * 0.5) / var(--tallest)),
+    calc(96cqw / var(--columns) / var(--widest))
+  );
+}
+.bf-setup .bf-boss-long .bf-boss-spot {
+  flex: 0 0 calc(100% / var(--columns));
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-rows: calc(var(--unit) * var(--tallest)) var(--caption-h);
+  justify-items: center;
+  align-items: end;
+}
+.bf-setup .bf-boss-long .bf-boss-you {
+  position: absolute;
+  left: 0;
+  width: var(--fighter-space);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--gap) * 0.5);
+}
+.bf-setup .bf-boss-long .bf-boss-plaque {
+  position: static;
+  translate: none;
+  z-index: 1;
+  align-self: center;
+  padding: 0.2em 0.6em;
+  border-radius: 1.2em;
+  --name-size: clamp(12px, calc(10cqw / var(--columns)), var(--fs-h3));
+}
+.bf-setup .bf-boss-long .bf-boss-spot:not(.bf-boss-you) .bf-boss-plaque {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0 0.35em;
+  padding-left: 0;
+}
+.bf-setup .bf-boss-long .bf-boss-plaque b { font-size: var(--name-size); }
+.bf-setup .bf-boss-long .bf-boss-number {
+  position: static;
+  translate: none;
+  margin: -0.2em 0 -0.2em -0.15em;
+  color: #ffffff;
+  font-size: var(--name-size);
+}
+.bf-setup .bf-boss-long .bf-boss-rematch .bf-boss-number {
+  grid-row: 1 / span 2;
+  background: var(--sun);
+  color: var(--ink);
+  -webkit-text-stroke: 0;
+}
+.bf-setup .bf-boss-long .bf-boss-rematch .bf-standing-photo {
+  filter: drop-shadow(0 0 calc(var(--u) * 0.65) #ffdf70) drop-shadow(0 8px 6px #1d12368a);
+}
 
 /* Big Launch: the bag, the ground marked in metres and a flag where each best throw landed. */
 :where(.bf-setup) .bf-launch-field { position: absolute; inset: 14% 2% 0 24%; }
