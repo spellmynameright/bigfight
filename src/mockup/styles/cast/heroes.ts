@@ -1187,7 +1187,8 @@ function shade(m: Sculpt) {
     b = m.joint('spine'),
     cape = m.joint('cloak-follow');
   outfit(m, 0x362254, ink, 0xff4aab, 1.21);
-  h.remove(...h.children.filter((n) => n.position.z === 0.3));
+  h.remove(...h.children.filter((n) => n.position.z === 0.3 || n.position.z === 0.25));
+  m.fit(() => { h.position.y += 0.064; });
   const plum = 0x392065,
     violet = 0x7142cb,
     rose = 0xff419e;
@@ -1214,21 +1215,37 @@ function shade(m: Sculpt) {
     [0, 0.544, -0.45, 0.047, 0.06],
     [0, 0.458, -0.563, 0.005, 0.005],
   ]);
+  // A single folded rim runs from temple to temple. The face sits inside
+  // the fold so a turn never exposes a flat cut along the top of the mask.
+  m.plate(h, 0x191730, [0, 0, 0.248], [
+    [-0.242, 0.1], [-0.173, 0.19], [0, 0.25], [0.173, 0.19], [0.242, 0.1],
+    [0.2, -0.096], [0, -0.225], [-0.2, -0.096],
+  ], 0.094, 0.015, true);
+  const temple: [number, number, number, number, number][] = [
+    [0.234, -0.223, 0.104, 0.035, 0.048],
+    [0.296, -0.086, 0.177, 0.077, 0.098],
+    [0.314, 0.044, 0.19, 0.102, 0.116],
+    [0.266, 0.159, 0.211, 0.103, 0.116],
+    [0.172, 0.232, 0.222, 0.089, 0.113],
+  ];
+  m.sweep(h, plum, [
+    ...temple.map(([x, y, z, w, d]): typeof temple[number] => [-x, y, z, w, d]),
+    [0, 0.274, 0.228, 0.083, 0.119],
+    ...temple.slice().reverse(),
+  ], false, 18);
+  m.piping(h, 0xb36aff, [
+    [-0.315, 0.012, 0.303], [-0.269, 0.155, 0.328], [-0.17, 0.23, 0.337],
+    [0, 0.269, 0.346], [0.17, 0.23, 0.337], [0.269, 0.155, 0.328], [0.315, 0.012, 0.303],
+  ], 0.011);
   for (const s of sides) {
     shadowShard(m, s);
-    m.sweep(h, plum, [
-      [s * 0.06, 0.302, 0.233, 0.044, 0.06],
-      [s * 0.246, 0.209, 0.216, 0.108, 0.1],
-      [s * 0.308, 0.023, 0.169, 0.102, 0.121],
-      [s * 0.215, -0.242, 0.094, 0.046, 0.053],
-    ]);
     m.sweep(cape, plum, [
       [s * 0.231, 0.041, 0.01, 0.19, 0.114],
       [s * 0.429, -0.426, -0.084, 0.238, 0.15],
       [s * 0.661, -0.906, -0.202, 0.19, 0.086],
       [s * 0.883, -1.247, -0.129, 0.006, 0.008],
     ]);
-    const eye = m.eye(h, s, [s * 0.098, 0.034, 0.324]);
+    const eye = m.eye(h, s, [s * 0.098, 0.055, 0.325]);
     m.plate(
       eye,
       0xff89eb,
@@ -1268,8 +1285,8 @@ function shade(m: Sculpt) {
       0.023,
     );
   }
-  m.star(h, rose, [0, 0.225, 0.283], 0.079);
-  m.star(h, cream, [0, 0.225, 0.309], 0.037);
+  m.star(h, rose, [0, 0.262, 0.354], 0.079);
+  m.star(h, cream, [0, 0.262, 0.367], 0.037);
   for (const s of sides) {
     const side = s < 0 ? 'left' : 'right';
     const thigh = m.joint('hip-' + side);
@@ -1285,22 +1302,11 @@ function shade(m: Sculpt) {
       16,
     );
     m.rim(thigh, rose, [0, -0.293, 0], 0.181, 0.013).rotation.x = Math.PI / 2;
-    m.piping(
-      h,
-      0xb36aff,
-      [
-        [s * 0.02, 0.266, 0.28],
-        [s * 0.196, 0.223, 0.273],
-        [s * 0.303, 0.119, 0.239],
-        [s * 0.31, 0.023, 0.24],
-      ],
-      0.016,
-    );
   }
   m.sweep(b, rose, [
     [0, 0.795, 0.03, 0.26, 0.28],
-    [0, 0.917, 0.003, 0.433, 0.326],
-    [0, 1.092, -0.035, 0.366, 0.32],
+    [0, 0.89, -0.041, 0.419, 0.314],
+    [0, 1.044, -0.069, 0.328, 0.279],
   ]);
   m.sweep(cape, rose, [
     [0.21, -0.02, 0, 0.104, 0.097],
@@ -1311,7 +1317,7 @@ function shade(m: Sculpt) {
   m.plate(
     h,
     plum,
-    [0, -0.14, 0.265],
+    [0, -0.133, 0.292],
     [
       [-0.219, 0.097],
       [0, 0.11],
@@ -1321,8 +1327,10 @@ function shade(m: Sculpt) {
       [-0.125, -0.08],
     ],
     0.093,
+    0.009,
+    true,
   );
-  m.star(b, cream, [0.226, 0.668, 0.334], 0.103);
+  m.star(b, cream, [0.212, 0.666, 0.314], 0.103);
 }
 
 function rex(m: Sculpt) {

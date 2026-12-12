@@ -168,7 +168,7 @@ float cover(float d) {
 
 // Eats the shape away with noise from age 'from' to the end, with a bright rim.
 float dissolve(vec2 uv, float from, out float rim) {
-  float k = clamp((vAge - from) / (1.0 - from), 0.0, 1.0);
+  float k = clamp((vAge - from) / max(1.0 - from, 1e-4), 0.0, 1.0);
   float n = vnoise(uv * 5.0 + vSeed * 17.0) * 0.75 + vnoise(uv * 11.0 - vSeed * 9.0) * 0.25;
   float edge = n - k * 1.05;
   rim = k > 0.0 ? 1.0 - smoothstep(0.0, 0.08, edge) : 0.0;
@@ -226,13 +226,16 @@ void main() {
     darkRim = 1.0 - smoothstep(0.25, 0.6, r / radius);
     from = 0.5;
   } else if (shape == 4) {
-    // Streak: thick at the head (+x), tapering to the tail, eaten from the tail.
-    float along = uv.x + 0.5;
-    float half_ = 0.5 * pow(along, 0.8);
-    d = (abs(uv.y) - half_) * 2.0;
-    d = max(d, (vAge * 1.15 - along) * 2.0);
-    core = 1.0 - abs(uv.y) / max(half_, 1e-3);
-    from = 0.6;
+    // Pull the tail towards the launch point. Taper both ends inside
+    // the quad so the receding edge never exposes a rectangular cut.
+    float tail = vAge * 0.98;
+    float along = (uv.x + 0.5 - tail) / (1.0 - tail);
+    float width = min(along / 0.79, (1.0 - along) / 0.21);
+    d = abs(uv.y) * 2.0 - width;
+    core = 1.0 - abs(uv.y) * 2.0 / max(width, 1e-3);
+    darkRim = 1.0 - core;
+    fade = 1.0 - smoothstep(0.25, 0.95, vAge);
+    from = 0.74;
     inkPx = 1.8;
   } else if (shape == 5) {
     // Slash arc: an annular band swept from angle 0 to vParam; the head runs

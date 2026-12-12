@@ -99,7 +99,6 @@ export class IntroStory {
   }
 
   private direct(t = this.duel && this.time >= REVEAL ? this.time - SHOT : this.time): void {
-    this.aimFlight(t);
     const { x, y, size, alpha, cutIn, accent } = storyFrame(this.id, t);
     const portrait = size >= 1.32;
     this.actor.classList.toggle('bf-tight', portrait);

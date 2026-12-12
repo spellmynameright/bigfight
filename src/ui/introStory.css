@@ -463,7 +463,7 @@
 .bf-echo { stroke-dasharray: 37 820; animation: bf-echo 1.81s linear infinite; }
 @keyframes bf-echo { to { stroke-dashoffset: -857; } }
 .bf-calm .bf-shatter, .bf-calm .bf-return, .bf-calm .bf-echo { display: none; }
-.bf-vanish { stroke-dasharray: 360 1610; animation: bf-vanish .9s .39s linear both; }
+.bf-vanish { stroke-dasharray: 360 1610; animation: bf-vanish .77s 1.42s linear both; }
 @keyframes bf-vanish {
   from { stroke-dashoffset: 361; opacity: 0; }
   25% { opacity: 1; }

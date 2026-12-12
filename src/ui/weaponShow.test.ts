@@ -98,3 +98,52 @@ test('Shade defends both ends of the bridge on the six beats of the fight', () =
     }
   } finally { off(); }
 });
+
+test('Shade clears the hood throughout the shrine shots and the duel', async () => {
+  const { castLook } = await import('../mockup/styles/cast');
+  const { subjectById } = await import('../mockup/styles/catalog');
+  const { buildApprovedRig, setPlaytestLook } = await import('../rigs/ApprovedRig');
+  const { IntroActing } = await import('./introActing');
+  const { storyPose } = await import('./storyMotion');
+  const rig = buildApprovedRig(subjectById('shade'), 1, { look: castLook('shade') });
+  const acting = new IntroActing('shade', rig);
+  const camera = new THREE.PerspectiveCamera(26, 1000 / 532, .1, 100);
+  // Measure in head space. Allow for the thickness of each glove and
+  // sample along each curved prop so a clear wrist alone cannot pass.
+  const point = new THREE.Vector3(), center = new THREE.Vector3(0, .045, 0);
+  function check(root: THREE.Object3D, shot: string, frame: number) {
+    const head = root.getObjectByName('head')!;
+    for (const [i, side] of ['left', 'right'].entries()) {
+      const hand = root.getObjectByName('wrist-' + side)!;
+      const shard = root.getObjectByName('shadow-shard-' + side)!;
+      const label = `${shot} frame ${frame} ${side}`;
+      head.worldToLocal(hand.localToWorld(point.set(0, -.04, 0)));
+      assert.ok(point.distanceTo(center) > .51, label + ' glove overlaps hood');
+      for (let n = 1; n <= 8; n++) {
+        point.set((i ? 1 : -1) * .234, -.685, 0).multiplyScalar(n / 8);
+        head.worldToLocal(shard.localToWorld(point));
+        assert.ok(point.distanceTo(center) > .435, label + ' crosses face');
+      }
+    }
+  }
+  try {
+    for (let n = 0; n < 600; n++) {
+      rig.setPose(storyPose('shade', n / 60), 1);
+      rig.update(1 / 60);
+      acting.draw(n / 60, () => check(rig.root, 'story', n));
+    }
+    setPlaytestLook(castLook);
+    const show = new WeaponShow('shade', camera, DEFAULT_FX_SETTINGS, false);
+    try {
+      const actor = show.scene.getObjectByName('approved-shade.cast')!;
+      for (let n = 0; n < 300; n++) {
+        show.update(1 / 60);
+        show.draw(() => check(actor, 'duel', n));
+      }
+    } finally { show.dispose(); }
+  } finally {
+    setPlaytestLook(undefined);
+    acting.dispose();
+    rig.dispose();
+  }
+});

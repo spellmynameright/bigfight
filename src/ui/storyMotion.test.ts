@@ -51,7 +51,11 @@ test('Shade crosses the bridge and disappears before the pair climb to the shrin
   assert.ok(storyFrame('shade', 6.1).alpha === 1);
   assert.ok(storyFrame('shade', 5.6).x === storyFrame('shade', 5.1).x);
   assert.ok(storyPose('shade', 5.6).torso!.z! < storyPose('shade', 5.1).torso!.z! - .3);
-  for (const t of frames.filter(t => t >= 7.2)) assert.equal(storyFrame('shade', t).alpha, 0);
+  for (const t of frames.filter(t => t >= 7.2 && t < 8)) assert.equal(storyFrame('shade', t).alpha, 0);
+  const lookout = storyFrame('shade', 8.8);
+  assert.equal(lookout.alpha, 1);
+  assert.ok(lookout.x < 30 && lookout.yaw > 1.6, 'watching from the foreground');
+  assert.ok(storyFrame('shade', 9.67).yaw < .5, 'turns back to the viewer');
   assert.doesNotMatch(origins.shade!.paint(false), /bf-hikers/);
   assert.match(origins.shade!.paint(true), /bf-hikers/);
 });
@@ -76,4 +80,12 @@ test('Mini Dragon hatches, dives after the balloon, pulls level and glides past'
   assert.ok(frame(7.61).y < frame(6).y - 10);
   assert.ok(frame(9.98).x > frame(7.68).x + 40);
   assert.ok(frames.every(t => Math.abs(frame(t).yaw) < Math.PI / 2));
+});
+
+test('Mini Dragon tumbles on his first dive, then rolls under control after the rescue', () => {
+  for (const [start, end] of [[2.5, 4.4], [7.7, 9.6]] as const) {
+    const turns = frames.filter(t => t > start && t < end).map(t => storyFrame('miniDragon', t).tilt);
+    assert.ok(Math.max(...turns) - Math.min(...turns) > 6, 'missing roll at ' + start);
+    assert.ok(turns.every((n, i) => !i || Math.abs(n - turns[i-1]!) < .35));
+  }
 });

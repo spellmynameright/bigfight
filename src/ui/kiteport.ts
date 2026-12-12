@@ -5,6 +5,9 @@ function ease(t: number, a: number, b: number) {
   const p = ramp(t, a, b);
   return p * p * (3 - 2 * p);
 }
+const pulse = (t: number, a: number, b: number, c: number, d: number) => ease(t, a, b) - ease(t, c, d);
+const cough = (t: number) => pulse(t, 4.41, 4.57, 4.62, 4.87);
+const hiccup = (t: number) => pulse(t, 5.32, 5.53, 5.59, 6.13);
 const breath = (t: number) => ease(t, 5.32, 5.6) - ease(t, 6.75, 7.07);
 
 // The egg close-up, free fall, ignition and climb have independent lenses.
@@ -14,28 +17,40 @@ export function dragonFrame(t: number) {
   });
   if (t < 2.35) {
     const rise = ease(t, .91, 1.39);
-    const leap = ease(t, 1.87, 2.54);
-    return frame(50 - 14 * leap, 52 - 15 * rise - 19 * leap + 2 * ease(t, 1.4, 1.91),
-      .28 + .53 * rise, -.38 * leap, .06 * rise + .24 * leap);
+    const wobble = pulse(t, 1.32, 1.55, 1.57, 1.85);
+    const spring = pulse(t, 1.76, 1.97, 2, 2.21);
+    const leap = ease(t, 1.99, 2.46);
+    return frame(50 + 3 * wobble - 14 * leap, 52 - 15 * rise + 3 * wobble + 5 * spring - 8 * leap,
+      .28 + .52 * rise - .08 * leap, -.27 * wobble - .66 * leap, -.19 * wobble + .38 * leap);
   }
   if (t < 5) {
+    // One bad wingbeat tips him over. He catches the falling basket
+    // with his eyes before he can level his body.
     const p = ramp(t, 2.35, 5);
-    const tuck = ease(t, 2.83, 3.69);
-    const pull = ease(t, 4.08, 5);
-    return frame(36 - 13 * Math.sin(p * Math.PI) - 4 * pull,
-      39 - 15 * Math.sin(p * Math.PI) + 48 * p * p - 28 * ease(t, 4.35, 5),
-      .37 + .24 * p, -.61 + 1.05 * tuck, .1 - 1.66 * tuck + 1.07 * pull);
+    const tumble = ease(t, 2.77, 3.94);
+    const pull = ease(t, 3.89, 4.54);
+    const drop = ease(t, 2.85, 4.31);
+    const arc = Math.sin(Math.PI * tumble);
+    return frame(34 - 13 * Math.sin(p * Math.PI) + 5 * arc - 4 * cough(t),
+      41 - 13 * Math.sin(p * Math.PI) + 42 * drop - 18 * pull - 4 * cough(t),
+      .42 + .21 * p + .09 * arc, -.57 + 1.03 * ease(t, 2.84, 3.76),
+      .28 - (Math.PI * 2 + 1.81) * tumble + 1.14 * pull + .27 * cough(t));
   }
   if (t < 7.65) {
     const recoil = breath(t);
     const lift = ease(t, 6.78, 7.7);
     const inhale = Math.sin(Math.PI * ramp(t, 5, 5.54));
-    return frame(28 - 4 * inhale - 2 * recoil + 7 * lift, 46 - 4 * inhale + 2 * recoil - 14 * lift,
-      .92 + .03 * inhale - .24 * lift, .47, -.55 + .32 * inhale + .32 * lift);
+    const kick = hiccup(t);
+    const gust = Math.sin(16 * t) * recoil;
+    return frame(29 - 4 * inhale - 2 * recoil - 8 * kick + 7 * lift,
+      46 - 5 * inhale + 2 * recoil + 7 * kick - 14 * lift + 1.2 * gust,
+      .92 + .05 * inhale - .24 * lift, .47, -.55 + .36 * inhale + .32 * lift + .31 * kick + .04 * gust);
   }
   const glide = ramp(t, 7.65, 10);
-  return frame(23 + 49 * glide, 56 - 25 * Math.sin(glide * 2.86),
-    .32 + .71 * glide ** 2, .78 - .95 * ease(t, 8.54, 10), -.39 - .17 * Math.sin(glide * Math.PI) + .4 * glide);
+  const roll = ease(t, 8.13, 9.17);
+  return frame(21 + 51 * glide, 56 - 24 * Math.sin(glide * 2.86) - 6 * Math.sin(roll * Math.PI),
+    .39 + .64 * glide ** 2, .78 - .95 * ease(t, 8.54, 10),
+    -.39 - .17 * Math.sin(glide * Math.PI) + .4 * glide + 2 * Math.PI * roll);
 }
 
 // Apply the wing stroke after the breathing pose. Elbows lead the tips on the
@@ -57,26 +72,42 @@ export function dragonFlight(root: Object3D, camera: PerspectiveCamera) {
       const level = ease(t, 2.48, 3.55) - ease(t, 8.46, 9.88);
       const glide = ease(t, 7.63, 8.2) - ease(t, 9.18, 10.3);
       const up = ease(t, 1.39, 1.96);
-      const phase = t * 11.6 - 1.6;
-      const stroke = up * (1 - dive - .8 * glide);
+      const scramble = pulse(t, 2.12, 2.66, 3.14, 3.69);
+      const catchAir = pulse(t, 3.78, 4.09, 4.18, 4.5);
+      const curl = pulse(t, 1.71, 1.96, 2.02, 2.24) + pulse(t, 3, 3.34, 3.58, 3.91);
+      const kick = hiccup(t);
+      const bank = Math.sin(Math.PI * ease(t, 8.13, 9.17));
+      const phase = t * 11.6 - 1.6 + 2 * Math.PI * ease(t, 2.16, 3.04);
+      const stroke = up * (1 - dive - .8 * glide) * (1 - .7 * kick);
+      const gasp = cough(t);
+      const sneeze = pulse(t, 11.15, 11.38, 11.43, 11.84);
+      const brace = pulse(t, 10.61, 11.08, 11.16, 11.36);
+      const gulp = pulse(t, 4.9, 5.21, 5.28, 5.44);
       for (const { side, wing, elbow, tip, leg, arm } of wings) {
-        wing.rotation.z = side * (.35 + stroke * .87 * Math.sin(phase) - dive * .87 - glide * .26);
-        wing.rotation.y = side * (.2 + dive * .91 + .25 * Math.sin(phase - .7) * stroke);
+        wing.rotation.z = side * (.35 + stroke * .87 * Math.sin(phase) - dive * .87 - glide * .26
+          + 1.03 * catchAir + .63 * kick + .4 * gulp - .55 * brace + .51 * sneeze) + .67 * scramble + .58 * bank;
+        wing.rotation.y = side * (.2 + dive * .91 + .25 * Math.sin(phase - .7) * stroke
+          - .73 * catchAir + .36 * curl + .21 * kick) + .36 * bank;
         elbow.rotation.z = side * stroke * .29 * Math.sin(phase - .61);
         tip.rotation.z = side * stroke * .39 * Math.sin(phase - 1.2);
-        leg.rotation.x = .78 * up + dive * .68 + .15 * side;
-        arm.rotation.x = .78 * up + .62 * dive - .49 * reach;
-        arm.rotation.z = side * (.26 + .23 * up + .38 * glide);
+        leg.rotation.x = .78 * up + dive * .68 + .15 * side - 1.28 * curl - .91 * kick - .83 * sneeze
+          + side * (.87 * scramble * Math.sin(phase) + .63 * bank);
+        arm.rotation.x = .78 * up + .62 * dive - .49 * reach - 1.54 * curl - .82 * gulp - .96 * brace
+          - 1.05 * catchAir + .6 * kick + .8 * side * scramble * Math.cos(phase);
+        arm.rotation.z = side * (.26 + .23 * up + .38 * glide + .91 * scramble + .54 * kick + .42 * bank + .87 * sneeze);
       }
       head.rotation.x = -.49 * level - .22 * dive + .03 * reach + .28 * (1 - up) - .22 * ease(t, 1.11, 1.56) * (1 - up);
       head.rotation.y = -.38 * ease(t, 1.26, 1.71) + .38 * ease(t, 1.74, 2.29);
-      jaw.rotation.x = .72 * reach;
+      head.rotation.x += .43 * curl - .28 * catchAir - .38 * gulp + .27 * kick + .19 * gasp;
+      head.rotation.z = .29 * scramble - .4 * bank;
+      jaw.rotation.x = .72 * reach + .48 * gasp + .3 * gulp + .58 * sneeze;
       tail.rotation.x = -.3 * up + .23 * Math.sin(phase * .5);
-      tail.rotation.y = .29 * Math.sin(phase * .5 - 1.1);
+      tail.rotation.y = .29 * Math.sin(phase * .5 - 1.1) - .7 * scramble + .77 * bank;
+      tail.rotation.x += .72 * curl - .43 * catchAir - .46 * kick;
     },
     mouth() {
       camera.updateMatrixWorld();
-      return head.localToWorld(snout.set(0, -.36, .8)).project(camera);
+      return head.localToWorld(snout.set(0, -.432, .707)).project(camera);
     },
   };
 }
@@ -101,9 +132,22 @@ const basket = `<path d="M-112 0H112L91 117Q0 146-91 117Z" fill="url(#kp-wicker)
   <rect x="-120" y="-9" rx="9" width="240" height="26" fill="#ffbd65" stroke="#6e3444" stroke-width="7"/>
   <path d="M-50 18H50V74L0 113L-50 74Z" fill="#193c69" stroke="#ffcf69" stroke-width="6"/>
   <g transform="translate(0 57) scale(.73)">${star}</g>`;
+// The little courier holds on through the drop, ducks at the flare,
+// then raises a wing to the hatchling as the balloon climbs away.
+const courier = `<g id="kp-pilot">
+  <path fill="#ffb540" stroke="#552844" stroke-width="5" d="M-26 27Q-37-14 0-17Q32-12 26 27Z"/>
+  <g id="kp-wave"><path fill="#ffd15a" stroke="#552844" stroke-width="5" d="M18 7Q36-28 56-22L52-10L60-11Q57 10 26 17Z"/></g>
+  <ellipse cy="-15" rx="33" ry="30" fill="#ffda58" stroke="#552844" stroke-width="5"/>
+  <path fill="#8b434d" stroke="#552844" stroke-width="5" d="M-36-20C-38-62 35-66 37-20L32-2L18-15H-21L-34-3Z"/>
+  <path d="M-36-31L37-33" stroke="#ffc660" stroke-width="7"/>
+  ${[-16,13].map(x=>`<g transform="translate(${x} -21)"><circle r="15" stroke="#512951" stroke-width="4" fill="#ffedbb"/>
+    <circle r="11" fill="#214265"/><circle cx="-4" cy="-4" r="4" fill="#86efff"/></g>`).join('')}
+  <path fill="#f87435" stroke="#702a32" stroke-width="3" d="M-14-3L-2-10L9-3L-2 5Z"/>
+</g>`;
 const airship = `<g stroke="#4b274c" stroke-width="7" fill="none">
     <path d="M-182-160L-86 142M182-160L86 142M-97-74L-61 131M97-74L61 131"/>
     <path d="M-93 114L-68 48H68L93 114"/></g>
+  ${courier}
   <g transform="translate(0 118)">${basket}</g>
   <path d="M-45 21H45L30 65H-30Z" fill="#482e53" stroke="#eb9556" stroke-width="7"/>
   <g id="kp-silk">
@@ -160,6 +204,11 @@ export function kiteport(after: boolean) {
   <g id="kp-wind" fill="#dcfdff">${repeat(2,k=>`<g transform="translate(0 ${k*1050})">${repeat(63,i=>`<path transform="translate(${i*487%1860-130} ${i*77%1050-92})"
     d="M0 0l-17 -${92+i*29%129}L4 0Z"/>`)}</g>`)}</g>
   <g id="kp-nest">${after ? '' : nest}</g><g id="kp-ship">${airship}</g>
+  <g id="kp-sputter" opacity="0">
+    <ellipse rx="100" ry="74" fill="url(#kp-glow)"/>
+    <path fill="none" stroke="#ffe6ce" stroke-width="10" d="M6-35C49-36 48 37 5 38C-22 38-25 21-21 5Q-17-33 6-35"/>
+    ${repeat(7, i=>`<g transform="rotate(${i*51}) translate(56 0) scale(.37)">${star}</g>`)}
+  </g>
   <g id="kp-jet" opacity="0"><ellipse cx="427" rx="280" ry="177" fill="url(#kp-glow)"/>
     ${['#ff4a24','#ffaf1a','#fff8b2'].map((color,i)=>`<path fill="${color}" transform="scale(1 ${1-i*.32})" d="M0-5Q100-33 186-32L152-59Q310-38 386-91L355-59Q536-128 520 3Q502 107 326 55L348 84Q237 74 135 35L163 32Q43 29 0 5Z"/>`).join('')}
     <g id="kp-embers">${repeat(16,i=>`<path fill="${i%2?'#fffab7':'#ffae22'}"
@@ -173,6 +222,7 @@ export function directFlight(svg: SVGSVGElement) {
   const part = (id: string) => svg.querySelector<SVGGElement>('#kp-' + id)!;
   const ship = part('ship'), nest = part('nest'), egg = part('egg'), cap = part('cap'), crack = part('crack');
   const flame = part('flame'), silk = part('silk'), jet = part('jet'), sun = part('sun');
+  const pilot = part('pilot'), wave = part('wave'), sputter = part('sputter');
   const clouds = part('clouds'), wind = part('wind');
   const embers = Array.from(part('embers').children);
   return (t: number, mouth: { x: number; y: number }, aspect: number) => {
@@ -200,9 +250,21 @@ export function directFlight(svg: SVGSVGElement) {
       const size = t < 5 ? .64 + .15 * fall : rescue ? 1.31 : .76 - .122 * (t - 7.65);
       const tilt = t < 5 ? -27 + 52 * fall : 16 * (1 - rise) - 6 * rise;
       ship.setAttribute('transform', `translate(${x} ${y}) rotate(${tilt}) scale(${size})`);
+      const duck = pulse(t, 5.33, 5.54, 6.32, 6.87);
+      const cheer = ease(t, 6.88, 7.56);
+      pilot.setAttribute('transform', `translate(${-50 + 12 * cheer} ${96 + 66 * duck - 11 * cheer}) scale(1.23) rotate(${-tilt * .8 - 9 - 8 * Math.sin(t * 8)})`);
+      wave.setAttribute('transform', `rotate(${72 - cheer * (101 + 34 * Math.sin(16*t))} 23 8)`);
       silk.setAttribute('transform', `scale(1 ${.8+.2*ease(t, 5.62, 7.32)})`);
       flame.style.opacity = String(ease(t, 5.6, 5.78));
       flame.setAttribute('transform', `scale(1 ${1+.12*Math.sin(35*t)})`);
+      const f = dragonFrame(t);
+      const sx = 16 * f.x + mouth.x * 800 * f.size / aspect;
+      const sy = 9 * f.y - mouth.y * 450 * f.size;
+      const puff = ramp(t, 4.5, 4.98);
+      sputter.style.opacity = String(Math.sin(Math.PI * puff));
+      if (puff > 0 && puff < 1) {
+        sputter.setAttribute('transform', `translate(${sx + 200*puff} ${sy - 96*puff*puff}) rotate(${-18 + 42*puff}) scale(${.21+puff} ${.26+puff})`);
+      }
       const fire = breath(t);
       jet.style.opacity = String(Math.min(1, fire * 3));
       if (fire > 0) {
@@ -211,9 +273,6 @@ export function directFlight(svg: SVGSVGElement) {
           const dy = (i%2 ? 1 : -1) * (25+i%5*9 + 96*p*p);
           ember.setAttribute('transform', `translate(${71+455*p} ${dy}) rotate(${dy*.21}) scale(${Math.sin(Math.PI*p)})`);
         });
-        const f = dragonFrame(t);
-        const sx = 16 * f.x + mouth.x * 800 * f.size / aspect;
-        const sy = 9 * f.y - mouth.y * 450 * f.size;
         const angle = Math.atan2(y-sy, x-sx) * 180 / Math.PI;
         const length = Math.hypot(x-sx,y-sy) * ease(t,5.32,5.61) / 492;
         jet.setAttribute('transform', `translate(${sx} ${sy}) rotate(${angle}) scale(${length} ${fire*(1+.14*Math.sin(39*t))})`);

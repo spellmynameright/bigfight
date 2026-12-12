@@ -30,8 +30,8 @@ export function weaponEffects(weapon: WeaponDef | 'shade', fx: FxDirector, bus: 
       }
       if (launched) {
         ink(Shape.Star, pos.x, pos.y, .58, .58, .22, {
-          param: 4, color: 0xfffbcc, color2: 0xff60b3, w1: 1.6, h1: 1.6,
-        }, true);
+          param: 4, color: 0xfffbcc, color2: 0xff60b3, w1: 1.19, h1: 1.19,
+        });
         for (let i = 0; i < 18; i++) {
           const a = i * 2.4;
           ink(Shape.Spark, pos.x, pos.y, .31, .12, .43, {

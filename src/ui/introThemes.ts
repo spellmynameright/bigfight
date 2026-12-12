@@ -170,12 +170,19 @@ export const introThemes: Readonly<Record<string, IntroTheme>> = {
       <path class="bf-scan" stroke="#ceffff" stroke-width="8" d="M43 300H557"/>`,
   },
   miniDragon: {
-    title: 'First Flight', world: 'kiteport', level: 18, ink: '#440d39', light: '#ffa433', seconds: .87,
-    scenery: () => `${pair(`<g class="bf-wing"><path fill="#8c1639" stroke="#ffce55" stroke-width="8" d="M299 399Q114 324 7 411Q79 347 -14 291Q77 279 10 157L77 179L60 61Q308 126 299 399Z"/>
-      <path fill="#ff6736" d="M96 99Q211 169 242 308L108 146ZM55 198Q171 230 225 336L82 263ZM61 295Q178 288 201 348L89 332Z"/></g>`)}
-      <g transform="translate(300 300)"><g class="bf-embers">${repeat(3,i=>`<g transform="rotate(${i*120})">
-      <path fill="#ff5a29" d="M0 -263Q-108 -268 -196 -144L-135 -176L-154 -151L0 -198Q72 -230 0 -263Z"/>
-      <circle cy="-230" r="26" fill="#ffca35"/><circle cy="-230" r="16" fill="#fffbc2"/></g>`)}</g></g>`,
+    title: 'First Flight', world: 'kiteport', level: 18, ink: '#181540', light: '#ffd17a', seconds: .87,
+    scenery: () => `<g transform="translate(79 293) scale(.93)"><g class="bf-festival">
+      <path d="M-48-51L-18 15M48-51L18 15M-17-43V15M17-43V15" fill="none" stroke="#442444" stroke-width="4"/>
+      <path d="M-24 10H24L18 42H-18Z" fill="#bd5142" stroke="#59203e" stroke-width="4"/>
+      <path d="M-26 10H26" stroke="#ffd65c" stroke-width="7"/>
+      <path d="M-19-33C-24-61-77-73-77-131C-77-215 77-215 77-131C77-73 24-61 19-33Z" fill="#eb4762" stroke="#6c2344" stroke-width="5"/>
+      <path fill="#ffe59f" fill-rule="evenodd" d="M0-191C-61-190-76-120-14-35H14C76-120 61-190 0-191Z
+        M0-191C-28-181-36-113-7-35H7C36-113 28-181 0-191Z"/>
+      <path d="M-23-35H23" stroke="#382659" stroke-width="12"/>
+      <circle cy="-120" r="24" fill="#302658" stroke="#ffd777" stroke-width="4"/>
+      <path fill="#ffe7af" d="M0-139L5-126L18-120L5-114L0-101L-5-114L-18-120L-5-126Z"/>
+      <path fill="#ffb43e" d="M-9 4Q-10-12 0-23Q12-5 8 4Z"/></g></g>
+      ${flecks(glint, 17)}`,
   },
   ghostBuddy: {
     title: 'Boo Crew', world: 'graveyard', ink: '#180b46', light: '#b682ff', seconds: 1.12,

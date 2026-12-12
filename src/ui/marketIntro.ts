@@ -17,6 +17,7 @@ import { storyFrame, storyPose } from './storyMotion';
 import { calmMotion, menuButton } from './menuKit';
 import { disposeWeapon, MenuStage } from './menuStage';
 import { tippedPrize } from './portraits';
+import { shrineTrails, sneeze } from './introEffects';
 import { ACTION_SECONDS, takes, WeaponShow } from './weaponShow';
 import type { FxSettings } from '../render/fx/viewSettings';
 import './marketIntro.css';
@@ -54,6 +55,7 @@ class MarketIntro {
   private readonly flap?: (time: number, dt: number) => void;
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
+  private readonly effects?: ReturnType<typeof shrineTrails | typeof sneeze>;
   private readonly acting?: IntroActing;
   private readonly story: IntroStory;
   private readonly dragon?: ReturnType<typeof dragonFlight>;
@@ -106,6 +108,7 @@ class MarketIntro {
           },
         },
       });
+      if (!calm && item.id === 'shade') this.effects = shrineTrails(this.stage.scene, rig.root);
       const def = characterById(item.id);
       const last = def.combo[def.combo.length - 1]!;
       this.finishAt = this.enterAt + def.combo.slice(0, -1).reduce((t, hit) => t + hit.windup + hit.active + hit.recover, last.windup);
@@ -132,14 +135,21 @@ class MarketIntro {
         flap(0, 0);
         const pivot = this.pivot = centre(facing, companion.builder === 'dragon' ? 1.16 : 1.29);
         this.acting = new IntroActing(item.id, rig);
-        if (dragon) pivot.rotation.order = 'ZYX';
+        if (dragon) {
+          pivot.rotation.order = 'ZYX';
+          if (!calm) this.effects = sneeze(this.stage.scene, rig.joints.head);
+        }
         this.fly = (t, dt) => {
           flap(dragon ? t + REVEAL : t, dt);
           const p = Math.min(t / this.enterAt, 1);
           const fade = (1 - p) ** 2;
           if (dragon) {
-            pivot.rotation.set(0, .64 * fade - .15, .21 * fade);
-            pivot.position.set(-.28 * fade, -.24 * fade + .023 * Math.sin(11.6 * t), -.84 * fade);
+            const ease = THREE.MathUtils.smoothstep;
+            const wind = ease(t, .52, 1.11) - ease(t, 1.14, 1.35);
+            const bounce = ease(t, 1.24, 1.52) - ease(t, 1.53, 2.22);
+            pivot.rotation.set(.15 * bounce, .64 * fade - .15 + .64 * wind + .48 * bounce, .21 * fade - .27 * wind + .32 * bounce);
+            pivot.position.set(-.28 * fade - .22 * bounce, -.24 * fade + .023 * Math.sin(11.6 * t) - .08 * wind + .12 * bounce,
+              -.84 * fade - .59 * bounce);
           } else if (item.id === 'zapDrone') {
             pivot.rotation.y = Math.PI * 2 * fade - .39 + .19 * Math.sin(t * 2);
             pivot.rotation.z = .16 * Math.sin(p * Math.PI * 3) * fade;
@@ -314,15 +324,19 @@ class MarketIntro {
       this.show.draw(() => this.stage.render(true));
     } else if (this.acting) {
       this.stage.measure();
-      if (this.calm && this.story.active) this.story.aimFlight();
       const time = this.story.active ? this.age : REVEAL + this.age;
-      this.acting.draw(time, () => this.stage.render(true));
+      this.acting.draw(time, () => {
+        this.effects?.draw(time);
+        if (this.dragon && this.story.active) this.story.aimFlight();
+        this.stage.render(true);
+      });
     } else this.stage.render();
   }
 
   dispose(): void {
     this.show?.dispose();
     this.story.dispose();
+    this.effects?.dispose();
     this.acting?.dispose();
     this.free?.();
     this.stage.dispose();
