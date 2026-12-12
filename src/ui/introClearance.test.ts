@@ -68,6 +68,20 @@ test.before(async () => {
   await setVoltModelled(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 });
 
+function watchElbows(rig: Rig) {
+  const elbows = [rig.joints.foreArmL, rig.joints.foreArmR];
+  const previous = elbows.map(() => new THREE.Quaternion());
+  return (cut: boolean) => {
+    let reversal = false;
+    for (const [i, elbow] of elbows.entries()) {
+      const last = previous[i]!;
+      if (!cut && last.angleTo(elbow.quaternion) > Math.PI / 2) reversal = true;
+      last.copy(elbow.quaternion);
+    }
+    return reversal;
+  };
+}
+
 for (const fps of [30, 60, 120]) test('gloves clear the face and chest through story, combo and recovery at ' + fps + ' fps', () => {
   const failures: string[] = [];
   for (const { id } of [...CHARACTERS,...SIDEKICKS]) {
@@ -89,6 +103,7 @@ for (const fps of [30, 60, 120]) test('gloves clear the face and chest through s
       const inspect = inspectArms(id, rig);
       const dragon = !def && dragonFlight(rig.root, new THREE.PerspectiveCamera());
       const joints = PoseFollow.jointsOf(rig.root, rig.weaponSocket);
+      const reversed = watchElbows(rig);
       let last: string | undefined;
       const lastHit = hits[hits.length - 1];
       const finish = end - (lastHit ? lastHit.active + lastHit.recover : 0);
@@ -114,6 +129,7 @@ for (const fps of [30, 60, 120]) test('gloves clear the face and chest through s
         rig.update(dt);
         if (dragon) dragon.pose(t);
         acting.draw(t, () => {
+          if (reversed(frame === 0 || frame === 10 * fps)) failures.push(id + ' elbow reversal at frame ' + frame);
           const fault = inspect();
           if (fault && fault !== last) failures.push(id + ' ' + fault + ' at frame ' + frame);
           last = fault;
@@ -154,6 +170,7 @@ test('action scenes keep hands clear and preserve actor placement through the ca
           });
         }
         const previousTorso = new THREE.Quaternion();
+        const reversed = watchElbows(hero.rig);
         for (let n = 0; n < duration * 60; n++) {
           show.update(1/60);
           let fault;
@@ -164,6 +181,7 @@ test('action scenes keep hands clear and preserve actor placement through the ca
             const turn = THREE.MathUtils.radToDeg(previousTorso.angleTo(torso));
             if (n && turn > 14) failures.push([hero.def.id, 'torso snap', n + 1, turn]);
             previousTorso.copy(torso);
+            if (reversed(n === 0)) failures.push([hero.def.id, 'elbow reversal', n + 1]);
 
             // Keep the ice crown clear of the visor during the rush into the jab.
             if (item === 'volt' && n >= 115 && n < 135) {

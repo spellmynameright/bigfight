@@ -50,10 +50,15 @@ export function clearIntroArms(id: string, rig: Rig) {
     // Limit that bend before trying to steer the entire arm.
     upper.copy(fore.position);
     lower.set(0, glove[0], glove[1]).applyQuaternion(fore.quaternion);
-    const excess = upper.angleTo(lower) - (id === 'comet' ? 1.38 : 1.83);
-    if (excess > 0) {
-      axis.crossVectors(lower, upper).normalize();
-      fore.quaternion.premultiply(rotation.setFromAxisAngle(axis, excess));
+    const limit = id === 'comet' ? 1.38 : 1.83;
+    if (upper.angleTo(lower) > limit) {
+      // The cast bends toward local +Z around the elbow's -X hinge. At a
+      // full fold the shortest arc reverses and sends the fist behind the
+      // elbow. Keep the forward bend even when the two bones are parallel.
+      axis.crossVectors(upper, lower).normalize();
+      if (axis.x >= 0) axis.set(-1, 0, 0);
+      point.copy(upper).normalize().applyAxisAngle(axis, limit);
+      fore.quaternion.premultiply(rotation.setFromUnitVectors(lower.normalize(), point));
     }
     fore.updateWorldMatrix(true, false);
     relative.multiplyMatrices(inverse, fore.matrixWorld);
