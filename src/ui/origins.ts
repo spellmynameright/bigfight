@@ -81,7 +81,7 @@ export const origins: Readonly<Record<string, Origin>> = {
   grim: {
     place: 'Crystal Cavern',
     before: 'A cave-in trapped three miners.',
-    openingCall: { line: 'We can’t get out!', delay: .32, x: 70, y: 23 },
+    openingCall: { line: 'We can’t get out!', delay: .16, x: 70, y: 22 },
     after: 'Grim stomped once. The rocks flew apart.',
     closingCall: { line: 'We’re out!', delay: 2.48, x: 70, y: 29 },
     paint: on => `<path d="M-40 370L18 185L88 90L229 27L352 113L448 370V456H-40Z"/>

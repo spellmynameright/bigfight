@@ -165,17 +165,8 @@
   clip-path: polygon(0 0, 100% 0, 4% 100%);
 }
 .bf-origin-call::after { top: 80%; height: 1em; background: #fffbea; }
-/* During the cut to Grim listening, point back offscreen at the mine. */
-[data-intro="grim"]:has(.bf-tight) .bf-origin-call {
-  transform: translate(12vw,19dvh);
-  rotate: 4deg;
-  max-width: 26vw;
-}
-[data-intro="grim"]:has(.bf-tight) .bf-origin-call::before,
-[data-intro="grim"]:has(.bf-tight) .bf-origin-call::after {
-  left: 80%;
-  scale: -1 1;
-}
+/* The miners stay at the cave when we cut to Grim listening. */
+[data-intro="grim"]:has(.bf-tight) .bf-origin-call { visibility: hidden; }
 @keyframes bf-call {
   from { scale: .2; opacity: 0; }
   65% { scale: 1.09; }
