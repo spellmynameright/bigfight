@@ -28,6 +28,7 @@ export class StarfallRig implements BossRig {
   private readonly gate = new FlashGate();
   private readonly lands: number;
   private readonly animate: (frame: Frame) => void;
+  private enterFight?: () => void;
   private readonly moving: { node: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }[] = [];
   readonly joints: { root: THREE.Group; head: THREE.Group };
   private encounter?: RigEncounter;
@@ -47,9 +48,12 @@ export class StarfallRig implements BossRig {
     this.root.name = 'starfall-' + id;
     // Portrait cameras expect a model looking down +X. Fights show both eyes.
     this.mount.rotation.y = Math.PI / 2;
-    const { head, animate } = builders[id](this.art, this.mount, def.palette);
+    const { head, animate, enterFight }: {
+      head: THREE.Group; animate(frame: Frame): void; enterFight?(): void;
+    } = builders[id](this.art, this.mount, def.palette);
     this.joints = { root: this.mount, head };
     this.animate = animate;
+    this.enterFight = enterFight;
     // A locked lane has to snap to the strike even on the first frame after hitstun.
     this.mount.traverse(node => {
       if (node !== this.mount && node instanceof THREE.Group && !node.userData.lockedLane) {
@@ -72,6 +76,11 @@ export class StarfallRig implements BossRig {
   setFacing(facing: 1 | -1): void {
     this.root.scale.x = facing;
     this.mount.rotation.y = 0.17;
+    // Establish the fight stance before the first pose blend, even on a hit.
+    if (this.enterFight) {
+      this.enterFight();
+      this.enterFight = undefined;
+    }
   }
 
   setPose(pose: Pose, blend: number): void {

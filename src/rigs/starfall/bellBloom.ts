@@ -35,7 +35,22 @@ export function bellBloom(a: Studio, root: Part, { core, glow, accent }: Palette
     a.plate(stem, s > 0 ? jade : pine, [0, 0.74, -0.06],
       [[0, 0], [s * 0.65, 0.12], [s * 1.04, 0.73], [s * 0.32, 0.58]], 0.24, 0.08);
   }
-  const crown = joint(root, 'flower', 0, 3.12);
+  // The upper stem arches out from the planted stalk so the face clears
+  // the Garden's lip even when it pitches down. Portraits stay upright.
+  const bend = 2;
+  const arch = a.cord(stem, pine, [[0.05, 2.47, 0], [0, 2.76, 0.24],
+    [-0.1, 2.82, 0.99], [0, 3.08, bend + 0.24]], 0.31);
+  arch.visible = false;
+  arch.scale.setScalar(0); // Full-body portrait bounds include hidden meshes.
+  const tip = joint(root, 'stem-tip');
+  const crown = joint(tip, 'flower', 0, 3.12);
+  function enterFight() {
+    // Cancel the stance yaw on the bend so turning doesn't shift the head sideways.
+    arch.visible = true;
+    arch.scale.setScalar(1);
+    arch.rotation.y = -root.rotation.y;
+    tip.position.set(0, 0, bend).applyQuaternion(arch.quaternion);
+  }
   const head = joint(crown, 'flower-face', 0, 0, 0.49);
   for (let i = 0; i < 9; i++) {
     const petal = joint(crown, 'petal');
@@ -135,5 +150,5 @@ export function bellBloom(a: Studio, root: Part, { core, glow, accent }: Palette
       clapper.rotation.z = 0.38 * s * beat - 0.72 * strike * ring;
     }
   }
-  return { head, animate };
+  return { head, animate, enterFight };
 }

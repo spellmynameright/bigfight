@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { BOSSES, WORLD_ONE_BOSSES } from '../data/enemies';
+import { BOSSES, WORLD_ONE_BOSSES, bossById } from '../data/enemies';
+import { stageById } from '../data/stages';
 import { TELEGRAPH_TINT } from '../entities/Boss';
 import { bloomScore } from '../entities/bosses/BellBloom';
 import { Encounter } from '../entities/bosses/Encounter';
@@ -9,14 +10,16 @@ import { crabScore } from '../entities/bosses/GaleCrab';
 import { owlScore } from '../entities/bosses/OrbitOwl';
 import { SUBJECTS } from '../mockup/styles/catalog';
 import { Body } from '../physics/Body';
+import { buildColliders } from '../physics/collision';
 import { castUniformsOf, hasCastFinish, LIGHT_ROLES } from '../render/castFinish';
 import { DEFAULT_FX_SETTINGS, setFxSettingsSource } from '../render/fx/viewSettings';
 import { ARENA_PRESENTATION } from '../render/presentation';
 import { bossArrival, BOSS_ARRIVALS } from '../show/poses';
+import { HALF_DEPTH, LIP_OVERHANG } from '../stages/platformArt';
 import { buildBossRig } from './bossBuilders';
 import { defeatSeconds } from './motionLayer';
-import { BossPoseJoin, FRAME } from './motionScript';
-import { poseAttack, poseHit, poseIdle, poseKO, poseRecover } from './poses';
+import { BossPoseJoin, FRAME, HIT_FOLD_BLEND } from './motionScript';
+import { poseAttack, poseHit, poseIdle, poseKO, poseRecover, poseTumble, type Pose } from './poses';
 import { change, LEAST_CHANGE, outline } from './testOutline';
 
 const cast = BOSSES.filter(def => !WORLD_ONE_BOSSES.includes(def));
@@ -98,6 +101,68 @@ test(look + ' Starfall models have independent paint, portrait eyes, shadows and
   }
 });
 
+function beatPose(e: Encounter) {
+  return e.phase === 'recover' ? poseRecover()
+    : poseAttack(e.beat!.attack.poseId, e.phase === 'warn' ? e.progress * 0.3 : 0.35 + e.progress * 0.42);
+}
+
+test(look + ' Bell Bloom keeps both eyes and smile ahead of the Clock Garden canopy', t => {
+  const def = bossById('bellBloom');
+  const stage = buildColliders(stageById('clockgarden'));
+  const canopy = stage.oneWays.find(p => p.minX < 0 && p.maxX > 0);
+  assert.ok(canopy);
+  // Classic uses a 3-unit slab with a lip 105% as deep.
+  const front = ARENA_PRESENTATION ? HALF_DEPTH + LIP_OVERHANG : 3 * 1.05 / 2;
+  const box = new THREE.Box3();
+  for (const dir of [-1, 1] as const) {
+    const rig = buildBossRig(def.id, def);
+    try {
+      rig.setFacing(dir);
+      const features = ['eye-left', 'eye-right', 'smile', 'flower-face'].map(name => rig.root.getObjectByName(name)!);
+      const nearest = features.map(() => Infinity);
+      const measure = (pose: Pose, blend = 1) => {
+        rig.setPose(pose, blend);
+        rig.root.updateMatrixWorld(true);
+        features.forEach((part, i) => {
+          // Include the entire animated mesh, even when the eye closes on impact.
+          box.setFromObject(part, true);
+          nearest[i] = Math.min(nearest[i]!, box.min.z);
+        });
+      };
+      measure(poseHit(), HIT_FOLD_BLEND);
+      measure(bossArrival(BOSS_ARRIVALS[def.id]!, 0));
+      measure(poseIdle(0));
+      box.setFromObject(rig.portraitHead!, true);
+      assert.ok(box.min.y < canopy.y && box.max.y > canopy.y, 'the grounded face spans the canopy');
+      measure(poseHit(), HIT_FOLD_BLEND);
+      measure(poseHit());
+      measure(poseTumble(0.1));
+      const body = new Body(0.42 * 2.7, 1.8 * def.scale);
+      body.grounded = true;
+      const score = new Encounter(bloomScore);
+      rig.trackEncounter!(score);
+      rig.setAngry!(true);
+      const join = new BossPoseJoin();
+      const player = { alive: true, body: { pos: { x: dir * 6, y: canopy.y } } };
+      // The last tier includes every attack and a recovery after the closing peal.
+      for (let frame = 0; frame < 600; frame++) {
+        score.step(body, stage, [player], 0.24);
+        rig.update(FRAME);
+        if (!score.beat) continue;
+        assert.equal(score.beat.dir, dir);
+        const pose = beatPose(score);
+        measure(pose, join.blend(pose, 1));
+        if (score.phase === 'recover' && score.progress === 1) break;
+      }
+      assert.equal(score.phase, 'recover');
+      assert.equal(score.progress, 1);
+      t.diagnostic(`facing ${dir}, lip z=${front.toFixed(3)}, minimum z ` +
+        features.map((part, i) => part.name + ' ' + nearest[i]!.toFixed(3)).join(', '));
+      features.forEach((part, i) => assert.ok(Number.isFinite(nearest[i]) && nearest[i]! > front, part.name));
+    } finally { rig.dispose(); }
+  }
+});
+
 for (const def of cast) {
   test(look + ' ' + def.name + ' blinks, enters, recoils, rests, and holds a grounded defeat', () => {
     const rig = buildBossRig(def.id, def);
@@ -174,8 +239,7 @@ for (const def of cast) {
           rig.setFacing(b.dir);
           // Knockback during a lash cannot carry the locked lane away with the flower.
           rig.root.position.x = id === 'bellBloomVine' && e.phase === 'strike' && e.age > 0 ? 0.7 : 0;
-          const pose = e.phase === 'recover' ? poseRecover()
-            : poseAttack(b.attack.poseId, e.phase === 'warn' ? e.progress * 0.3 : 0.35 + e.progress * 0.42);
+          const pose = beatPose(e);
           rig.setPose(pose, join.blend(pose, 1));
           rig.update(FRAME);
           for (const [part, before] of joints) {
