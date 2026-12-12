@@ -626,7 +626,14 @@ export class MenuStage {
     const renderer = sharedRenderer();
     addPresentationLights(this.scene);
     addPresentationEnvironment(this.scene, renderer);
-    host.appendChild(renderer.domElement);
+    this.mount();
+  }
+
+  /** Reclaim the shared canvas after a full-screen presentation borrowed it. */
+  mount(): void {
+    this.host.appendChild(sharedRenderer().domElement);
+    this.width = 0;
+    this.moved = true;
   }
 
   /** Puts a fighter on the stage, replacing one already standing at the same spot. */
@@ -1046,7 +1053,7 @@ function comboPose(characterId: string, age: number): Pose {
 }
 
 /** Weapon models share their geometry; only their own materials are freed. */
-function disposeWeapon(model: THREE.Group): void {
+export function disposeWeapon(model: THREE.Group): void {
   const materials = model.userData.weaponMaterials as THREE.Material[] | undefined;
   for (const material of materials ?? []) material.dispose();
   model.traverse((child) => {

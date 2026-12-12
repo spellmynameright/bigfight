@@ -9,6 +9,7 @@ import { characterCssColor } from '../ui/cardColors';
 import { el } from '../ui/dom';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../ui/icons';
 import { fighterOffer, sidekickOffer, weaponOffer, yourFighter, type Offer } from '../ui/marketOffer';
+import { MarketIntro } from '../ui/marketIntro';
 import { calmMotion, counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { MenuStage } from '../ui/menuStage';
 import { fighterShot, photoInto, prizeShot, sidekickPortrait } from '../ui/portraits';
@@ -39,7 +40,7 @@ interface Item {
   color: string;
   picture: () => string;
   offer: Offer;
-  get: () => void;
+  get: () => boolean;
 }
 
 /**
@@ -58,6 +59,7 @@ export class MarketScreen implements Screen {
   private board: HTMLElement | null = null;
   private info: HTMLElement | null = null;
   private stage: MenuStage | null = null;
+  private intro: MarketIntro | null = null;
   private tab: Tab = 'weapons';
   private picked: string | null = null;
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
@@ -99,14 +101,6 @@ export class MarketScreen implements Screen {
   /** The things on the current shelf, each with its cost for this save. */
   private items(game: Game): Item[] {
     const save = game.save;
-    const bought = (): void => {
-      game.persist();
-      events.emit('ui', { kind: 'buy' });
-      this.stage?.setPose('dance');
-      this.refresh(game);
-      // The pressed button is gone, so keys carry on from the thing just bought.
-      this.board?.querySelector<HTMLButtonElement>('.bf-tile-selected')?.focus({ preventScroll: true });
-    };
     if (this.tab === 'weapons') {
       return WEAPONS.filter((weapon) => !weapon.starter).map((weapon) => ({
         id: weapon.id,
@@ -117,10 +111,10 @@ export class MarketScreen implements Screen {
         picture: () => prizeShot(weapon.id),
         offer: weaponOffer(save, weapon),
         get: () => {
-          if (weaponOffer(save, weapon).state !== 'ready') return;
+          if (weaponOffer(save, weapon).state !== 'ready') return false;
           spendMaterials(save, weapon.recipe);
           save.craftedWeapons.push(weapon.id);
-          bought();
+          return true;
         },
       }));
     }
@@ -134,10 +128,10 @@ export class MarketScreen implements Screen {
         offer: fighterOffer(save, def),
         get: () => {
           const now = fighterOffer(save, def);
-          if (now.state !== 'ready') return;
+          if (now.state !== 'ready') return false;
           save.gold -= now.price[0]!.need;
           save.purchasedCharacters.push(def.id);
-          bought();
+          return true;
         },
       }));
     }
@@ -149,11 +143,11 @@ export class MarketScreen implements Screen {
       picture: () => sidekickPortrait(sidekick.id),
       offer: sidekickOffer(save, sidekick),
       get: () => {
-        if (sidekickOffer(save, sidekick).state !== 'ready') return;
+        if (sidekickOffer(save, sidekick).state !== 'ready') return false;
         save.gold -= sidekick.goldCost;
         save.ownedSidekicks.push(sidekick.id);
         save.equippedSidekick = sidekick.id;
-        bought();
+        return true;
       },
     }));
   }
@@ -276,16 +270,26 @@ export class MarketScreen implements Screen {
     }
 
     const { offer } = item;
+    const actions = offer.state === 'owned' ? el('div', 'bf-shop-owned-actions', info) : info;
     const action = menuButton(offer.word, () => {
-      if (offer.state === 'ready') item.get();
+      if (offer.state !== 'ready' || !action.isConnected || this.intro || !item.get()) return;
+      game.persist();
+      events.emit('ui', { kind: 'buy' });
+      this.refresh(game);
+      this.introduce(game, item);
     }, {
       tone: offer.state === 'ready' ? 'go' : 'plain',
       size: offer.state === 'ready' ? 'xl' : 'lg',
       iconName: offer.state === 'owned' ? 'check' : offer.state === 'ready' ? (this.tab === 'weapons' ? 'sword' : 'star') : undefined,
-      parent: info,
+      parent: actions,
       className: `bf-shop-action bf-shop-action-${offer.state}`,
     });
     action.disabled = offer.state !== 'ready';
+    if (offer.state === 'owned') {
+      menuButton('INTRO', () => this.introduce(game, item), {
+        tone: 'grape', iconName: 'again', parent: actions,
+      }).setAttribute('aria-label', `Show ${item.name} intro again`);
+    }
 
     if (this.tab === 'sidekicks' && offer.state === 'owned') {
       // A checkbox: the box carries whether it fights beside you.
@@ -304,15 +308,32 @@ export class MarketScreen implements Screen {
     }
   }
 
+  private introduce(game: Game, item: Item): void {
+    if (!this.root || !this.stage || this.intro) return;
+    this.intro = new MarketIntro(this.tab, item, calmMotion(game), () => {
+      this.stage?.mount();
+      this.intro?.dispose();
+      this.intro = null;
+      if (this.root) this.root.inert = false;
+      this.stage?.render();
+      this.board?.querySelector<HTMLButtonElement>('.bf-tile-selected')?.focus({ preventScroll: true });
+    });
+    this.root.inert = true;
+  }
+
   update(_game: Game, dt: number): void {
-    this.stage?.update(dt);
+    if (this.intro) this.intro.update(dt);
+    else this.stage?.update(dt);
   }
 
   render(): void {
-    this.stage?.render();
+    if (this.intro) this.intro.render();
+    else this.stage?.render();
   }
 
   exit(): void {
+    this.intro?.dispose();
+    this.intro = null;
     this.stage?.dispose();
     this.stage = null;
     this.root?.remove();

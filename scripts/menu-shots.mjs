@@ -3490,6 +3490,54 @@ async function marketFlow(page, found) {
     if (!tile?.classList.contains('bf-shop-owned') || !tile.classList.contains('bf-tile-selected') || !tile.textContent.includes('YOURS')) out.faults.push(`after CRAFT the tile reads "${tile?.textContent}"`);
     if (action().textContent.trim() !== 'YOURS') out.faults.push(`after CRAFT the button says "${action().textContent.trim()}"`);
     if (document.activeElement === document.body) out.faults.push('after CRAFT focus fell off the screen');
+    const { CHARACTERS } = await import('/bigfight/src/data/characters.ts');
+    const { SIDEKICKS } = await import('/bigfight/src/data/sidekicks.ts');
+    const { menuBack, menuConfirm } = await import('/bigfight/src/input/menuKeys.ts');
+    const market = document.querySelector('.bf-market-screen');
+    const checkIntro = async (item, close) => {
+      const dialog = document.querySelector('.bf-market-intro');
+      if (!dialog) return out.faults.push(`missing Market intro for ${item.id}`);
+      if (!market.inert || !dialog.contains(document.activeElement) || !dialog.querySelector('canvas') ||
+          dialog.querySelector('h2')?.textContent.toUpperCase() !== item.name.toUpperCase()) {
+        out.faults.push(`incorrect Market intro or focus for ${item.id}`);
+      }
+      const saved = localStorage.getItem('bigfight_save_v1');
+      const replay = dialog.querySelector('.bf-intro-replay');
+      if (!replay) out.faults.push(`missing replay for ${item.id}`);
+      replay?.click();
+      close();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (saved !== localStorage.getItem('bigfight_save_v1')) out.faults.push(`replay or close changed the save for ${item.id}`);
+      if (dialog.isConnected || market.inert || document.activeElement?.dataset.item !== item.id ||
+          !market.querySelector('.bf-shop-stage canvas.bf-stage-canvas')) out.faults.push(`did not return to ${item.id}`);
+    };
+    await checkIntro(WEAPONS.find((w) => w.id === id), menuBack);
+    for (const key of Object.keys(g.save.materials)) g.save.materials[key] = 999;
+    g.save.gold = 10000;
+    const shelves = [
+      [0, WEAPONS.filter((w) => !w.starter && w.id !== id), 'craftedWeapons'],
+      [1, CHARACTERS.filter((c) => c.unlock.type === 'gold'), 'purchasedCharacters'],
+      [2, SIDEKICKS, 'ownedSidekicks'],
+    ];
+    market.querySelectorAll('.bf-tab')[1].click();
+    for (const [tab, items, field] of shelves) {
+      g.save[field] = [];
+      market.querySelectorAll('.bf-tab')[tab].click();
+      for (const item of items) {
+        market.querySelector(`[data-item="${item.id}"]`).click();
+        const gold = g.save.gold;
+        const materials = { ...g.save.materials };
+        const buy = action();
+        buy.click();
+        buy.click();
+        const saved = JSON.parse(localStorage.getItem('bigfight_save_v1'));
+        const cost = item.goldCost ?? item.unlock?.cost ?? 0;
+        if (saved.gold !== gold - cost || saved[field].filter((v) => v === item.id).length !== 1 ||
+            Object.keys(materials).some((key) => saved.materials[key] !== materials[key] - (item.recipe?.[key] ?? 0)) ||
+            (tab === 2 && saved.equippedSidekick !== item.id)) out.faults.push(`incorrect purchase for ${item.id}`);
+        await checkIntro(item, menuConfirm);
+      }
+    }
     return out;
   });
   found.push(...result.faults);
@@ -3529,6 +3577,7 @@ async function journeyWalk(page) {
   await pick('ready');
   await page.evaluate(() => document.querySelector('.bf-shop-action:not(:disabled)')?.click());
   await page.waitForTimeout(2000);
+  await page.evaluate(() => document.querySelector('.bf-intro-done')?.click());
   for (const tab of ['FIGHTERS', 'SIDEKICKS']) {
     await page.evaluate((tab) => [...document.querySelectorAll('.bf-tab')].find((b) => b.textContent.trim() === tab)?.click(), tab);
     await page.waitForTimeout(1500);

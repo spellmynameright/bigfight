@@ -69,7 +69,10 @@ export function weaponPortrait(weaponId: string): string {
  * outline so its shape reads even on a small phone tile.
  */
 export function prizeShot(weaponId: string): string {
-  return cached(`prize:${weaponId}`, () => photographOutlined(tippedPrize(weaponById(weaponId)), TILE_SIZE));
+  return cached(`prize:${weaponId}`, () => {
+    const weapon = weaponById(weaponId);
+    return photographOutlined(tippedPrize(weapon, buildWeaponModel(weapon)), TILE_SIZE);
+  });
 }
 
 /** The prize's turn about its own length, its tip across the frame and its lean toward the camera. */
@@ -83,8 +86,7 @@ const PRIZE_TIP = (Math.PI * 3) / 4;
 const PRIZE_LEAN = 0.28;
 
 /** A weapon tipped corner to corner with its business end up and right. */
-function tippedPrize(weapon: ReturnType<typeof weaponById>): THREE.Object3D {
-  const model = buildWeaponModel(weapon);
+export function tippedPrize(weapon: ReturnType<typeof weaponById>, model: THREE.Group): THREE.Object3D {
   model.position.set(0, 0, 0);
   // Weapons are built along -y from the grip. Turn about that length to
   // show a side, then tip it so the business end points up and right.

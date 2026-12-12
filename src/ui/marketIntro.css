@@ -1,0 +1,199 @@
+.bf-shop-owned-actions { display: flex; gap: var(--gap); }
+.bf-shop-owned-actions .bf-shop-action { flex: 1; }
+
+.bf-menu.bf-market-intro {
+  --light: color-mix(in srgb, var(--prize) 58%, white);
+  --deep: color-mix(in srgb, var(--prize) 22%, #251560);
+  --night: #110e32;
+  display: grid;
+  grid-template-columns: 51% 49%;
+  gap: 0;
+  align-items: center;
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  background: radial-gradient(ellipse at 25% 50%, var(--light) 0%, var(--deep) 38%, var(--night) 81%);
+  color: white;
+}
+.bf-market-intro::before, .bf-market-intro::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bf-market-intro::before {
+  background: radial-gradient(#130d3880 23%, transparent 27%) 0 0 / max(6px, .8vw) max(6px, .8vw);
+  mask-image: linear-gradient(124deg, black, transparent 38% 60%, black);
+}
+.bf-market-intro::after {
+  background: linear-gradient(168deg, transparent 12%, #ffffff25 12% 12.4%, transparent 12.4% 13%,
+    var(--deep) 13% 14%, transparent 14% 81%, var(--deep) 81% 83%, transparent 83% 84%, #ffffff25 84% 84.3%, transparent 84.3%);
+  clip-path: polygon(0 0, 55% 0, 35% 25%, 100% 66%, 100% 100%, 38% 100%, 73% 77%, 0 34%);
+  z-index: -1;
+}
+.bf-market-intro .bf-intro-art {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 94dvh);
+  aspect-ratio: 1;
+  container-type: inline-size;
+  animation: none;
+}
+.bf-intro-rays, .bf-intro-burst, .bf-intro-hero, .bf-intro-shard, .bf-intro-star { position: absolute; }
+.bf-intro-rays {
+  inset: -50%;
+  background: repeating-conic-gradient(from 4deg, #fff4 0deg 3deg, transparent 3deg 13deg, #fff2 13deg 21deg, transparent 21deg 39deg);
+  mask-image: radial-gradient(closest-side, black 8%, transparent 86%);
+  animation: bf-intro-turn 64s linear infinite;
+}
+.bf-intro-burst {
+  inset: 0;
+  background: radial-gradient(closest-side, white 24%, var(--light) 66%, transparent);
+  clip-path: polygon(1% 19%, 31% 31%, 26% 11%, 44% 28%, 53% 0, 60% 26%, 83% 5%, 73% 34%, 98% 27%, 78% 48%,
+    98% 58%, 72% 63%, 89% 88%, 64% 74%, 55% 99%, 46% 74%, 21% 94%, 29% 69%, 0 78%, 21% 55%, 5% 46%, 28% 42%);
+  animation: bf-intro-burst 680ms var(--m-out) 180ms backwards;
+}
+.bf-intro-art::before {
+  content: '';
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  border: 0.52cqw solid #ffffff7a;
+  border-left-color: transparent;
+  border-bottom-color: transparent;
+  box-shadow: 1.3cqw -1cqw 0 -.7cqw var(--light);
+  transform: rotate(-16deg);
+  animation: bf-intro-ring 750ms var(--m-out) backwards;
+}
+.bf-intro-art::after {
+  content: '';
+  position: absolute;
+  inset: 85% 22% 6%;
+  z-index: -1;
+  background: radial-gradient(closest-side, #120a3cbe, transparent);
+  animation: bf-intro-in 310ms var(--m-out) backwards;
+}
+.bf-intro-hero {
+  inset: 0;
+  filter: drop-shadow(0 1.4cqw 0 #120a3c66);
+  animation: bf-intro-forge 580ms var(--m-out) both;
+}
+[data-shelf='fighters'] .bf-intro-hero { animation-name: bf-intro-land; }
+[data-shelf='sidekicks'] .bf-intro-hero { animation-name: bf-intro-swoop; }
+.bf-intro-shard {
+  top: 50%;
+  left: 50%;
+  width: 1.8cqw;
+  height: 10cqw;
+  transform-origin: 50% 0;
+  background: var(--light);
+  clip-path: polygon(50% 0, 100% 68%, 33% 100%, 0 79%);
+  animation: bf-intro-spark 550ms ease-out 265ms both;
+  opacity: 0;
+}
+.bf-intro-shard:nth-child(odd) { background: white; width: .8cqw; }
+.bf-intro-shard:nth-child(3n) { background: var(--sun); height: 6cqw; }
+.bf-intro-star {
+  width: 7%;
+  aspect-ratio: 3 / 4;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  background: white;
+  animation: bf-intro-twinkle 2.4s ease-in-out infinite backwards;
+}
+.bf-intro-star:nth-last-child(4) { left: 14%; top: 22%; animation-delay: .32s; }
+.bf-intro-star:nth-last-child(3) { left: 21%; top: 18%; width: 4%; background: var(--sun); animation-delay: .41s; }
+.bf-intro-star:nth-last-child(2) { right: 12%; bottom: 24%; width: 5%; animation-delay: .72s; }
+.bf-intro-star:last-child { right: 18%; bottom: 17%; background: var(--sun); animation-delay: .6s; }
+.bf-market-intro .bf-intro-copy {
+  position: relative;
+  width: 94%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: min(2.7dvh, 1.7vw);
+  animation: none;
+}
+.bf-intro-banner {
+  display: flex;
+  align-items: center;
+  gap: .35em;
+  background: var(--light);
+  color: var(--night);
+  font: italic 900 clamp(15px, 2.5vw, 5dvh)/1 var(--display);
+  letter-spacing: .055em;
+  padding: .12em 1.1em .12em .5em;
+  clip-path: polygon(0 0, 100% 0, 92% 58%, 97% 58%, 91% 100%, 0 100%, 3% 50%);
+  transform: rotate(-3deg);
+  animation: bf-intro-slash 320ms var(--m-out) 100ms backwards;
+}
+.bf-intro-banner .bf-icon { width: 1.38em; height: 1.38em; }
+.bf-intro-name {
+  margin: 0;
+  font: italic 900 min(10.1vw, 17dvh)/.9 var(--display);
+  text-transform: uppercase;
+  text-wrap: balance;
+  letter-spacing: .009em;
+  color: white;
+  -webkit-text-stroke: .085em var(--night);
+  paint-order: stroke fill;
+  text-shadow: 0 .067em 0 var(--night), 0 .097em 0 var(--prize);
+  transform: rotate(-3deg);
+  transform-origin: left bottom;
+  animation: bf-intro-stamp 380ms var(--m-out) 215ms backwards;
+}
+.bf-intro-short { font-size: min(15vw, 26dvh); }
+.bf-intro-line {
+  margin: .4em 0 0;
+  font: 700 clamp(15px, 2.16vw, 4.4dvh)/1.16 var(--text-font);
+  text-shadow: 0 .09em .15em var(--night);
+  animation: bf-intro-in 290ms var(--m-out) 410ms backwards;
+}
+.bf-intro-part {
+  position: absolute;
+  width: 17%;
+  height: 17%;
+  inset: 41.5%;
+  animation: bf-intro-part 320ms ease-in both;
+}
+.bf-intro-reset * { animation: none !important; }
+[data-shelf='weapons'] .bf-intro-hero { animation-delay: 190ms; }
+[data-shelf='weapons'] .bf-intro-shard, [data-shelf='weapons'] .bf-intro-burst { animation-delay: 340ms; }
+@keyframes bf-intro-part {
+  from { translate: var(--x) var(--y); rotate: -24deg; }
+  35% { translate: calc(var(--x) * .92) calc(var(--y) * .92); }
+  to { translate: 0; rotate: 18deg; scale: .2; opacity: 0; }
+}
+.bf-intro-buttons { display: flex; gap: var(--gap); margin-top: min(2dvh, 1vw); }
+.bf-intro-buttons .bf-btn { min-height: max(46px, min(6vw, 12dvh)); font: italic 900 var(--fs-h2)/1 var(--display); }
+.bf-intro-buttons .bf-intro-done { min-width: 6.4em; }
+.bf-intro-buttons .bf-intro-replay { width: max(46px, min(6vw, 12dvh)); }
+.bf-intro-buttons .bf-intro-replay .bf-btn-icon { width: 72%; height: auto; aspect-ratio: 1; }
+@keyframes bf-intro-turn { to { rotate: 1turn; } }
+@keyframes bf-intro-burst { from { scale: .1; opacity: 0; } 36% { scale: 1.22; opacity: 1; } }
+@keyframes bf-intro-ring { from { scale: .24; rotate: -150deg; } }
+@keyframes bf-intro-spark {
+  from { opacity: 1; transform: rotate(var(--angle)) translateY(2cqw); }
+  to { opacity: 0; transform: rotate(var(--angle)) translateY(var(--distance)) scaleY(.35); }
+}
+@keyframes bf-intro-twinkle { 0%, 100% { scale: .15; opacity: .2; } 22% { scale: 1.16; opacity: 1; } 55% { scale: .8; opacity: .9; } }
+@keyframes bf-intro-forge { from { scale: .02; opacity: 0; } 30% { opacity: 1; } 62% { scale: 1.09; } }
+@keyframes bf-intro-land { from { translate: 0 -78%; scale: .7; } 48% { translate: 0 2%; } 67% { translate: 0 -3%; } }
+@keyframes bf-intro-swoop { from { translate: -90% -14%; scale: .36; } 60% { translate: 4% -5%; scale: 1.04; } }
+@keyframes bf-intro-slash { from { translate: 45% 0; opacity: 0; } }
+@keyframes bf-intro-stamp { from { opacity: 0; scale: 1.45; } 55% { opacity: 1; scale: .95; } }
+@keyframes bf-intro-in { from { opacity: 0; translate: 0 16%; } }
+@media (max-aspect-ratio: 1/1) {
+  .bf-menu.bf-market-intro { grid-template-columns: 100%; grid-template-rows: 49% 51%; }
+  .bf-market-intro .bf-intro-art { width: min(90vw, 47dvh); }
+  .bf-market-intro .bf-intro-copy { justify-self: center; align-items: center; text-align: center; gap: 1.5dvh; }
+  .bf-intro-name { font-size: min(14vw, 9dvh); transform-origin: center; }
+  .bf-intro-short { font-size: min(19vw, 13dvh); }
+  .bf-intro-banner { font-size: min(5vw, 3dvh); }
+}
+.bf-intro-finish .bf-intro-shard {
+  background: var(--finish);
+  animation: bf-intro-impact 430ms ease-out both;
+}
+@keyframes bf-intro-impact {
+  from { opacity: 1; transform: rotate(var(--angle)) translateY(13cqw) scaleY(.15); }
+  42% { opacity: 1; }
+  to { opacity: 0; transform: rotate(var(--angle)) translateY(52cqw) scaleY(1.45); }
+}
