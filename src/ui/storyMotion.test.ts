@@ -103,6 +103,11 @@ test('Kaze reaches the falling chick before the updraft carries it home', () => 
   const gust = rescueFrame(2.1);
   assert.ok(gust.x < nest.x - 300 && gust.y < nest.y);
   assert.ok(rescueFrame(4.9).y > gust.y + 300);
+  // Keep the brim clear on the first pass, including the forward lean.
+  for (const t of frames.filter(t => t >= 2.8 && t < 5)) {
+    const bird = rescueFrame(t);
+    assert.ok(bird.x - storyFrame('kaze', t).x * 16 > 290 && bird.y < 585);
+  }
   const contact = rescueFrame(7.92);
   const runner = storyFrame('kaze', 7.92);
   assert.ok(contact.x - runner.x * 16 > 80 && contact.x - runner.x * 16 < 165);

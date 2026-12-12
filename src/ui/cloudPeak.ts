@@ -42,8 +42,8 @@ export function rescueFrame(t: number) {
   const lift = smooth((t - 7.92) / 1.03);
   const hug = smooth((t - 9) / .58);
   // During the close-up the camera cuts down the slope ahead of Kaze.
-  const x = t < 5 ? 1220 - 403 * gust + 242 * fall : 1150 - 189 * catchUp + 285 * lift + 19 * hug;
-  const y = t < 5 ? 265 - 72 * gust - 81 * Math.sin(gust * Math.PI) + 420 * fall * fall :
+  const x = t < 5 ? 1220 - 333 * gust + 255 * fall : 1150 - 189 * catchUp + 285 * lift + 19 * hug;
+  const y = t < 5 ? 265 - 72 * gust - 81 * Math.sin(gust * Math.PI) + 371 * fall * fall :
     96 + 211 * catchUp ** 2 - 47 * lift - 134 * Math.sin(lift * Math.PI) + 13 * hug;
   return { x, y, lift, hug, flutter: gust * (1 - lift) };
 }
