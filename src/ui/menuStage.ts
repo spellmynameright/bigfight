@@ -26,8 +26,8 @@ import { PoseFollow, springNumber } from './poseFollow';
  */
 
 /**
- * How a fighter stands. `win` dances, and with calm motion holds the fight's
- * own victory pose still, arm or weapon up; `victory` loops the fight's own
+ * A winner dances, or holds the opening pose with calm motion.
+ * The victory action loops the fight's own
  * victory move (made for each fighter with their weapon in hand, so nothing
  * passes through the body), still under calm; `goodSport` gives the fight's
  * good-sport bow, still. Both match how the fight itself ends.

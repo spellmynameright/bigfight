@@ -13,6 +13,7 @@ import { HELD_PRESS } from '../../input/menuKeys';
 import type { Screen } from '../Screen';
 
 export interface OnlineResultsScreenCallbacks {
+  winners?: readonly number[];
   onBackToRoom: () => void;
   onExitOnline: () => void;
 }
@@ -33,9 +34,9 @@ const PLATE_GAP = 6;
 /**
  * Network results keep the room alive so the same group can rematch. The
  * fight's ending is a show on the stage it was fought on: every fighter on
- * a plinth in finishing order from the left, wearing their colours and
- * holding their weapon, the winner first and largest in the fight's own
- * victory move. Under each plinth, their place, their name and what they
+ * a plinth in finishing order from the left, wearing their colours.
+ * Each winner performs the dance picked before the fight.
+ * Under each plinth, their place, their name and what they
  * did (knock-outs and gold), in one row of their own. Then your own gold
  * comes to your own fighter as one beat, large, and shrinks into its chip
  * beside the buttons. Nothing here is a
@@ -64,7 +65,8 @@ export class OnlineResultsScreen implements Screen {
     game.input.setGameplayControlsActive(false);
     const calm = calmMotion(game);
     const localPlace = this.result.placements.indexOf(this.localSlot);
-    const won = localPlace === 0;
+    const winners = this.callbacks.winners ?? this.result.placements.slice(0, 1);
+    const won = winners.includes(this.localSlot);
     const root = menuRoot(game, `bf-online-results bf-show-screen bf-show-headline ${won ? 'bf-results-won' : 'bf-results-lost'}`, safeTheme(this.launch.settings?.stageId));
     this.root = root;
 
@@ -102,7 +104,7 @@ export class OnlineResultsScreen implements Screen {
         this.stage!.fighter(player.characterId, {
           x,
           scale: PLACE_SCALE[place] ?? 0.8,
-          pose: place === 0 ? 'win' : 'idle',
+          pose: winners.includes(slot) ? 'win' : 'idle',
           danceId: player.danceId ?? 'bounce',
           weaponId: player.weaponId,
           skin: player.skin,

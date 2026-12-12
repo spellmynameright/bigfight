@@ -39,7 +39,7 @@ const PLINTH = 0.6;
  * The end of an online co-op level. The whole team stands large in the
  * middle of the level's painted stage, side by side on their plinths with
  * their names on the front, in their own looks and with their own weapons:
- * the fight's victory move after a win, a good-sport bow otherwise. Then
+ * each player's dance after a win, a good-sport bow otherwise. Then
  * the prize comes to them one beat at a time (the loot counting up, then
  * what the fight means for the map), each landing large in front of the
  * team and shrinking into a chip in the row along the bottom. BACK TO SAME

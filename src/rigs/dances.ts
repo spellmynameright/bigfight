@@ -188,15 +188,17 @@ const skate: Step = [32, -13, 13], cross: Step = [-12, 32, 43];
 const rad = Math.PI / 180;
 
 function phrase(bpm: number, keys: readonly Key[], snap = 0): Dance {
-  const seconds = 480 / bpm;
+  const seconds = 960 / bpm;
+  // Full turns are unwrapped so interpolation follows the direction of travel.
+  const turn = Math.round(keys[keys.length - 1]![7] / 360) * 360;
   const at = (t: number, offset: number, out: (a: Key, b: Key, f: number, sign: number) => number) => {
-    const count = ((t % seconds) / seconds * 8 + 8 - offset) % 8;
-    const beat = count % 4;
+    const count = ((t % seconds) / seconds * 16 + 16 - offset) % 16;
+    const beat = count % 8;
     let i = 1;
     while (keys[i]![0] < beat) i++;
     const a = keys[i - 1]!, b = keys[i]!;
     const u = Math.min(1, (beat - a[0]) / (b[0] - a[0]) / (1 - snap));
-    return out(a, b, u * u * (3 - 2 * u), count >= 4 ? -1 : 1);
+    return out(a, b, u * u * (3 - 2 * u), count >= 8 ? -1 : 1);
   };
   const mix = (x: number, y: number, f: number) => x + (y - x) * f;
   const body = (a: Key, b: Key, f: number, side: number) => {
@@ -243,7 +245,7 @@ function phrase(bpm: number, keys: readonly Key[], snap = 0): Dance {
       at(t, 0.085, follow);
       return scratch;
     },
-    spin: t => at(t, 0, (a, b, f, s) => (s * mix(a[7], b[7], f) + (s < 0 && keys[keys.length - 1]![7] < -180 ? -360 : 0)) * rad),
+    spin: t => at(t, 0, (a, b, f, s) => (s * mix(a[7], b[7], f) + (s < 0 ? turn : 0)) * rad),
     sway: t => at(t, 0, (a, b, f, s) => s * mix(a[8], b[8], f)),
     bob: t => at(t, 0, (a, b, f) => mix(a[9] ?? 0, b[9] ?? 0, f)),
   };
@@ -262,6 +264,16 @@ const routines: Record<Exclude<DanceId, 'signature'>, Dance> = {
     [3, swing, swing, squat, squat, 6, -10, -13, 0.1],
     [3.42, push, hook, stand, knee, 18, -30, -34, 0.13],
     [4, low, point, soft, heel, 15, -19, -15, 0.09],
+    [4.4, reach, hook, cross, stand, -8, 13, -28, 0.05],
+    [4.75, hook, reach, flick, knee, -17, 5, 5, -0.04, 0.22],
+    [5, swing, low, soft, squat, 0, 0, 13, -0.09],
+    [5.35, hook, hook, heel, flick, 18, -13, 34, -0.06, 0.27],
+    [5.82, low, low, soft, squat, 0, 4, 15, 0],
+    [6.2, upHigh, upHigh, stand, stand, 0, 0, 0, 0, 0.12],
+    [6.8, tuck, push, cross, soft, -12, 30, -48, -0.11],
+    [7.22, reach, reach, skate, soft, 17, -8, -26, 0.04],
+    [7.58, low, point, soft, heel, 15, -19, -15, 0.09],
+    [8, low, point, soft, heel, 15, -19, -15, 0.09],
   ]),
   // The trailing heel folds under on the glide, then steps across to brake.
   slide: phrase(112, [
@@ -274,6 +286,14 @@ const routines: Record<Exclude<DanceId, 'signature'>, Dance> = {
     [2.8, tuck, tuck, soft, cross, 4, 6, 13, -0.04],
     [3.25, low, point, soft, knee, 19, -28, -12, 0.07],
     [4, tuck, reach, soft, skate, 21, -12, 19, 0.21],
+    [4.52, low, sweep, cross, stand, 14, -12, 58, 0.2],
+    [5, reach, low, soft, heel, -16, -19, 83, 0.08],
+    [5.6, swing, push, flick, soft, -21, -18, 77, -0.11],
+    [6, low, sweep, heel, soft, -12, -10, 70, -0.24],
+    [6.54, sweep, hook, soft, cross, 2, 22, 30, -0.14],
+    [7, hook, point, stand, knee, 25, -20, -22, 0.09],
+    [7.47, push, drop, squat, skate, 13, -6, 3, 0.21],
+    [8, tuck, reach, soft, skate, 21, -12, 19, 0.21],
   ]),
   lock: phrase(119, [
     [0, hook, drop, soft, stand, 13, -9, -8, 0.05],
@@ -286,6 +306,16 @@ const routines: Record<Exclude<DanceId, 'signature'>, Dance> = {
     [3, tuck, tuck, squat, squat, 0, 0, 0, 0],
     [3.5, reach, hook, cross, soft, -12, 13, 28, -0.09],
     [4, drop, hook, stand, soft, -13, 9, 8, -0.05],
+    [4.54, reach, reach, soft, soft, 0, 0, 0, 0],
+    [4.87, hook, hook, soft, soft, 0, 0, 0, 0],
+    [5.2, hook, hook, heel, stand, -17, 12, 34, -0.09],
+    [5.5, drop, drop, heel, stand, -17, 12, 34, -0.09],
+    [6, low, low, squat, squat, 0, 0, 0, 0],
+    [6.32, push, tuck, knee, stand, 15, -20, -45, 0.07],
+    [6.67, tuck, push, stand, knee, -15, 20, 45, -0.07],
+    [7, upHigh, upHigh, stand, stand, 0, 0, 0, 0, 0.09],
+    [7.5, drop, reach, soft, soft, -9, 7, 8, -0.05],
+    [8, drop, hook, stand, soft, -13, 9, 8, -0.05],
   ], 0.33),
   wave: phrase(106, [
     [0, upHigh, sweep, stand, skate, -22, 12, 8, -0.18],
@@ -297,6 +327,14 @@ const routines: Record<Exclude<DanceId, 'signature'>, Dance> = {
     [2.9, sweep, low, squat, soft, -25, 31, 46, -0.16],
     [3.36, swing, push, stand, flick, 7, -8, 25, 0],
     [4, sweep, upHigh, skate, stand, 22, -12, -8, 0.18],
+    [4.6, hook, point, soft, cross, 13, 20, -25, 0.05],
+    [5.1, point, hook, stand, flick, -21, 25, 14, -0.17],
+    [5.6, reach, drop, soft, skate, -14, 4, 33, -0.18],
+    [6.12, drop, sweep, squat, squat, 0, -10, 0, -0.03],
+    [6.67, swing, swing, soft, soft, 11, -18, -35, 0.06],
+    [7.15, point, point, flick, stand, 18, -22, -21, 0.17, 0.22],
+    [7.64, reach, upHigh, skate, soft, 24, -14, -11, 0.19],
+    [8, sweep, upHigh, skate, stand, 22, -12, -8, 0.18],
   ]),
   // A wind-up against the spin, tuck through the turn, then open on the downbeat.
   orbit: phrase(123, [
@@ -310,5 +348,14 @@ const routines: Record<Exclude<DanceId, 'signature'>, Dance> = {
     [3.22, point, upHigh, heel, flick, -14, 21, -339, 0, 0.38],
     [3.71, tuck, hook, soft, soft, 12, -14, -359, 0.09],
     [4, sweep, point, skate, stand, 14, -15, -364, 0.1],
+    [4.5, drop, hook, stand, flick, 26, -30, -401, 0.17],
+    [5, push, low, knee, soft, 12, -12, -427, 0.07],
+    [5.4, sweep, reach, soft, heel, -17, 15, -373, -0.08],
+    [5.8, upHigh, tuck, flick, stand, -25, 33, -308, -0.16],
+    [6.28, hook, sweep, knee, soft, -5, 20, -286, -0.11],
+    [6.74, low, low, squat, squat, 0, 0, -330, 0],
+    [7.19, reach, point, skate, skate, 11, -5, -353, 0, 0.39],
+    [7.6, sweep, hook, squat, soft, 14, -21, -379, 0.1],
+    [8, sweep, point, skate, stand, 14, -15, -364, 0.1],
   ]),
 };

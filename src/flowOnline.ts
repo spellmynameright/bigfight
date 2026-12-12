@@ -186,20 +186,20 @@ class OnlineFlow {
     const winnerTeam = local?.winnerTeam ?? active.config.players
       .find((player) => player.slot === authoritative.placements[0])?.teamId;
     const result = resultFromSummary(authoritative, winnerTeam);
+    const winners = result.placements.filter(localSlot => wonOnline({
+      placements: result.placements,
+      localSlot,
+      teamOf: slot => active.config.players.find(entry => entry.slot === slot)?.teamId,
+      winnerTeam: local?.winnerTeam,
+      foughtToEnd: local !== null,
+    }));
     if (!this.rewardedMatches.has(active.launch.matchId)) {
       this.rewardedMatches.add(active.launch.matchId);
       const player = active.config.players.find((entry) => entry.slot === active.localSlot);
-      const won = wonOnline({
-        placements: result.placements,
-        localSlot: active.localSlot,
-        teamOf: (slot) => active.config.players.find((entry) => entry.slot === slot)?.teamId,
-        winnerTeam: local?.winnerTeam,
-        foughtToEnd: local !== null,
-      });
       applyFight(this.game.save, {
         mode: 'online',
         characterId: player?.characterId ?? '',
-        won,
+        won: winners.includes(active.localSlot),
         gold: result.goldBySlot[active.localSlot] ?? 0,
         // A match this device saw end carries its own counts. A match ended
         // from the pause menu has only what the room agreed on.
@@ -209,6 +209,7 @@ class OnlineFlow {
     }
 
     const screen = new OnlineResultsScreen(active.launch, result, active.localSlot, {
+      winners,
       onBackToRoom: () => this.backToSameRoom(),
       onExitOnline: () => this.exitOnline(),
     });
