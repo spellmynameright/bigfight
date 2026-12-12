@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
+import { ENEMIES } from '../data/enemies';
 import { PedestalRoom } from '../mockup/PedestalRoom';
 import { ALL_CHARS, LabRig, LAB_HEIGHT } from '../mockup/rigs';
 import { castLook } from '../mockup/styles/cast';
@@ -10,6 +11,7 @@ import { SUBJECTS } from '../mockup/styles/catalog';
 import { setVoltModelled, VOLT_MODELLED_URL, voltModelledLoaded } from '../mockup/styles/voltModelled';
 import { buildApprovedRig } from './ApprovedRig';
 import { approvedStyleFor } from './approvedStyles';
+import { BLEND, ENEMY_MOVES, FRAME, enemyStretches } from './motionScript';
 import { poseHit, poseIdle, poseRun } from './poses';
 
 async function loadVolt() {
@@ -154,5 +156,43 @@ test('the new boots return to a planted, wide stance after a run', () => {
     } finally {
       model.dispose();
     }
+  }
+});
+
+test('Ghost keeps the star and the roots of the moving hem attached to the shroud', () => {
+  const ghost = ENEMIES.find((e) => e.id === 'ghost')!;
+  const subject = SUBJECTS.find((s) => s.id === ghost.id)!;
+  const rig = buildApprovedRig(subject, 2, { look: castLook(ghost.id) });
+  try {
+    const shroud = rig.root.getObjectByName('head-0')!;
+    const star = rig.root.getObjectByName('ghost-buckle')!;
+    const wisps: THREE.Object3D[] = [];
+    rig.root.traverse((node) => {
+      if (/^tail-\d+$/.test(node.name)) wisps.push(node);
+    });
+    const local = (node: THREE.Object3D, y = 0) => shroud.worldToLocal(node.localToWorld(new THREE.Vector3(0, y, 0)));
+    const fixed = [star, ...wisps].map((node) => ({ node, rest: local(node) }));
+    const tips = wisps.map((node) => local(node, -0.5));
+    const travel = wisps.map(() => 0);
+    for (const move of ENEMY_MOVES) {
+      for (const stretch of enemyStretches(ghost, move.id)) {
+        for (let frame = 0; frame < Math.round(stretch.seconds / FRAME); frame++) {
+          const pose = stretch.pose(frame * FRAME);
+          rig.setPose(pose, stretch.blend?.(frame, pose) ?? BLEND);
+          rig.update(FRAME);
+          for (const { node, rest } of fixed) assert.ok(local(node).distanceTo(rest) < 1e-5, move.id + ' detached ' + node.name);
+          wisps.forEach((node, i) => {
+            travel[i] = Math.max(travel[i]!, local(node, -0.5).distanceTo(tips[i]!));
+          });
+        }
+      }
+    }
+    assert.equal(wisps.length, 7);
+    assert.ok(
+      travel.every((d) => d > 0.03),
+      'the hem must still sway',
+    );
+  } finally {
+    rig.dispose();
   }
 });

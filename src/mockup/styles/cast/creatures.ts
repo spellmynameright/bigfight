@@ -1,3 +1,4 @@
+import { Group } from 'three';
 import { irises, strip } from './tailoring';
 import { Sculpt, ink, cream, gold, ice, mirror, sides } from './sculpt';
 
@@ -345,6 +346,66 @@ function jelly(m: Sculpt, small: boolean) {
   }
 }
 
+function ghostBelt(m: Sculpt, purple: number, velvet: number) {
+  // The entire shroud tilts with the head, independently of the arms and body.
+  const belt = new Group();
+  belt.name = 'ghost-belt';
+  belt.position.y = -0.5;
+  m.joint('head-0').add(belt);
+  m.sweep(
+    belt,
+    purple,
+    [
+      [0, -0.112, 0, 0.652, 0.526],
+      [0, -0.093, 0, 0.71, 0.59],
+      [0, -0.063, 0, 0.739, 0.61],
+      [0, 0.067, 0, 0.761, 0.63],
+      [0, 0.098, 0, 0.746, 0.611],
+      [0, 0.108, 0, 0.696, 0.564],
+    ],
+    false,
+    48,
+  );
+  m.oval(belt, velvet, [0, 0, 0.621], [0.153, 0.142, 0.065]);
+  m.star(belt, gold, [0, 0, 0.689], 0.122).name = 'ghost-buckle';
+
+  // Share the original sway, but pivot each fold under the belt instead of
+  // swinging the entire hem around a point in the middle of the body.
+  const driver = m.joint('tail-0');
+  strip(driver);
+  const folds = 7;
+  for (let i = 0; i < folds; i++) {
+    const angle = (i / folds) * Math.PI * 2;
+    const x = Math.cos(angle),
+      z = Math.sin(angle);
+    const fold = i === 0 ? driver : new Group();
+    fold.name = 'tail-' + i;
+    belt.add(fold);
+    fold.position.set(0.49 * x, -0.073, 0.39 * z);
+    if (fold === driver) {
+      const anchor = fold.position.clone();
+      m.fit(() => {
+        driver.position.copy(anchor);
+        driver.rotation.x *= 0.68;
+      });
+    } else m.fit(() => fold.quaternion.copy(driver.quaternion));
+    m.sweep(
+      fold,
+      0xc6b8e1,
+      [
+        [0, 0, 0, 0.127, 0.115],
+        [0.068 * x, -0.142, 0.042 * z, 0.211, 0.195],
+        [0.161 * x, -0.3, 0.132 * z, 0.207, 0.189],
+        [0.218 * x, -0.426 + (i % 2) * 0.04, 0.173 * z, 0.149, 0.141],
+        [0.258 * x, -0.57 + (i % 2) * 0.08, 0.19 * z, 0.07, 0.068],
+        [0.338 * x, -0.694 + (i % 2) * 0.11, 0.239 * z, 0.004, 0.004],
+      ],
+      false,
+      16,
+    );
+  }
+}
+
 function spectre(m: Sculpt, royal: boolean) {
   const h = m.joint('head-0'),
     b = m.joint('body');
@@ -453,19 +514,8 @@ function spectre(m: Sculpt, royal: boolean) {
         [s * 0.597, 0.678, 0.021, 0.132, 0.113],
         [s * 0.711, 0.93, -0.157, 0.005, 0.004],
       ]);
-      m.sweep(b, purple, [
-        [s * 0.279, 1.173, 0.401, 0.113, 0.116],
-        [s * 0.424, 1.046, 0.467, 0.14, 0.078],
-        [s * 0.513, 0.821, 0.411, 0.013, 0.012],
-      ]);
     }
-    m.sweep(b, purple, [
-      [0, 1.014, 0.09, 0.505, 0.539],
-      [0, 1.166, 0.066, 0.746, 0.693],
-      [0, 1.256, 0.064, 0.638, 0.681],
-    ]);
-    m.oval(b, velvet, [0, 1.14, 0.733], [0.147, 0.131, 0.053]);
-    m.star(b, gold, [0, 1.136, 0.798], 0.128);
+    ghostBelt(m, purple, velvet);
     m.sweep(h, purple, [
       [0, 0.655, 0.029, 0.102, 0.071],
       [0.088, 0.878, -0.086, 0.134, 0.103],
