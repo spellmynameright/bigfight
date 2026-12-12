@@ -208,11 +208,13 @@ export class IntroActing {
   }
 
   // Sample inside draw, after the shoulder, elbow and clearance pass.
-  chargePoint(camera: THREE.Camera): THREE.Vector3 {
+  handPoint(camera: THREE.Camera): THREE.Vector3 {
     const arm = this.rig.joints.foreArmL;
     arm.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
-    return this.palm.set(0, -.71, .11).applyMatrix4(arm.matrixWorld).project(camera);
+    if (this.id === 'ace') this.palm.set(0, -.44, .08);
+    else this.palm.set(0, -.71, .11);
+    return this.palm.applyMatrix4(arm.matrixWorld).project(camera);
   }
 
   draw(t: number, render: () => void, duel = false) {

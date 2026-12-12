@@ -139,3 +139,22 @@ test('the rooftop goes dark before Volt enters and he holds his reach through th
     assert.ok(pose.armL!.z! > 1.5 && pose.foreArmL!.z! < 0, 'the charging arm folded back in');
   }
 });
+
+test('continuous story shots have no single-frame position or lens jumps', () => {
+  const jumps = [];
+  for (const { id } of [...CHARACTERS, ...SIDEKICKS, ...WEAPONS]) {
+    // These storyboards change camera angle or location on a hard cut.
+    const cuts: Record<string, number[]> = {
+      ace: [3.75], blaze: [3.75], rex: [3.75],
+      shade: [3.22, 5, 8.06], volt: [2.5, 3.75], miniDragon: [2.35, 5, 7.65],
+    };
+    for (const t of frames.slice(1)) {
+      if (cuts[id]?.some(cut => cut > t - 1/60 + 1e-6 && cut <= t + 1e-6)) continue;
+      const a = storyFrame(id, t - 1/60), b = storyFrame(id, t);
+      if (Math.abs(a.x - b.x) > 4 || Math.abs(a.y - b.y) > 8 || Math.abs(a.size - b.size) > .065) {
+        jumps.push([id, t]);
+      }
+    }
+  }
+  assert.deepEqual(jumps, []);
+});

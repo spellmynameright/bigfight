@@ -1,3 +1,4 @@
+import { CAMERA_RISE, FOOT_ROOM, FRAME_HEIGHT, MENU_SPAN, portraitFit } from './menuFraming';
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
 import { paletteFor } from '../data/skins';
@@ -95,8 +96,6 @@ const CHEER_SECONDS = 1.5;
 const QUIET_STEP = 1 / 30;
 
 const FOV = 26;
-/** Fighters are framed as if they were this tall, so every fighter looks the same size. */
-const FRAME_HEIGHT = 2.35;
 /** One loop of the fight's victory move (the rig's victory study). */
 const VICTORY_LOOP_SECONDS = 2.8;
 const DPR_CAP = 2;
@@ -179,8 +178,7 @@ class StageFighter {
     this.skin = opts.skin;
     const palette = opts.skin ? paletteFor(characterId, opts.skin) : def.palette;
     // Every fighter fills the same share of the frame, big or small.
-    const height = Math.max(1.2, def.proportions.height);
-    const fit = (FRAME_HEIGHT * 0.72) / height;
+    const fit = portraitFit(def.proportions.height);
     this.buildRig = () => {
       const rig = opts.skin && ARENA_PRESENTATION
         ? buildApprovedRig({ ...subjectById(characterId), palette }, def.proportions.height)
@@ -878,12 +876,12 @@ export class MenuStage {
     }
     const tanHalf = Math.tan((this.camera.fov * Math.PI) / 360);
     // Height in stage units the view must show, and width for the span.
-    const needH = FRAME_HEIGHT * 1.05;
+    const needH = MENU_SPAN;
     const needW = this.span * 1.1;
     const distance = Math.max(needH / (2 * tanHalf), needW / (2 * tanHalf * aspect));
     const viewH = 2 * tanHalf * distance;
     // Plinth top a little above the bottom edge.
-    const centerY = -0.42 + viewH / 2;
+    const centerY = -FOOT_ROOM + viewH / 2;
     this.aim(0, centerY, distance);
     if (this.fitStand && this.fighters.length > 0) this.fitAll(centerY, distance);
     if (this.drawsPast) this.reach();
@@ -891,7 +889,7 @@ export class MenuStage {
   }
 
   private aim(x: number, centerY: number, distance: number): void {
-    this.camera.position.set(x, centerY + 0.35, distance);
+    this.camera.position.set(x, centerY + CAMERA_RISE, distance);
     this.camera.lookAt(x, centerY, 0);
     this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();

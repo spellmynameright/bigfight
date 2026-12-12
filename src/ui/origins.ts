@@ -118,8 +118,8 @@ export const origins: Readonly<Record<string, Origin>> = {
     before: 'The townspeople were riding home when the train’s brakes failed.',
     after: 'Ace saved them with his lasso. The townspeople made him sheriff.',
     paint: on => `<path d="M-40 277H440V293H-40ZM0 290L100 413H132L36 290M340 290L275 426H309L372 290"/>
-      <g class="bf-train" transform="translate(${on ? 86 : 187} 0)">${engine(on)}</g>
-      ${on ? '<path fill="none" stroke="#ffde81" stroke-width="6" d="M-99 192Q214 84 168 180T108 175L-49 242"/>'+lit(at(213,84,1.2,'<path fill="#ffcf44" d="M0-57L16-17L61-15L27 13L36 55L0 32L-36 55L-27 13L-61-15L-16-17Z"/>'+spark)) : ''}`,
+      <g class="bf-train" transform="translate(${on ? 86 : 253} 0)">${engine(on)}</g>
+      ${on ? '<g class="bf-sheriff-star">'+lit(at(213,84,1.2,'<path fill="#ffcf44" d="M0-57L16-17L61-15L27 13L36 55L0 32L-36 55L-27 13L-61-15L-16-17Z"/>'+spark))+'</g>' : ''}`,
   },
   blaze: {
     place: 'Ember Valley',

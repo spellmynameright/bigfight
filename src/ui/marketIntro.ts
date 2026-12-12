@@ -1,4 +1,5 @@
-import { duels } from './originDuels';
+import { INTRO_SCALE, INTRO_TURN } from './menuFraming';
+import { duels, duelTime } from './originDuels';
 import { landings } from './introLandmarks';
 import { IntroActing } from './introActing';
 import { dragonFlight } from './kiteport';
@@ -94,7 +95,7 @@ export class MarketIntro {
     this.stage = new MenuStage(host, { calm, aimedOutside: shelf !== 'fighters' });
     if (shelf === 'fighters') {
       const rig = this.stage.fighter(item.id, {
-        ring: false, pose: 'stance', turn: 0.38, already: true, scale: 1.03,
+        ring: false, pose: 'stance', turn: INTRO_TURN, already: true, scale: INTRO_SCALE,
         entrance: theme.arrive && {
           seconds: REVEAL + this.enterAt,
           sample: p => {
@@ -211,7 +212,7 @@ export class MarketIntro {
       else this.stage.setFightersVisible(true);
     };
     const duel = duels[item.id];
-    const cut = item.id === 'shade' ? REVEAL / 2 : 3.75;
+    const cut = duelTime(item.id);
     this.story = new IntroStory(root, item.id, calm, () => {
       this.age = 0;
       endFight();
@@ -332,7 +333,10 @@ export class MarketIntro {
       this.acting.draw(time, () => {
         this.effects?.draw(time);
         if (this.root.dataset.intro === 'volt' && time >= 4.5 && time < 5.6) {
-          this.story.aimCharge(this.acting!.chargePoint(this.stage.camera), time);
+          this.story.aimCharge(this.acting!.handPoint(this.stage.camera), time);
+        }
+        if (this.root.dataset.intro === 'ace' && this.story.active && time >= 4.45 && time <= 7.5) {
+          this.story.aimLasso(this.acting!.handPoint(this.stage.camera), time);
         }
         if (this.dragon && this.story.active) this.story.aimFlight();
         this.stage.render(true);

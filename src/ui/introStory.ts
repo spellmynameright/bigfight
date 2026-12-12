@@ -33,6 +33,8 @@ export class IntroStory {
   private siphons: SVGPathElement[][] = [];
   private recharge?: SVGGraphicsElement | null;
   private wires: SVGPathElement[] = [];
+  private train?: SVGGraphicsElement | null;
+  private rope?: SVGPathElement | null;
   private rocket?: SVGGraphicsElement | null;
   private rescue?: ReturnType<typeof directRescue>;
   private flight?: ReturnType<typeof directFlight>;
@@ -145,6 +147,29 @@ export class IntroStory {
     for (const wire of this.wires) wire.setAttribute('d', path);
   }
 
+  // The locomotive keeps moving through the duel. Carry its exact position
+  // into the second painting and pull the loop tight around the stack.
+  private locomotive(): number {
+    const stop = Math.max(0, this.time - 10);
+    return 153 + 10 * Math.max(0, 10 - this.time)
+      - 67 * (1 - Math.exp(-3 * stop) * (Math.cos(3 * stop) + .95 * Math.sin(3 * stop)));
+  }
+
+  aimLasso(hand: Vector3, t: number): void {
+    if (!this.rope) return;
+    const frame = storyFrame('ace', t);
+    const x = frame.x * 16 + hand.x * 800 * frame.size * innerHeight / innerWidth;
+    const y = frame.y * 9 - hand.y * 450 * frame.size;
+    const p = Math.min(1, (t - 4.45) / .55);
+    const slack = Math.max(0, t - 6.44);
+    const cx = x + (828 + (this.locomotive() + 21) * 1.7 - x) * p;
+    const cy = y + (356 - y) * p - 155 * Math.sin(Math.PI * p);
+    const radius = 41 * p + 68 * Math.sin(Math.PI * p);
+    this.rope.style.opacity = String(Math.max(0, 1 - slack * 2));
+    this.rope.setAttribute('d', `M${x} ${y} Q${(x+cx)/2} ${(y+cy)/2+16+slack*210} ${cx-radius} ${cy}`
+      + `a${radius} ${radius*.46} 0 1 1 ${2*radius} 0 a${radius} ${radius*.46} 0 1 1 ${-2*radius} 0`);
+  }
+
   connectGrid(show: WeaponShow): void {
     this.siphons.forEach((pair, i) => {
       const live = show.trackOpponent(i, this.point);
@@ -205,6 +230,11 @@ export class IntroStory {
       this.siphons = Array.from(this.plate.querySelectorAll('.bf-siphon'), g => Array.from(g.querySelectorAll('path')));
       this.recharge = this.plate.querySelector('.bf-recharge');
       this.wires = Array.from(this.plate.querySelectorAll('.bf-recharge path'));
+    }
+    if (this.id === 'ace') {
+      this.train = this.plate.querySelector('.bf-train');
+      if (!this.calm) this.train?.setAttribute('transform', `translate(${this.locomotive()} 0)`);
+      this.rope = this.plate.querySelector('.bf-catch');
     }
     if (this.id === 'kaze') {
       this.rescue = directRescue(this.plate);
@@ -270,6 +300,7 @@ export class IntroStory {
       this.root.dataset.curtain = '';
       this.wipe.style.transform = `translateX(${-100 * (left / .23) ** 2}%) skewX(-21deg)`;
     }
+    if (this.train) this.train.setAttribute('transform', `translate(${this.locomotive()} 0)`);
     let t = this.time;
     if (this.id === 'volt' && previous < 2.5 && t >= 2.5 && this.duel) this.caption.textContent = this.duel.line;
     if (this.duel && t >= this.duel.at) {
@@ -277,7 +308,8 @@ export class IntroStory {
       t -= SHOT;
       if (t < this.duel.at) {
         if (t >= this.duel.at - .48 && this.id !== 'shade' && this.caption.textContent === this.duel.line) {
-          this.caption.textContent = this.id === 'volt' ? 'One last spark...' : '';
+          this.caption.textContent = this.id === 'volt' ? 'One last spark...'
+            : this.id === 'grim' ? '“Stand back!”' : this.id === 'ace' ? 'The train was still rolling!' : '';
         }
         return;
       }

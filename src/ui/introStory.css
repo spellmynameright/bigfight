@@ -165,8 +165,6 @@
   clip-path: polygon(0 0, 100% 0, 4% 100%);
 }
 .bf-origin-call::after { top: 80%; height: 1em; background: #fffbea; }
-/* The miners stay at the cave when we cut to Grim listening. */
-[data-intro="grim"]:has(.bf-tight) .bf-origin-call { visibility: hidden; }
 @keyframes bf-call {
   from { scale: .2; opacity: 0; }
   65% { scale: 1.09; }
@@ -238,10 +236,9 @@
   40% { opacity: .92; }
   to { translate: 2vw -13dvh; opacity: 0; }
 }
-[data-intro="ace"] .bf-train { animation: bf-train 4.9s ease-out both; }
-[data-intro="ace"][data-chapter="turn"] .bf-train { animation-name: bf-brakes; }
-@keyframes bf-train { from { translate: 88px 0; } to { translate: -35px 0; } }
-@keyframes bf-brakes { from { translate: 62px 0; } 31% { translate: -13px 0; } 48% { translate: 4px 0; } }
+[data-intro="ace"][data-chapter] .bf-origin > svg { animation: none; }
+.bf-sheriff-star { animation: bf-sheriff .48s ease-out 2.1s backwards; }
+@keyframes bf-sheriff { from { opacity: 0; translate: 0 55px; } }
 [data-chapter="turn"] .bf-gate { animation: bf-lift 1.5s cubic-bezier(.28,.08,.22,1) both; }
 @keyframes bf-lift { from { translate: 0 208px; } }
 [data-chapter="turn"] .bf-song { animation: bf-song 1.6s ease-in-out infinite alternate; }
@@ -494,8 +491,7 @@
   83% { transform: translateY(11px); }
   to { transform: translateY(1px); }
 }
-.bf-catch { stroke-dasharray: 830; animation: bf-throw .43s ease-out both; }
-@keyframes bf-throw { from { stroke-dashoffset: 830; } }
+.bf-catch { filter: drop-shadow(0 2px 3px #9f4b1a); }
 .bf-ash { animation: bf-ash 3s linear infinite; }
 [data-chapter="turn"] .bf-ash { animation-direction: reverse; }
 @keyframes bf-ash { from { translate: -78px -197px; } to { translate: 90px 195px; } }
@@ -559,13 +555,6 @@
 [data-intro="miniDragon"] .bf-origin > :not(svg) { display: none; }
 .bf-market-intro[data-intro="miniDragon"] .bf-intro-hero { animation: none; }
 
-[data-chapter="duel"]:not([data-intro="shade"], [data-intro="volt"]) .bf-origin-near { opacity: .25; }
-[data-chapter="duel"]:not([data-intro="shade"], [data-intro="volt"]) .bf-origin::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at 50% 49%, #17133344, transparent 71%);
-}
 .bf-steam { animation: bf-steam 1.84s linear infinite; }
 @keyframes bf-steam {
   from { translate: 0 0; opacity: .86; }

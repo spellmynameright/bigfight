@@ -30,10 +30,11 @@ export class IntroScore {
       this.mix(1);
       return;
     }
+    const rescored = id === 'grim' || id === 'ace';
     if (id !== this.cached?.id) {
       this.cached?.abort.abort();
       const abort = new AbortController();
-      const buffer = fetch(`${import.meta.env.BASE_URL}music/intros/${encodeURIComponent(id)}.mp3?v=4`, { signal: abort.signal })
+      const buffer = fetch(`${import.meta.env.BASE_URL}music/intros/${encodeURIComponent(id)}.mp3?v=${rescored ? 5 : 4}`, { signal: abort.signal })
         .then(response => {
           if (!response.ok) throw new Error('Missing score');
           return response.arrayBuffer();
@@ -50,7 +51,7 @@ export class IntroScore {
       const source = this.ctx.createBufferSource();
       const volume = this.ctx.createGain();
       volume.gain.value = 0;
-      volume.gain.setTargetAtTime(id === 'volt' ? .96 : .72, this.ctx.currentTime, .018);
+      volume.gain.setTargetAtTime(id === 'volt' || rescored ? .96 : .72, this.ctx.currentTime, .018);
       source.buffer = buffer;
       source.connect(volume).connect(this.bus);
       source.onended = () => {

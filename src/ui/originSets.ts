@@ -110,11 +110,11 @@ const panels: Record<string, (art: string, on: boolean) => string> = {
     <path fill="#152742" d="M0 473L274 271L430 444L572 373L1023 703H0Z"/>
     <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>${art}`,
   grim: (art,on) => mine + group(724,45,1.89,art) + frame + (on ? fragments : ''),
-  ace: (art,on) => `<circle cx="1180" cy="362" r="224" fill="#ffcf88"/>${westernSky}
+  ace: art => `<circle cx="1180" cy="362" r="224" fill="#ffcf88"/>${westernSky}
     <path d="M0 528L203 433L224 252H381L447 492L676 571L1479 336L1600 452V711H0Z" fill="#873557"/>
     ${group(828,93,1.7,art)}
     <path d="M0 558H1600V590H0Z"/>${line(9,i=>group(i*200,576,1,'<path d="M-93 0H-62L0 66L62 0H93L11 94H-11Z"/>'))}
-    ${on ? '<path class="bf-catch" d="M643 458Q941 494 992 414T935 395Q861 472 1047 480" stroke="#ffed9d" fill="none" stroke-width="9"/>' : ''}`,
+    <path class="bf-catch" fill="none" stroke="#ffed9d" stroke-width="8" stroke-linecap="round"/>`,
   blaze: (art,on) => `<g fill="#3a2949">${firs}</g>${group(666,119,1.76,art)}
     ${line(38,i=>group(i*191%1600,i*103%570,1,`<circle class="bf-ash" style="animation-delay:-${i*.47}s" r="${i%5+2}" fill="${on?'#ffe27b':'#fff'}"/>`))}`,
   nova: art => stars + nightSea + group(643,90,1.71,art),

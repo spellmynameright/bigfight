@@ -1,4 +1,4 @@
-import { duels } from './originDuels';
+import { duels, duelTime } from './originDuels';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -125,7 +125,7 @@ for (const fps of [30, 60, 120]) test('gloves clear the face and chest through s
   assert.equal(failures.length, 0, failures.join(', '));
 });
 
-test('action scenes keep hands clear and preserve rooftop spacing through the camera change', async () => {
+test('action scenes keep hands clear and preserve actor placement through the camera change', async () => {
   const gradient = () => ({ addColorStop() {} });
   const paint = new Proxy({ createRadialGradient: gradient, createLinearGradient: gradient },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) });
@@ -144,14 +144,23 @@ test('action scenes keep hands clear and preserve rooftop spacing through the ca
         const inspect = inspectArms(hero.def.id, hero.rig);
         const duration = typeof item === 'string' ? 5 : takes[item.id]!.seconds ?? ACTION_SECONDS;
         let approach = Infinity, exitX = 0;
+        if (typeof item === 'string' && item !== 'volt' && item !== 'shade') {
+          const previous = storyFrame(item, duelTime(item) - 1/60);
+          show.draw(() => {
+            camera.updateMatrixWorld();
+            const feet = hero.group.getWorldPosition(new THREE.Vector3()).project(camera);
+            assert.ok(Math.abs(50 * (1 + feet.x) - previous.x) < 1, item + ' jumps into combat');
+            assert.ok(Math.abs(50 * (1 - feet.y) - (previous.y + previous.size * 32)) < 2, item + ' changes floor');
+          });
+        }
         for (let n = 0; n < duration * 60; n++) {
           show.update(1/60);
           let fault;
           show.draw(() => {
             fault = inspect();
-            if (item !== 'volt') return;
+
             // Keep the ice crown clear of the visor during the rush into the jab.
-            if (n >= 115 && n < 135) {
+            if (item === 'volt' && n >= 115 && n < 135) {
               const head = hero.rig.joints.head.getWorldPosition(new THREE.Vector3());
               const ice = show['cast'][2]!.rig.joints.head.getWorldPosition(new THREE.Vector3());
               approach = Math.min(approach, head.x - ice.x);
@@ -166,10 +175,10 @@ test('action scenes keep hands clear and preserve rooftop spacing through the ca
             break;
           }
         }
-        if (item === 'volt') {
+        if (typeof item === 'string') {
           if (approach < 1.12) failures.push(['Volt crowds the ice ghost', approach]);
-          const next = storyFrame(item, 3.75);
-          if (Math.abs(exitX - next.x) > 1) failures.push(['Volt jumps across the rooftop', exitX, next.x]);
+          const next = storyFrame(item, duelTime(item));
+          if (Math.abs(exitX - next.x) > 1) failures.push([item, 'jumps after combat', exitX, next.x]);
         }
       } finally { show.dispose(); }
     }

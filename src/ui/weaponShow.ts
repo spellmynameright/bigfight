@@ -1,3 +1,4 @@
+import { CAMERA_RISE, FOOT_ROOM, INTRO_SCALE, INTRO_TURN, MENU_SPAN, portraitFit } from './menuFraming';
 import { clearIntroArms } from './introClearance';
 import { IntroActing } from './introActing';
 import * as THREE from 'three';
@@ -23,14 +24,16 @@ import { Trails } from '../render/Trails';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
-import { duels, fightInputs, fightTick } from './originDuels';
+import { duels, duelTime, fightInputs, fightTick } from './originDuels';
 import { storyFrame, storyPose } from './storyMotion';
 import { PoseFollow } from './poseFollow';
 import { weaponEffects } from './weaponEffects';
 
-// The portrait shot resumes here when the last ghost clears the rooftop.
-const rooftopExit = storyFrame('volt', 3.75);
-const rooftopStance = storyPose('volt', 3.75);
+// The story clock stops for the fight. Sample both sides because the
+// fighter may have crossed the picture or turned to face a second attacker.
+function bookend(id: string, t: number) {
+  return { ...storyFrame(id, t), pose: storyPose(id, t) };
+}
 
 interface Take {
   star: string;
@@ -88,10 +91,16 @@ export class WeaponShow {
   private readonly hero: Fighter;
   private readonly acting?: IntroActing;
   private readonly take: Take;
+  private readonly aim = new THREE.Vector3();
+  private readonly eye = new THREE.Vector3();
+  private readonly gaze = new THREE.Quaternion();
+  private readonly view = new THREE.Matrix4();
   private readonly previousPosition: THREE.Vector3;
   private readonly tween: ReturnType<typeof samples>;
   private readonly heroTurn = new THREE.Group();
   private readonly accents: ReturnType<typeof weaponEffects>;
+  private readonly entry?: ReturnType<typeof bookend>;
+  private readonly exit?: ReturnType<typeof bookend>;
   private frame = 0;
   private bank = 0;
   private elapsed = 0;
@@ -110,6 +119,14 @@ export class WeaponShow {
     if (typeof weapon !== 'string') hero.equipWeapon(weapon, buildWeaponModel(weapon));
     else {
       hero.facing = this.take.foes[0]![1] < 0 ? -1 : 1;
+      const at = duelTime(weapon);
+      this.exit = bookend(weapon, at);
+      // Shade and Volt cut from a separate close-up into the establishing wide.
+      if (weapon !== 'shade' && weapon !== 'volt') {
+        this.entry = bookend(weapon, at - 1e-6);
+        hero.rig.setFacing(hero.facing);
+        hero.rig.update(.5);
+      }
       if (weapon === 'shade') this.acting = new IntroActing(weapon, hero.rig);
       // Carry the opponent clear before the rescue resumes. Match balance stays untouched.
       this.hits.tuneImpact = (_, box, kb) => {
@@ -219,8 +236,15 @@ export class WeaponShow {
     this.motion.update(cast, flight, TIMESTEP);
     this.fx.update(TIMESTEP);
     // Blend the live recovery into the next shot's planted stance on simulation ticks.
-    if (this.weapon === 'volt' && this.frame > 106) {
-      hero.rig.setPose(rooftopStance, THREE.MathUtils.smoothstep(this.frame, 106, 123));
+    if (this.exit) {
+      const { frames } = duels[this.take.star]!;
+      const strike = frames[frames.length - 2]!, end = frames[frames.length - 1]!;
+      const recover = strike + Math.floor((end - strike) * .46);
+      if (this.frame > recover) {
+        hero.rig.setPose(this.exit.pose, THREE.MathUtils.smoothstep(this.frame, recover, end - 2));
+      } else if (this.entry && this.frame < 9) {
+        hero.rig.setPose(this.entry.pose, 1 - THREE.MathUtils.smoothstep(this.frame, 0, 9));
+      }
     }
     this.frame++;
   }
@@ -230,9 +254,19 @@ export class WeaponShow {
     try {
       if (!this.acting) clearIntroArms(this.take.star, this.hero.rig);
       this.frameCamera();
+      if (this.exit && this.weapon !== 'volt') {
+        const { pulses } = duels[this.take.star]!;
+        const beat = 5 / pulses[pulses.length - 1]!;
+        const last = pulses[pulses.length - 2]! * beat;
+        const enter = 1 - THREE.MathUtils.smoothstep(this.elapsed, 0, pulses[0]! * beat);
+        const leave = THREE.MathUtils.smoothstep(this.elapsed, last + .2, 4.98);
+        if (this.entry && enter) this.matchStory(this.entry, enter);
+        if (leave) this.matchStory(this.exit, leave);
+      }
       if (this.acting) this.acting.draw(this.elapsed, render, true);
       else render();
     } finally {
+      if (this.exit && this.camera.view?.enabled) this.camera.clearViewOffset();
       this.tween.restore();
       this.heroTurn.rotation.y = 0;
     }
@@ -249,6 +283,36 @@ export class WeaponShow {
     point.project(this.camera);
     point.set(800 * (1 + point.x), 450 * (1 - point.y), 0);
     return true;
+  }
+
+  // Recreate the square MenuStage portrait in the full-screen lens. A
+  // shifted frustum keeps the face head-on at the left or right of the shot.
+  private matchStory(shot: ReturnType<typeof bookend>, weight: number) {
+    const { camera, hero } = this;
+    const { lerp } = THREE.MathUtils;
+    const fit = portraitFit(hero.def.proportions.height) * INTRO_SCALE;
+    const span = MENU_SPAN / fit;
+    const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    const target = this.aim.set(hero.group.position.x, span / 2 - FOOT_ROOM / fit, 0);
+    const eye = this.eye.set(0, CAMERA_RISE / fit, distance).add(target);
+    const gaze = this.gaze.setFromRotationMatrix(this.view.lookAt(eye, target, camera.up));
+    camera.position.lerp(eye, weight);
+    camera.quaternion.slerp(gaze, weight);
+    const zoom = lerp(1, shot.size, weight);
+    const w = camera.aspect;
+    camera.setViewOffset(w, 1, w * ((1 - 1/zoom) / 2 + (.5 - shot.x/100) * weight / zoom),
+      (1 - 1/zoom) / 2 + (.5 - shot.y/100) * weight / zoom, w / zoom, 1 / zoom);
+    const yaw = -Math.PI / 2 + INTRO_TURN + shot.yaw;
+    hero.group.quaternion.slerp(this.gaze.setFromAxisAngle(camera.up, yaw), weight);
+    // The attackers rush in from the wings before contact. Leave the
+    // simulation untouched and restore the interpolated groups after draw.
+    if (shot === this.entry) {
+      const rush = 1 - THREE.MathUtils.smoothstep(this.elapsed, 0, .36);
+      for (let i = 1; i < this.cast.length; i++) {
+        const foe = this.cast[i]!;
+        foe.group.position.x += Math.sign(foe.body.pos.x) * span * w * .56 * rush ** 2;
+      }
+    }
   }
 
   private frameCamera(): void {
@@ -291,7 +355,7 @@ export class WeaponShow {
       // Hold the same screen position through the change from the wide camera
       // to the square portrait lens, including on wider phone screens.
       const offset = rooftop ? THREE.MathUtils.lerp(x - focus,
-        (.5 - rooftopExit.x / 100) * span * camera.aspect, settle) : x - focus;
+        (.5 - this.exit!.x / 100) * span * camera.aspect, settle) : x - focus;
       camera.position.set(focus + Math.cos(orbit) * offset + Math.sin(orbit) * distance,
         span * .245 + .49, Math.cos(orbit) * distance - Math.sin(orbit) * offset);
       camera.lookAt(focus + Math.cos(orbit) * offset, span * .245, -Math.sin(orbit) * offset);

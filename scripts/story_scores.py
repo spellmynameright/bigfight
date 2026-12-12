@@ -1,4 +1,4 @@
-"""Through-composed music for the bridge duel and the balloon rescue.
+"""Through-composed music for the Origins stories.
 
 Beats are scored against the action. All instruments, ambience and foley are
 synthesized here so a fresh render needs no sample packs or network access.
@@ -212,4 +212,131 @@ def first_flight(rate):
     return s.finish()
 
 
-SCENES = {'shade': shrine, 'miniDragon': first_flight}
+
+def guitar(s, at, note, beats, gain, pan, heavy=False):
+    """A bent bridge pickup and spring echo, or a muted, overdriven fifth."""
+    t = s.clock(beats*s.beat + .09)
+    f = 440 * 2**((note-69)/12)
+    bend = .0014 if heavy else -.0048
+    phase = TAU*f*(t + bend*(1-np.exp(-24*t)) + .00016*np.sin(TAU*5*t)*np.minimum(1, 4*t))
+    wave = np.zeros_like(t)
+    for h in range(1, 15):
+        wave += np.sin(h*phase*(1+.000018*h*h))*np.sin(h*.42)*np.exp(-t*(1+.21*h))/h**.88
+    wave += .115*s.noise(t, 740, 5200)*np.exp(-t*94)
+    if heavy:
+        wave += .37*np.sin(phase*1.497)*np.exp(-t*1.8)
+    amp = np.tanh(wave*(4.8 if heavy else 1.9))
+    amp = sosfilt(butter(2, [95, 2800 if heavy else 4600], fs=s.rate, btype='bandpass', output='sos'), amp)
+    amp *= np.minimum(1, t*560)*np.minimum(1, (t[-1]-t)*13)
+    s.place(at, amp, gain, pan, .13 if heavy else .38)
+    if not heavy:
+        s.place(at+.32, amp, gain*.23, -pan, .34)
+
+
+def whistle(s, at, note, beats, gain):
+    t = s.clock(beats*s.beat)
+    f = 440 * 2**((note-69)/12)
+    pitch = 1 - .135*np.exp(-37*t) + .009*np.sin(TAU*5.2*t)*np.minimum(1, 3*t)
+    phase = TAU*f*np.cumsum(pitch)/s.rate
+    breath = np.sin(phase) + .06*np.sin(2*phase) + .028*s.noise(t, 1200, 4400)
+    env = np.minimum(1, t*29)*np.minimum(1, (t[-1]-t)*12)
+    s.place(at, breath*env, gain, .16, .55)
+
+
+def snare(s, at, gain):
+    t = s.clock(.41)
+    snap = s.noise(t, 1250, 8900)*np.exp(-t*17)
+    snap += .86*np.sin(TAU*184*(t+.002*(1-np.exp(-90*t))))*np.exp(-t*23)
+    s.place(at, np.tanh(snap)*np.minimum(1, t*1000), gain, .09, .32)
+
+
+def neon_west(rate):
+    # Nine beats to the ambush. The train rhythm runs through the bandit
+    # attacks, then drops out under the whistle when the rope goes taut.
+    s = Stage(rate, 21, 144)
+    s.rush(0, 8, 180, 950, .055, .52)
+    for at, n, beats in [(0,40,1.4),(1.5,47,.47),(2,52,1.45),(3.5,55,.43),(4,54,.56),
+                         (4.75,52,1.9),(7,47,.48),(7.75,50,.55),(8.5,51,.4)]:
+        guitar(s, at, n, beats, .65, -.34)
+    for at, n, beats in [(2,83,1.45),(3.5,79,.47),(4,78,.66),(4.75,76,2.15),
+                         (7,71,1.35),(8.5,75,.44),(21,83,.89),(22,86,.49),
+                         (22.5,88,1.45),(24,90,1.38),(25.5,86,.47),(26,83,1.86),
+                         (28,81,.67),(28.75,83,1.24),(30,79,2.65),(33,76,1.87)]:
+        whistle(s, at, n, beats, .3)
+    # Rail joints, offbeat high hats and a syncopated sub pulse.
+    for beat in range(1, 24):
+        for off, pan in [(.5,-.46),(.76,.46)]:
+            s.rush(beat+off, .14, 4400, 11300, .092, pan, .06)
+        if beat % 2 == 1:
+            s.drum(beat, .45 if beat < 9 else 1.08, 53)
+        else:
+            snare(s, beat, .31 if beat < 8 else .77)
+    for at, root in [(9,40),(12,36),(15,38),(18,35),(21,35),(36,40),(39,38)]:
+        for off, step in [(0,0),(.75,12),(1.5,7),(2,0),(2.5,12)]:
+            s.line(at+off, root+step, .33, .49, 0, 'bass')
+        for i, step in enumerate([12,19,24,31,24,19,12,19,24,31,36,31]):
+            s.pick(at+i/4, root+step, .23 if i%3 else .39, (-1)**i*.49, .31)
+    for at, n, beats in [(9,52,.96),(10,55,.42),(10.5,59,1.36),(12,60,1.25),(13.5,59,.45),
+                         (14,55,.86),(15,57,.65),(15.75,54,.71),(16.5,50,.45),(17,47,2.3),
+                         (19.5,51,.45),(20,54,.53),(20.75,59,1.49),(22.5,63,1.43)]:
+        guitar(s, at, n, beats, .76, -.18)
+    s.rush(22.7, 1.48, 440, 4900, .32, -.18, .89)
+    for at, bass, chord in [(24,31,[55,59,62]),(27,38,[54,57,62]),(30,36,[52,55,60]),
+                            (33,35,[51,54,59]),(36,40,[52,55,59]),(39,38,[54,57,62]),(42,40,[56,59,64])]:
+        s.drum(at, 1.15, 55)
+        s.line(at, bass, 2.72, .45, 0, 'bass')
+        for i, n in enumerate(chord):
+            guitar(s, at+i*.044, n, 2.38, .35, -.55+i*.52)
+            s.line(at, n, 2.85, .22, .4-i*.4)
+        s.pick(at+.75, chord[2]+12, .46, .28, 1.48, True)
+    for at, n, beats in [(36,83,1.4),(37.5,79,.43),(38,78,.82),(39,81,1.68),(41,83,.9),(42,88,3.8)]:
+        whistle(s, at, n, beats, .36)
+    return s.finish()
+
+
+def crystal_cavern(rate):
+    s = Stage(rate, 21, 144)
+    # The miners knock three times. The same intervals return in the horns.
+    s.line(0, 38, 7, .35, 0, 'bass')
+    s.rush(0, 6, 62, 430, .14)
+    for at, note in [(4.8,62),(5.88,65),(6.91,69)]:
+        s.drum(at, .48, 142, .29)
+        s.pick(at, note, .86, .39, 1.64, True)
+        s.pick(at+.53, note, .22, -.65, 1.34, True)
+    s.rush(6.88, 2.14, 350, 5700, .25, -.23, .96)
+    for at, n in [(0,38),(1.5,33),(3,38),(8,33),(8.5,36),(9,38),(10.5,38),(11,41),
+                  (12,45),(13.5,38),(14,36),(15,34),(16.5,34),(17,36),(18.5,33),
+                  (19,38),(36,38),(37.5,38),(38,41),(39,45),(40.5,36),(41,33),(42,38)]:
+        length = 2.8 if at in (19,42) else .39 if at % 1 or at in (8,14,38,41) else .94
+        for pan in [-.59,.59]:
+            guitar(s, at + (.029 if pan > 0 else 0), n + pan*.09, length, .47, pan, True)
+        s.line(at, n, length, .42, 0, 'bass')
+        s.drum(at, .85 if length < .5 else 1.17, 52)
+    for at in (11,14,17,19,27,33,38,41):
+        snare(s, at, .94)
+        s.drum(at+.04, .68, 103, -.22)
+    for at, n, length in [(9,50,1.9),(11,53,.9),(12,57,1.4),(14,55,1.9),(16,53,.95),
+                          (17,52,1.5),(19,50,2.5),(24,53,1.8),(26,57,.95),(27,60,2.7),
+                          (30,62,1.45),(31.5,60,.42),(32,57,.76),(33,55,2.66),
+                          (36,62,1.89),(38,65,.85),(39,69,1.89),(41,64,.87),(42,62,3.65)]:
+        s.line(at, n, length, .59, -.11, 'horn')
+        s.line(at+.028, n+12, length, .22, .31)
+    # The gap at the apex leaves room for the stomp and tumbling stone.
+    s.rush(22.6, 1.4, 110, 1800, .24, 0, .94)
+    s.drum(24, 1.62, 48)
+    s.rush(24, 2.72, 40, 250, .4, 0, .04)
+    for i in range(21):
+        s.drum(24+s.rng.uniform(.03,1.64), .24, s.rng.uniform(150,380), s.rng.uniform(-.8,.8))
+    for at, root, chord in [(24,34,[53,58,62]),(27,41,[53,57,60]),(30,36,[55,60,64]),
+                            (33,33,[52,57,61]),(36,38,[53,57,62]),(39,36,[55,60,64]),(42,38,[54,57,62])]:
+        s.line(at, root, 2.83, .34, 0, 'bass')
+        for i, note in enumerate(chord):
+            s.line(at, note, 3.02, .22, -.48+i*.48)
+            s.pick(at+i*.5, note+12, .33, .28-i*.28, 1.4, True)
+        if at in (27,30,33):
+            s.drum(at, .84, 62)
+            s.drum(at+1.5, .53, 94, .37)
+    return s.finish()
+
+
+SCENES = {'shade': shrine, 'miniDragon': first_flight, 'grim': crystal_cavern, 'ace': neon_west}

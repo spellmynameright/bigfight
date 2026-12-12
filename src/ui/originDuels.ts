@@ -12,6 +12,8 @@ interface Duel {
   recovery?: { from: number; speed: number };
 }
 
+export const duelTime = (id: string) => id === 'shade' ? 5 : 3.75;
+
 export const duels: Record<string, Duel> = {
   volt: {
     line: 'Two ghosts were draining the city’s last battery.',
