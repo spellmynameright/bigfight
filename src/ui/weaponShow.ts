@@ -1,3 +1,4 @@
+import { IntroActing } from './introActing';
 import * as THREE from 'three';
 import { HitResolver } from '../combat/HitResolver';
 import { TIMESTEP } from '../config';
@@ -79,6 +80,7 @@ export class WeaponShow {
   private readonly priorSettings = fxSettings();
   private readonly cast: Fighter[];
   private readonly hero: Fighter;
+  private readonly acting?: IntroActing;
   private readonly take: Take;
   private readonly previousPosition: THREE.Vector3;
   private readonly tween: ReturnType<typeof samples>;
@@ -98,6 +100,7 @@ export class WeaponShow {
     hero.slotIndex = 0;
     if (weapon !== 'shade') hero.equipWeapon(weapon, buildWeaponModel(weapon));
     if (weapon === 'shade') {
+      this.acting = new IntroActing(weapon, hero.rig);
       // Let a finisher carry the raider clear of the bridge. Match balance stays untouched.
       this.hits.tuneImpact = (_, box, kb) => box.def.id === 'shadeFinisher'
         ? { knockback: kb * 2.15, angle: 31, showcase: false } : undefined;
@@ -219,7 +222,8 @@ export class WeaponShow {
     this.tween.blend(this.bank / TIMESTEP);
     try {
       this.frameCamera();
-      render();
+      if (this.acting) this.acting.draw(this.elapsed, render, true);
+      else render();
     } finally {
       this.tween.restore();
       this.heroTurn.rotation.y = 0;
@@ -262,6 +266,7 @@ export class WeaponShow {
   }
 
   dispose(): void {
+    this.acting?.dispose();
     this.accents.dispose();
     this.fx.dispose();
     this.lens.dispose();

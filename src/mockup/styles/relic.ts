@@ -1075,7 +1075,7 @@ function friendlyWisp(s: Sculpture): void {
     s.diamond(arm, [sign * 0.1, -0.14, 0.075], [0.055, 0.09, 0.035], 'light');
     s.plate(b, [sign * 0.25, 1.68, -0.08], [[-0.1, -0.08], [0.1, -0.08], [0.14, 0.21], [0.01, 0.39], [-0.02, 0.18]], 0.1, 'metal', [0, 0, -sign * 0.27]);
   }
-  s.mesh(b, new THREE.TorusGeometry(0.071, 0.014, 4, 14, Math.PI), [0, 1.225, 0.39], 'dark', [0, 0, Math.PI]);
+  s.mesh(b, new THREE.TorusGeometry(0.071, 0.014, 4, 14, Math.PI), [0, 1.225, 0.39], 'dark', [0, 0, Math.PI]).name = 'wisp-smile';
   s.diamond(b, [0, 1.55, 0.37], [0.035, 0.057, 0.02], 'metal');
   for (let i = 0; i < 5; i++) {
     const angle = i * Math.PI * 2 / 5;

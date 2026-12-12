@@ -48,13 +48,16 @@ test('Shade crosses the bridge and disappears before the pair climb to the shrin
   assert.ok(storyFrame('shade', 1.4).y < storyFrame('shade', 2).y - 15);
   assert.ok(storyFrame('shade', 4).size > 1.5);
   assert.equal(storyFrame('shade', 5.4).alpha, 1);
-  for (const t of frames.filter(t => t >= 6.2)) assert.equal(storyFrame('shade', t).alpha, 0);
+  assert.ok(storyFrame('shade', 6.1).alpha === 1);
+  assert.ok(storyFrame('shade', 5.6).x === storyFrame('shade', 5.1).x);
+  assert.ok(storyPose('shade', 5.6).torso!.z! < storyPose('shade', 5.1).torso!.z! - .3);
+  for (const t of frames.filter(t => t >= 7.2)) assert.equal(storyFrame('shade', t).alpha, 0);
   assert.doesNotMatch(origins.shade!.paint(false), /bf-hikers/);
   assert.match(origins.shade!.paint(true), /bf-hikers/);
 });
 
 test('Shade takes opposing strides before the exit jump', () => {
-  const strides = frames.filter(t => t >= 5.38 && t < 5.8).map(t => {
+  const strides = frames.filter(t => t >= 6.3 && t < 6.75).map(t => {
     const { legL, legR, motion } = storyPose('shade', t);
     // The approved rig uses its hover cycle instead of leg angles when motion is set.
     assert.equal(motion, undefined);

@@ -1,3 +1,4 @@
+import { IntroActing } from './introActing';
 import { dragonFlight } from './kiteport';
 import * as THREE from 'three';
 import { characterById } from '../data/characters';
@@ -53,10 +54,11 @@ class MarketIntro {
   private readonly flap?: (time: number, dt: number) => void;
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
+  private readonly acting?: IntroActing;
   private readonly story: IntroStory;
   private readonly dragon?: ReturnType<typeof dragonFlight>;
   private show?: WeaponShow;
-  private redraw = false;
+  private drawnChapter?: string;
   private age = 0;
   private readonly enterAt: number;
   private finishAt = Infinity;
@@ -92,7 +94,7 @@ class MarketIntro {
     const host = el('div', 'bf-intro-hero', art);
     this.stage = new MenuStage(host, { calm, aimedOutside: shelf !== 'fighters' });
     if (shelf === 'fighters') {
-      this.stage.fighter(item.id, {
+      const rig = this.stage.fighter(item.id, {
         ring: false, pose: 'stance', turn: 0.38, already: true, scale: 1.03,
         entrance: theme.arrive && {
           seconds: REVEAL + this.enterAt,
@@ -107,6 +109,7 @@ class MarketIntro {
       const def = characterById(item.id);
       const last = def.combo[def.combo.length - 1]!;
       this.finishAt = this.enterAt + def.combo.slice(0, -1).reduce((t, hit) => t + hit.windup + hit.active + hit.recover, last.windup);
+      this.acting = new IntroActing(item.id, rig, this.finishAt + last.active + last.recover);
     } else {
       if (shelf === 'weapons') {
         const def = weaponById(item.id);
@@ -128,6 +131,7 @@ class MarketIntro {
         };
         flap(0, 0);
         const pivot = this.pivot = centre(facing, companion.builder === 'dragon' ? 1.16 : 1.29);
+        this.acting = new IntroActing(item.id, rig);
         if (dragon) pivot.rotation.order = 'ZYX';
         this.fly = (t, dt) => {
           flap(dragon ? t + REVEAL : t, dt);
@@ -137,11 +141,11 @@ class MarketIntro {
             pivot.rotation.set(0, .64 * fade - .15, .21 * fade);
             pivot.position.set(-.28 * fade, -.24 * fade + .023 * Math.sin(11.6 * t), -.84 * fade);
           } else if (item.id === 'zapDrone') {
-            pivot.rotation.y = Math.PI * 2 * fade + .34 * Math.sin(t * 2);
+            pivot.rotation.y = Math.PI * 2 * fade - .39 + .19 * Math.sin(t * 2);
             pivot.rotation.z = .16 * Math.sin(p * Math.PI * 3) * fade;
             pivot.position.y = .036 * Math.sin(5 * t);
           } else {
-            pivot.rotation.y = .65 * Math.sin(t * 1.9);
+            pivot.rotation.y = -.41 + .32 * Math.sin(t * 1.9);
             pivot.rotation.z = .21 * Math.cos(t * 2.6);
             pivot.position.y = .12 * Math.sin(2.6 * t);
           }
@@ -232,10 +236,10 @@ class MarketIntro {
       mouth: this.dragon.mouth,
       still: t => {
         const frame = storyFrame(item.id, t);
+        this.age = t;
         this.flap!(t, 0);
         this.pivot!.rotation.set(0, frame.yaw, frame.tilt);
         this.pivot!.position.set(0, 0, 0);
-        this.redraw = true;
       },
     });
     if (take) {
@@ -256,7 +260,7 @@ class MarketIntro {
     }, { iconName: 'again', className: 'bf-icon-button bf-intro-replay', tone: 'grape', parent: buttons });
     replay.setAttribute('aria-label', 'Replay intro');
     this.update(0);
-    this.stage.render();
+    this.render();
   }
 
   update(dt: number): void {
@@ -302,20 +306,24 @@ class MarketIntro {
   }
 
   render(): void {
+    const chapter = this.root.dataset.chapter ?? 'title';
+    if (this.calm && this.drawnChapter === chapter && !this.stage.measure()) return;
+    this.drawnChapter = chapter;
     if (this.show) {
-      const resized = this.stage.measure();
-      if (this.calm && !resized) return;
+      this.stage.measure();
       this.show.draw(() => this.stage.render(true));
-    } else if (!this.calm || this.redraw || this.stage.measure()) {
+    } else if (this.acting) {
+      this.stage.measure();
       if (this.calm && this.story.active) this.story.aimFlight();
-      this.stage.render();
-      this.redraw = false;
-    }
+      const time = this.story.active ? this.age : REVEAL + this.age;
+      this.acting.draw(time, () => this.stage.render(true));
+    } else this.stage.render();
   }
 
   dispose(): void {
     this.show?.dispose();
     this.story.dispose();
+    this.acting?.dispose();
     this.free?.();
     this.stage.dispose();
     this.root.remove();

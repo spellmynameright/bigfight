@@ -655,7 +655,7 @@ export class MenuStage {
   }
 
   /** Puts a fighter on the stage, replacing one already standing at the same spot. */
-  fighter(characterId: string, opts: StageFighterOptions = {}): void {
+  fighter(characterId: string, opts: StageFighterOptions = {}): Rig {
     const x = opts.x ?? 0;
     const at = this.fighters.findIndex((f) => Math.abs(f.holder.position.x - x) < 0.01);
     if (at >= 0) {
@@ -663,7 +663,7 @@ export class MenuStage {
       if (old.characterId === characterId && old.skin === opts.skin) {
         old.setWeapon(opts.weaponId ?? null);
         if (opts.pose) old.pose = opts.pose;
-        return;
+        return old.rig;
       }
       // The same fighter in another look carries on from where they were.
       const fighter = new StageFighter(characterId, opts, this.calm);
@@ -673,7 +673,7 @@ export class MenuStage {
       this.scene.add(fighter.holder);
       this.width = 0;
       this.moved = true;
-      return;
+      return fighter.rig;
     }
     const fighter = new StageFighter(characterId, opts, this.calm);
     this.scene.add(fighter.holder);
@@ -681,6 +681,7 @@ export class MenuStage {
     // A new fighter may reach further: frame again on the next draw.
     this.width = 0;
     this.moved = true;
+    return fighter.rig;
   }
 
   setWeapon(weaponId: string | null): void {

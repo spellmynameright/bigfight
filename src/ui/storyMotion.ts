@@ -4,20 +4,24 @@ import { poseFall, poseJump, poseLanding, poseRun, type Pose } from '../rigs/pos
 // Play the action on the score clock. Positions are percentages of the picture,
 // measured at the actor's feet. A cut changes the lens without sliding the actor.
 type Gesture = 'run' | 'leap' | 'fall' | 'land' | 'listen' | 'lift' | 'brace' | 'look' |
-  'point' | 'gather' | 'release' | 'stomp' | 'reach' | 'bow' | 'coil' | 'fly' | 'bank';
+  'point' | 'gather' | 'release' | 'stomp' | 'reach' | 'bow' | 'salute' | 'guard' | 'coil' | 'fly' | 'bank';
 type Key = [time: number, gesture: Gesture, x: number, feet: number, size: number, yaw: number, cut?: boolean];
 type Track = { keys: Key[]; accent: number; color: string };
 
 const tracks: Record<string, Track> = {
   shade: {
-    accent: 5.62, color: '#ffb559',
+    accent: 6.66, color: '#ffb559',
     keys: [
       [0,'run',-9,75,.63,1.05], [.91,'leap',21,75,.63,1.05], [1.39,'fall',36,52,.58,1.05],
       [1.92,'land',49,75,.61,1.05], [2.19,'gather',49,75,.61,.28], [2.56,'release',49,75,.61,.82],
       [3.1,'look',49,75,.61,.53], [3.22,'point',46,139,1.92,.17,true],
-      [3.78,'look',46,144,2.03,-.35], [4.52,'coil',46,148,2.12,-.59],
-      [5,'coil',40,75,.76,.84,true], [5.38,'run',40,75,.76,1.14],
-      [5.8,'leap',67,74,.7,1.16], [6.28,'fall',105,47,.5,1.1], [6.55,'fall',120,53,.42,1.1],
+      [3.64,'listen',46,141,1.96,.08], [4.04,'brace',46,144,2.03,-.43],
+      [4.46,'guard',46,144,2.06,-.16], [4.96,'coil',46,149,2.11,-.56],
+      [5,'guard',38,76,.91,.18,true], [5.27,'look',38,76,.91,.56],
+      [5.61,'salute',38,76,.91,.57], [5.8,'salute',38,76,.91,.57],
+      [6.09,'look',38,76,.91,.63], [6.28,'coil',38,76,.91,1.05],
+      [6.3,'run',38,76,.91,1.05], [6.75,'leap',65,75,.77,1.16],
+      [7.24,'fall',98,53,.5,1.1], [7.5,'fall',120,53,.42,1.1],
     ],
   },
   volt: {
@@ -131,14 +135,14 @@ const tracks: Record<string, Track> = {
       [2.92,'bank',26,56,.7,-.65], [3.32,'fly',31,36,.7,.81], [4.1,'bank',42,47,.58,1.15],
       [4.48,'fly',18,50,.51,.87], [5.08,'fly',31,56,.46,1], [5.74,'bank',58,37,.37,1.08],
       [6.4,'fly',62,56,.35,.77], [7.13,'bank',48,58,.54,-1.32], [7.84,'fly',35,43,.67,-1.76],
-      [8.38,'bank',33,48,.71,.59], [9.57,'fly',35,46,.73,6.23],
+      [8.38,'bank',33,48,.71,-.48], [9.13,'fly',35,46,.73,5.89], [9.84,'fly',35,46,.85,5.97],
     ],
   },
   ghostBuddy: {
     accent: 4.41, color: '#ffc6ff',
     keys: [
       [0,'fly',32,97,.52,2.44], [1.41,'bank',32,44,.71,-.07], [2.1,'fly',31,52,.6,.42],
-      [2.91,'bank',31,55,.58,.83], [3.41,'fly',37,44,.82,.52], [4.17,'bank',30,56,.56,.81],
+      [2.91,'bank',31,55,.58,.83], [3.41,'fly',37,44,.89,-.31], [4.17,'bank',30,56,.56,.81],
       [4.45,'fly',30,37,.86,.97], [5,'bank',26,48,.7,.77], [5.83,'fly',38,58,.52,1.19],
       [6.66,'bank',56,34,.39,3.78], [7.52,'fly',34,47,.62,4.65], [8.13,'bank',25,56,.7,6.51],
       [8.75,'fly',30,39,.77,6.29], [9.4,'bank',33,47,.7,6.67],
@@ -202,7 +206,7 @@ export function storyFrame(id: string, t: number) {
     y: mix(a[3], b[3], height) - (buddy ? 0 : 32 * size) + (size >= 1.5 && id !== 'shade' ? 17 : 0),
     size, yaw: mix(a[5], b[5], ease(p)),
     tilt: buddy ? (b[2] - a[2]) * .015 * Math.sin(p * Math.PI) : 0,
-    alpha: id === 'shade' ? unit((6.14 - t) / .42) : 1,
+    alpha: id === 'shade' ? unit((7.18 - t) / .28) : 1,
     cutIn: size >= 1.5 ? 1 : 0, accent: track.accent, color: track.color,
   };
 }
@@ -222,6 +226,8 @@ const acting: Partial<Record<Gesture, Acting>> = {
   stomp: [-.14,.1,.22, 2.27,-.74,.55,.47,.57,.19,1.45],
   reach: [-.16,.35,.15, -.32,2.36,.42,.1,.34,.22],
   bow: [-.35,-.13,.12, .62,.54,.3,.23,.18,.38],
+  guard: [-.22,.19,-.28, 1.07,-.89,1.48,.95,.57,.47],
+  salute: [-.48,-.14,.06, .48,-.36,1.65,.51,.29,.21],
   coil: [-.38,.24,-.35, -.51,-.72,.74,.61,.37,.89],
 };
 
