@@ -408,7 +408,7 @@ export class LevelMapScreen implements Screen {
       ? `${bossName(level)} waits at ${stage.name}`
       : stage.name;
 
-    const hint = stageHint(stage.theme);
+    const hint = stageHint(stage.id, level.id);
     if (hint) el('p', 'bf-stage-hint', card).textContent = hint;
     el('p', 'bf-goals-title', card).textContent = 'Earn a star for each goal';
     const goals = el('ul', 'bf-goals', card);
