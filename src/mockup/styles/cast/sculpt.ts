@@ -81,6 +81,14 @@ export class Sculpt {
     return this.add(on, color, new THREE.SphereGeometry(1, 20, 14).scale(...radii), at, detail);
   }
 
+  // Separate normals at every crease keep the facets crisp as the model turns.
+  facets(on: Parent, color: number, points: Point[]) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
+    geometry.computeVertexNormals();
+    return this.add(on, color, geometry, [0, 0, 0], true);
+  }
+
   plate(on: Parent, color: number, at: Point, line: Line, depth: number, bevel = 0.012, detail = false) {
     const shape = new THREE.Shape(line.map(([x, y]) => new THREE.Vector2(x, y)));
     shape.closePath();

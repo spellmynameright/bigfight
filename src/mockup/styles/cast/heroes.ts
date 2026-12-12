@@ -1,6 +1,7 @@
+import { Group } from 'three';
 import { portrait, gloves, strip, mitts, irises } from './tailoring';
 import { marshal } from './ace';
-import { Sculpt, cream, gold, ice, ink, mirror, sides } from './sculpt';
+import { type Point, Sculpt, cream, gold, ice, ink, mirror, sides } from './sculpt';
 
 // Recut the rectangular greaves and shoes into broad cuffs and rolled soles.
 // Only the two rigid shoe shells are replaced. Toe claws and hand props remain on their pivots.
@@ -1066,6 +1067,120 @@ function nova(m: Sculpt) {
   m.star(chest, cyan, [0, 0.599, 0.402], 0.099);
 }
 
+// Two mirrored shards echo the four-point stars on Shade's mask and sash.
+function shadowShard(m: Sculpt, s: -1 | 1) {
+  const side = s < 0 ? 'left' : 'right';
+  const wrist = m.joint('wrist-' + side);
+  const shard = wrist.children.find((node) => node instanceof Group);
+  if (!shard) throw new Error('Missing Shade prop on ' + side);
+  shard.clear();
+  shard.name = 'shadow-shard-' + side;
+  m.fit(() => {
+    shard.position.set(0, -0.186, 0.054);
+    shard.rotation.set(0.083, s * 0.127, s * 0.072);
+  });
+  // Each section runs from the luminous inner crescent to the violet spine.
+  // Sharing the borders between colours avoids flickering overlays at a distance.
+  const profile: [number, number, number, number][] = [
+    [-0.023, -0.077, 0.076, 0.042],
+    [-0.147, -0.139, 0.129, 0.062],
+    [-0.217, -0.089, 0.127, 0.058],
+    [-0.346, -0.055, 0.133, 0.049],
+    [-0.498, 0.037, 0.163, 0.032],
+    [-0.685, 0.234, 0.234, 0],
+  ];
+  const bands = [0xffc6ff, 0xff36bd, 0x28124f, 0x6a32cb, 0xc693ff];
+  const sections = [
+    [0, 0],
+    [0.09, 0.36],
+    [0.3, 0.72],
+    [0.57, 1],
+    [0.85, 0.55],
+    [1, 0],
+  ] as const;
+  for (const [i, color] of bands.entries()) {
+    const points: Point[] = [];
+    for (const face of sides) {
+      const vertex = (row: number, column: number): Point => {
+        const [y, inner, outer, depth] = profile[row]!;
+        const [u, z] = sections[column]!;
+        return [s * (inner + (outer - inner) * u), y, face * depth * z];
+      };
+      for (let j = 1; j < profile.length; j++) {
+        const a = vertex(j - 1, i),
+          b = vertex(j - 1, i + 1),
+          c = vertex(j, i),
+          d = vertex(j, i + 1);
+        if (s === face) {
+          points.push(a, c, b);
+          if (j < profile.length - 1) points.push(b, c, d);
+        } else {
+          points.push(a, b, c);
+          if (j < profile.length - 1) points.push(b, d, c);
+        }
+      }
+    }
+    const facet = m.facets(shard, color, points);
+    if (i === 0) facet.material.emissive.setHex(0xff6cd3);
+    if (i === 1) facet.material.emissive.setHex(0xd20868);
+  }
+  m.plate(
+    shard,
+    gold,
+    [0, 0, 0],
+    mirror(
+      [
+        [-0.205, 0.074],
+        [-0.137, 0.022],
+        [-0.064, 0.012],
+        [0.068, 0.012],
+        [0.151, 0.049],
+        [0.222, 0.113],
+        [0.186, 0.013],
+        [0.137, -0.036],
+        [0, -0.095],
+        [-0.144, -0.028],
+      ],
+      s,
+    ),
+    0.096,
+    0.008,
+  );
+  m.plate(
+    shard,
+    ink,
+    [0, -0.032, 0],
+    [
+      [0, 0.099],
+      [0.094, 0],
+      [0, -0.118],
+      [-0.094, 0],
+    ],
+    0.167,
+    0.007,
+  );
+  for (const face of sides) {
+    m.plate(
+      shard,
+      0xffc6ff,
+      [0, -0.035, face * 0.095],
+      [
+        [0, 0.077],
+        [0.016, 0.015],
+        [0.066, 0],
+        [0.017, -0.017],
+        [0, -0.083],
+        [-0.017, -0.017],
+        [-0.066, 0],
+        [-0.016, 0.015],
+      ],
+      0.008,
+      0.002,
+      true,
+    );
+  }
+}
+
 function shade(m: Sculpt) {
   guardPose(m, 'vanguard', [0.28, 0.33, 0.37], [-0.4, 0.11, 0.5], 0, 2.25);
   const h = m.joint('head'),
@@ -1100,6 +1215,7 @@ function shade(m: Sculpt) {
     [0, 0.458, -0.563, 0.005, 0.005],
   ]);
   for (const s of sides) {
+    shadowShard(m, s);
     m.sweep(h, plum, [
       [s * 0.06, 0.302, 0.233, 0.044, 0.06],
       [s * 0.246, 0.209, 0.216, 0.108, 0.1],
