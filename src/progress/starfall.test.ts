@@ -46,11 +46,12 @@ test('Starfall spans three islands with distinct mixed waves, short boss warmups
 test('old saves stop at World 1, even with a bad count, and keep earned prizes and rush records', () => {
   for (const version of [1, 2]) {
     for (const levelsBeaten of [16, 17, 25, 999]) {
-      const save = normalizeSave({ version, levelsBeaten, medals: { 25: { clear: true } },
+      const save = normalizeSave({ version, levelsBeaten, medals: { 16: { clear: true }, 25: { clear: true } },
         records: { bossRushFrames: 2300, bossRushCourse: 5 }, claimed: ['row:story', 'trophy:board'],
         title: 'title_row_story', skins: { volt: 'grandChamp' } });
       assert.equal(save.levelsBeaten, 16);
-      assert.deepEqual(save.medals, {});
+      assert.equal(save.medals[16]?.clear, true);
+      assert.equal(save.medals[25], undefined);
       assert.equal(save.title, 'title_row_story');
       assert.equal(save.skins.volt, 'grandChamp');
       for (const id of ['story_end', 'score_rush']) assert.ok(TROPHIES.find((tile) => tile.id === id)?.done(save));
@@ -58,10 +59,18 @@ test('old saves stop at World 1, even with a bad count, and keep earned prizes a
       assert.deepEqual(claimBoard(save), []);
     }
   }
-  assert.equal(normalizeSave({ ...freshSave(), levelsBeaten: 999 }).levelsBeaten, 16);
-  assert.equal(normalizeSave({ ...freshSave(), levelsBeaten: 25.9 }).levelsBeaten, 16);
+  for (const old of [{ version: 1 }, { version: 2 }, freshSave()]) {
+    assert.equal(normalizeSave({ ...old, levelsBeaten: 16 }).levelsBeaten, 16);
+    for (const levelsBeaten of [16.5, 25.9, 999]) {
+      const damaged = normalizeSave({ ...old, levelsBeaten, medals: { 15: { clear: true }, 17: { clear: true } } });
+      assert.equal(damaged.levelsBeaten, 15);
+      assert.equal(isCampaignLevelOpen(17, damaged), false);
+      assert.equal(damaged.medals[17], undefined);
+      assert.equal(normalizeSave({ ...old, levelsBeaten }).levelsBeaten, 0);
+    }
+  }
   assert.equal(normalizeSave({ ...freshSave(), levelsBeaten: 999, medals: {
-    17: { clear: true }, 18: { clear: true }, 20: { clear: true },
+    16: { clear: true }, 17: { clear: true }, 18: { clear: true }, 20: { clear: true },
   } }).levelsBeaten, 18);
   const original = freshSave();
   original.claimed = ['story', 'fighters', 'gear', 'road', 'score', 'wild'].map((id) => 'row:' + id);

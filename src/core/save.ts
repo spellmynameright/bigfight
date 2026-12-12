@@ -170,14 +170,24 @@ export function normalizeSave(input: unknown): SaveData {
   const ownedSidekicks = stringList(input.ownedSidekicks);
   const coopReceipts = cleanCoopReceipts(input.coopReceipts);
   // A high counter from an older game cannot stand for wins in a new world.
-  // Recover a damaged counter only as far as consecutive real clear medals.
+  // Older players may have cleared levels before the game awarded medals.
   const knownSize = input.version === 2 && typeof input.campaignSize === 'number'
     && Number.isInteger(input.campaignSize) && input.campaignSize >= WORLD_ONE_END && input.campaignSize <= LEVELS.length
     ? input.campaignSize : WORLD_ONE_END;
   const medals = cleanMedals(input.medals);
-  const reported = clampNumber(input.levelsBeaten, 0, 0, Number.MAX_SAFE_INTEGER);
-  let levelsBeaten = reported <= knownSize ? Math.floor(reported) : WORLD_ONE_END;
-  if (reported > knownSize) {
+  const reported = input.levelsBeaten;
+  let levelsBeaten = 0;
+  if (typeof reported === 'number' && Number.isInteger(reported) && reported >= 0 && reported <= knownSize) {
+    levelsBeaten = reported;
+  } else {
+    // A broken count alone cannot unlock the next world. Recover the last
+    // World 1 win and then only consecutive wins beyond the Molten King.
+    for (let id = WORLD_ONE_END; id > 0; id--) {
+      if (medals[id]?.clear) {
+        levelsBeaten = id;
+        break;
+      }
+    }
     while (levelsBeaten < knownSize && medals[levelsBeaten + 1]?.clear) levelsBeaten++;
   }
   for (const key of Object.keys(medals)) {
