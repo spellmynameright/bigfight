@@ -112,7 +112,7 @@ class MarketIntro {
       const def = characterById(item.id);
       const last = def.combo[def.combo.length - 1]!;
       this.finishAt = this.enterAt + def.combo.slice(0, -1).reduce((t, hit) => t + hit.windup + hit.active + hit.recover, last.windup);
-      this.acting = new IntroActing(item.id, rig, this.finishAt + last.active + last.recover);
+      this.acting = new IntroActing(item.id, rig, this.finishAt + last.active + last.recover, { camera: this.stage.camera, host });
     } else {
       if (shelf === 'weapons') {
         const def = weaponById(item.id);

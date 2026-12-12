@@ -141,15 +141,21 @@ export class IntroActing {
   private readonly lamps: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[] = [];
   private readonly light?: THREE.MeshBasicMaterial;
   private readonly mouth?: THREE.Object3D;
+  private readonly boots: { node: THREE.Object3D; bounds: THREE.Box3; sole: THREE.Vector3 }[] = [];
   private readonly parts;
 
-  constructor(private readonly id: string, private readonly rig: Rig, private readonly comboEnd = 0) {
+  constructor(private readonly id: string, private readonly rig: Rig, private readonly comboEnd = 0,
+    private readonly landing?: { camera: THREE.Camera; host: HTMLElement }) {
     const { head, torso, armL, armR, foreArmL, foreArmR } = rig.joints;
     rig.root.traverse(node => {
       if (/^eye-(left|right|\d+)$/.test(node.name) || node.userData.eye) this.eyes.push(node);
       if (/^brow[LR](-\d+)?$/.test(node.name)) this.brows.push(node);
     });
     if (id === 'shade') {
+      for (const side of ['left', 'right']) {
+        const node = rig.root.getObjectByName('ankle-' + side);
+        if (node) this.boots.push({ node, bounds: new THREE.Box3(), sole: new THREE.Vector3() });
+      }
       this.light = new THREE.MeshBasicMaterial();
       for (const eye of this.eyes) for (const part of eye.children) {
         if (part instanceof THREE.Mesh && part.userData.noOutline) this.lamps.push({ mesh: part, material: part.material });
@@ -159,10 +165,36 @@ export class IntroActing {
     if (id === 'miniDragon') this.smile = new Smile(head, true);
     if (id === 'ghostBuddy') this.smile = new Smile(torso, false);
     const nodes = [rig.joints.hips, rig.joints.legL, rig.joints.legR, head, torso, armL, armR, foreArmL, foreArmR, ...this.eyes, ...this.brows];
+    if (this.boots.length) nodes.push(rig.root);
     if (this.mouth) nodes.push(this.mouth);
     this.parts = nodes.map(node => ({
       node, scale: node.scale.clone(), position: node.position.clone(), turn: node.quaternion.clone(),
     }));
+  }
+
+  // Shade's ready motion deliberately levitates. On the shrine step only,
+  // take out the lift of the supporting boot after all pose blending. Keep
+  // the other foot free to step, and restore the root with the acting pose.
+  private plantBoots() {
+    const { root } = this.rig;
+    let low = Infinity;
+    for (const { node, bounds } of this.boots) {
+      node.updateWorldMatrix(true, false);
+      low = Math.min(low, bounds.setFromObject(node, true).min.y);
+    }
+    if (!Number.isFinite(low)) return;
+    // MenuStage only scales and translates the fighter holder.
+    const parent = root.parent?.matrixWorld.elements;
+    const floor = parent?.[13] ?? 0;
+    root.position.y -= (low - floor) / (parent?.[5] || 1);
+    if (!this.landing) return;
+    const { camera, host } = this.landing;
+    for (const [i, { sole, bounds }] of this.boots.entries()) {
+      const weight = 1 - ease(bounds.min.y - low, .01, .14);
+      bounds.getCenter(sole).setY(floor).project(camera);
+      host.style.setProperty('--foot-' + i, `${(50 + sole.x * 50).toFixed(2)}% ${(50 - sole.y * 50).toFixed(2)}%`);
+      host.style.setProperty('--weight-' + i, weight.toFixed(2));
+    }
   }
 
   draw(t: number, render: () => void, duel = false) {
@@ -193,6 +225,7 @@ export class IntroActing {
       head.rotateZ(tilt);
       let wink = 0;
       if (id === 'shade') {
+        if (!duel && t >= 10) this.plantBoots();
         const cross = duel ? beat(t, 1.42, 1.67, 1.71, 1.94) : 0;
         const sweep = duel ? beat(t, 3.82, 4.38, 4.58, 5.05) : flourish;
         j.torso.rotateY(-.4 * cross + (duel ? .52 : -.39) * sweep);

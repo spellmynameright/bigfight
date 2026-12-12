@@ -117,6 +117,16 @@ export const introThemes: Readonly<Record<string, IntroTheme>> = {
         <path d="M4 139Q149 167 304 150V166Q141 192 28 160Z" fill="#9b1d64"/>
         <path d="M69 183V227" stroke="#210e3d" stroke-width="4"/><rect x="54" y="221" width="30" height="45" rx="13" fill="#ff5181" stroke="#250839" stroke-width="5"/><rect x="63" y="227" width="10" height="31" rx="5" fill="#ffe6aa"/>`)}</g>
       <g class="bf-cross">${arc('M-3 508Q143 321 581 72M45 114Q260 184 596 495','#ef39f5')}</g>
+      <g fill="#1d0d37">
+        <path d="M-18 471H618L696 541V622H-96V541Z"/>
+        <path fill="#694684" d="M-18 471H618L696 536H-96Z"/>
+        <path fill="#aa77af" d="M-18 471H618L629 480H-29Z"/>
+        <path fill="#423063" d="M34 509H600L696 536H-96Z"/>
+        <path fill="none" stroke="#291641" stroke-width="4" d="M-58 504H659M122 472L59 536M478 472L541 536M300 472V504"/>
+        <path fill="none" stroke="#eda8da" stroke-width="4" d="M-96 536H696M64 504H155M416 504H502"/>
+        ${pair('<path fill="#493061" d="M92 546H237L225 559H92Z"/><path fill="#ffa3c1" d="M128 492q-20-4-18-11l7 3 2-3q9 3 9 11M80 514q-12 7-23 0l8-1 1-4q7 0 14 5"/>')}
+        <path fill="#ffacd8" d="M300 541L305 550L320 554L305 558L300 567L295 558L280 554L295 550Z"/>
+      </g>
       ${flecks('<path fill="#ff93cc" d="M-16 10Q-12 -11 8 -14L4 -7L13 -9Q8 9 -16 10"/>', 22)}`,
   },
   titan: {

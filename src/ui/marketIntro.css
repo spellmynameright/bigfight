@@ -213,6 +213,24 @@
   animation: none;
 }
 [data-intro] .bf-intro-art::after { z-index: 0; }
+/* The square menu camera projects the floor at 82.5% of the frame.
+   Nova and the flying companions keep the distant hover shadow. */
+[data-shelf="fighters"]:not([data-intro="nova"]) .bf-intro-art::after {
+  inset: 79% 21% 12%;
+}
+[data-shelf="fighters"][data-intro="shade"] .bf-intro-art::after { display: none; }
+[data-intro="shade"]:not([data-chapter]) .bf-intro-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 9% 2.2% at var(--foot-0), rgb(10 4 33 / var(--weight-0)) 32%, transparent),
+    radial-gradient(ellipse 9% 2.2% at var(--foot-1), rgb(10 4 33 / var(--weight-1)) 32%, transparent),
+    radial-gradient(ellipse 26% 4.6% at 51% 83.5%, #110626de 15%, transparent);
+  animation: bf-touchdown var(--arrival) ease-out backwards;
+}
+@keyframes bf-touchdown { 0%, 42% { opacity: 0; } 66% { opacity: 1; } }
+[data-intro="shade"]:not([data-chapter]) .bf-intro-hero { filter: none; }
 .bf-intro-scenery {
   position: absolute;
   inset: -25%;
@@ -297,7 +315,7 @@
   22% { translate: 20% -9%; opacity: .7; }
   34% { translate: 48% -18%; opacity: 0; }
   40% { translate: 42% -14%; opacity: 0; }
-  66% { translate: -4% 1%; opacity: 1; }
+  66% { translate: -4% 0; opacity: 1; }
 }
 @keyframes bf-drop {
   0%, 20% { translate: 0 -115%; animation-timing-function: ease-in; }

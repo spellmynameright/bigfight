@@ -147,3 +147,43 @@ test('Shade clears the hood throughout the shrine shots and the duel', async () 
     rig.dispose();
   }
 });
+
+test('Shade plants his boots on the reward card without changing his hovering game pose', async () => {
+  const { castLook } = await import('../mockup/styles/cast');
+  const { subjectById } = await import('../mockup/styles/catalog');
+  const { buildApprovedRig } = await import('../rigs/ApprovedRig');
+  const { poseFightStance } = await import('../rigs/poses');
+  const { IntroActing } = await import('./introActing');
+  for (const look of [undefined, castLook('shade')]) {
+    const rig = buildApprovedRig(subjectById('shade'), 1.8, { look });
+    const acting = new IntroActing('shade', rig);
+    const parent = new THREE.Group();
+    parent.scale.setScalar(1.03);
+    parent.add(rig.root);
+    rig.root.scale.setScalar(.94);
+    const feet = ['left', 'right'].map(side => rig.root.getObjectByName('ankle-' + side)!);
+    const box = new THREE.Box3();
+    let highest = 0;
+    try {
+      for (let frame = 0; frame < 360; frame++) {
+        const t = frame / 60;
+        rig.setPose(poseFightStance(t), 1);
+        rig.update(1 / 60);
+        parent.updateMatrixWorld(true);
+        highest = Math.max(highest, box.setFromObject(feet[0]!, true).min.y);
+        const before = rig.root.position.clone();
+        acting.draw(14 + t, () => {
+          parent.updateMatrixWorld(true);
+          const lows = feet.map(foot => box.setFromObject(foot, true).min.y);
+          assert.ok(Math.abs(Math.min(...lows)) < .0001, 'floating at frame ' + frame + ' ' + lows);
+          assert.ok(Math.max(...lows) < .02, 'raised idle boot at frame ' + frame + ' ' + lows);
+        });
+        assert.deepEqual(rig.root.position, before);
+      }
+      assert.ok(highest > .05);
+    } finally {
+      acting.dispose();
+      rig.dispose();
+    }
+  }
+});
