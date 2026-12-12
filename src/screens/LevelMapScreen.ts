@@ -483,6 +483,7 @@ function rewardFor(level: LevelDef): { text: string; portrait?: string } | null 
     return { text: `Win it to get ${def.name.toUpperCase()}!`, portrait: characterPortrait(def.id) };
   }
   if (unlocks?.powerupId) return { text: `Win to unlock ${powerupById(unlocks.powerupId).name} in fights!` };
+  if (unlocks?.stageId === level.stageId) return { text: 'Win to play here in other modes!' };
   if (unlocks?.stageId) return { text: `Win it to open ${stageById(unlocks.stageId).name}!` };
   if (level.id === WORLD_ONE_END) return { text: 'Win to open Starfall Isles!' };
   if (level.id === LEVELS.length) return { text: 'Light the last star!' };

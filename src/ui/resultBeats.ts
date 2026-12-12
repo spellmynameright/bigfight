@@ -263,7 +263,8 @@ export function clearUnlockBeats(levelId: number, hasRoute: (mode: GameModeId) =
   }
   if (unlocks?.stageId) {
     const stage = stageById(unlocks.stageId);
-    beats.push({ type: 'unlock', title: 'NEW STAGE!', short: stage.name, text: `${stage.name} is open!`, picture: { kind: 'stage', theme: stage.theme } });
+    const text = levelId > WORLD_ONE_END ? `Play ${stage.name} in other modes!` : `${stage.name} is open!`;
+    beats.push({ type: 'unlock', title: 'NEW STAGE!', short: levelId > WORLD_ONE_END ? undefined : stage.name, text, picture: { kind: 'stage', theme: stage.theme } });
   }
   for (const mode of MODE_UNLOCKS) {
     if (mode.opensAfterLevel !== levelId || !hasRoute(mode.id)) continue;

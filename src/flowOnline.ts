@@ -253,7 +253,7 @@ class OnlineFlow {
       else if (summary?.won && !counts) note = 'Beat the earlier levels to open this one on your map.';
       else if (finale) note = 'You brought the stars back to Starfall Isles!';
       else if (counts && level.id === WORLD_ONE_END) note = 'World 2 is open! Head to Starfall Isles.';
-      else if (openStage) note = `${stageById(openStage).name} is open!`;
+      else if (openStage) note = `Play ${stageById(openStage).name} in other modes!`;
       else if (counts) note = 'This win counts on your map.';
       const current = this.state?.room;
       if (this.closed || current?.phase !== 'results' || current.matchId !== match.matchId) return;
