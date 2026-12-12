@@ -43,7 +43,7 @@ import { characterById } from '../data/characters';
 import { bossById } from '../data/enemies';
 import { levelById } from '../data/levels';
 import { sidekickById } from '../data/sidekicks';
-import { stageById } from '../data/stages';
+import { LAUNCHPAD, stageById } from '../data/stages';
 import type { BlastZone, BossDef, LevelDef, MaterialId, Vec2 } from '../data/types';
 import { weaponById } from '../data/weapons';
 import { paletteFor } from '../data/skins';
@@ -330,6 +330,7 @@ export class GameplayScreen implements Screen {
     });
     this.cameraRig.setStage(stageDef);
     this.fx = new FxDirector(game.renderer.scene, {
+      surface: stageDef.id === LAUNCHPAD.id ? undefined : stageDef.theme,
       camera: this.cameraRig,
       settings: () => game.save.settings,
       localSlot: this.localSlot,

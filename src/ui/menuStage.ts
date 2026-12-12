@@ -5,7 +5,7 @@ import { ARENA_PRESENTATION } from '../render/presentation';
 import { weaponById } from '../data/weapons';
 import { subjectById } from '../mockup/styles/catalog';
 import { buildApprovedRig, type ApprovedRig } from '../rigs/ApprovedRig';
-import { makeToonMaterial } from '../render/toon';
+import { podium } from './podium';
 import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import { danceFor } from '../rigs/dances';
@@ -239,19 +239,9 @@ class StageFighter {
 
   private buildPlinth(color: number): THREE.Group {
     const group = new THREE.Group();
-    const stone = makeToonMaterial(0x3b3264);
-    const top = makeToonMaterial(0x6a5bb0);
-    this.materials.push(stone, top);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 0.34, 48), stone);
-    base.position.y = -0.19;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.07, 48), top);
-    cap.position.y = -0.01;
-    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(color, THREE.SRGBColorSpace), toneMapped: false });
-    this.materials.push(glow);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.035, 8, 64), glow);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.025;
-    group.add(base, cap, ring);
+    const disc = podium(color);
+    this.materials.push(disc.material);
+    group.add(disc);
     return group;
   }
 

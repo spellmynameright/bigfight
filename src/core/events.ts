@@ -23,13 +23,14 @@ export interface GameEvents {
     combo: number;
     weapon: boolean;
     weaponId?: string;
+    projectile?: boolean;
     color: number;
     /** Seconds until the swing lands (view timing only). */
     windup: number;
   };
   /** A match fighter came back after a KO. */
   respawn: { slot: number; pos: Vec2; color: number };
-  shoot: { kind: string; pos: Vec2 };
+  shoot: { kind: string; pos: Vec2; color?: number };
   explosion: { pos: Vec2; radius: number };
   /** Player picked up gold/materials. */
   loot: { gold: number; material?: MaterialId };

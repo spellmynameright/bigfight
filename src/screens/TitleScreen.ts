@@ -47,9 +47,9 @@ export class TitleScreen implements Screen {
     stageBox.dataset.content = '';
     this.stage = new MenuStage(stageBox, { calm: calmMotion(game), span: 4.2, drawsPast: true });
     // After the logo lands, the three step up one by one, the middle one last and biggest.
-    this.stage.fighter('kaze', { x: -1.45, turn: 0.42, phase: 0.6, delay: 0.55 });
-    this.stage.fighter('grim', { x: 1.5, turn: -0.42, phase: 3.1, delay: 0.7 });
-    this.stage.fighter('volt', { x: 0, scale: 1.14, turn: 0.12, phase: 1.9, delay: 0.85, fidget: true });
+    this.stage.fighter('kaze', { x: -1.55, plinth: 0.74, turn: 0.42, phase: 0.6, delay: 0.55 });
+    this.stage.fighter('grim', { x: 1.6, plinth: 0.74, turn: -0.42, phase: 3.1, delay: 0.7 });
+    this.stage.fighter('volt', { x: 0, scale: 1.025, plinth: 0.78, turn: 0.12, phase: 1.9, delay: 0.85, fidget: true });
 
     const start = (): void => {
       if (this.started) return;

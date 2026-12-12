@@ -97,6 +97,8 @@ export class Player extends Fighter {
   slotIndex = -1;
 
   private shieldTimer = 0;
+  // A jump tapped just before touchdown, after the last air jump is spent.
+  private landingJumpFrames = 0;
   private hammerTimer = 0;
   private hammerPulse = 0;
   private hammerModel: THREE.Group | null = null;
@@ -122,7 +124,13 @@ export class Player extends Fighter {
     const state = this.input.state;
     this.intents.moveX = state.moveX;
     this.intents.moveY = state.moveY;
-    this.intents.jumpPressed = state.jumpPressed;
+    const descending = this.state === 'fall' && this.body.vel.y < 0 && !this.body.grounded;
+    const canBuffer = this.hitstopTimer <= 0 && state.moveY >= -0.5 && !state.attackPressed && !state.weaponPressed;
+    const takeOff = canBuffer && this.landingJumpFrames > 0 && this.body.grounded && (this.state === 'idle' || this.state === 'run');
+    this.intents.jumpPressed = state.jumpPressed || takeOff;
+    if (canBuffer && descending && this.jumpsUsed >= this.def.jumps) {
+      this.landingJumpFrames = state.jumpPressed ? 5 : Math.max(0, this.landingJumpFrames - 1);
+    } else this.landingJumpFrames = 0;
     this.intents.attackPressed = state.attackPressed;
     this.intents.weaponPressed = state.weaponPressed;
     this.intents.aimX = state.aimX;
@@ -155,6 +163,11 @@ export class Player extends Fighter {
     }
   }
 
+  override koReset(pos: { x: number; y: number }): void {
+    this.landingJumpFrames = 0;
+    super.koReset(pos);
+  }
+
   respawn(ctx: WorldCtx, offsetX = 0): void {
     const point = ctx.stage.respawnPoint;
     this.koReset(offsetX === 0 ? point : { x: point.x + offsetX, y: point.y });
@@ -171,6 +184,7 @@ export class Player extends Fighter {
     super.digestInto(out);
     out.push(
       this.stocks,
+      this.landingJumpFrames,
       this.shieldTimer,
       this.hammerTimer,
       this.rageTimer,
@@ -183,6 +197,7 @@ export class Player extends Fighter {
   override syncState(io: StateIO, registry: SimRegistry): void {
     super.syncState(io, registry);
     this.stocks = io.i32(this.stocks);
+    this.landingJumpFrames = io.i32(this.landingJumpFrames);
     this.shieldTimer = io.f64(this.shieldTimer);
     this.hammerTimer = io.f64(this.hammerTimer);
     this.rageTimer = io.f64(this.rageTimer);

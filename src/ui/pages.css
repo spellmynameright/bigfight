@@ -160,18 +160,21 @@
 .bf-controls-page .cs-tcap-knob { width: 48%; height: 48%; border-radius: 50%; background: var(--ink); }
 .bf-controls-page .cs-tcap-icon { width: 55%; height: 55%; fill: currentColor; }
 
-.bf-pages.bf-pause { background: radial-gradient(ellipse at 50% 50%, #140e2b1f 25%, #140e2b73 100%); color: #ffffff; }
-/* The fight's key strip sits top left on a big screen: the word stands clear of it. A touch screen (a
-   tablet) has the fighters' cards at the top middle instead, so there the word stays on the left. */
-@media (min-height: 521px) {
-  :where(#ui:not(:has(.fh--compact))) .bf-pause > .bf-topbar { justify-content: center; }
-  .bf-pause > .bf-topbar > .bf-topbar-right:empty { display: none; }
+/* Freeze the fight in view while the menu owns the controls. The
+   countdown and the HUD come back on the same frame when play resumes. */
+#ui:has(> .bf-pause) > :is(.sh, .fh) { opacity: 0; }
+.bf-pages.bf-pause {
+  background: radial-gradient(ellipse at 50% 42%, #10133352 12%, #0c1034b0 100%);
+  color: #fff;
 }
+.bf-pause > .bf-topbar { justify-content: center; }
+.bf-pause > .bf-topbar > .bf-topbar-right:empty { display: none; }
 .bf-pause .bf-pause-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.4fr) minmax(0, 1fr); align-items: center; gap: var(--gap); }
 .bf-pause .bf-pause-sound {
   grid-column: 3; padding: calc(var(--gap) * 0.7); border: 2px solid #ffffff59; border-radius: var(--r);
-  /* See-through enough that the paused fight still shows; the blur keeps the words calm on it. */
-  background: #1d123673; backdrop-filter: blur(6px);
+  background: linear-gradient(125deg, #252557ee, #111435ef);
+  border-color: #8894d4;
+  box-shadow: 0 var(--bw) 0 var(--ink), inset 0 var(--bw) 0 #ffffff19;
 }
 .bf-pause .bf-pause-volume > span, .bf-pause .bf-pause-sound .bf-setup-heading { color: #ffffff; -webkit-text-stroke: max(3px, calc(var(--bw) * 1.1)) var(--ink); paint-order: stroke fill; }
 .bf-pause .bf-pause-volume > span { font: italic 900 var(--fs-h3) / 1 var(--display); }
@@ -234,8 +237,6 @@
   .bf-pause .bf-pause-main .bf-btn { min-height: var(--btn-h); font-size: var(--fs-small); }
   .bf-pause .bf-pause-toggle { white-space: normal; }
   .bf-pause .bf-pause-sound { padding: 6px; }
-  /* Both columns stand at the top, so the sound panel ends above the fight's key strip. */
-  .bf-pause .bf-pause-body { align-items: start; }
 }
 
 /* ============ pages that are places: the world, with pictures over it ============ */
@@ -1040,3 +1041,10 @@
 .bf-pages.bf-settings-screen .bf-switch { height: var(--set-h); }
 .bf-pages.bf-settings-screen .bf-step-button { width: var(--set-h); height: var(--set-h); }
 .bf-pages.bf-settings-screen .bf-seg-option { min-height: var(--set-h); }
+
+.bf-pause .bf-pause-volume > span::after {
+  content: ''; display: block; height: clamp(3px, 0.7vh, 7px); margin-top: 0.15em;
+  border-radius: 1px;
+  background: linear-gradient(to right, #7ff2cf var(--volume), #525787 var(--volume));
+  mask-image: repeating-linear-gradient(90deg, black 0 8.8%, transparent 8.8% 10%);
+}

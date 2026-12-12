@@ -71,6 +71,14 @@ function followCamera(mesh: THREE.Mesh, index: number, layers: number): void {
   };
 }
 
+// Source x in each sky painting. The sign picks which side the second
+// shaft appears on. Never draw light across the foreground or a fighter.
+const SKY_LIGHT: Record<PlateTheme, [number, number]> = {
+  rooftop: [0xfff5bc, -0.71], cavern: [0x8affef, 0.31], graveyard: [0xbaaaff, -0.73],
+  ghostship: [0x96fff4, 0.23], peak: [0xfff9e5, 0.3], finale: [0xffec9e, -0.68],
+  volcano: [0xffab56, -0.77], ice: [0xbdfaff, 0.29], launch: [0xfff4bf, 0.19],
+};
+
 export interface Scenery {
   /** Resolves once the plates are on screen, or the fallback is kept for good. */
   ready: Promise<void>;
@@ -110,7 +118,13 @@ export function buildScenery(
       map: placeholder, transparent: true, depthWrite: false, fog: false, toneMapped: false, opacity: 0,
     });
     materials.push(material);
-    living.push(makeLiving(material, LIVING[plateTheme][name] ?? []));
+    const sky = makeLiving(material, LIVING[plateTheme][name] ?? []);
+    if (index === 0) {
+      const [light, source] = SKY_LIGHT[plateTheme];
+      const color = new THREE.Color(light);
+      sky.uShaft.value.set(color.r, color.g, color.b, source);
+    }
+    living.push(sky);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `scenery-${name}`;
     mesh.renderOrder = -100 + index;

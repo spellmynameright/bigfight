@@ -113,6 +113,7 @@ const KINDS = { glow: 1, flow: 2, sway: 3, mist: 4 } as const;
 /** The uniforms one plate's living things are drawn with. */
 export interface LivingUniforms {
   uLiveTime: { value: number };
+  uShaft: { value: THREE.Vector4 };
   uLiveKind: { value: number[] };
   uLiveA: { value: THREE.Vector4[] };
   uLiveB: { value: THREE.Vector4[] };
@@ -128,6 +129,7 @@ export function livingUniforms(effects: readonly LivingEffect[]): LivingUniforms
     slots.map((e) => (e ? new THREE.Vector4(...pick(e)) : new THREE.Vector4()));
   return {
     uLiveTime: { value: 0 },
+    uShaft: { value: new THREE.Vector4(0, 0, 0, 0) },
     uLiveKind: { value: slots.map((e) => (e ? KINDS[e.kind] : 0)) },
     // Colour pick: hue from, hue to, least saturation, least brightness.
     uLiveA: { value: vec((e) => ('hue' in e ? [e.hue[0], e.hue[1], e.saturation, e.value] : [0, 0, 0, 0])) },
@@ -151,6 +153,7 @@ export function livingUniforms(effects: readonly LivingEffect[]): LivingUniforms
 
 const DECLARATIONS = /* glsl */ `
 uniform float uLiveTime;
+uniform vec4 uShaft;
 uniform float uLiveKind[${LIVING_PER_PLATE}];
 uniform vec4 uLiveA[${LIVING_PER_PLATE}];
 uniform vec4 uLiveB[${LIVING_PER_PLATE}];
@@ -206,6 +209,19 @@ const SAMPLE = /* glsl */ `
       float amount = uLiveB[i].x * liveArea(liveQ, uLiveArea[i], uLiveB[i].w) * smoothstep(0.35, 0.85, veil);
       diffuseColor.rgb = mix(diffuseColor.rgb, uLiveColour[i], amount);
     }
+  }
+  // Light falls behind the nearer painted silhouettes. Keep the band at the
+  // fighters' height subdued, and drift on the same clock as the sky.
+  if (uShaft.w != 0.0) {
+    float depth = liveQ.y;
+    float ray = (liveQ.x - abs(uShaft.w)) / (0.68 + depth);
+    float wind = 0.017 * sin(0.26 * uLiveTime);
+    float broad = 1.0 - smoothstep(0.02, 0.115, abs(ray + wind));
+    float fine = 1.0 - smoothstep(0.006, 0.03, abs(ray + wind - 0.15 * sign(uShaft.w)));
+    float wash = (broad + fine * 0.65) * (1.0 - smoothstep(0.1, 0.72, depth));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uShaft.rgb, 0.18 * wash);
+    vec2 edge = abs(liveQ - 0.5);
+    diffuseColor.rgb *= 1.0 - 0.24 * smoothstep(0.22, 0.51, length(edge * vec2(1.0, 0.76)));
   }
 #endif
 `;

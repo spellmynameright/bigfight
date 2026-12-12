@@ -13,13 +13,13 @@ import { DamageNumbers, NUMBER_SCREEN_SHARE } from '../../combat/DamageNumbers';
 import { CAM_FOV, LAUNCH_THRESHOLD } from '../../config';
 import { clamp, mulberry32 } from '../../core/math';
 import { events as globalEvents, type EventBus, type GameEvents, type HitEvent, type KoEvent } from '../../core/events';
-import type { Vec2 } from '../../data/types';
+import type { StageTheme, Vec2 } from '../../data/types';
 import { viewHeight, type CameraRig } from '../CameraRig';
 import { fighterFx } from './fighterFx';
 import { FlashGate, SOFT_TINT } from './flashGate';
 import { advanceFxClock, driveFxClock, fxTime } from './fxClock';
 import { FxField, Shape, blankSpec, makeFxMaterial, type FxSpec } from './FxField';
-import { DEFAULT_FX_SETTINGS, setFxSettingsSource, type FxSettings } from './viewSettings';
+import { DEFAULT_FX_SETTINGS, motionReduced, setFxSettingsSource, type FxSettings } from './viewSettings';
 
 /**
  * A damage number rests on the victim's head: its middle sits this share of its own height above the
@@ -81,7 +81,20 @@ const KO_STRENGTH_MAX = 1.3;
 const KO_STRENGTH_FALL = 0.85;
 const KO_LAUNCH_SECONDS = 3;
 
+// The chips use the same two instance buffers as the rest of the fight.
+const SURFACES = {
+  rooftop:   { dust: 0xd6eaff, shade: 0x66749e, chip: 0x9dfbff, shape: Shape.Spark,  width: 0.34, height: 0.066 },
+  cavern:    { dust: 0xc0e9c9, shade: 0x437467, chip: 0xb5fb88, shape: Shape.Debris, width: 0.19, height: 0.1 },
+  graveyard: { dust: 0xe1d4ff, shade: 0x79588d, chip: 0xd896ff, shape: Shape.Spark,  width: 0.18, height: 0.11 },
+  ghostship: { dust: 0xf8d6ae, shade: 0x805340, chip: 0xffce82, shape: Shape.Debris, width: 0.25, height: 0.074 },
+  peak:      { dust: 0xf8ffff, shade: 0x9cbce4, chip: 0xf0ffff, shape: Shape.Debris, width: 0.15, height: 0.14 },
+  finale:    { dust: 0xffe6b5, shade: 0xae6684, chip: 0xffe566, shape: Shape.Spark,  width: 0.33, height: 0.09 },
+  volcano:   { dust: 0xffac66, shade: 0x883d47, chip: 0xffcc38, shape: Shape.Spark,  width: 0.24, height: 0.093 },
+  ice:       { dust: 0xcfffff, shade: 0x5392cb, chip: 0x80faff, shape: Shape.Debris, width: 0.21, height: 0.13 },
+} satisfies Record<StageTheme, object>;
+
 export interface FxDirectorOptions {
+  surface?: StageTheme;
   camera: CameraRig;
   settings?: () => FxSettings;
   /** The match slot this device plays (haptics). */
@@ -129,7 +142,10 @@ export class FxDirector {
   /** Each fighter's last launch: its speed and when (fx time). */
   private readonly launches = new Map<number, { kb: number; at: number }>();
 
+  private readonly surface?: (typeof SURFACES)[StageTheme];
+
   constructor(scene: THREE.Scene, options: FxDirectorOptions) {
+    this.surface = options.surface && SURFACES[options.surface];
     this.camera = options.camera;
     this.settings = options.settings ?? (() => DEFAULT_FX_SETTINGS);
     this.localSlot = options.localSlot;
@@ -157,6 +173,7 @@ export class FxDirector {
       bus.on('ko', (e) => this.onKo(e)),
       bus.on('waveCleared', () => this.onWaveCleared()),
       bus.on('jump', (e) => this.onJump(e)),
+      bus.on('shoot', (e) => this.onShoot(e)),
       bus.on('land', (e) => this.onLand(e)),
       bus.on('attackStart', (e) => this.onAttackStart(e)),
       bus.on('respawn', (e) => this.onRespawn(e)),
@@ -659,10 +676,48 @@ export class FxDirector {
 
   private onLand(l: GameEvents['land']): void {
     const k = clamp(l.speed / 22, 0.3, 1) * (l.hard ? 1.25 : 1);
-    this.dust(l.pos.x, l.pos.y, k, fxTime());
+    const now = fxTime();
+    this.dust(l.pos.x, l.pos.y, k, now);
+    const surface = this.surface;
+    if (!surface || k < 0.65 || !(l.isPlayer || l.hard) || motionReduced(this.settings())) return;
+    const s = this.spec;
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? -1 : 1;
+      reset(s, surface.shape, l.pos.x + side * 0.21, l.pos.y + 0.06);
+      s.vx = side * (1.6 + this.rand() * 3.4) * k;
+      s.vy = (2.2 + this.rand() * 3.2) * k;
+      s.gravity = 24;
+      s.life = 2 * s.vy / s.gravity;
+      s.extra = surface.shape === Shape.Debris ? side * 12 : 0;
+      s.w0 = surface.width * k;
+      s.h0 = surface.height * k;
+      s.w1 = s.w0 * 0.3;
+      s.h1 = s.h0 * 0.3;
+      s.color = surface.chip;
+      s.color2 = surface.shade;
+      s.white = 0;
+      s.seed = this.rand();
+      this.back.spawn(s, now);
+    }
+  }
+
+  private onShoot(shot: GameEvents['shoot']): void {
+    if (shot.color === undefined || motionReduced(this.settings())) return;
+    const s = this.spec;
+    reset(s, Shape.Ring, shot.pos.x, shot.pos.y);
+    s.w0 = s.h0 = 0.32;
+    s.w1 = 0.68;
+    s.h1 = 1.12;
+    s.param = 0.16;
+    s.life = 0.14;
+    s.color = vivid(shot.color);
+    s.color2 = shot.color;
+    s.white = 0;
+    this.back.spawn(s, fxTime());
   }
 
   private onAttackStart(a: GameEvents['attackStart']): void {
+    if (a.projectile) return;
     const now = fxTime();
     const s = this.spec;
     const step = a.weapon ? 3 : clamp(a.combo, 0, 2);
@@ -729,8 +784,8 @@ export class FxDirector {
       s.w1 = 1.5 * k * side;
       s.h1 = 0.8 * k;
       s.life = 0.26 + 0.12 * k;
-      s.color = DUST;
-      s.color2 = DUST_SHADE;
+      s.color = this.surface?.dust ?? DUST;
+      s.color2 = this.surface?.shade ?? DUST_SHADE;
       s.white = 0;
       s.seed = this.rand();
       this.front.spawn(s, now);

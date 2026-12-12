@@ -214,7 +214,7 @@ test('each painting\'s front band is exactly its collider\'s front: top, ends an
 
 test('the painting draws both ends of every slab: its band, front to back, facing out', () => {
   for (const { def, kit, set } of PAINTED) {
-    const ends = quads(def, kit, set).filter((q) => q.part !== PaintPart.Front);
+    const ends = quads(def, kit, set).filter((q) => q.part === PaintPart.LeftEnd || q.part === PaintPart.RightEnd);
     assert.equal(ends.length, def.platforms.length * 2, `${def.id}: two ends per platform`);
     for (const platform of def.platforms) {
       const bottom = platform.y - (platform.oneWay ? ONE_WAY_DEPTH : SOLID_DEPTH);
@@ -421,4 +421,18 @@ test('the set-back card holds every point of its painting the camera can see', (
     });
   }
   assert.ok(checked > 0);
+});
+
+test('each floating slab is closed underneath, exactly within its collision footprint', () => {
+  for (const { def, kit, set } of PAINTED) {
+    const caps = quads(def, kit, set).filter((q) => q.part === PaintPart.Bottom);
+    const decks = def.platforms.filter((p) => p.oneWay);
+    assert.equal(caps.length, decks.length, def.id);
+    decks.forEach((p, i) => {
+      const cap = caps[i]!;
+      assert.ok(same32(cap.x0, p.x - p.w / 2) && same32(cap.x1, p.x + p.w / 2));
+      assert.ok(same32(cap.y0, p.y - ONE_WAY_DEPTH) && cap.y0 === cap.y1);
+      assert.ok(cap.z0 === -HALF_DEPTH && cap.z1 === HALF_DEPTH && cap.normal.y < -0.99);
+    });
+  }
 });

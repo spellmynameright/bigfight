@@ -64,7 +64,7 @@ export interface ApprovedRigOptions {
    * menus and portraits pose it; the fight switches on its kind's turn (`useFightStance`).
    */
   stance?: number;
-  /** A look awaiting sign-off, built in place of the approved one (`LabLook`). The Character Lab only. */
+  /** A look awaiting sign-off, built in place of the approved one (`LabLook`). Character Lab and opt-in playtests. */
   look?: LabLook;
 }
 
@@ -1370,7 +1370,15 @@ function turnSign(joint: THREE.Object3D, axis: THREE.Vector3, probe: THREE.Vecto
   return moved < 0 ? -1 : 1;
 }
 
+// Set once before the first portrait or fighter is built. Other entry points
+// (especially the Lab's original column) never install an override.
+let reviewLook: ((id: string) => LabLook) | undefined;
+export function setPlaytestLook(resolve: ((id: string) => LabLook) | undefined): void {
+  reviewLook = resolve;
+}
+
 export function buildApprovedRig(subject: ConceptSubject, height: number, options: ApprovedRigOptions = {}): ApprovedRig {
+  if (reviewLook && !options.look) options = { ...options, look: reviewLook(subject.id) };
   const rig = new ApprovedRig(subject, height, options);
   dressCharacter(rig.root, subject.family);
   if (options.look?.inkScale !== undefined) setInkScale(rig.root, options.look.inkScale);

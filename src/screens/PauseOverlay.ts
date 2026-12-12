@@ -54,7 +54,11 @@ export class PauseOverlay implements Screen {
     for (const [key, title] of [['volMusic', 'Music'], ['volSfx', 'Effects'], ['volVoice', 'Voice']] as const) {
       const row = el('div', 'bf-pause-volume', side);
       const value = el('span', '', row);
-      const show = () => value.textContent = `${title} ${Math.round(game.save.settings[key] * 100)}%`;
+      const show = () => {
+        const percent = Math.round(game.save.settings[key] * 100);
+        value.textContent = `${title} ${percent}%`;
+        value.style.setProperty('--volume', percent + '%');
+      };
       for (const [amount, label] of [[-0.1, '−'], [0.1, '+']] as const) {
         const step = menuButton(label, () => {
           game.save.settings[key] = Math.max(0, Math.min(1, Math.round((game.save.settings[key] + amount) * 100) / 100));

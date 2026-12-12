@@ -25,8 +25,8 @@ import { BACKDROP_Z, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH } from './platformAr
  * a fighter under a ledge is still drawn in front of it. Chains that hold a
  * deck up are drawn on the same card, above its walking edge, the same way.
  *
- * The two ends of the collider's slab show the painting's own end column, run
- * front to back, so the side of a platform seen past its end is the painting.
+ * Fold the strip around both ends of the collider. Start inside its rounded
+ * corners so the rim has a solid, textured support when seen from below.
  */
 
 /** The painting's plane: the platforms' front edge. */
@@ -128,6 +128,8 @@ export const enum PaintPart {
   LeftEnd = 1,
   /** The slab's right end. */
   RightEnd = 2,
+  /** Shadowed return behind the lower contour of a deck. */
+  Bottom = 3,
 }
 
 /** No chain: further than any view reaches. */
@@ -194,6 +196,7 @@ export function buildPaintedPlatforms(def: StageDef, kit: PaintKit, set: PaintSe
   const d = HALF_DEPTH;
   for (const p of platforms) {
     const { x0, x1, bandBottom: b, top: t } = p;
+    if (p.strip > 0) bucket.quad(p, PaintPart.Bottom, [[x0, b, -d], [x1, b, -d], [x1, b, d], [x0, b, d]]);
     bucket.quad(p, PaintPart.LeftEnd, [[x0, b, -d], [x0, b, d], [x0, t, d], [x0, t, -d]]);
     bucket.quad(p, PaintPart.RightEnd, [[x1, b, d], [x1, b, -d], [x1, t, -d], [x1, t, d]]);
   }
@@ -273,16 +276,19 @@ void main() {
   vec4 a = stripA[s];
   vec4 b = stripB[s];
   float unit = vFrame.z;
-  bool end = vPart > 0.5;
-  bool card = !end && vWorld.z < ${PAINT_Z.toFixed(3)} - 0.01;
+  bool bottom = vPart > 2.5;
+  bool end = vPart > 0.5 && !bottom;
+  bool card = vPart < 0.5 && vWorld.z < ${PAINT_Z.toFixed(3)} - 0.01;
   // The point of the front plane on this line of sight (itself, on the band and the ends).
   vec2 p = vWorld.xy;
   if (!end) {
     float k = (cameraPosition.z - ${PAINT_Z.toFixed(3)}) / (cameraPosition.z - vWorld.z);
     p = cameraPosition.xy + (vWorld.xy - cameraPosition.xy) * k;
   }
-  // Painting pixels from its left end and down from its walking edge. An end shows the painting's end column.
-  float along = end ? (vPart < 1.5 ? 1.5 : a.z - 1.5) : (p.x - vFrame.x) * unit;
+  // The outermost pixels of a rounded slab are transparent. Wrap the solid
+  // section down each side instead of stretching a single column into a gap.
+  float inset = min(a.z * 0.45, (0.32 + ${PAINT_Z.toFixed(2)} - vWorld.z) * unit);
+  float along = end ? (vPart < 1.5 ? inset : a.z - inset) : (p.x - vFrame.x) * unit;
   float down = (vFrame.y - p.y) * unit;
   // Gradients of the unwrapped position, so a jump to the next atlas row picks no blurry mip.
   vec2 pixelX = dFdx(vec2(along, down));
@@ -311,6 +317,18 @@ void main() {
   float pixel = fwidth(down);
   if (card && down < b.z * unit - 1.5 * pixel) discard;
   vec4 paint = along < 0.0 || along > a.z || down > a.w ? vec4(0.0) : sampleAt(atlasAt(a, b, along, down), gradX, gradY);
+  if (bottom) {
+    // Only the part outside the painted silhouette needs a return. Keep
+    // the rest of the mass behind fighters crossing underneath this deck.
+    float depth = ${PAINT_Z.toFixed(2)} - vWorld.z;
+    vec2 uv = vec2(clamp((vWorld.x - vFrame.x) * unit, a.z * 0.08, a.z * 0.92),
+                   (0.12 + depth * 0.07) * unit);
+    vec4 stone = sampleAt(atlasAt(a, b, uv.x, uv.y), gradX, gradY);
+    if (paint.a > 0.5) discard;
+    gl_FragColor = vec4(stone.rgb * (0.28 + 0.1 * depth), 1.0);
+    #include <colorspace_fragment>
+    return;
+  }
   // The mass's depth in this painting's pixels.
   float mass = a.w;
   if (s == 0 && card && underA.z > 0.0) {

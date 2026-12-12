@@ -1,5 +1,5 @@
 /**
- * Volt, NEW look modelled in Blender (Character Lab only, awaiting the family's
+ * Volt, NEW look modelled in Blender (Lab and opt-in playtest, awaiting the family's
  * sign-off).
  *
  * The parts are hand-modelled, one rigid piece per joint, in
@@ -11,7 +11,7 @@
  * sculpture's flat finishes with the NEW look's gold and cyan.
  *
  * The model is read once (`loadVoltModelled`) before the first build; the
- * Motion Review waits for it. The game never reads this file.
+ * Motion Review waits for it. Ordinary matches skip this download.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';

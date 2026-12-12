@@ -27,6 +27,14 @@ export class KeyboardInput {
   /** Vertical movement axis, -1..1, up is positive. */
   moveY = 0;
 
+  // A complete tap between two fixed steps must still appear in one input
+  // packet. Keep movement axes live and ignore OS key repeats.
+  readonly taps = { jump: false, attack: false, weapon: false, aimedWeapon: false, pause: false };
+
+  clearTaps(): void {
+    this.taps.jump = this.taps.attack = this.taps.weapon = this.taps.aimedWeapon = this.taps.pause = false;
+  }
+
   private readonly heldCodes = new Set<string>();
   private readonly target: Window | null;
   private interactionQueued = false;
@@ -47,6 +55,15 @@ export class KeyboardInput {
     }
     if (!isGameCode(event.code)) return;
     event.preventDefault();
+    if (!event.repeat) {
+      switch (event.code) {
+        case 'ArrowUp': case 'KeyW': case 'Space': this.taps.jump = true; break;
+        case 'KeyJ': case 'KeyZ': this.taps.attack = true; break;
+        case 'KeyK': case 'KeyX': this.taps.weapon = true; break;
+        case 'KeyE': case 'KeyQ': this.taps.aimedWeapon = true; break;
+        case 'KeyP': case 'Escape': this.taps.pause = true; break;
+      }
+    }
     this.heldCodes.add(event.code);
     this.interactionQueued = true;
     this.refresh();
@@ -65,6 +82,7 @@ export class KeyboardInput {
   /** Alt-tab or a hidden tab swallows the keyup: let go of everything. */
   private readonly releaseAll = (): void => {
     this.heldCodes.clear();
+    this.clearTaps();
     this.refresh();
   };
 

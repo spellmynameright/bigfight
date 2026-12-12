@@ -8,6 +8,7 @@ import type { StateIO } from '../net/snapshots';
 import type { PowerupDef, PowerupId } from '../data/types';
 import { powerupById } from '../data/powerups';
 import { aabbOverlap } from '../physics/collision';
+import { fxSettings, motionReduced } from '../render/fx/viewSettings';
 import { makeToonMaterial } from '../render/toon';
 import { ARENA_PRESENTATION, applyPresentation } from '../render/presentation';
 import type { WorldCtx } from './Entity';
@@ -15,7 +16,10 @@ import type { Player } from './Player';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const SPHERE = new THREE.SphereGeometry(1, 20, 14);
-const CYLINDER = new THREE.CylinderGeometry(1, 1, 1, 24);
+const CANOPY = new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+const DIAL_SEGMENTS = 48;
+const DIAL_TRACK = new THREE.RingGeometry(0.337, 0.476, DIAL_SEGMENTS);
+const CANOPY_RIM = new THREE.TorusGeometry(1, 0.067, 5, 24);
 const CRATE_SHELL = ARENA_PRESENTATION ? new RoundedBoxGeometry(1, 1, 1, 2, 0.1) : BOX;
 const CRATE_HALO = ARENA_PRESENTATION ? new THREE.TorusGeometry(0.52, 0.024, 6, 32) : SPHERE;
 const MAX_CRATES = 4;
@@ -37,6 +41,9 @@ class PowerupSlot {
   private readonly bandMat: THREE.MeshToonMaterial;
   private readonly colorMat: THREE.MeshToonMaterial;
   private readonly glowMat: THREE.MeshToonMaterial;
+  private readonly shell = new THREE.Group();
+  private readonly chute = new THREE.Group();
+  private readonly dial: THREE.Mesh<THREE.RingGeometry, THREE.MeshToonMaterial>;
   private grounded = false;
   private groundedTimer = 0;
   private age = 0;
@@ -56,21 +63,21 @@ class PowerupSlot {
 
     const crate = new THREE.Mesh(CRATE_SHELL, this.crateMat);
     crate.scale.set(0.42, 0.42, 0.42);
-    this.group.add(crate);
+    this.shell.add(crate);
 
     const bandA = new THREE.Mesh(BOX, this.bandMat);
     bandA.scale.set(0.46, 0.09, 0.46);
-    this.group.add(bandA);
+    this.shell.add(bandA);
 
     const bandB = new THREE.Mesh(BOX, this.bandMat);
     bandB.scale.set(0.09, 0.46, 0.46);
-    this.group.add(bandB);
+    this.shell.add(bandB);
 
     const core = new THREE.Mesh(SPHERE, this.colorMat);
     core.scale.setScalar(0.18);
     core.position.y = 0.02;
     if (ARENA_PRESENTATION) core.position.z = 0.22;
-    this.group.add(core);
+    this.shell.add(core);
 
     const glow = new THREE.Mesh(CRATE_HALO, this.glowMat);
     if (ARENA_PRESENTATION) {
@@ -79,12 +86,33 @@ class PowerupSlot {
     } else {
       glow.scale.setScalar(0.64);
     }
-    this.group.add(glow);
+    this.chute.add(glow);
 
-    const chute = new THREE.Mesh(CYLINDER, this.bandMat);
-    chute.scale.set(0.34, 0.035, 0.34);
-    chute.position.y = 0.52;
-    this.group.add(chute);
+    this.chute.name = 'drop canopy';
+    const dome = new THREE.Mesh(CANOPY, this.colorMat);
+    dome.scale.set(0.42, 0.23, 0.32);
+    dome.position.y = 0.62;
+    const rim = new THREE.Mesh(CANOPY_RIM, this.crateMat);
+    rim.position.copy(dome.position);
+    rim.rotation.x = Math.PI / 2;
+    rim.scale.set(0.42, 0.32, 0.32);
+    this.chute.add(dome, rim);
+    for (const side of [-1, 1]) {
+      const cord = new THREE.Mesh(BOX, this.crateMat);
+      cord.scale.set(0.024, 0.49, 0.024);
+      cord.position.set(side * 0.29, 0.41, 0);
+      cord.rotation.z = -side * 0.46;
+      this.chute.add(cord);
+    }
+
+    // Each clock has its own draw range. The ring stays upright as the parcel turns.
+    this.dial = new THREE.Mesh(new THREE.RingGeometry(0.369, 0.445, DIAL_SEGMENTS, 1, Math.PI / 2), this.glowMat);
+    this.dial.name = 'pickup time';
+    this.dial.position.set(0, 0.045, 0.12);
+    const track = new THREE.Mesh(DIAL_TRACK, this.crateMat);
+    track.position.z = -0.016;
+    this.dial.add(track);
+    this.group.add(this.shell, this.chute, this.dial);
 
     applyPresentation(this.group, 'pickup');
     this.group.visible = false;
@@ -183,11 +211,12 @@ class PowerupSlot {
     if (ARENA_PRESENTATION) this.colorMat.emissive.setHex(def.color);
     this.glowMat.color.setHex(def.color, THREE.SRGBColorSpace);
     this.glowMat.emissive.setHex(def.color);
-    this.group.position.set(this.x, this.y, 0.42);
+    this.syncVisual();
   }
 
   dispose(): void {
     this.group.removeFromParent();
+    this.dial.geometry.dispose();
     for (let i = 0; i < this.materials.length; i += 1) this.materials[i]!.dispose();
   }
 
@@ -230,8 +259,13 @@ class PowerupSlot {
 
   private syncVisual(): void {
     this.group.position.set(this.x, this.y, 0.42);
-    this.group.rotation.y += 0.05;
-    this.group.rotation.z = Math.sin(this.age * 3) * 0.08; // det-ok: view-only
+    const still = motionReduced(fxSettings());
+    this.shell.rotation.y = still ? 0.35 : this.age * 3;
+    this.shell.rotation.z = still || this.grounded ? 0 : Math.sin(this.age * 3) * 0.08; // det-ok: view-only
+    this.chute.visible = !this.grounded;
+    this.dial.visible = this.grounded;
+    const left = Math.ceil(DIAL_SEGMENTS * (1 - this.groundedTimer / GROUNDED_DESPAWN));
+    this.dial.geometry.setDrawRange(0, Math.max(0, left) * 6);
   }
 
   private makeToon(color: number): THREE.MeshToonMaterial {

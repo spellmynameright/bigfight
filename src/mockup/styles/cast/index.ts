@@ -1,3 +1,4 @@
+import { setPlaytestLook } from '../../../rigs/ApprovedRig';
 import { approvedStyleFor } from '../../../rigs/approvedStyles';
 import { buildRelic } from '../relic';
 import type { ConceptSubject, LabLook } from '../types';
@@ -23,4 +24,9 @@ const volt: LabLook = { ...cast, load: loadVoltModelled, loaded: voltModelledLoa
 
 export function castLook(id: string): LabLook {
   return id === 'volt' ? volt : cast;
+}
+
+export async function prepareCast(): Promise<void> {
+  if (!voltModelledLoaded()) await loadVoltModelled();
+  setPlaytestLook(castLook);
 }

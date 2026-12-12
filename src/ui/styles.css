@@ -1052,7 +1052,9 @@ body.bf-aiming {
   padding: 0 1.05em;
   border: var(--bw) solid var(--ink);
   border-radius: var(--r);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 78%, #fff) 0%, var(--tone) 48%, var(--tone-d) 100%);
+  background:
+    linear-gradient(115deg, transparent 66%, #ffffff1a 66% 73%, transparent 73% 76%, #ffffff14 76% 80%, transparent 80%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tone) 76%, #fff), var(--tone) 46%, color-mix(in srgb, var(--tone) 85%, var(--tone-d)) 47%, var(--tone-d));
   color: var(--tone-text);
   font: italic 900 var(--fs-h3) / 1 var(--display);
   letter-spacing: 0.035em;
@@ -1292,11 +1294,12 @@ body.bf-aiming {
   z-index: 1;
   inset: 0;
   background:
-    repeating-linear-gradient(115deg, #ffffff10 0 12px, transparent 12px 30px),
+    radial-gradient(ellipse at 50% 75%, #fff9, transparent 66%),
+    repeating-conic-gradient(from 8deg at 50% 84%, #ffffff1e 0deg 8deg, transparent 8deg 20deg),
     linear-gradient(180deg, color-mix(in srgb, var(--card) 22%, transparent) 0%, color-mix(in srgb, var(--card) 62%, transparent) 100%);
 }
 .bf-mode-heroes { position: absolute; z-index: 2; inset: 2% 0 0; display: flex; justify-content: center; align-items: flex-end; }
-.bf-mode-hero { height: 118%; max-width: 84%; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 calc(var(--bw) * 1.5) 0 #1d1236aa); opacity: 0; transition: opacity 0.3s ease; }
+.bf-mode-hero { height: 100%; max-width: 84%; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 calc(var(--bw) * 1.5) 0 #1d1236aa); opacity: 0; transition: opacity 0.3s ease; }
 .bf-mode-hero.bf-photo-ready { opacity: 1; }
 .bf-mode-campaign .bf-mode-hero { height: 112%; max-width: 128%; }
 .bf-mode-heroes-2 .bf-mode-hero { max-width: 64%; margin: 0 -9%; }
@@ -1314,7 +1317,7 @@ body.bf-aiming {
   /* The card's own colour under the picture, a quiet stripe across it, white words outlined in ink. */
   border-top: calc(var(--bw) * 1.2) solid var(--ink);
   background:
-    repeating-linear-gradient(115deg, #ffffff12 0 10px, transparent 10px 24px),
+    radial-gradient(#ffffff1c 1px, transparent 1.3px) 0 0 / 6px 6px,
     linear-gradient(180deg, var(--card) 0%, color-mix(in srgb, var(--card) 72%, var(--ink)) 100%);
 }
 .bf-mode-chip {
@@ -2424,6 +2427,9 @@ body.bf-aiming {
   .bf-mode-lock-badge { position: relative; z-index: 1; width: 18px; margin-bottom: -4px; }
   .bf-mode-lock-hint { font-size: 12px; padding: 2px 7px 1px; }
   .bf-mode-chip { position: absolute; top: 5px; right: 5px; z-index: 3; font-size: 11px; padding: 1px 6px; }
+  /* Keep faces below the player count when the chip moves over the art. */
+  .bf-mode-card:not(.bf-mode-locked) .bf-mode-heroes { top: 20px; }
+  .bf-mode-card:not(.bf-mode-locked) .bf-mode-hero.bf-mode-scene { padding-top: 0; }
   .bf-mode-line { font-size: 11px; line-height: 1.12; }
   .bf-hub-body { gap: 6px; }
   .bf-hub-hero { flex-basis: 27%; }
@@ -2853,3 +2859,23 @@ body.bf-aiming {
   #ui .bf-online-plate-pick { white-space: normal; line-height: 1.1; }
 }
 
+
+/* A burst behind the opening line-up and a pair of lightning bolts on the wordmark. */
+.bf-title-screen .bf-scene-shade::after {
+  content: ''; position: absolute; inset: 0;
+  background: repeating-conic-gradient(from -5deg at 50% 64%, #fff7ce5c 0deg 5deg, transparent 5deg 15deg);
+  mask-image: radial-gradient(ellipse at 50% 64%, #000 16%, transparent 77%);
+}
+.bf-title-logo::before, .bf-title-logo::after {
+  content: ''; position: absolute; top: 27%; left: -24%; width: 22%; height: 50%;
+  background: linear-gradient(165deg, #fff4af 25%, #ffcf32 26% 72%, #ff9429 73%);
+  clip-path: polygon(0 0, 66% 30%, 56% 44%, 100% 78%, 32% 63%, 41% 50%, 6% 37%);
+}
+.bf-title-logo::after { left: 102%; transform: scaleX(-1); }
+.bf-title-logo .bf-logo-word { filter: drop-shadow(0 calc(var(--bw) * 1.2) 0 #8f4138); }
+.bf-title-logo .bf-logo-fight { text-shadow: 0 0.032em 0 #f49328, 0 0.085em 0 var(--ink); }
+.bf-screen-title::after {
+  content: ''; display: block; height: 0.064em; width: 100%; margin: 0.08em 0 -0.144em;
+  background: linear-gradient(110deg, var(--sun) 0 50%, transparent 50% 52%, #fff 52% 60%, transparent 60% 62%, #fff 62% 65%, transparent 65%);
+  transform: skewX(-22deg); box-shadow: none;
+}

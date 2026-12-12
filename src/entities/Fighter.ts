@@ -344,6 +344,11 @@ export class Fighter extends Entity {
     if (this.weaponCooldown > 0) this.weaponCooldown = Math.max(0, this.weaponCooldown - dt);
 
     if (this.hitstopTimer > 0) {
+      // The contact frames are part of the combo window. Buffer the next
+      // swing here without advancing the attack clock or touching recovery.
+      if (this.faction === 'player' && this.state === 'attack' && this.currentAttack) {
+        this.queueFollowUp(this.attackPhaseTime >= this.currentAttack.windup);
+      }
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       // A hit lands with its shape: the struck body is half folded on the first
       // frozen frame and all the way a few frames in (view only).
@@ -639,6 +644,12 @@ export class Fighter extends Entity {
     return false;
   }
 
+  private queueFollowUp(activeOrLater: boolean): void {
+    if (!this.currentAttackIsWeapon && this.intents.attackPressed && activeOrLater && this.comboIndex < 2) {
+      this.comboQueued = true;
+    }
+  }
+
   private updateAttack(ctx: WorldCtx, dt: number): void {
     const attack = this.currentAttack;
     if (!attack) {
@@ -669,9 +680,7 @@ export class Fighter extends Entity {
     const activeEnd = attack.windup + attack.active;
     const total = activeEnd + attack.recover;
     const activeOrLater = this.attackPhaseTime >= activeStart;
-    if (!this.currentAttackIsWeapon && this.intents.attackPressed && activeOrLater && this.comboIndex < 2) {
-      this.comboQueued = true;
-    }
+    this.queueFollowUp(activeOrLater);
     if (attack.projectile && activeOrLater && !this.projectileFired) {
       this.fireProjectileAttack(ctx, attack);
       this.projectileFired = true;
@@ -855,6 +864,7 @@ export class Fighter extends Entity {
       facing: this.facing,
       combo,
       weapon,
+      projectile: !!this.currentAttack?.projectile,
       weaponId: weapon ? this.equippedWeapon?.id : undefined,
       color: this.def.palette.accent,
       windup,

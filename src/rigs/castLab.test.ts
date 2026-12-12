@@ -6,10 +6,10 @@ import * as THREE from 'three';
 import { ENEMIES } from '../data/enemies';
 import { PedestalRoom } from '../mockup/PedestalRoom';
 import { ALL_CHARS, LabRig, LAB_HEIGHT } from '../mockup/rigs';
-import { castLook } from '../mockup/styles/cast';
+import { castLook, prepareCast } from '../mockup/styles/cast';
 import { SUBJECTS } from '../mockup/styles/catalog';
 import { setVoltModelled, VOLT_MODELLED_URL, voltModelledLoaded } from '../mockup/styles/voltModelled';
-import { buildApprovedRig } from './ApprovedRig';
+import { buildApprovedRig, setPlaytestLook } from './ApprovedRig';
 import { approvedStyleFor } from './approvedStyles';
 import { BLEND, ENEMY_MOVES, FRAME, enemyStretches } from './motionScript';
 import { poseHit, poseIdle, poseRun } from './poses';
@@ -195,4 +195,25 @@ test('Ghost keeps the star and the roots of the moving hem attached to the shrou
   } finally {
     rig.dispose();
   }
+});
+
+test('the family playtest uses the new cast in the regular match builder for every subject', async () => {
+  await loadVolt();
+  await prepareCast();
+  try {
+    for (const subject of SUBJECTS) {
+      const rig = buildApprovedRig(subject, 2);
+      try {
+        assert.equal(rig.root.name, 'approved-' + subject.id + '.cast');
+        rig.setPose(poseRun(0.3, 1), 1);
+      } finally {
+        rig.dispose();
+      }
+    }
+  } finally {
+    setPlaytestLook(undefined);
+  }
+  const original = buildApprovedRig(SUBJECTS[0]!, 2);
+  assert.equal(original.root.name, 'approved-' + SUBJECTS[0]!.id);
+  original.dispose();
 });

@@ -150,7 +150,7 @@ export class ModeSelectScreen implements Screen {
       skin,
       weaponId: hero.weaponId,
       plinth: HERO_PLINTH,
-      turn: 0.35,
+      turn: -0.28,
       // No wait: the hero is on the plinth in the hub's first frame.
       fidget: true,
     });

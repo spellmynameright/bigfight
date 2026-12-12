@@ -52,10 +52,10 @@
   text-shadow: 0 max(4px, calc(12 * var(--su))) 0 var(--ink);
 }
 .sh-count.is-go .sh-text {
-  font-size: max(88px, calc(420 * var(--su)));
+  font-size: max(68px, calc(300 * var(--su)));
   color: var(--gold);
-  -webkit-text-stroke-width: max(6px, calc(20 * var(--su)));
-  text-shadow: 0 max(6px, calc(20 * var(--su))) 0 var(--ink);
+  -webkit-text-stroke-width: max(6px, calc(15 * var(--su)));
+  text-shadow: 0 max(6px, calc(15 * var(--su))) 0 var(--ink);
 }
 
 /* ---- big words: the last KO, a wave ---- */

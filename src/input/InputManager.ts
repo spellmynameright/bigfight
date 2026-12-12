@@ -77,15 +77,18 @@ export class InputManager implements IInput {
     this.touch.update();
     this.pad.poll();
     const pad = this.pad;
-    const aimedAttackHeld = this.mouse.attackHeld;
-    const aimedWeaponHeld = this.mouse.weaponHeld || this.keyboard.aimedWeaponHeld;
-    const unaimedAttackHeld = this.keyboard.attackHeld || this.touch.attackHeld || pad.attackHeld;
-    const unaimedWeaponHeld = this.keyboard.weaponHeld || this.touch.weaponHeld || pad.weaponHeld;
+    const taps = this.keyboard.taps;
+    const aimedAttackHeld = this.mouse.attackHeld || this.mouse.attackTap;
+    const aimedWeaponHeld = this.mouse.weaponHeld || this.mouse.weaponTap || this.keyboard.aimedWeaponHeld || taps.aimedWeapon;
+    const unaimedAttackHeld = this.keyboard.attackHeld || taps.attack || this.touch.attackHeld || pad.attackHeld;
+    const unaimedWeaponHeld = this.keyboard.weaponHeld || taps.weapon || this.touch.weaponHeld || pad.weaponHeld;
 
-    const jumpHeld = this.keyboard.jumpHeld || this.touch.jumpHeld || pad.jumpHeld;
+    const jumpHeld = this.keyboard.jumpHeld || taps.jump || this.touch.jumpHeld || pad.jumpHeld;
     const attackHeld = aimedAttackHeld || unaimedAttackHeld;
     const weaponHeld = aimedWeaponHeld || unaimedWeaponHeld;
-    const pauseHeld = this.keyboard.pauseHeld || this.touch.pauseHeld || pad.pauseHeld;
+    const pauseHeld = this.keyboard.pauseHeld || taps.pause || this.touch.pauseHeld || pad.pauseHeld;
+    this.keyboard.clearTaps();
+    this.mouse.attackTap = this.mouse.weaponTap = false;
     const jumpPressed = jumpHeld && !this.prevJumpHeld;
     const attackPressed = attackHeld && !this.prevAttackHeld;
     const weaponPressed = weaponHeld && !this.prevWeaponHeld;
@@ -154,6 +157,7 @@ export class InputManager implements IInput {
 
   /** Gameplay on/off: touch overlay (touch devices only) and mouse combat. */
   setGameplayControlsActive(active: boolean): void {
+    if (this.gameplayActive !== active) this.keyboard.clearTaps();
     this.gameplayActive = active;
     this.touch.setVisible(this.isTouch && active);
     this.mouse.setArmed(active);

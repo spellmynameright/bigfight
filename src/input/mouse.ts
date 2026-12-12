@@ -29,6 +29,8 @@ export class MouseInput {
   /** Pointer x in normalized device units (-1 left .. +1 right), or null before the mouse has moved. */
   pointerNdcX: number | null = null;
 
+  attackTap = false;
+  weaponTap = false;
   private armed = false;
   private lastTouchMs = -Infinity;
   private interactionQueued = false;
@@ -42,8 +44,8 @@ export class MouseInput {
     if (isInteractiveTarget(event.target)) return;
     // No text selection, no focus theft, no drag ghost.
     event.preventDefault();
-    if (event.button === LEFT) this.attackHeld = true;
-    else this.weaponHeld = true;
+    if (event.button === LEFT) this.attackTap = this.attackHeld = true;
+    else this.weaponTap = this.weaponHeld = true;
     this.interactionQueued = true;
   };
 
@@ -75,8 +77,8 @@ export class MouseInput {
   };
 
   private readonly releaseAll = (): void => {
-    this.attackHeld = false;
-    this.weaponHeld = false;
+    this.attackTap = this.attackHeld = false;
+    this.weaponTap = this.weaponHeld = false;
   };
 
   private readonly onVisibility = (): void => {

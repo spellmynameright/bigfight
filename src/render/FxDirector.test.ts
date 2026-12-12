@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import type { HitEvent, KoEvent } from '../core/events';
-import type { SaveSettings } from '../data/types';
+import type { SaveSettings, StageTheme } from '../data/types';
 import { STAGES } from '../data/stages';
 import { CAM_FOV } from '../config';
 
@@ -22,7 +22,7 @@ const DT = 1 / 60;
 const { fxTime: fxTimeNow } = await import('./fx/fxClock');
 const rooftop = STAGES.find((stage) => stage.id === 'rooftop')!;
 
-function setup(settings: Partial<SaveSettings> = {}, vibrate: ((ms: number) => boolean) | null = null) {
+function setup(settings: Partial<SaveSettings> = {}, vibrate: ((ms: number) => boolean) | null = null, surface?: StageTheme) {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 500);
   const live = { ...DEFAULT_FX_SETTINGS, ...settings };
@@ -32,7 +32,7 @@ function setup(settings: Partial<SaveSettings> = {}, vibrate: ((ms: number) => b
   camera.follow([player], null, []);
   camera.update(DT);
   const bus = new EventBus();
-  const fx = new FxDirector(scene, { camera, settings: () => live, localSlot: 0, bus, seed: 5, vibrate });
+  const fx = new FxDirector(scene, { camera, settings: () => live, localSlot: 0, bus, seed: 5, vibrate, surface });
   return { scene, camera, bus, fx, live };
 }
 
@@ -487,4 +487,29 @@ test("the last enemy of a wave out of the stage gets the big burst, when the wav
   // A wave that ends later was not ended by that ring-out, and an ordinary one gets none.
   assert.equal(run(4), undefined, 'a wave ending four frames later gave an old ring-out the burst');
   assert.equal(run(null), undefined, 'an ordinary enemy got the big burst');
+});
+
+test('ranged attacks mark the actual release, never a melee sweep during windup', () => {
+  const { bus, fx } = setup();
+  const pos = { x: 0, y: 1 };
+  bus.emit('attackStart', { pos, weapon: true, isPlayer: true, slot: 0, facing: 1, color: 0xffdd33,
+    projectile: true, combo: 0, windup: 0.1 });
+  assert.equal(fx.back.liveCount(fxTimeNow() + 0.11), 0);
+  bus.emit('shoot', { pos, kind: 'bolt', color: 0x22ddff });
+  assert.equal(fx.back.liveCount(fxTimeNow() + 0.02), 1);
+  assert.equal(fx.back.liveCount(fxTimeNow() + 0.2), 0);
+  fx.dispose();
+});
+
+test('hard landings kick up material in every arena, with only dust in reduced motion', () => {
+  for (const theme of new Set(STAGES.map((stage) => stage.theme))) {
+    for (const reducedMotion of [true, false]) {
+      const { bus, fx } = setup({ reducedMotion }, null, theme);
+      bus.emit('land', { pos: { x: 0, y: 0 }, speed: 22, hard: true, isPlayer: true });
+      assert.equal(fx.front.liveCount(fxTimeNow() + 0.02), 2);
+      assert.equal(fx.back.liveCount(fxTimeNow() + 0.02), reducedMotion ? 0 : 6, theme);
+      assert.equal(fx.back.liveCount(fxTimeNow() + 0.8), 0);
+      fx.dispose();
+    }
+  }
 });

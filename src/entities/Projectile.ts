@@ -242,7 +242,7 @@ class ProjectileSlot implements FighterLike {
       this.syncVisual(0);
       this.group.visible = true;
     }
-    events.emit('shoot', { kind: def.visual, pos: { x, y } });
+    events.emit('shoot', { kind: def.visual, pos: { x, y: y + def.radius }, color: def.color });
   }
 
   update(ctx: WorldCtx, dt: number, targets: readonly Fighter[]): boolean {

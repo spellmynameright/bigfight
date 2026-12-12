@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { TIMESTEP } from '../config';
+import { SimRng } from '../core/rng';
+import type { WorldCtx } from '../entities/Entity';
+import { PowerupSpawner } from '../entities/PowerupCrate';
+import { StateIO } from '../net/snapshots';
+
+test('a supply drop stows the canopy and shows its remaining time, including across rollback', () => {
+  const scene = new THREE.Scene();
+  const drops = new PowerupSpawner(scene, ['healOrb'], new SimRng(1, 2, 3, 4), 900);
+  const stage = { blast: { left: -10, right: 10, top: 5 },
+    colliders: { solids: [{ minX: -20, maxX: 20, minY: -1, maxY: 0 }], oneWays: [] } };
+  const world = { stage } as unknown as WorldCtx;
+  const step = () => drops.update(world, TIMESTEP, []);
+  for (let i = 0; i < 900; i++) step();
+  const canopy = scene.getObjectByName('drop canopy');
+  const dial = scene.getObjectByName('pickup time');
+  assert.ok(canopy?.visible && dial instanceof THREE.Mesh && !dial.visible);
+  for (let i = 0; i < 120 && canopy.visible; i++) step();
+  assert.ok(!canopy.visible && dial.visible);
+  const full = dial.geometry.index.count;
+  assert.equal(dial.geometry.drawRange.count, full);
+  for (let i = 0; i < 300; i++) step();
+  const half = dial.geometry.drawRange.count;
+  assert.ok(Math.abs(half - full / 2) <= 6);
+  const io = new StateIO();
+  io.beginWrite();
+  drops.syncState(io);
+  for (let i = 0; i < 302; i++) step();
+  assert.equal(drops.visibleCrates.length, 0);
+  io.beginRead();
+  drops.syncState(io);
+  drops.reconcileView();
+  assert.equal(drops.visibleCrates.length, 1);
+  assert.equal(dial.geometry.drawRange.count, half);
+  assert.ok(!canopy.visible && dial.visible);
+  drops.dispose();
+  assert.equal(scene.children.length, 0);
+});

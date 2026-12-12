@@ -203,6 +203,29 @@ function addRim(art: PlatformArt, kit: ThemeKit, b: Block, painted: boolean): vo
     );
   }
 
+  // Inlaid pairs on each landing mark the true end of the walkable top.
+  // The dark bevel reads against snow, the inner strip against basalt.
+  if (x1 - x0 >= 2) {
+    const dark = mix(rgb(kit.faceDark), rgb(0x12142b), 0.58);
+    const core = mix(rgb(kit.glow), light, 0.32);
+    for (const side of [-1, 1]) {
+      const end = side < 0 ? x0 : x1;
+      for (const offset of [0.12, 0.36]) {
+        const a = end - side * offset;
+        const z = d + o + 0.005;
+        const stripe = (lo: number, hi: number, front: number, color: V3) => {
+          const l = a - side * lo, r = a - side * hi, lean = side * 0.071;
+          art.lip.facing(
+            [[l, lift - height, front], [r, lift - height, front], [r - lean, lift, front], [l - lean, lift, front]],
+            [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]], [color, color, color, color],
+          );
+        };
+        stripe(0, 0.19, z, dark);
+        stripe(0.043, 0.147, z + 0.004, core);
+      }
+    }
+  }
+
   // End rims: the ledges themselves, running front to back.
   for (const [x, side] of [[x0, -1], [x1, 1]] as const) {
     const inner = x - side * shelf;

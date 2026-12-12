@@ -399,7 +399,16 @@ const TOUCH_CSS = `
 .tc-weapon .tc-label { font-size: calc(12px * var(--tc-s)); }
 .tc-sweep {
   position: absolute; inset: -3px; border-radius: 50%; pointer-events: none;
-  background: conic-gradient(#0b1224b8 calc(var(--cd, 0) * 1turn), transparent 0);
+  /* The centre stays clear. The gold arc fills clockwise as the move recovers. */
+  background: conic-gradient(#ffe16c calc((1 - var(--cd, 0)) * 1turn), #171830 0);
+  mask-image: radial-gradient(closest-side, transparent 80%, #000 83%);
+}
+.tc-weapon.is-charging {
+  --tc-fill: linear-gradient(155deg, #454c72, #222543);
+  color: #fff;
+  border-color: #171830;
+}
+.tc-weapon:not(.is-charging) .tc-sweep { display: none;
 }
 .tc-weapon:not(.is-charging) { box-shadow: 0 5px 0 #0b122480, 0 0 0 4px #ffd25e55, 0 8px 18px #0b122450, inset 0 -6px 0 #00000026; }
 .tc-stick { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none;
