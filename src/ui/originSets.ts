@@ -57,14 +57,33 @@ const powerCell = (on: boolean) => group(1216,312,1,`
   <path d="M14-42L-32 43H-2L-16 99L34 18H6Z" fill="#fff99d" stroke="#262452" stroke-width="6"/>
   <path d="M-53 157H53M-53 183H53M-53 209H53" stroke="#55517a" stroke-width="10"/>
 `);
+// Two neighbours run onto the balcony once the lights reach their apartment.
+const neighbours = group(956,561,1,`
+  <path fill="#161638" stroke="#6658b0" stroke-width="7" d="M-140 142V-161H132V142Z"/>
+  <path fill="#ffe593" stroke="#ffaf57" stroke-width="7" d="M-116 60V-137H108V60Z"/>
+  <path d="M-116-63H108M-13-137V60" stroke="#bc6254" stroke-width="9"/>
+  ${line(2,i=>group(i?52:-55, i?28:5, i ? .74 : 1,`
+    <g class="bf-neighbour" style="animation-delay:${1.16+i*.18}s" fill="#211940">
+      <path d="M-41 66Q-39-16-12-20H12Q44-12 42 66Z"/>
+      <circle cy="-45" r="36"/>
+      ${i?'<circle cx="27" cy="-78" r="17"/><circle cx="-27" cy="-78" r="17"/>':'<path d="M-65-59H26Q16-111-25-85Q-42-81-40-64Z"/>'}
+      <path stroke="#fff3a5" stroke-width="6" d="M-22-50V-40M-4-50V-40M-22-32Q-12-21-4-32" fill="none" stroke-linecap="round"/>
+      <g transform="translate(29 3)"><g class="bf-hello" style="animation-delay:${i*.19}s">
+        <path d="M0 0Q30-15 29-63" stroke="#211940" stroke-linecap="round" stroke-width="19" fill="none"/>
+        <circle cx="29" cy="-63" r="14"/>
+      </g></g>
+    </g>`))}
+  <path d="M-156 49H153V136H-156Z" fill="#151437"/><path d="M-156 49H153" stroke="#52efff" stroke-width="11"/>
+  <path d="M-149 72H145" stroke="#6451ac" stroke-width="8"/>`);
 const grid = (on: boolean) => `<g>${skyline(on)}</g>
   ${on ? sparks : `<g class="bf-failure">${skyline(true)}</g>`}
   ${powerCell(on)}
+  ${on ? neighbours : ''}
   ${on ? '' : line(2,()=>`<g class="bf-siphon" fill="none" stroke-linecap="round">
     <path stroke="#f16aff" stroke-width="12"/><path stroke="#fff4b1" stroke-width="6" pathLength="100"/></g>`)}
   <g class="bf-recharge" fill="none" stroke-linejoin="round" stroke-linecap="round">
-    <path pathLength="100" d="M560 411L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#25f2ff" stroke-width="32"/>
-    <path pathLength="100" d="M560 411L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#fffbd3" stroke-width="12"/>
+    <path pathLength="100" d="M560 362L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#25f2ff" stroke-width="32"/>
+    <path pathLength="100" d="M560 362L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#fffbd3" stroke-width="12"/>
   </g>`;
 const mine = paired(`<path fill="#291937" d="M0 0H521L405 71L382 202L322 77L123 194L64 323L0 266Z"/>
   <path d="M32 73Q220 209 504 92" fill="none" stroke="#221536" stroke-width="7"/>

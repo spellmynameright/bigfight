@@ -272,6 +272,9 @@
   animation: none;
   filter: none;
 }
+.bf-market-intro[data-intro="volt"][data-chapter="duel"] .bf-intro-hero {
+  filter: drop-shadow(0 0 .65dvh #b5faff);
+}
 .bf-origin > svg.bf-action-set,
 [data-chapter="action"] .bf-origin > svg:not(.bf-action-set),
 [data-chapter="action"] .bf-origin-halo::before { display: none; }
@@ -572,6 +575,11 @@
 @keyframes bf-spokes { to { rotate: -360deg; } }
 [data-chapter="turn"] .bf-spokes { animation: bf-spokes .95s ease-out both; }
 [data-chapter="turn"] .bf-cell { animation: bf-lamp-on .48s ease-out backwards; }
+.bf-neighbour { animation: bf-greet .38s ease-out backwards; }
+.bf-hello { animation: bf-wave .38s ease-in-out infinite alternate; }
+@keyframes bf-greet { from { translate: 0 160px; } }
+@keyframes bf-wave { from { rotate: -19deg; } to { rotate: 18deg; } }
+.bf-calm :is(.bf-neighbour,.bf-hello) { animation: none; }
 .bf-failure { animation: bf-blackout .96s ease-in both; }
 @keyframes bf-blackout {
   0%, 46% { opacity: 1; }
@@ -598,12 +606,12 @@
   animation: none;
 }
 .bf-market-intro[data-curtain] > .bf-reward-wipe { display: block; }
-.bf-market-intro[data-curtain]:not([data-chapter]) > .bf-reward-wipe { animation: bf-reward-sweep .45s ease-in both; }
+.bf-market-intro[data-curtain]:not([data-chapter]) > .bf-reward-wipe { animation: bf-reward-sweep .3s linear both; }
 @keyframes bf-reward-sweep {
   from { transform: translateX(0) skewX(-21deg); }
   to { transform: translateX(100%) skewX(-21deg); }
 }
-[data-curtain]:not([data-chapter]) .bf-intro-buttons { animation: bf-line-in .24s .58s backwards; }
+[data-curtain]:not([data-chapter]) .bf-intro-buttons { animation: bf-line-in .24s .39s backwards; }
 .bf-aurora { animation: bf-aurora 3.4s ease-in-out infinite alternate; }
 @keyframes bf-aurora { to { translate: 0 78px; } }
 .bf-ripple { animation: bf-ripple 1.8s ease-in-out infinite alternate; }

@@ -151,7 +151,7 @@ export class IntroStory {
     this.shadow.style.opacity = String(alpha * Math.max(0, Math.min(1, (y + size * 30 - 52) / 21)));
     this.rescue?.(t);
     if (this.recharge) {
-      const p = Math.min(1, Math.max(0, (t - 4.63) / .36));
+      const p = Math.min(1, Math.max(0, (t - 4.51) / .36));
       this.recharge.style.strokeDasharray = `${p * 100} 120`;
       this.recharge.style.opacity = String(Math.min(1, p * 5, Math.max(0, (5.56 - t) * 3)));
     }
@@ -168,8 +168,8 @@ export class IntroStory {
     const p = (t - accent) / .72;
     if (p >= 0 && p < 1) {
       const hit = storyFrame(this.id, accent);
-      const originX = this.id === 'kaze' ? 59 : hit.x;
-      const originY = this.id === 'grim' ? 74 : this.id === 'kaze' ? 39 : hit.y;
+      const originX = this.id === 'volt' ? 76 : this.id === 'kaze' ? 59 : hit.x;
+      const originY = this.id === 'volt' ? 37.5 : this.id === 'grim' ? 74 : this.id === 'kaze' ? 39 : hit.y;
       this.burst.style.transform = `translate(${originX}vw, ${originY}dvh) scale(${.18 + 1 - (1-p)**3})`;
       this.burst.style.opacity = String((1-p)**2);
     } else this.burst.style.opacity = '0';
@@ -259,8 +259,10 @@ export class IntroStory {
     if (this.duel && t >= this.duel.at) {
       if (previous < this.duel.at) this.confront();
       t -= SHOT;
-      if (t >= this.duel.at - .48 && this.id !== 'shade' && this.caption.textContent) this.caption.textContent = '';
-      if (t < this.duel.at) return;
+      if (t < this.duel.at) {
+        if (t >= this.duel.at - .48 && this.id !== 'shade' && this.caption.textContent) this.caption.textContent = '';
+        return;
+      }
       if (previous < this.duel.at + SHOT) {
         this.duel.end(t);
         this.root.dataset.chapter = 'origin';

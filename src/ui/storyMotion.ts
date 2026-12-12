@@ -4,7 +4,7 @@ import { poseFall, poseJump, poseLanding, poseRun, type Pose } from '../rigs/pos
 // Play the action on the score clock. Positions are percentages of the picture,
 // measured at the actor's feet. A cut changes the lens without sliding the actor.
 type Gesture = 'run' | 'leap' | 'fall' | 'land' | 'listen' | 'lift' | 'brace' | 'look' |
-  'point' | 'gather' | 'release' | 'stomp' | 'reach' | 'bow' | 'salute' | 'guard' | 'scan' | 'draw' | 'fan' | 'watch' | 'coil' | 'fly' | 'bank';
+  'point' | 'wave' | 'gather' | 'release' | 'stomp' | 'reach' | 'bow' | 'salute' | 'guard' | 'scan' | 'draw' | 'fan' | 'watch' | 'coil' | 'fly' | 'bank';
 type Key = [time: number, gesture: Gesture, x: number, feet: number, size: number, yaw: number, cut?: boolean];
 type Track = { keys: Key[]; accent: number; color: string };
 
@@ -37,9 +37,8 @@ const tracks: Record<string, Track> = {
       [1.82,'gather',28,75,.85,.16], [2.5,'gather',49,116,1.68,-.26,true], [3.67,'look',49,117,1.7,-.43],
       [3.75,'run',46,75,.94,-.82,true], [4.07,'gather',34,75,.93,-.4],
       [4.36,'coil',34,75,.93,.83], [4.94,'release',34,75,.93,.98], [5.6,'bow',34,75,.93,.7],
-      [6.4,'land',34,75,.93,.58], [7.2,'look',34,75,.93,.84], [7.9,'lift',34,75,.93,.28],
-      [8.47,'leap',34,75,.93,.28], [8.91,'fall',34,66,.86,.08], [9.34,'land',34,75,.9,.21],
-      [9.6,'point',34,75,.9,.12],
+      [6.2,'look',34,75,.93,.82], [6.94,'bow',33,75,.93,.76], [7.76,'wave',32,75,.93,.41],
+      [9.04,'wave',32,75,.93,.35], [9.75,'look',32,75,.93,.24],
     ],
   },
   kaze: {
@@ -232,6 +231,7 @@ const acting: Partial<Record<Gesture, Acting>> = {
   lift: [.09,.26,0, 1.95,2.08,.21,.17,-.36,.07],
   brace: [.22,-.4,-.27, .81,1.05,1.23,1.04,.59,.46],
   look: [.08,.24,.24, -.29,.21,.23,.4,.24,.12],
+  wave: [.06,.15,.28, -.21,.31,.52,.11,.43,.19],
   point: [.06,.19,.18, -.62,1.71,.75,.08,.33,.23],
   gather: [-.26,-.28,-.17, .61,.61,1.42,1.42,-.23,.54],
   release: [-.39,.31,.17, 1.72,1.88,.1,.09,.13,.39],
@@ -273,12 +273,12 @@ export function storyPose(id: string, t: number): Pose {
   const target = acting[b[1]] ?? start;
   const v = (i: number, delay = 0) => mix(start[i] ?? 0, target[i] ?? 0, ease(unit((p - delay) / (1 - delay))));
   const step = v(9);
-  const charge = id === 'volt' ? (a[1] === 'lift' ? 1 : b[1] === 'lift' ? ease(p) : 0) : 0;
+  const wave = a[1] === 'wave' ? (b[1] === 'wave' ? 1 : 1 - ease(p)) : b[1] === 'wave' ? ease(p) : 0;
   return {
     dance: true, torso: { z: v(0), y: -.28 * v(2) }, head: { z: v(1), y: v(2) },
-    armL: { z: v(3,.08), x: -v(7) + .71 * charge, y: -1.23 * charge },
-    armR: { z: v(4,.04), x: v(7) - .71 * charge, y: 1.23 * charge },
-    foreArmL: { z: v(5,.17) }, foreArmR: { z: v(6,.13) },
+    armL: { z: v(3,.08), x: -v(7) },
+    armR: { z: v(4,.04), x: v(7) + .88 * wave },
+    foreArmL: { z: v(5,.17) }, foreArmR: { z: v(6,.13), x: wave * (.94 + .27 * Math.sin((t - 7.76) * 9)) },
     legL: { z: v(8) + step }, legR: { z: v(8) * .8 },
     shinL: { z: -1.61 * v(8) - .61 * step }, shinR: { z: -1.51 * v(8) },
   };

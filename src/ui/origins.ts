@@ -86,6 +86,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     place: 'Neon Rooftop',
     before: 'The power went out.',
     after: 'Volt lit up the whole city.',
+    closingCall: { line: 'Thanks, Volt!', delay: 1.74, x: 59, y: 32 },
     paint: on => row(8, i => {
       const h = [170, 218, 147, 266, 312, 161, 195, 136][i]!;
       return at(i*55, 392-h, 1, `<path d="M-31 0H-15V-16H-3V-44H2V-16H14V0H31V330H-31Z"/>

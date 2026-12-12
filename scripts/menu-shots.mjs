@@ -1978,6 +1978,7 @@ async function runFlows(size) {
     ['map', mapFlow],
     ['starfall', starfallFlow],
     ['market', marketFlow],
+    ['rescues', rescueFlow],
     ...['quick', 'road', 'endless', 'bossRush', 'launch', 'wild'].map((mode) => [mode, (page) => offlineFlow(page, mode)]),
     ['lesson-learn', (page) => lessonFlow(page, true)],
     ['lesson-skip', (page) => lessonFlow(page, false)],
@@ -3447,6 +3448,38 @@ async function mapFlow(page, found) {
     return { screen: top?.constructor?.name, level: top?.context?.levelId };
   });
   if (started.screen !== 'CharacterSelectScreen' || started.level !== n) found.push(`Enter on FIGHT opened ${started.screen} for level ${started.level}, expected level ${n}`);
+}
+
+// Exercise the live clock past combat. A line present only on the panel change is unreadable.
+async function rescueFlow(page, found) {
+  const issues = await page.evaluate(async () => {
+    const { MarketIntro } = await import('/bigfight/src/ui/marketIntro.ts');
+    const { duels } = await import('/bigfight/src/ui/originDuels.ts');
+    const { origins } = await import('/bigfight/src/ui/origins.ts');
+    const { CHARACTERS } = await import('/bigfight/src/data/characters.ts');
+    const game = window.__bf.game;
+    game.stop();
+    const faults = [];
+    for (const fighter of CHARACTERS) {
+      const id = fighter.id;
+      const intro = new MarketIntro('fighters', { ...fighter, line: fighter.tagline }, false, () => {}, false, game.save.settings);
+      try {
+        const caption = intro.root.querySelector('.bf-origin-caption');
+        let sawFight = false, held = 0;
+        for (let frame = 0; frame < 16 * 30 && intro.root.dataset.chapter; frame++) {
+          intro.update(1 / 30);
+          if (intro.root.dataset.chapter === 'duel' && caption.textContent === duels[id]?.line) sawFight = true;
+          if (intro.root.dataset.chapter === 'turn' && caption.textContent === origins[id].after) held++;
+        }
+        if (duels[id] && !sawFight) faults.push(id + ' missing fight caption');
+        if (held < 120) faults.push(id + ' ending visible for ' + held + ' frames at 30 fps');
+      } finally {
+        intro.dispose();
+      }
+    }
+    return faults;
+  });
+  found.push(...issues);
 }
 
 /**
