@@ -476,11 +476,19 @@
 }
 .bf-cloudbank { animation: bf-cloudbank 5s ease-out both; }
 @keyframes bf-cloudbank { from { translate: -220px 0; } to { translate: 104px 0; } }
-.bf-shatter { animation: bf-story-shatter 1.09s both; }
+.bf-shatter { animation: bf-story-shatter .91s both; }
+.bf-miner-escape { transform-origin: 206px 180px; transform: translateY(88px) scale(1.13); }
+[data-intro="grim"]:not(.bf-calm) .bf-miner-escape { animation: bf-climb-out 1.13s ease-in-out both; }
+@keyframes bf-climb-out {
+  from { transform: none; }
+  36% { transform: translateY(-13px) scale(.95); }
+  74% { transform: translateY(93px) scale(1.1,.96); }
+  88% { transform: translateY(80px) scale(1.12); }
+}
 @keyframes bf-story-shatter {
   0% { transform: translate(0,0); animation-timing-function: ease-out; }
-  48% { transform: translate(calc(var(--dx) * .63),var(--dy)) rotate(126deg); animation-timing-function: ease-in; }
-  100% { transform: translate(var(--dx),560px) rotate(270deg); opacity: 0; }
+  44% { transform: translate(calc(var(--dx) * .63),var(--dy)) rotate(108deg) scale(.64); animation-timing-function: ease-in; }
+  100% { transform: translate(var(--dx),260px) rotate(270deg) scale(.28); opacity: 0; }
 }
 .bf-rescue { animation: bf-rescue 2.6s ease-out both; transform-origin: 220px 270px; }
 @keyframes bf-rescue {

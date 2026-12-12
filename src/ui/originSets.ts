@@ -21,10 +21,6 @@ const skyline = (on: boolean) => line(16,i=>{
     ${line(16,j=>`<rect x="${27+j%3*26}" y="${19+Math.floor(j/3)*35}" width="15" height="21" rx="2"/>`)}</g>`);
 });
 
-const rock = `<path d="M0 42L-31 25L-38-13L-14-37L32-27L44 10Z" fill="#342050" stroke="#190f2e" stroke-width="5"/>
-  <path d="M-38-13L-14-37L32-27L8-5Z" fill="#af78cf"/>`;
-const fragments = line(12,i=>group(1120+(i%4-1.5)*87,426+Math.floor(i/4)*79,.73+i%4*.16,
-  `<g class="bf-shatter" style="--dx:${(i%4-1.5)*245}px;--dy:${-221-i*79%262}px;animation-delay:${i%4*.036}s">${rock}</g>`));
 const frame = paired(`<path d="M0 0H204L133 110L165 267L88 282L143 622L235 707H0Z"/>
   ${group(76,668,1.38,spire)}${group(190,669,.74,spire)}${group(229,687,.47,spire)}`);
 const branches = paired(line(4,i=>`<path d="M${i*124} -11q91 60 0 166t-13 241" stroke="#202942" stroke-width="${18-i*3}" fill="none"/>
@@ -109,7 +105,7 @@ const panels: Record<string, (art: string, on: boolean) => string> = {
   kaze: art => `<g class="bf-cloudbank">${clouds}</g>
     <path fill="#152742" d="M0 473L274 271L430 444L572 373L1023 703H0Z"/>
     <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>${art}`,
-  grim: (art,on) => mine + group(724,45,1.89,art) + frame + (on ? fragments : ''),
+  grim: art => mine + group(724,45,1.89,art) + frame,
   ace: art => `<circle cx="1180" cy="362" r="224" fill="#ffcf88"/>${westernSky}
     <path d="M0 528L203 433L224 252H381L447 492L676 571L1479 336L1600 452V711H0Z" fill="#873557"/>
     ${group(828,93,1.7,art)}

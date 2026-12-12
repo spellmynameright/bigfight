@@ -75,6 +75,16 @@ const engine = (safe: boolean) => `
   ${row(3,i=>at(24+68*i,243,1,'<circle r="33"/><circle r="23" fill="#976167"/><path class="bf-spokes" d="M-23 0H23M0-23V23M-16-16L16 16M16-16L-16 16" stroke="#352540" stroke-width="5"/><circle r="8"/>'))}
   <path d="M20 243H162" stroke="#f68750" stroke-width="6" stroke-linecap="round"/>
   ${row(4,i=>motion('steam',at(21,122,.6+i*.08,'<circle r="17" fill="#ffebd5"/>'),-i*.46))}`;
+const caveIn = (breaking: boolean) => row(6, i => {
+  const rock = at(0, 0, 1, '<path fill="#483364" stroke="currentColor" stroke-width="6" d="M-57 3L-22-59L42-43L61 33L-21 66Z"/><path fill="#856299" d="M-53 3L-21-55L38-40L-6-28Z"/>', i * 27);
+  const x = 113 + i % 3 * 90;
+  const y = 215 + Math.floor(i / 3) * 79 + (i === 1 ? 38 : 0);
+  const dx = [-158, -78, 188, -124, 76, 168][i];
+  const dy = [-136, -226, -174, -82, -112, -93][i];
+  return at(x, y, 1, breaking
+    ? `<g class="bf-shatter" style="--dx:${dx}px;--dy:${dy}px;animation-delay:${i % 3 * .028}s">${rock}</g>`
+    : rock);
+});
 const ridge = '<path d="M-60 340L27 304L66 307L159 273L232 300L316 284L479 342V475H-60Z"/>';
 const waves = '<path d="M-20 308Q84 339 187 311T420 312V460H-20Z"/>';
 const motion = (name: string, art: string, delay = 0) =>
@@ -108,10 +118,11 @@ export const origins: Readonly<Record<string, Origin>> = {
     paint: on => `<path d="M-40 370L18 185L88 90L229 27L352 113L448 370V456H-40Z"/>
       <path fill="${on ? '#ffdc8a' : '#120d26'}" d="M79 350V210Q172 48 307 189L333 350Z"/>
       ${ridge}
-      ${on ? row(3, i => motion('rescue',at(116+i*91, 259+i%2*9, 1, miner(i,true)),.36+i*.32)) :
-      at(206,180,.88,miner(1,false)) +
-      row(6, i => at(113+i%3*90,215+Math.floor(i/3)*79+(i===1 ? 38 : 0),1,
-        '<path fill="#483364" stroke="currentColor" stroke-width="6" d="M-57 3L-22-59L42-43L61 33L-21 66Z"/><path fill="#856299" d="M-53 3L-21-55L38-40L-6-28Z"/>',i*27))}`,
+      ${on ? row(3, i => i === 1
+        ? `<g class="bf-miner-escape">${at(206,180,.88,miner(i,true))}</g>`
+        : motion('rescue',at(116+i*91,259,1,miner(i,true)),.42+i*.32))
+        : at(206,180,.88,miner(1,false))}
+      ${caveIn(on)}`,
   },
   ace: {
     place: 'The Neon West',
