@@ -2466,9 +2466,8 @@ body.bf-aiming {
   .bf-hub { gap: 6px; }
   .bf-hub-body { gap: 6px; }
   .bf-hub-hero { flex-basis: 27%; }
-  /* The cards sit only 6px away on a phone: the hero stands a little left of the
-     column's middle, so a dancing arm stays off the Campaign card. */
-  .bf-hub-hero-stage { inset: -10% -8% 4% -16%; }
+  /* Keep both outstretched gloves between the screen edge and Campaign. */
+  .bf-hub-hero-stage { inset: -2% -10% 4% -8%; }
   .bf-hub-hero-level { width: 40px; }
   .bf-hub-hero-level-value { font-size: 21px; }
   .bf-hub-hero-plate { padding-block: 3px; gap: 5px; }
