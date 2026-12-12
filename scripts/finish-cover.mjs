@@ -61,6 +61,7 @@ for (const size of SIZES) {
   });
   if (parts.includes('safe')) {
     for (const [stage, level] of stages) {
+      await page.evaluate(id => window.__bf.preloadStage(id), stage);
       const row = await page.evaluate(([level, quality, oldLook]) => window.__cover.safe(level, quality, oldLook), [level, size.quality, oldLook]);
       save(row, `safe-${stage}-${size.name}`);
       rows.push({ part: 'safe', stage, size: size.name, ...row });
@@ -69,6 +70,7 @@ for (const size of SIZES) {
   }
   if (parts.includes('cover')) {
     for (const [boss, level] of bosses) {
+      await page.evaluate(id => window.__bf.preloadStage(window.__bf.data.LEVELS.find(l => l.id === id).stageId), level);
       const row = await page.evaluate(([level, quality]) => window.__cover.cover(level, quality), [level, size.quality]);
       save(row, `cover-${boss}-${size.name}`);
       rows.push({ part: 'cover', boss, size: size.name, ...row });
@@ -344,9 +346,10 @@ function installHarness() {
       const volt = screen.players[0];
       // Past the opening count, when the fighters start to move.
       step(330, () => { volt.invulnTimer = 0; });
-      const x = volt.body.pos.x;
+      // Use one rendered pose. A simulation step moves the gusts, stars and
+      // rings, which otherwise end up in the pixel mask for Volt's body.
       const settle = (timer) => {
-        step(1, () => { volt.invulnTimer = timer + 1 / 60; hold(volt, x); });
+        window.__bf.setSafeLook(volt.rig.root, timer);
         if (oldLook) {
           // The look before: faded to 62%, no shell.
           volt.rig.setGhostOpacity(timer > 0 ? 0.62 : 1);

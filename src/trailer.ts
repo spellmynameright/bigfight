@@ -18,6 +18,8 @@ import * as flow from './flow';
 import type { Game } from './Game';
 import { GameplayScreen } from './screens/GameplayScreen';
 import { MarketScreen } from './screens/MarketScreen';
+import { preloadStage } from './stages/plates';
+import { setSafeLook } from './render/outline';
 
 export function installTrailerHooks(game: Game): void {
   (window as unknown as { __bf: unknown }).__bf = {
@@ -25,6 +27,8 @@ export function installTrailerHooks(game: Game): void {
     flow,
     GameplayScreen,
     MarketScreen,
+    preloadStage,
+    setSafeLook,
     data: { CHARACTERS, ENEMIES, BOSSES, LEVELS, POWERUPS, SIDEKICKS, STAGES, WEAPONS },
   };
 }
