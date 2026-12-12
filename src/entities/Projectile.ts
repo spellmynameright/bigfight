@@ -27,6 +27,27 @@ const CAPSULE = new THREE.CapsuleGeometry(1, 1, 4, 12);
 const CYLINDER = new THREE.CylinderGeometry(1, 1, 1, 24);
 const CONE = new THREE.ConeGeometry(1, 1, 20);
 const TORUS = new THREE.TorusGeometry(1, 0.08, 8, 30);
+// Two adjoining bands of a single pointed crescent, facing along local +X.
+// The shared meshes rotate with flight and span the wave's collision diameter.
+function crescent(inside: number, outside: number): THREE.BufferGeometry {
+  const positions: number[] = [], indices: number[] = [];
+  const steps = 28;
+  for (let i = 0; i <= steps; i++) {
+    const y = i * 2 / steps - 1;
+    const arc = 1 - y * y;
+    for (const edge of [inside, outside]) positions.push(-0.66 + edge * arc, y, 0);
+    if (i === steps) break;
+    const a = 2 * i;
+    indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  shape.setIndex(indices);
+  shape.computeVertexNormals();
+  return shape;
+}
+const WAVE_RIM = crescent(0.97, 1.25);
+const WAVE_LIGHT = crescent(0.78, 0.97);
 const ARC = new THREE.TorusGeometry(1, 0.09, 8, 24, Math.PI);
 
 const VISUALS: readonly ProjectileVisual[] = [
@@ -55,6 +76,9 @@ export interface ProjectileThreat {
   readonly vy: number;
   readonly gravityScale: number;
   readonly radius: number;
+  /** Size of the moving object, excluding the area it can affect. */
+  readonly flightRadius?: number;
+  readonly visual?: ProjectileVisual;
 }
 
 class ProjectileSlot implements FighterLike {
@@ -176,6 +200,8 @@ class ProjectileSlot implements FighterLike {
       vx: this.body.vel.x,
       vy: this.body.vel.y,
       gravityScale: this.stuck || this.exploding ? 0 : this.gravityScale,
+      flightRadius: this.radius,
+      visual: this.visual,
       radius: Math.max(this.radius, this.stuck ? STICKY_TRIGGER_RADIUS : 0, this.explodeRadius, this.pullRadius),
     };
   }
@@ -242,7 +268,7 @@ class ProjectileSlot implements FighterLike {
       this.syncVisual(0);
       this.group.visible = true;
     }
-    events.emit('shoot', { kind: def.visual, pos: { x, y: y + def.radius }, color: def.color });
+    events.emit('shoot', { kind: def.visual, pos: { x, y }, color: def.color });
   }
 
   update(ctx: WorldCtx, dt: number, targets: readonly Fighter[]): boolean {
@@ -610,6 +636,8 @@ class ProjectileSlot implements FighterLike {
       const t = this.exploding ? 1 : Math.min(1, this.age / Math.max(EPSILON, this.lifetime));
       const s = this.exploding ? this.explodeRadius : 0.3 + t * 1.4;
       this.group.scale.set(s, Math.max(0.12, this.radius * 0.55), s);
+    } else if (this.visual === 'slash') {
+      this.group.scale.setScalar(this.radius);
     } else {
       const bob = this.sticky && this.stuck ? Math.sin(this.age * 8) * 0.03 : 0; // det-ok: view-only
       this.group.scale.set(1, 1 + bob, 1);
@@ -759,15 +787,7 @@ class ProjectileSlot implements FighterLike {
     ring.rotation.x = Math.PI / 2;
     visuals.shockwave.add(ring);
 
-    // Sword slash: a tall crescent trailing edge, white-hot inner arc.
-    const slashOuter = new THREE.Mesh(ARC, this.primaryMat);
-    slashOuter.scale.set(0.5, 0.9, 0.16);
-    slashOuter.rotation.z = -Math.PI / 2;
-    const slashInner = new THREE.Mesh(ARC, this.whiteMat);
-    slashInner.scale.set(0.36, 0.66, 0.1);
-    slashInner.rotation.z = -Math.PI / 2;
-    slashInner.position.x = 0.04;
-    visuals.slash.add(slashOuter, slashInner);
+    visuals.slash.add(new THREE.Mesh(WAVE_RIM, this.primaryMat), new THREE.Mesh(WAVE_LIGHT, this.whiteMat));
 
     // Rolling flame: chunky fire cones with a white-hot core.
     const flameBody = new THREE.Mesh(CONE, this.primaryMat);

@@ -1019,7 +1019,16 @@ export class ApprovedRig implements Rig {
       this.joints.foreArmR.rotation.x = elbow;
       return;
     }
-    if (poseId === 'spin') this.hipsControl.rotation.x = -(pose.hips?.z ?? phase * Math.PI * 2);
+    if (poseId === 'spin') {
+      const turn = pose.hips?.z ?? phase * Math.PI * 2;
+      this.hipsControl.rotation.x = -turn;
+      // Fold the carrying arm in on the way over, then open it out on landing.
+      if (this.weaponSocket.children.length) {
+        const tuck = (1 - Math.cos(turn)) * 0.5;
+        this.joints.armR.rotateX(0.56 * tuck);
+        this.joints.foreArmR.rotateX(0.32 * tuck);
+      }
+    }
     if (poseId === 'uppercut') {
       this.joints.armR.rotation.x -= sample.strike * 0.85;
       this.joints.foreArmR.rotation.x -= sample.strike * 0.45;

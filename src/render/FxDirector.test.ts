@@ -489,6 +489,18 @@ test("the last enemy of a wave out of the stage gets the big burst, when the wav
   assert.equal(run(null), undefined, 'an ordinary enemy got the big burst');
 });
 
+test('a held swing has just its attached stroke while a bare combo still gets an arc', () => {
+  const { bus, fx } = setup();
+  const hit = { pos: { x: 0, y: 1 }, weapon: false, isPlayer: true, slot: 0, facing: 1 as const,
+    color: 0xffdd33, combo: 2, windup: 0.1 };
+  bus.emit('attackStart', { ...hit, heldSweep: true });
+  bus.emit('shoot', { pos: hit.pos, kind: 'slash', color: 0x22ddff });
+  assert.equal(fx.back.liveCount(fxTimeNow() + 0.11), 0);
+  bus.emit('attackStart', hit);
+  assert.equal(fx.back.liveCount(fxTimeNow() + 0.11), 1);
+  fx.dispose();
+});
+
 test('ranged attacks mark the actual release, never a melee sweep during windup', () => {
   const { bus, fx } = setup();
   const pos = { x: 0, y: 1 };

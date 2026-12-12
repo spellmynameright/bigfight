@@ -211,6 +211,7 @@ void main() {
     d = abs(r - 0.86) - th;
     core = 1.0 - abs(r - 0.86) / max(th, 1e-3);
     from = 0.45;
+    fade = 1.0 - smoothstep(0.4, 0.94, vAge);
     inkPx = 2.0;
   } else if (shape == 3) {
     // Kill burst: uneven jagged spikes, dark accent inside a bright edge.
@@ -283,10 +284,11 @@ void main() {
     from = 0.4;
     inkPx = 1.5;
   } else if (shape == 10) {
-    // Trail: one piece of a shot's band. Pieces overlap end to end, so only the
-    // long sides are edges (inked); the band thins away with age.
-    d = (abs(uv.y) - 0.5) * 2.0;
-    core = 1.0 - abs(uv.y) * 2.0;
+    // Feather both ends of the overlapping streaks. A lone frame still has a tapered tail.
+    float taper = sqrt(max(0.0, 1.0 - 4.0 * uv.x * uv.x));
+    d = abs(uv.y) * 2.0 - taper;
+    core = 1.0 - abs(uv.y) * 2.0 / max(0.01, taper);
+    fade = (1.0 - vAge) * 0.78;
     from = 1.0;
     inkPx = 1.6;
   } else {

@@ -1,7 +1,7 @@
 /**
- * Motion-trail ribbons for fast movers (dashes, projectiles, weapon swings).
+ * Launch trails for airborne fighters.
  * A fixed pool of triangle-strip meshes, each built from a short ring buffer of
- * positions and faded to transparent toward the tail. Additive, depth-write
+ * positions and faded to transparent at both ends. Normal blending, depth-write
  * off. Geometry is rebuilt in place every frame — no per-frame allocations.
  */
 import * as THREE from 'three';
@@ -141,7 +141,9 @@ class Trail {
         dy = 0;
       }
       // Perpendicular offset, screen-plane ribbon.
-      const taper = ARENA_PRESENTATION ? jj / last : 1;
+      const t = jj / last;
+      const point = Math.min(1, (1 - t) * 4);
+      const taper = ARENA_PRESENTATION ? t * point : 1;
       const ox = -dy * half * taper;
       const oy = dx * half * taper;
 
@@ -154,14 +156,13 @@ class Trail {
       pos[v + 5] = pz;
 
       // Normal blending needs vertex alpha to reveal the background at the tail.
-      const t = jj / last;
       const a = t * t * this.fade;
       if (ARENA_PRESENTATION) {
         const c = j * 8;
         col[c] = col[c + 4] = cr;
         col[c + 1] = col[c + 5] = cg;
         col[c + 2] = col[c + 6] = cb;
-        col[c + 3] = col[c + 7] = a;
+        col[c + 3] = col[c + 7] = a * point * 0.74;
         continue;
       }
       const r = cr * a;
@@ -206,6 +207,7 @@ export class Trails {
     return {
       push: (x, y, z) => trail!.push(x, y, z),
       setActive: (active) => {
+        if (active && !trail!.active) trail!.count = 0;
         trail!.active = active;
       },
       release: () => trail!.reset(),

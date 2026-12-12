@@ -23,6 +23,8 @@ export interface GameEvents {
     combo: number;
     weapon: boolean;
     weaponId?: string;
+    /** The equipped model draws this stroke on its own attack clock. */
+    heldSweep?: boolean;
     projectile?: boolean;
     color: number;
     /** Seconds until the swing lands (view timing only). */

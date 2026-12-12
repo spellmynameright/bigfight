@@ -413,9 +413,11 @@ const attackFrames: Record<string, readonly AttackKeyframe[]> = {
     { at: 1, pose: { torso: { z: -0.08 }, armR: { z: 0.8, x: -0.02 }, foreArmR: { z: 0.15 }, armL: { z: -0.05 } } },
   ],
   slash: [
-    { at: 0, pose: { root: { z: -0.18 }, torso: { z: 0.2, x: 0.65 }, armR: { z: 0.8, x: -1.2 }, foreArmR: { z: 0.45 }, armL: { z: -0.55, x: 0.3 } } },
-    { at: 0.5, pose: { root: { z: 0.25 }, torso: { z: 0.12, x: -0.85 }, armR: { z: 1.15, x: 1.0 }, foreArmR: { z: -0.15 }, armL: { z: -0.65, x: -0.28 } } },
-    { at: 1, pose: { torso: { z: -0.16, x: -0.25 }, armR: { z: 0.2, x: 0.28 }, foreArmR: { z: 0.35 } } },
+    { at: 0, pose: { root: { z: -0.12 }, torso: { z: 0.2, x: 0.28 }, armR: { z: 0.66, x: -0.12 }, foreArmR: { z: 0.36 }, armL: { z: -0.22, x: 0.24 } } },
+    { at: 0.35, pose: { root: { z: 0.12 }, torso: { z: 0.08, x: -0.22 }, armR: { z: 1.12, x: -0.22 }, foreArmR: { z: 0.03 }, armL: { z: -0.42, x: -0.12 } } },
+    { at: 0.5, pose: { root: { z: 0.21 }, torso: { z: 0.1, x: -0.36 }, armR: { z: 1.17, x: -0.08 }, foreArmR: { z: 0.04 }, armL: { z: -0.65, x: -0.25 } } },
+    { at: 0.65, pose: { root: { z: 0.24 }, torso: { z: 0.14, x: -0.42 }, armR: { z: 0.88, x: 0.12 }, foreArmR: { z: 0.08 }, armL: { z: -0.74, x: -0.26 } } },
+    { at: 1, pose: { torso: { z: -0.06, x: -0.12 }, armR: { z: 0.48, x: 0.08 }, foreArmR: { z: 0.55 } } },
   ],
   throw: [
     { at: 0, pose: { torso: { z: 0.42 }, armR: { z: 2.0, x: -0.18 }, foreArmR: { z: 0.65 }, armL: { z: -0.3, x: 0.35 }, legR: { z: 0.25 } } },

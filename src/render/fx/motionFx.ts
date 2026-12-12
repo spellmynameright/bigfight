@@ -142,14 +142,15 @@ export class MotionFx {
     const now = this.nowShots;
     let count = 0;
     for (const s of shots) {
-      if (Math.hypot(s.vx, s.vy) < SHOT_TRAIL_SPEED) continue;
+      // A crescent is itself the stroke. The hit already supplies its contact spark.
+      if (s.visual === 'slash' || Math.hypot(s.vx, s.vy) < SHOT_TRAIL_SPEED) continue;
       const p = now[count] ?? (now[count] = { x: 0, y: 0, vx: 0, vy: 0, teamId: 0, radius: 0 });
       p.x = s.x;
       p.y = s.y;
       p.vx = s.vx;
       p.vy = s.vy;
       p.teamId = s.teamId;
-      p.radius = s.radius;
+      p.radius = s.flightRadius ?? s.radius;
       count += 1;
     }
     const prev = this.prevShots;
@@ -166,7 +167,7 @@ export class MotionFx {
       }
       if (drawn >= SHOT_TRAIL_MAX) continue;
       const n = now[j]!;
-      this.sink.shotTrail(p.x, p.y, n.x, n.y, n.teamId, Math.max(0.18, n.radius * 1.4));
+      this.sink.shotTrail(p.x, p.y, n.x, n.y, n.teamId, Math.min(0.32, Math.max(0.14, n.radius * 0.82)));
       drawn += 1;
     }
     this.prevShots = now;

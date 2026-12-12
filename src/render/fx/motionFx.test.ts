@@ -92,3 +92,24 @@ test('a new shot fired where an old one ended is not taken for it', () => {
   matchShots(prev, 1, [{ x: 20 * DT, y: 0, vx: 20, vy: 0, teamId: 2, radius: 0.2 }], 1, DT, out, taken);
   assert.deepEqual(out, [-1], 'another side\'s shot');
 });
+
+test('a flying spark leaves a narrow trail even when its area effect will cover a whole platform', () => {
+  const { sink } = recorder();
+  let width = 0;
+  sink.shotTrail = (_a, _b, _c, _d, _team, w) => { width = w; };
+  const fx = new MotionFx(sink);
+  const spark = { ...shot(0, 12), radius: 4.5, flightRadius: 0.24 };
+  fx.update([], [spark], DT);
+  fx.update([], [{ ...spark, x: 12 * DT }], DT);
+  assert.ok(width > 0 && width <= spark.flightRadius * 2, String(width));
+});
+
+test('the moving crescent does not leave a second trail and star over the hit', () => {
+  const { sink, log } = recorder();
+  const fx = new MotionFx(sink);
+  const wave = { ...shot(0, 9), visual: 'slash' as const };
+  fx.update([], [wave], DT);
+  fx.update([], [{ ...wave, x: 9 * DT }], DT);
+  fx.update([], [], DT);
+  assert.deepEqual(log, []);
+});

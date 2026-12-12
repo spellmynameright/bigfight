@@ -568,12 +568,12 @@ export class FxDirector {
       // One shock ring, behind the fighters.
       reset(s, Shape.Ring, x, y);
       s.w0 = s.h0 = 0.9 * reach;
-      s.w1 = s.h1 = (tier === 3 ? 4.2 : 3.3) * reach;
+      s.w1 = s.h1 = (tier === 3 ? 4.2 : 2.55) * reach;
       s.life = tier === 3 ? 0.34 : 0.28;
       s.color = accent;
       s.color2 = WHITE;
       s.white = white;
-      s.param = 0.17;
+      s.param = tier === 3 ? 0.17 : 0.115;
       s.seed = this.rand();
       this.back.spawn(s, now);
 
@@ -702,12 +702,12 @@ export class FxDirector {
   }
 
   private onShoot(shot: GameEvents['shoot']): void {
-    if (shot.color === undefined || motionReduced(this.settings())) return;
+    if (shot.color === undefined || shot.kind === 'slash' || motionReduced(this.settings())) return;
     const s = this.spec;
     reset(s, Shape.Ring, shot.pos.x, shot.pos.y);
-    s.w0 = s.h0 = 0.32;
-    s.w1 = 0.68;
-    s.h1 = 1.12;
+    s.w0 = s.h0 = 0.18;
+    s.w1 = 0.42;
+    s.h1 = 0.6;
     s.param = 0.16;
     s.life = 0.14;
     s.color = vivid(shot.color);
@@ -717,14 +717,15 @@ export class FxDirector {
   }
 
   private onAttackStart(a: GameEvents['attackStart']): void {
-    if (a.projectile) return;
+    // Equipped swings carry their own ribbon on the moving hand.
+    if (a.projectile || a.heldSweep) return;
     const now = fxTime();
     const s = this.spec;
-    const step = a.weapon ? 3 : clamp(a.combo, 0, 2);
-    const radius = [1.1, 1.3, 1.7, 1.9][step]!;
-    // Start angle, sweep and direction per step: a down-slash, an up-slash, a big overhead, a wide weapon arc.
-    const start = [1.2, -0.85, 1.9, 1.75][step]!;
-    const sweep = [1.9, 2.1, 2.8, 3.5][step]!;
+    const step = clamp(a.combo, 0, 2);
+    const radius = [1.1, 1.3, 1.7][step]!;
+    // Start angle, sweep and direction per step: a down-slash, an up-slash, a big overhead.
+    const start = [1.2, -0.85, 1.9][step]!;
+    const sweep = [1.9, 2.1, 2.8][step]!;
     const down = step !== 1;
     reset(s, Shape.Arc, a.pos.x + a.facing * 0.15, a.pos.y);
     // Facing left mirrors the arc: a negative width flips it and the start angle turns over.
@@ -733,12 +734,12 @@ export class FxDirector {
     const h = radius * 2 * (down ? -1 : 1);
     s.w0 = s.w1 = w;
     s.h0 = s.h1 = h;
-    s.extra = a.weapon ? 0.55 : 0.62;
+    s.extra = 0.62;
     s.param = sweep;
-    s.life = a.weapon ? 0.26 : 0.2;
+    s.life = 0.2;
     s.color = vivid(a.color);
-    s.color2 = a.weapon ? WHITE : darken(s.color, 0.5);
-    s.white = a.weapon ? 0.8 : 0.5;
+    s.color2 = darken(s.color, 0.5);
+    s.white = 0.5;
     s.seed = this.rand();
     this.back.spawn(s, now + Math.max(0, (a.windup ?? 0) - 0.03));
   }

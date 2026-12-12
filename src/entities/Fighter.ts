@@ -16,6 +16,7 @@ import type { AttackDef, CharacterDef, Faction, Facing, FighterStateName, Vec2, 
 import { simPhase } from '../net/simPhase';
 import { netIdOf, restoreIdSet, type SimRegistry, type StateIO } from '../net/snapshots';
 import { Body } from '../physics/Body';
+import { addSweep, hasHeldSweep, poseHeldArt } from '../rigs/weaponMotion';
 import { FighterRig, type Rig } from '../rigs/FighterRig';
 import {
   poseAttack,
@@ -354,6 +355,8 @@ export class Fighter extends Entity {
       // frozen frame and all the way a few frames in (view only).
       if (!simPhase.resimulating && (this.state === 'hitstun' || this.state === 'launched')) {
         this.rig.setPose(this.selectPose(this.stateTime), HIT_FOLD_BLEND);
+        const art = this.modelOverride ?? this.weaponModel;
+        if (art) poseHeldArt(this.rig.root, art, undefined, false);
       }
       return;
     }
@@ -512,6 +515,7 @@ export class Fighter extends Entity {
     }
     this.equippedWeapon = weapon;
     this.weaponModel = model;
+    addSweep(model);
     if (!this.modelOverride) this.rig.weaponSocket.add(model);
     this.weaponCooldown = Math.min(this.weaponCooldown, weapon.cooldown);
   }
@@ -529,6 +533,7 @@ export class Fighter extends Entity {
     if (model) {
       if (this.weaponModel) this.rig.weaponSocket.remove(this.weaponModel);
       this.modelOverride = model;
+      addSweep(model);
       this.rig.weaponSocket.add(model);
     }
   }
@@ -744,7 +749,7 @@ export class Fighter extends Entity {
     this.stateTime += dt;
     if (!simPhase.resimulating) {
       this.ensureTrail(ctx);
-      this.trail?.push(this.body.pos.x, this.body.pos.y + this.body.height * 0.55, 0.08);
+      this.trail?.push(this.body.pos.x, this.body.pos.y + this.body.height * 0.55, -0.55);
     }
     this.applyAirMove(dt, AIR_CONTROL * TUMBLE_AIR_CONTROL);
   }
@@ -866,6 +871,7 @@ export class Fighter extends Entity {
       weapon,
       projectile: !!this.currentAttack?.projectile,
       weaponId: weapon ? this.equippedWeapon?.id : undefined,
+      heldSweep: hasHeldSweep(this.modelOverride ?? this.weaponModel, this.currentAttack?.poseId),
       color: this.def.palette.accent,
       windup,
     });
@@ -923,8 +929,10 @@ export class Fighter extends Entity {
     this.rig.setGhostOpacity(1);
     setSafeLook(this.rig.root, this.invulnTimer);
     this.rig.setPose(pose, blend);
-    this.updateShadow(ctx);
+    const clearance = this.updateShadow(ctx);
     this.rig.update(dt);
+    const art = this.modelOverride ?? this.weaponModel;
+    if (art) poseHeldArt(this.rig.root, art, pose.motion, this.currentAttackIsWeapon, clearance);
   }
 
   /**
@@ -948,7 +956,7 @@ export class Fighter extends Entity {
   }
 
   /** Blob shadow: project down to the highest platform top under our feet. */
-  private updateShadow(ctx: WorldCtx): void {
+  private updateShadow(ctx: WorldCtx): number {
     const x = this.body.pos.x;
     const y = this.body.pos.y;
     let ground = -Infinity;
@@ -964,10 +972,11 @@ export class Fighter extends Entity {
     }
     if (ground === -Infinity) {
       this.rig.setShadow(null, 0);
-      return;
+      return Infinity;
     }
     const airborne = clamp((y - ground) / 6, 0, 1);
     this.rig.setShadow(ground - y, airborne);
+    return y - ground;
   }
 
   /** The share of `pose` this frame draws; `smooth` is the fighter's own smoothing (view only). */
@@ -1053,7 +1062,7 @@ export class Fighter extends Entity {
       this.trail.setActive(true);
       return;
     }
-    this.trail = ctx.trails.acquire(this.def.palette.glow, 0.5);
+    this.trail = ctx.trails.acquire(this.def.palette.glow, 0.36);
   }
 
   private syncGroupToBody(): void {
