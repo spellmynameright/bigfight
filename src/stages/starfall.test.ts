@@ -14,10 +14,14 @@ import { PAINT_KITS } from './paintKits';
 import { PLATE_LAYERS, plateUrl } from './plates';
 
 const islands = ['kiteport', 'clockgarden', 'moonspire'] as const;
+const routes = [
+  ...islands.map(id => stageById(id)),
+  ...LEVELS.filter(level => islands.some(id => id === level.stageId)).map(level => stageById(level.stageId, level.id)),
+];
 
 test('Starfall starts and returns land on real surfaces with room for all four fighters', () => {
-  for (const id of islands) {
-    const stage = stageById(id);
+  for (const stage of routes) {
+    const id = stage.id;
     assert.equal(stage.theme, id);
     assert.equal(stage.unlockedAtStart, false);
     const colliders = buildColliders(stage);
@@ -53,8 +57,8 @@ test('Starfall starts and returns land on real surfaces with room for all four f
 });
 
 test('the bot can recover from below either Starfall ledge with its last air jump', () => {
-  for (const id of islands) {
-    const stage = stageById(id);
+  for (const stage of routes) {
+    const id = stage.id;
     const floor = stageFloor(stage);
     const world = new PhysicsWorld();
     const colliders = buildColliders(stage);
@@ -75,8 +79,8 @@ test('the bot can recover from below either Starfall ledge with its last air jum
 });
 
 test('every fighter can reach every Starfall deck by jumping, without stage assists', () => {
-  for (const id of islands) {
-    const stage = stageById(id);
+  for (const stage of routes) {
+    const id = stage.id;
     const world = new PhysicsWorld();
     const colliders = buildColliders(stage);
     for (const fighter of CHARACTERS) {

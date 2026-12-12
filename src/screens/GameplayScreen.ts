@@ -61,6 +61,9 @@ import { Body } from '../physics/Body';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { arenaFor, rideArena, type Arena } from '../physics/starfall';
 import { CameraRig } from '../render/CameraRig';
+import { islandRoute } from '../data/islandRoutes';
+import { IslandEvents } from '../physics/islandEvents';
+import { IslandEventView } from '../render/islandEventView';
 import { ArenaMarks } from '../render/arenaMarks';
 import { motionReduced } from '../render/fx/viewSettings';
 import { FxDirector } from '../render/fx/FxDirector';
@@ -184,6 +187,8 @@ export class GameplayScreen implements Screen {
   private readonly isSynthSolo: boolean;
   private readonly localSlot: number;
   private stage: BuiltStage | null = null;
+  private island: IslandEvents | null = null;
+  private islandView: IslandEventView | null = null;
   private arena: Arena | null = null;
   private arenaMarks: ArenaMarks | null = null;
   private spentWind = 0;
@@ -317,7 +322,7 @@ export class GameplayScreen implements Screen {
     resetMobAttackTokens();
     resetEntityIds(); // deterministic entity ids: nothing constructs mid-match (MobPool)
     const match = this.match;
-    const stageDef = stageById(match.level?.stageId ?? match.stageId ?? this.level?.stageId ?? 'rooftop');
+    const stageDef = stageById(match.level?.stageId ?? match.stageId ?? this.level?.stageId ?? 'rooftop', this.level?.id);
     const rules = match.rules;
     const enemyPool = rules?.endless ? match.level?.endlessEnemies ?? waveEnemyPool(1) : undefined;
 
@@ -327,6 +332,11 @@ export class GameplayScreen implements Screen {
     this.rng = rng;
 
     this.stage = buildStage(stageDef, game.renderer.scene, this.level?.id);
+    const route = islandRoute(stageDef.id, this.level?.id);
+    if (route) {
+      this.island = new IslandEvents(route.event, this.stage.colliders, stageDef.platforms);
+      this.islandView = new IslandEventView(game.renderer.scene, this.island);
+    }
     this.arena = arenaFor(stageDef.id, this.level?.id);
     const trackAction = this.arena !== null || this.opts.fightMode === 'bossRush';
     this.spentWind = 0;
@@ -654,6 +664,9 @@ export class GameplayScreen implements Screen {
     this.projectileManager = null;
     this.threatMarks?.dispose();
     this.threatMarks = null;
+    this.islandView?.dispose();
+    this.islandView = null;
+    this.island = null;
     this.arenaMarks?.dispose();
     this.arenaMarks = null;
     this.arena = null;
@@ -735,6 +748,7 @@ export class GameplayScreen implements Screen {
 
     if (!this.levelEnding) {
       this.matchState.fightFrames += 1;
+      this.island?.seek(this.matchState.fightFrames);
       if (this.matchState.timeLeft > 0) this.matchState.timeLeft -= 1;
     }
     hitResolver.beginStep();
@@ -774,6 +788,7 @@ export class GameplayScreen implements Screen {
       if (player.alive) player.update(ctx, dt);
       if (this.arena && !this.levelEnding && !frozen) {
         this.spentWind = rideArena(this.arena, this.matchState.fightFrames, player, grounded, gravity ?? 1, this.spentWind);
+        this.island?.affect(player);
       }
       const slot = this.matchState.slots[i]!;
       if (slot.lastHitTimer > 0) {
@@ -783,7 +798,10 @@ export class GameplayScreen implements Screen {
     }
     for (let i = 0; i < this.mobs.length; i += 1) {
       const mob = this.mobs[i]!;
-      if (mob.alive) mob.update(ctx, dt);
+      if (!mob.alive) continue;
+      const frozen = mob.hitstopTimer > 0;
+      mob.update(ctx, dt);
+      if (!this.levelEnding && !frozen) this.island?.affect(mob);
     }
     if (this.boss?.alive) this.boss.update(ctx, dt);
     bag?.update(ctx, dt);
@@ -799,6 +817,7 @@ export class GameplayScreen implements Screen {
     }
     projectileManager.update(ctx, dt, this.liveFighters);
     pickupManager.collectBodies(this.physicsBodies);
+    if (!this.levelEnding) this.island?.carry(this.physicsBodies);
 
     if (gravity !== undefined) {
       for (const [index, fighter] of this.liveFighters.entries()) {
@@ -926,6 +945,7 @@ export class GameplayScreen implements Screen {
   }
 
   private drawArena(game: Game): void {
+    this.islandView?.draw(!motionReduced(game.save.settings), this.levelEnding);
     this.arenaMarks?.draw(this.levelEnding ? 0 : this.matchState.fightFrames,
       this.players, this.spentWind, !motionReduced(game.save.settings));
   }
@@ -1007,6 +1027,7 @@ export class GameplayScreen implements Screen {
   private syncSnapshot(io: StateIO): void {
     const registry = this.registry;
     syncMatchState(this.matchState, io);
+    this.island?.sync(io, this.matchState.fightFrames);
     if (this.arena?.kind === 'wind') this.spentWind = io.i32(this.spentWind);
     this.goldEarned = io.f64(this.goldEarned);
     this.materialsEarned.boneShard = io.f64(this.materialsEarned.boneShard ?? 0);
@@ -1763,6 +1784,7 @@ export class GameplayScreen implements Screen {
     push('waves', (out) => this.waveSpawner?.digestInto(out));
     push('match', (out) => {
       digestMatchState(this.matchState, out);
+      this.island?.digest(out);
       if (this.arena?.kind === 'wind') out.push(this.spentWind);
       out.push(
         this.goldEarned,

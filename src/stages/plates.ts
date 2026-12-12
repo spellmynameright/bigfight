@@ -1,3 +1,4 @@
+import { islandRoute } from '../data/islandRoutes';
 import { LAUNCHPAD, STAGES, stageById } from '../data/stages';
 import type { StageTheme } from '../data/types';
 import { PAINT_KITS } from './paintKits';
@@ -54,6 +55,21 @@ const kitDecoded = new Map<StageTheme, readonly PlateImage[]>();
 /** Themes whose kit failed on its last try: a fight starts without waiting on it again. */
 const kitFailed = new Set<StageTheme>();
 let decode: Decode = decodeImage;
+let eventArt: PlateImage | null = null;
+let eventRequest: Promise<PlateImage | null> | undefined;
+
+export function decodedIslandArt(): PlateImage | null {
+  return eventArt;
+}
+
+export function loadIslandArt(): Promise<PlateImage | null> {
+  return eventRequest ??= Promise.resolve()
+    .then(() => decode(`${import.meta.env?.BASE_URL ?? '/'}backgrounds/starfall-events.webp`))
+    .then(image => eventArt = image, () => {
+      eventRequest = undefined;
+      return null;
+    });
+}
 
 // The first visit doubles as the free-play view. A later visit changes
 // only the distant painting. The two nearer parallax layers and kit stay.
@@ -169,7 +185,7 @@ export function preloadStage(stageId: string, levelId?: number): Promise<void> {
     const kit = PAINT_KITS[theme]
       ? loadThemeKit(theme).catch(() => { console.warn(`Platform art for ${theme} did not load; keeping the built platforms.`); })
       : undefined;
-    return Promise.all([loadThemePlates(theme, levelId), kit]);
+    return Promise.all([loadThemePlates(theme, levelId), kit, islandRoute(stageId, levelId) && loadIslandArt()]);
   }).then(() => undefined);
 }
 
@@ -177,6 +193,7 @@ export function preloadStage(stageId: string, levelId?: number): Promise<void> {
 export function stageDecoded(stageId: string, levelId?: number): boolean {
   if (stageId === LAUNCHPAD.id) return decodedPlates('launch') !== null;
   const stage = STAGES.find((entry) => entry.id === stageId);
+  if (islandRoute(stageId, levelId) && !eventArt) return false;
   if (!stage || !decodedPlates(stage.theme, levelId)) return false;
   return !PAINT_KITS[stage.theme] || kitDecoded.has(stage.theme) || kitFailed.has(stage.theme);
 }
@@ -193,6 +210,8 @@ function keepRecent<T>(cache: Map<T, readonly PlateImage[]>, theme: T, images: r
 
 /** Test seam: swap the decoder and the platform set, and clear the caches. */
 export function resetPlatesForTest(next: Decode = decodeImage, set: PaintSetName = 'desktop'): void {
+  eventArt = null;
+  eventRequest = undefined;
   decode = next;
   paintSet = set;
   pending.clear();

@@ -6,6 +6,7 @@
  * +18 top, -10 bottom. Enclosed stages add side walls (ring out above them).
  */
 
+import { visitStage } from './islandRoutes';
 import type { StageDef } from './types';
 
 export const STAGES: readonly StageDef[] = [
@@ -365,10 +366,10 @@ export const LESSON_YARD: StageDef = {
   unlockedAtStart: false,
 };
 
-export function stageById(id: string): StageDef {
+export function stageById(id: string, levelId?: number): StageDef {
   if (id === LAUNCHPAD.id) return LAUNCHPAD;
   if (id === LESSON_YARD.id) return LESSON_YARD;
   const def = STAGES.find((s) => s.id === id);
   if (!def) throw new Error(`Unknown stage id: ${id}`);
-  return def;
+  return visitStage(def, levelId);
 }

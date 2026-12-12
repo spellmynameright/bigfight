@@ -398,4 +398,5 @@ test('Starfall visits load nine distinct skies and share the deck between visits
     stage.dispose();
   }
   assert.equal(skies.size, 9);
+  assert.equal(requested.filter(url => url.endsWith('/starfall-events.webp')).length, 1);
 });

@@ -1,5 +1,5 @@
 import { LEVELS, levelById, WORLD_ONE_END } from '../data/levels';
-import { arenaFor } from '../physics/starfall';
+import { islandRoute } from '../data/islandRoutes';
 import type { LevelDef, SaveData, StageTheme } from '../data/types';
 
 /**
@@ -147,13 +147,7 @@ export function travelLevel(save: SaveData, from: number): number | null {
 }
 
 export function stageHint(stageId: string, levelId: number): string | undefined {
-  const arena = arenaFor(stageId, levelId);
-  if (!arena) return undefined;
-  switch (arena.kind) {
-    case 'wind': return arena.alternate ? 'Jump in the bright gust!' : 'Jump in the side gusts to rise!';
-    case 'spring': return arena.alternate ? 'Flowers take turns. Down to brace!' : 'Hold Down to skip a flower bounce!';
-    case 'moon': return arena.alternate ? 'Follow the bright rings to float!' : 'Star rings slow your fall!';
-  }
+  return islandRoute(stageId, levelId)?.hint;
 }
 
 /** The fallback board snakes back at the end of each row. */

@@ -247,13 +247,12 @@ test('every Starfall win lights one more stop regardless of bonus stars and the 
 });
 
 test('every Starfall stage has a short tip matching its mechanic', () => {
-  const mechanics = [/jump.*gust/i, /down.*bounce/i, /slow.*fall/i];
-  const variations = [/bright gust/i, /take turns/i, /bright ring/i];
-  STARFALL.islands.forEach((island, i) => {
+  const mechanics = [/ferry.*jump.*gust/i, /jump.*wave.*gust/i, /dodge.*bolt/i, /jump.*clock/i, /ride.*jet/i, /honey.*heal/i, /down.*warp/i, /dodge.*star/i, /down.*eclipse/i];
+  STARFALL.islands.forEach((island) => {
     for (const id of island.levels) {
       const hint = stageHint(island.theme, id);
       assert.ok(hint && hint.length <= 34);
-      assert.match(hint, id === island.levels[1] ? variations[i]! : mechanics[i]!);
+      assert.match(hint, mechanics[id - WORLD_ONE_END - 1]!);
     }
   });
 });

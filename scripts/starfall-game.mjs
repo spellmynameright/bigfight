@@ -2,6 +2,7 @@
 import { FighterBot } from '../src/ai/FighterBot.ts';
 import { SAVE_KEY, TIMESTEP } from '../src/config.ts';
 import { normalizeSave } from '../src/core/save.ts';
+import { islandRoute } from '../src/data/islandRoutes.ts';
 import { LEVELS, WORLD_ONE_END, levelById } from '../src/data/levels.ts';
 import { bankOutcome, startQuick, startEndless, startRoad, startBossRush } from '../src/flowModes.ts';
 import { DEFAULT_INPUT_DELAY_FRAMES, RollbackSession } from '../src/net/RollbackSession.ts';
@@ -65,6 +66,7 @@ async function campaign(level, lose = false) {
   const gold = game.save.gold;
   await preloadStage(stageId, id);
   flow.startLevel(game, id, hero.characterId, hero.weaponId);
+  equal(screens.top.island?.kind, islandRoute(stageId, id)?.event, 'Campaign stage event');
   let coins = 0;
   const off = game.events.on('loot', drop => { coins += drop.gold; });
   let fight;
@@ -174,6 +176,7 @@ function openCoop(match, localSlot, sources) {
   });
   screens.replace(screen);
   equal(screen.stage.def.id, levelById(match.levelId).stageId, 'Co-op arena');
+  equal(screen.island?.kind, islandRoute(screen.stage.def.id, match.levelId)?.event, 'Co-op stage event');
   return screen;
 }
 
