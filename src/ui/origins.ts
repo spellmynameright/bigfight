@@ -94,8 +94,8 @@ export const origins: Readonly<Record<string, Origin>> = {
   },
   ace: {
     place: 'The Neon West',
-    before: 'The night train lost its brakes on the way into town.',
-    after: 'Ace stopped it with his lasso. The town made him sheriff.',
+    before: 'The townspeople were riding home when the train’s brakes failed.',
+    after: 'Ace saved them with his lasso. The townspeople made him sheriff.',
     paint: on => `<path d="M-40 277H440V293H-40ZM0 290L100 413H132L36 290M340 290L275 426H309L372 290"/>
       <g class="bf-train" transform="translate(${on ? 86 : 187} 0)"><path d="M-17 225V182H6L-6 134H48L35 181H99V114H196V243H-27Z"/>
       <path fill="#ffda73" d="M112 130H141V171H112ZM152 130H181V171H152Z"/><circle cx="-10" cy="197" r="11" fill="#fff6ad"/>
