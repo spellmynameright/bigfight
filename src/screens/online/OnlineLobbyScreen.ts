@@ -1,4 +1,7 @@
-import { DanceMenu } from '../../ui/danceMenu';
+import '../../ui/battleLobby.css';
+import { icon } from '../../ui/icons';
+import { plateUrl, PLATE_LAYERS } from '../../stages/plates';
+import { DanceMenu, danceMark } from '../../ui/danceMenu';
 import type { RoomPlayer, RoomState, RoomVisibility } from '../../../shared/protocol';
 import { events } from '../../core/events';
 import { CHARACTERS, characterById } from '../../data/characters';
@@ -13,7 +16,6 @@ import {
 } from '../../online/OnlineSession';
 import { isCharacterUnlocked, ownedWeapons, unlockedCharacters } from '../../progression';
 import { characterCssColor, WEAPON_CATEGORY_COLORS } from '../../ui/cardColors';
-import { CAM_FOV } from '../../config';
 import { button, el, uiRoot } from '../../ui/dom';
 import { heroFor, rememberHero } from '../../ui/heroMemory';
 import { calmMotion } from '../../ui/menuKit';
@@ -57,7 +59,6 @@ export class OnlineLobbyScreen implements Screen {
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeMatch: (() => void) | null = null;
   private renderedSignature = '';
-  private plateEls = new Map<number, HTMLElement>();
   private dances?: DanceMenu;
   private danceSeqByPlayer = new Map<string, number>();
 
@@ -76,8 +77,8 @@ export class OnlineLobbyScreen implements Screen {
     // backdrop shows all the way down behind them.
     this.stageHost = el('div', 'bf-online-stage');
     this.stageHost.setAttribute('aria-hidden', 'true');
-    this.room = new MenuStage(this.stageHost, { calm: calmMotion(game), fov: CAM_FOV, aimedOutside: true });
-    this.stage = new PedestalStage(this.room.scene, PEDESTAL_COLORS, calmMotion(game));
+    this.room = new MenuStage(this.stageHost, { calm: calmMotion(game), fov: 10, aimedOutside: true });
+    this.stage = new PedestalStage(this.room.scene, calmMotion(game));
     this.stage.setVisible(false);
     this.root = uiRoot('bf-online-screen');
 
@@ -106,7 +107,6 @@ export class OnlineLobbyScreen implements Screen {
     this.root?.remove();
     this.root = null;
     this.game = null;
-    this.plateEls.clear();
   }
 
   update(_game: Game, dt: number): void {
@@ -114,14 +114,6 @@ export class OnlineLobbyScreen implements Screen {
     if (!camera || this.view !== 'waiting' || !this.stage) return;
     this.room?.measure();
     this.stage.update(camera, dt);
-    camera.updateMatrixWorld();
-    for (let slot = 0; slot < 4; slot += 1) {
-      const plate = this.plateEls.get(slot);
-      if (!plate) continue;
-      const pos = this.stage.nameplateScreenPos(slot, camera);
-      plate.style.left = `${pos.x * 100}%`;
-      plate.style.top = `${pos.y * 100}%`;
-    }
   }
 
   render(): void {
@@ -156,10 +148,16 @@ export class OnlineLobbyScreen implements Screen {
       this.syncDances(state.room);
     }
 
+    // Dances and browser listings must not interrupt someone picking a stage.
+    const waiting = this.view === 'waiting' && state.room;
     const signature = JSON.stringify({
       connection: state.connection,
-      rooms: state.rooms,
-      room: state.room,
+      rooms: state.room ? undefined : state.rooms,
+      room: waiting ? {
+        id: waiting.id, host: waiting.hostId, phase: waiting.phase, settings: waiting.settings,
+        players: waiting.players.map(({ danceSeq, danceId, ...player }) => player),
+      } : state.room,
+      playerId: state.playerId,
       error: state.error,
       view: this.view,
       character: this.selectedCharacter,
@@ -177,18 +175,33 @@ export class OnlineLobbyScreen implements Screen {
     const state = this.state;
     if (!root || !state) return;
     if (this.view !== 'waiting') this.dances?.close();
+    const lobby = this.view === 'waiting' && !!state.room;
+    root.classList.toggle('bf-stadium', lobby);
     root.replaceChildren();
-    this.plateEls.clear();
 
     const header = el('header', 'bf-online-header', root);
     button('BACK', () => this.back(), 'bf-online-back', header).dataset.back = '1';
     const room = state.room;
-    el('h1', 'bf-online-title', header).textContent = room
-      ? (this.view === 'waiting' ? 'BATTLE LOBBY' : room.name.toUpperCase())
-      : 'ONLINE FIGHTS';
-    const chip = el('div', `bf-online-chip bf-online-${state.connection}`, header);
-    el('span', 'bf-online-dot', chip);
-    chip.append(connectionCopy(state.connection));
+    const title = el('h1', 'bf-online-title', header);
+    if (room && lobby) {
+      title.append('BATTLE ');
+      el('span', '', title).textContent = 'LOBBY';
+      const tag = el('div', 'bf-online-room-tag', header);
+      const signal = el('span', 'bf-online-' + state.connection, tag);
+      signal.title = connectionCopy(state.connection);
+      el('i', 'bf-online-dot', signal);
+      if (state.connection !== 'connected') signal.append(signal.title);
+      el('strong', '', tag).textContent = room.visibility === 'private' ? 'CODE ' + room.code : 'OPEN GAME';
+      const count = el('span', 'bf-room-count', tag);
+      icon('pad', '', count);
+      count.append(room.players.length + ' / 4');
+      count.setAttribute('aria-label', room.players.length + ' of 4 players');
+    } else {
+      title.textContent = room ? room.name.toUpperCase() : 'ONLINE FIGHTS';
+      const chip = el('div', 'bf-online-chip bf-online-' + state.connection, header);
+      el('span', 'bf-online-dot', chip);
+      chip.append(connectionCopy(state.connection));
+    }
 
     if (state.error) el('div', 'bf-online-error', root).textContent = state.error;
     else if (this.notice) el('div', 'bf-online-error bf-online-notice', root).textContent = this.notice;
@@ -395,7 +408,7 @@ export class OnlineLobbyScreen implements Screen {
       });
       this.view = 'waiting';
       // Calm motion cuts straight to the room instead of flying in.
-      if (this.room && this.game && !calmMotion(this.game)) this.stage?.startFlyIn(this.room.camera);
+      if (this.room && this.game && !calmMotion(this.game)) this.stage?.startFlyIn();
       this.forceRender();
     }, 'bf-button bf-button-green bf-button-big', bar);
   }
@@ -424,35 +437,70 @@ export class OnlineLobbyScreen implements Screen {
     const local = localPlayer(state);
     const isHost = room.hostId === state.playerId;
     const main = el('main', 'bf-online-waiting', root);
-    // The same box as the name plates, so each plate sits over its pedestal.
-    if (this.stageHost) main.append(this.stageHost);
-    const plates = el('section', 'bf-online-plates', main);
+    const editable = isHost && room.phase === 'lobby';
+    this.renderSettings(main, room, editable);
+    const lineup = el('section', 'bf-lineup', main);
+    const spots = el('div', 'bf-spots', lineup);
+    const plates = el('div', 'bf-online-plates', lineup);
+    const weights: number[] = [];
     for (let slot = 0; slot < 4; slot += 1) {
-      const player = room.players.find((candidate) => candidate.slot === slot);
-      const plate = el('div', player ? 'bf-online-player-plate' : 'bf-online-player-plate bf-online-open-plate', plates);
+      const player = room.players.find(candidate => candidate.slot === slot);
+      weights.push(player ? 1.55 : 1);
+      const spot = el('div', 'bf-spot', spots);
+      const plate = el('div', 'bf-online-player-plate', plates);
+      for (const node of [spot, plate]) {
+        node.style.setProperty('--slot', slotCssColor(slot));
+        node.classList.toggle('is-open', !player);
+      }
       plate.dataset.slot = String(slot);
-      plate.style.setProperty('--slot', `#${PEDESTAL_COLORS[slot]!.toString(16).padStart(6, '0')}`);
-      this.plateEls.set(slot, plate);
+      el('div', 'bf-podium', spot);
+      if (!player?.characterId) {
+        const shadow = el('div', 'bf-mystery', spot);
+        shadow.style.backgroundPositionX = ((slot + 2) % 3) * 50 + '%';
+        shadow.textContent = '?';
+        shadow.setAttribute('aria-hidden', 'true');
+      }
+      const line = el('div', 'bf-plate-line', plate);
+      const seat = el('b', 'bf-seat', line);
+      seat.textContent = 'P' + (slot + 1);
       if (!player) {
-        plate.textContent = `P${slot + 1} · OPEN`;
+        el('span', 'bf-open-label', line).textContent = 'OPEN';
         continue;
       }
-      el('div', 'bf-online-plate-top', plate).textContent = `P${slot + 1}${player.playerId === room.hostId ? ' · HOST' : ''}`;
-      el('div', 'bf-online-plate-name', plate).textContent = player.playerId === state.playerId ? 'YOU' : player.nickname.toUpperCase();
+      if (player.playerId === room.hostId) {
+        icon('crown', '', seat);
+        seat.setAttribute('aria-label', 'Player ' + (slot + 1) + ', host');
+        seat.title = 'Host';
+      }
+      const name = el('strong', 'bf-online-plate-name', line);
+      name.textContent = player.playerId === state.playerId ? 'YOU' : player.nickname.toUpperCase();
+      name.title = player.nickname;
+      const status = el('span', 'bf-online-ready-tag', line);
+      status.classList.toggle('is-ready', player.ready && player.connected);
+      status.textContent = player.connected ? (player.ready ? 'READY' : 'NOT READY') : 'OFFLINE';
       el('div', 'bf-online-plate-pick', plate).textContent = player.characterId
-        ? `${characterName(player.characterId)} · ${weaponName(player.weaponId)}`
-        : 'CHOOSING LOADOUT';
-      const status = el('span', `bf-online-ready-tag${player.ready ? ' is-ready' : ''}`, plate);
-      status.textContent = player.connected ? (player.ready ? 'READY' : 'NOT READY') : 'RECONNECTING';
+        ? characterName(player.characterId) + ' · ' + weaponName(player.weaponId)
+        : 'CHOOSING FIGHTER';
     }
+    lineup.style.setProperty('--lanes', weights.map(weight => weight + 'fr').join(' '));
+    this.stage?.layout(weights);
+    if (this.stageHost) spots.append(this.stageHost);
 
     const bottom = el('section', 'bf-online-waiting-controls', main);
     bottom.dataset.content = '';
-    const loadout = el('div', 'bf-online-loadout', bottom);
-    el('span', '', loadout).textContent = 'YOUR LOADOUT';
-    el('strong', '', loadout).textContent = `${characterName(this.selectedCharacter)} · ${weaponName(this.selectedWeapon)}`;
-    button('DANCE', () => this.dances?.perform(), 'bf-online-action bf-online-dance', bottom);
-    button('▾', () => this.dances?.open(), 'bf-dance-choose', bottom).setAttribute('aria-label', 'Choose a victory dance');
+    const moves = el('div', 'bf-lobby-moves', bottom);
+    const dance = button('DANCE', () => this.dances?.perform(), 'bf-online-action bf-online-dance', moves);
+    dance.prepend(danceMark('bounce'));
+    const choose = button('', () => this.dances?.open(), 'bf-dance-choose', moves);
+    choose.setAttribute('aria-label', 'Choose a victory dance');
+    const change = button('CHANGE', () => {
+      this.session.setPlayer({ claimed: false, ready: false });
+      this.view = 'fighter';
+      this.forceRender();
+    }, 'bf-online-action bf-online-change', bottom);
+    const swap = el('span', '');
+    swap.innerHTML = '<svg aria-hidden="true" viewBox="0 0 32 32"><path fill="currentColor" d="M2 8h18V3l10 8-10 8v-5H2zm28 16H12v5L2 21l10-8v5h18z"/></svg>';
+    change.prepend(swap);
     // A stateful check, not an action toggle: the label always describes YOU
     // ("READY?" unchecked / "READY!" checked) — never the opposite action.
     const readyBtn = button('', () => {
@@ -460,79 +508,83 @@ export class OnlineLobbyScreen implements Screen {
       this.session.setPlayer({ ready: !local?.ready });
     }, `bf-online-action bf-online-ready-toggle ${local?.ready ? 'bf-online-ready-on' : 'bf-online-primary'}`, bottom);
     const check = el('span', 'bf-ready-check', readyBtn);
+    check.setAttribute('aria-hidden', 'true');
     if (local?.ready) check.textContent = '✓';
     readyBtn.append(local?.ready ? 'READY!' : 'READY?');
-    button('CHANGE', () => {
-      // Back to the roster releases your claim so others can grab the fighter.
-      this.session.setPlayer({ claimed: false, ready: false });
-      this.view = 'fighter';
-      this.forceRender();
-    }, 'bf-online-action bf-online-secondary', bottom);
-
-    if (isHost) this.renderHostControls(bottom, room);
+    readyBtn.setAttribute('aria-pressed', String(!!local?.ready));
+    readyBtn.disabled = change.disabled = room.phase !== 'lobby';
+    if (isHost) this.renderStart(bottom, room);
     else {
       const waiting = el('div', 'bf-online-host-message', bottom);
-      waiting.textContent = room.phase === 'countdown' ? 'MATCH STARTING' : 'HOST STARTS THE MATCH';
+      icon('crown', '', waiting);
+      waiting.append(room.phase === 'countdown' ? 'MATCH STARTING' : 'HOST STARTS THE MATCH');
     }
-    this.renderRoomTag(main, room, state);
   }
 
-  private renderHostControls(parent: HTMLElement, room: RoomState): void {
+  private renderSettings(parent: HTMLElement, room: RoomState, editable: boolean): void {
     const settings = el('div', 'bf-online-settings', parent);
-    const mode = this.select(settings, 'MODE', [
-      ['ffa', 'FREE FOR ALL'],
-      ['teams', 'TEAMS'],
-      ['coop', 'CO-OP'],
-    ], room.settings.mode, (value) => this.session.setSettings({ mode: value as RoomState['settings']['mode'] }));
-    mode.classList.add('bf-online-mode-select');
-    this.select(settings, 'STOCKS', ['1', '2', '3', '4', '5'].map((value) => [value, value]), String(room.settings.stocks), (value) => {
-      this.session.setSettings({ stocks: Number(value) as RoomState['settings']['stocks'] });
-    });
-    if (room.settings.mode === 'coop') {
-      this.select(settings, 'LEVEL', LEVELS.map((level) => [String(level.id), `${level.id} · ${level.name.toUpperCase()}`]), String(room.settings.levelId), (value) => {
-        this.session.setSettings({ levelId: Number(value) });
-      });
-    } else {
-      this.select(settings, 'STAGE', STAGES.map((stage) => [stage.id, stage.name.toUpperCase()]), room.settings.stageId, (value) => {
-        this.session.setSettings({ stageId: value });
-      });
-    }
+    const { mode, stocks, stageId, levelId } = room.settings;
+    const level = mode === 'coop' ? LEVELS.find(candidate => candidate.id === levelId) : null;
+    const stage = STAGES.find(candidate => candidate.id === (level?.stageId ?? stageId)) ?? STAGES[0]!;
+    const venue = this.setting(settings, editable, level ? 'LEVEL' : 'STAGE',
+      level ? LEVELS.map(l => [String(l.id), l.id + ' · ' + l.name.toUpperCase()]) : STAGES.map(s => [s.id, s.name.toUpperCase()]),
+      level ? String(levelId) : stageId, value => this.session.setSettings(level ? { levelId: Number(value) } : { stageId: value }));
+    venue.classList.add('bf-venue');
+    const scene = el('span', 'bf-venue-art', venue);
+    scene.style.backgroundImage = [...PLATE_LAYERS[stage.theme]].reverse()
+      .map(layer => 'url("' + plateUrl(stage.theme, layer) + '")').join(', ');
+    const rules = this.setting(settings, editable, 'MODE', [
+      ['ffa', 'FREE FOR ALL'], ['teams', 'TEAMS'], ['coop', 'CO-OP'],
+    ], mode, value => this.session.setSettings({ mode: value as RoomState['settings']['mode'] }));
+    rules.prepend(icon(mode === 'ffa' ? 'bolt' : mode === 'teams' ? 'flag' : 'sidekick'));
+    const lives = this.setting(settings, editable, 'STOCKS', ['1', '2', '3', '4', '5'].map(n => [n, n]), String(stocks),
+      value => this.session.setSettings({ stocks: Number(value) as RoomState['settings']['stocks'] }));
+    lives.prepend(icon('heart'));
+  }
 
+  private renderStart(parent: HTMLElement, room: RoomState): void {
     const connected = room.players.filter((player) => player.connected);
-    const canStart = connected.length >= 2 && connected.every((player) => player.ready && player.characterId);
+    const reason = connected.length < room.players.length ? 'Player reconnecting'
+      : connected.length < 2 ? 'Need one more player'
+      : connected.some(p => !p.ready || !p.characterId) ? 'Waiting for everyone'
+      : '';
     if (room.phase === 'countdown') {
       button('CANCEL START', () => this.session.cancelCountdown(), 'bf-online-action bf-online-secondary bf-online-start', parent);
     } else {
-      const start = button('START MATCH', () => this.session.startMatch(), 'bf-online-action bf-online-start', parent);
-      start.disabled = !canStart;
-      start.title = canStart ? '' : 'Two or more connected players must be ready.';
+      const start = button('', () => this.session.startMatch(), 'bf-online-action bf-online-start', parent);
+      el('span', '', start).textContent = 'START MATCH';
+      start.disabled = !!reason;
+      start.setAttribute('aria-label', 'START MATCH');
+      if (reason) {
+        start.prepend(icon('lock'));
+        el('small', '', start).textContent = reason;
+        start.title = reason;
+      }
     }
   }
 
-  private select(
+  private setting(
     parent: HTMLElement,
+    editable: boolean,
     label: string,
     options: readonly (readonly [string, string])[],
     value: string,
     onChange: (value: string) => void,
-  ): HTMLSelectElement {
-    const wrap = el('label', 'bf-online-setting', parent);
-    el('span', '', wrap).textContent = label;
-    const select = el('select', '', wrap);
-    for (const [optionValue, copy] of options) {
-      const option = el('option', '', select);
-      option.value = optionValue;
-      option.textContent = copy;
+  ): HTMLElement {
+    const wrap = el('div', 'bf-online-setting', parent);
+    const copy = el('div', 'bf-setting-copy', wrap);
+    el('span', '', copy).textContent = label;
+    const chosen = el('strong', '', copy);
+    chosen.textContent = options.find(([key]) => key === value)?.[1] ?? value;
+    if (editable) {
+      // Keep the platform picker and its keyboard and screen-reader support.
+      const select = el('select', '', wrap);
+      select.setAttribute('aria-label', label);
+      for (const [key, text] of options) select.add(new Option(text, key));
+      select.value = value;
+      select.addEventListener('change', () => onChange(select.value));
     }
-    select.value = value;
-    select.addEventListener('change', () => onChange(select.value));
-    return select;
-  }
-
-  private renderRoomTag(parent: HTMLElement, room: RoomState, state: OnlineState): void {
-    const tag = el('div', 'bf-online-room-tag', parent);
-    const visibility = room.visibility === 'private' ? `PRIVATE · CODE ${room.code}` : 'OPEN GAME';
-    tag.textContent = `${visibility} · ${room.players.length} / 4 · ${connectionCopy(state.connection)}`;
+    return wrap;
   }
 
   /** Quick self-dismissing popup for taps on an already-picked fighter. */
@@ -604,23 +656,11 @@ export class OnlineLobbyScreen implements Screen {
     const visible = Boolean(state.room) && this.view === 'waiting';
     stage.setVisible(visible);
     if (!visible) return;
-    const local = localPlayer(state);
-    const localSlot = local?.slot ?? 0;
-    const inLoadout = this.view === 'fighter' || this.view === 'weapon';
-    stage.setSelectionSlot(inLoadout ? localSlot : null);
-    stage.setLocal(localSlot);
     for (let slot = 0; slot < 4; slot += 1) {
-      const roomPlayer = state.room?.players.find((player) => player.slot === slot);
-      const isLocalSlot = slot === localSlot;
-      const fighter = inLoadout
-        ? (isLocalSlot ? this.selectedCharacter : null)
-        : roomPlayer?.characterId ?? null;
-      const weapon = inLoadout
-        ? (isLocalSlot && this.view === 'weapon' ? this.selectedWeapon : null)
-        : roomPlayer?.weaponId ?? null;
-      stage.setFighter(slot, fighter);
-      stage.setWeapon(slot, weapon);
-      stage.setReady(slot, !inLoadout && Boolean(roomPlayer?.ready));
+      const player = state.room?.players.find(candidate => candidate.slot === slot);
+      stage.setFighter(slot, player?.characterId ?? null);
+      stage.setWeapon(slot, player?.weaponId ?? null);
+      stage.setReady(slot, !!player?.ready);
     }
   }
 

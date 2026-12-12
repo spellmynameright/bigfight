@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 900" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1">
+   <stop stop-color="#101442"/><stop offset=".3" stop-color="#293f9d"/><stop offset=".56" stop-color="#438cec"/><stop offset=".8" stop-color="#3455a6"/><stop offset="1" stop-color="#091234"/>
+  </linearGradient>
+  <radialGradient id="bloom"><stop stop-color="#c3ffff" stop-opacity=".95"/><stop offset=".23" stop-color="#62eaff" stop-opacity=".6"/><stop offset="1" stop-color="#489eff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="beam" x2="0" y2="1"><stop stop-color="#c1f5ff" stop-opacity=".45"/><stop offset="1" stop-color="#95ecff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="deck" x2="0" y2="1"><stop stop-color="#4870cf"/><stop offset=".06" stop-color="#273887"/><stop offset=".49" stop-color="#111f53"/><stop offset="1" stop-color="#080f29"/></linearGradient>
+  <pattern id="seats" width="79" height="36" patternUnits="userSpaceOnUse">
+   <path fill="#23367c" d="M0 17V5h19v7h14V3h13v10h9V6h16v7h8v4zM5 33V22h12v9h14v-5h16v-7h12v11h9v-9h11v12z"/>
+   <path stroke="#73afff" stroke-width="4" d="M4 9h6m44 18h7m-36-5h3m42-11h6"/><path stroke="#ff8db9" stroke-width="3" d="M38 12h4M11 29h8"/>
+  </pattern>
+  <pattern id="fans" width="185" height="88" patternUnits="userSpaceOnUse">
+   <g fill="#0d1751" stroke="#0d1751" stroke-linejoin="round">
+    <path stroke-width="12" d="M2 84L0 58l18-12 19 22L56 46l20-3 22 25 22-9 12 12 29-21 26 16v26H0Z"/>
+    <circle cx="20" cy="46" r="13"/><circle cx="58" cy="31" r="15"/><circle cx="94" cy="52" r="16"/><circle cx="126" cy="44" r="12"/><circle cx="162" cy="36" r="15"/>
+    <path fill="none" stroke-width="11" stroke-linecap="round" d="M22 66L3 31m50 30L31 14m32 42l20-22 3-21m50 49l12-42m20 46l11-28"/>
+   </g>
+   <path stroke="#6cebff" stroke-width="5" stroke-linecap="round" d="M31 13L25 0m121 22l6-18"/><path stroke="#ff79c5" stroke-width="4" d="M83 19l7-17"/>
+  </pattern>
+  <g id="lamp">
+   <circle r="10" fill="#7bbfff"/><circle r="8" fill="white"/>
+  </g>
+  <g id="row"><use xlink:href="#lamp"/><use xlink:href="#lamp" x="25"/><use xlink:href="#lamp" x="50"/><use xlink:href="#lamp" x="75"/><use xlink:href="#lamp" x="100"/><use xlink:href="#lamp" x="125"/></g>
+  <g id="lights">
+   <rect x="-18" y="-17" width="161" height="84" rx="12" fill="#111c58" stroke="#4664b9" stroke-width="5"/>
+   <use xlink:href="#row"/><use xlink:href="#row" y="25"/><use xlink:href="#row" y="50"/>
+   <ellipse cx="60" cy="25" rx="212" ry="135" fill="url(#bloom)"/>
+  </g>
+  <g id="half">
+   <path fill="url(#beam)" d="M36 264l113-27 546 398H383zM347 -8h62l313 523H608zM660 -8h42L408 553H268z"/>
+   <path fill="#172d7a" d="M0 303l41 14v-73h9v75l73 35v-85h9v91l68 22v17l128 27v-35h6v36l247 27 219 12v180H0z"/>
+   <path fill="#147bd0" d="M0 317q250 120 801 148v18Q318 468 0 351z"/>
+   <path fill="none" stroke="#7bebff" stroke-width="6" d="M0 334q318 134 801 141"/>
+   <path fill="#101e61" d="M0 347q307 123 801 138v150H0z"/>
+   <path fill="url(#seats)" d="M0 355q311 119 801 137v137H0z"/>
+   <path fill="none" stroke="#36469b" stroke-width="26" d="M0 438q299 99 801 106"/>
+   <path fill="none" stroke="#819ffe" stroke-width="4" d="M0 445q299 99 801 106"/>
+   <path fill="url(#fans)" d="M0 436l660 119 141 0v98H0z"/>
+   <path d="M0 573Q360 625 801 610v36H0" fill="#14194f"/>
+   <path d="M0 596Q370 629 801 622" fill="none" stroke="#89eaff" stroke-width="6"/>
+   <path d="M0 589Q370 621 801 614" fill="none" stroke="#406ad9" stroke-width="4"/>
+   <path d="M212 386v-62l66 22-66 14M521 457v-46l43 12-43 12" fill="#3554c9" stroke="#2747ab" stroke-width="4"/>
+   <use xlink:href="#lights" transform="translate(22 184) rotate(18)"/>
+   <use xlink:href="#lights" transform="translate(281 364) rotate(10) scale(.43)"/>
+  </g>
+  <pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse"><circle r="2" cx="4" cy="4" fill="#071434" opacity=".19"/></pattern>
+  <path id="spark" d="M0-13Q1-1 11 0Q1 1 0 13Q-1 1-11 0Q-1-1 0-13" fill="#ebffff"/>
+  <linearGradient id="haze" x2="0" y2="1"><stop stop-color="#121944" stop-opacity=".89"/><stop offset=".95" stop-color="#1f42b2" stop-opacity="0"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h1600v900H0z"/>
+ <path d="M0 27l800 520L288 0h211l301 547L737 0h125l-62 547L1101 0h211L800 547l800-520v184L800 547 0 211Z" fill="#719bff" opacity=".13"/>
+ <path fill="url(#dots)" d="M0 0h1600v400L800 159 0 400z"/>
+ <use xlink:href="#half"/><use xlink:href="#half" transform="translate(1600 0) scale(-1 1)"/>
+ <path fill="url(#deck)" d="M0 603Q800 655 1600 603v297H0z"/>
+ <path d="M800 625L36 900m764-275L380 900m420-275L660 900m140-275l140 275M800 625l420 275M800 625l764 275M0 701Q800 760 1600 701M0 766Q800 836 1600 766" fill="none" stroke="#7892ff" opacity=".19" stroke-width="3"/>
+ <path d="M0 0h1600v252H0z" fill="url(#haze)"/>
+ <g opacity=".9">
+  <use xlink:href="#spark" transform="translate(172 287) scale(.76)"/>
+  <use xlink:href="#spark" transform="translate(386 310) scale(.5)"/>
+  <use xlink:href="#spark" transform="translate(526 391) scale(1.1)"/>
+  <use xlink:href="#spark" transform="translate(944 335) scale(.65)"/>
+  <use xlink:href="#spark" transform="translate(1169 312) scale(.8)"/>
+  <use xlink:href="#spark" transform="translate(1374 368) scale(.6)"/>
+  <use xlink:href="#spark" transform="translate(1490 296) scale(1.2)"/>
+ </g>
+</svg>

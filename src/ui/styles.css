@@ -528,126 +528,6 @@ html, body {
 .bf-online-select { display: flex; flex-direction: column; gap: 8px; }
 .bf-online-step { color: #178dcc; font-size: 10px; font-weight: 900; letter-spacing: 1.3px; }
 .bf-online-lock { min-width: 145px; }
-.bf-online-room-tag {
-  position: absolute;
-  z-index: 3;
-  top: 2px;
-  right: 0;
-  max-width: 42vw;
-  padding: 7px 11px;
-  border: 2px solid #ffffff;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  color: var(--text);
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 1px;
-  white-space: nowrap;
-}
-.bf-online-plates { position: absolute; inset: 0; pointer-events: none; }
-.bf-online-player-plate {
-  position: absolute;
-  z-index: 3;
-  width: clamp(116px, 18vw, 180px);
-  transform: translate(-50%, calc(-100% - 6px));
-  padding: 7px 9px;
-  border: 3px solid #ffffff;
-  border-top: 5px solid var(--slot, var(--neon-cyan));
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
-  color: var(--text);
-  box-shadow: 0 5px 0 rgba(8, 14, 35, 0.45);
-  text-align: center;
-}
-.bf-online-plate-top { color: var(--slot, var(--neon-cyan)); font-size: 8px; font-weight: 900; letter-spacing: 1.1px; }
-.bf-online-plate-name { overflow: hidden; font-size: clamp(12px, 1.7vw, 17px); font-weight: 900; letter-spacing: 1.2px; text-overflow: ellipsis; white-space: nowrap; }
-.bf-online-plate-pick { overflow: hidden; color: var(--text-dim); font-size: 8px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
-.bf-online-ready-tag { display: inline-block; margin-top: 4px; padding: 2px 6px; border-radius: 999px; background: #66779f; font-size: 8px; font-weight: 900; letter-spacing: 0.7px; }
-.bf-online-ready-tag.is-ready { background: #20b856; box-shadow: 0 0 8px rgba(75, 236, 119, 0.7); }
-.bf-online-open-plate {
-  min-height: 51px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-style: dashed;
-  background: rgba(255, 255, 255, 0.64);
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 1.3px;
-  /* Calm invitation, not a party: gentle breathe + bob (the old lobby feel). */
-  animation: bf-online-open-breathe 1.8s ease-in-out infinite;
-}
-.bf-online-open-plate[data-slot='1'] { animation-delay: -0.45s; }
-.bf-online-open-plate[data-slot='2'] { animation-delay: -0.9s; }
-.bf-online-open-plate[data-slot='3'] { animation-delay: -1.35s; }
-@keyframes bf-online-open-breathe {
-  0%, 100% { opacity: 0.55; transform: translate(-50%, calc(-100% - 6px)); }
-  50% { opacity: 1; transform: translate(-50%, calc(-100% - 6px)) translateY(-4px); }
-}
-.bf-online-waiting-controls {
-  position: absolute;
-  z-index: 4;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: min(96vw, 1040px);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px;
-  border: 3px solid #ffffff;
-  border-radius: 17px;
-  background: rgba(255, 255, 255, 0.94);
-  color: var(--text);
-  box-shadow: 0 7px 0 rgba(8, 14, 35, 0.42);
-}
-.bf-online-loadout { min-width: 145px; display: flex; flex-direction: column; }
-.bf-online-loadout span { color: var(--text-dim); font-size: 8px; font-weight: 900; letter-spacing: 1px; }
-.bf-online-loadout strong { max-width: 210px; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.bf-online-dance { background: linear-gradient(#ae78ff, #7750d2); }
-.bf-online-ready-on { background: linear-gradient(#42de72, #20a94d); }
-/* Ready checkbox button: constant label, the box carries the state. */
-.bf-online-ready-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-}
-.bf-ready-check {
-  width: 19px;
-  height: 19px;
-  flex: none;
-  border: 3px solid #ffffff;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 900;
-  line-height: 1;
-  background: rgba(9, 16, 40, 0.25);
-}
-.bf-online-ready-on .bf-ready-check {
-  background: #ffffff;
-  color: #20a94d;
-  animation: bf-card-pop 0.18s ease backwards;
-}
-.bf-online-settings { flex: 1; min-width: 245px; display: grid; grid-template-columns: repeat(3, minmax(70px, 1fr)); gap: 5px; }
-.bf-online-setting { min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-dim); font-size: 7px; font-weight: 900; letter-spacing: 0.8px; }
-.bf-online-setting select {
-  width: 100%;
-  min-height: 30px;
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  border-radius: 8px;
-  padding: 3px 5px;
-  background: #edf8ff;
-  color: var(--text);
-  font: 800 9px 'Avenir Next', system-ui, sans-serif;
-}
-.bf-online-start { background: linear-gradient(#ffbe36, #e89019); color: #533000; }
-.bf-online-host-message { flex: 1; min-width: 145px; color: var(--text-dim); font-size: 9px; font-weight: 900; letter-spacing: 1px; text-align: center; }
-
 @media (max-height: 500px) {
   .bf-online-screen { padding-top: calc(var(--safe-t) + 5px); padding-bottom: calc(var(--safe-b) + 6px); }
   .bf-online-header { height: 38px; }
@@ -668,10 +548,6 @@ html, body {
   .bf-roster-stats { grid-template-columns: auto minmax(64px, 110px); gap: 2px 6px; }
   .bf-stat-label { font-size: 8px; }
   .bf-stat-track { height: 7px; }
-  .bf-online-player-plate { padding: 5px 7px; }
-  .bf-online-open-plate { min-height: 43px; }
-  .bf-online-waiting-controls { padding: 5px; }
-  .bf-online-setting select { min-height: 26px; }
 }
 
 /* Narrow phones: compact real information, never hide it — the room tag
@@ -684,10 +560,6 @@ html, body {
   .bf-online-join > p { font-size: 11px; line-height: 1.15; }
   .bf-online-room-meta { font-size: 9px; }
   .bf-online-host-row { grid-template-columns: 1fr; }
-  .bf-online-room-tag { max-width: 60vw; padding: 5px 9px; font-size: 8px; }
-  .bf-online-waiting-controls { width: 97vw; }
-  .bf-online-loadout { display: none; } /* your pedestal already shows it */
-  .bf-online-settings { min-width: 205px; }
 }
 
 /* Short screens (phones in landscape). */
@@ -2577,8 +2449,7 @@ body.bf-aiming {
   font-family: var(--text-font);
 }
 :where(#ui .bf-online-screen) > * { animation: bf-menu-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
-/* The painted rooftop behind every online view, the waiting room included:
-   its pedestals stand on a see-through stage over it. */
+/* Painted rooftop for the room browser and roster. */
 #ui .bf-online-screen::before {
   background:
     linear-gradient(180deg, #1d1236aa 0%, #1d123630 20%, transparent 45%, #1d123699 100%),
@@ -2789,80 +2660,6 @@ body.bf-aiming {
   box-shadow: inset 0 calc(var(--bw) * 1.2) 0 #ffffff33, 0 calc(var(--bw) * 1.4) 0 var(--ink);
 }
 #ui .bf-online-select .bf-roster-bar > .bf-button-green { background: linear-gradient(180deg, #d8344b, #b01d3a); font-size: var(--fs-h2); }
-#ui .bf-online-room-tag {
-  top: calc(var(--gap) * -0.2);
-  padding: 0.25em 0.8em;
-  border: var(--bw) solid var(--ink);
-  border-radius: 999px;
-  background: var(--paper);
-  color: var(--ink);
-  font: 800 var(--fs-small) / 1.15 var(--text-font);
-  letter-spacing: 0.05em;
-  max-width: min(60vw, 900px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Waiting room: name plates over the pedestals, controls along the bottom. */
-#ui .bf-online-player-plate {
-  width: clamp(120px, 15vw, 320px);
-  padding: 0.35em 0.6em 0.5em;
-  border: var(--bw) solid var(--ink);
-  border-top: calc(var(--bw) * 3) solid var(--slot, var(--sky-d));
-  border-radius: calc(var(--r) * 0.8);
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 calc(var(--bw) * 1.6) 0 var(--ink);
-}
-#ui .bf-online-plate-top { color: var(--ink-soft); font: 800 var(--fs-small) / 1.15 var(--text-font); letter-spacing: 0.06em; }
-#ui .bf-online-plate-name { font: italic 900 var(--fs-h3) / 1.05 var(--display); letter-spacing: 0.03em; }
-#ui .bf-online-plate-pick { color: var(--ink-soft); font: 700 var(--fs-small) / 1.2 var(--text-font); }
-#ui .bf-online-ready-tag { margin-top: 0.3em; padding: 0.1em 0.6em; border-radius: 999px; background: var(--ink-soft); color: #ffffff; font: italic 900 var(--fs-small) / 1.15 var(--display); letter-spacing: 0.05em; }
-#ui .bf-online-ready-tag.is-ready { background: #117a36; box-shadow: none; }
-#ui .bf-online-open-plate { min-height: max(48px, calc(var(--btn-h) * 1.1)); border-style: dashed; background: #fff8ecd9; color: var(--ink-soft); font: italic 900 var(--fs-small) / 1.15 var(--display); }
-#ui .bf-online-waiting-controls {
-  width: 100%;
-  max-width: none;
-  gap: calc(var(--gap) * 0.8);
-  padding: calc(var(--pad) * 0.4) calc(var(--pad) * 0.6);
-  border: var(--bw) solid var(--ink);
-  border-radius: var(--r);
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 calc(var(--bw) * 2) 0 var(--ink);
-}
-#ui .bf-online-loadout { min-width: 0; flex: 0 1 auto; }
-#ui .bf-online-loadout span { color: var(--ink-soft); font: 800 var(--fs-small) / 1.15 var(--text-font); letter-spacing: 0.06em; }
-#ui .bf-online-loadout strong { max-width: calc(var(--u) * 22); font: italic 900 var(--fs-body) / 1.1 var(--display); }
-#ui .bf-online-dance { background: var(--grape-d); }
-@media (max-width: 960px), (max-aspect-ratio: 3/2) {
-  /* The fighter and equipment are already named on each pedestal. */
-  #ui .bf-online-waiting-controls:has(.bf-online-settings) .bf-online-loadout { display: none; }
-  #ui .bf-online-waiting-controls .bf-online-action { padding-inline: .55em; }
-}
-@media (max-width: 610px) {
-  #ui .bf-online-waiting-controls .bf-online-action { font-size: 12px; padding-inline: .35em; }
-  #ui .bf-online-waiting-controls .bf-online-setting select { font-size: 10px; padding: 0; }
-}
-#ui .bf-online-ready-on { background: #117a36; }
-#ui .bf-online-ready-toggle { gap: 0.4em; }
-#ui .bf-ready-check { width: 1.1em; height: 1.1em; border: calc(var(--bw) * 0.8) solid #ffffff; border-radius: 0.25em; font-size: 0.9em; }
-#ui .bf-online-ready-on .bf-ready-check { color: #117a36; }
-#ui .bf-online-settings { grid-template-columns: minmax(0, 1fr) minmax(50px, .58fr) minmax(0, 1fr); min-width: 0; gap: calc(var(--gap) * 0.6); }
-#ui .bf-online-setting { gap: 0.15em; color: var(--ink-soft); font: 800 var(--fs-small) / 1.1 var(--text-font); letter-spacing: 0.04em; }
-#ui .bf-online-setting select {
-  min-height: max(44px, calc(var(--btn-h) * 0.7));
-  padding: 0 0.3em;
-  border: var(--bw) solid var(--ink);
-  border-radius: calc(var(--r) * 0.6);
-  background: #ffffff;
-  color: var(--ink);
-  font: 800 var(--fs-small) / 1.1 var(--text-font);
-}
-#ui .bf-online-start { background: linear-gradient(180deg, var(--sun), #f2ad1f); color: var(--ink); }
-#ui .bf-online-start.bf-online-secondary { background: var(--grape-d); color: #ffffff; }
-#ui .bf-online-host-message { min-width: 0; color: var(--ink-soft); font: italic 900 var(--fs-small) / 1.2 var(--display); letter-spacing: 0.04em; }
-
 /* Notices ride over the strip. */
 #ui .bf-online-screen .bf-online-error,
 #ui .bf-online-screen .bf-online-toast {
@@ -2899,10 +2696,7 @@ body.bf-aiming {
   #ui .bf-online-select .bf-roster-bar > .bf-button { font-size: 17px; padding: 0 10px; }
   #ui .bf-online-select .bf-roster-bar > .bf-button-green { font-size: 20px; }
   #ui .bf-online-select .bf-roster-stats { grid-template-columns: auto 52px; gap: 2px 4px; }
-  #ui .bf-online-waiting-controls { padding: 4px 6px; gap: 5px; }
-  #ui .bf-online-player-plate { width: clamp(100px, 17vw, 160px); }
   #ui .bf-online-select .bf-tile-name { letter-spacing: 0.02em; }
-  #ui .bf-online-plate-pick { white-space: normal; line-height: 1.1; }
 }
 
 

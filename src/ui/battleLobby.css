@@ -1,0 +1,227 @@
+/* Stadium lighting and the scoreboard belong to the live room only. */
+#ui .bf-stadium {
+  --edge: #080e31;
+  --rim: #719cff;
+  --online-head: clamp(44px, 9dvh, 128px);
+  --lift: clamp(3px, .52dvh, 8px);
+  --type: clamp(16px, min(2.35vw, 4.25dvh), 54px);
+  --caption: clamp(11px, min(1.26vw, 2.28dvh), 30px);
+  color: white;
+}
+#ui .bf-stadium::before {
+  background: url('/menus/stadium.svg') center / 100% 100% no-repeat, #173692;
+}
+#ui .bf-stadium > .bf-online-header {
+  display: flex;
+  gap: calc(1.3 * var(--gap));
+  animation: none;
+}
+#ui .bf-stadium .bf-online-title {
+  font-size: clamp(25px, min(5vw, 8dvh), 120px);
+  letter-spacing: .01em;
+  -webkit-text-stroke: .11em var(--edge);
+  text-shadow: 0 .09em var(--edge), .035em .13em #3861cf;
+  overflow: visible;
+  padding-bottom: .18em;
+}
+.bf-stadium .bf-online-title span { color: #ffdb46; }
+#ui .bf-stadium .bf-online-back {
+  display: flex; align-items: center; justify-content: center; gap: .5em;
+  color: white; background: linear-gradient(#4065c7,#233775);
+  border-color: var(--edge); box-shadow: inset 0 2px #84adff, 0 var(--lift) var(--edge);
+  font-size: calc(.8 * var(--type)); min-height: max(44px, 6.6dvh);
+}
+.bf-stadium .bf-online-back::before {
+  content: ''; width: .45em; height: .45em;
+  border: solid white; border-width: 0 0 .16em .16em; transform: rotate(45deg);
+}
+#ui .bf-stadium .bf-online-room-tag {
+  margin-left: auto; display: flex; align-items: center;
+  font: 800 var(--caption)/1 var(--text-font); letter-spacing: .05em;
+  border: var(--bw) solid var(--edge); border-radius: .85em;
+  background: #0e1a49; box-shadow: inset 0 2px #4058a4, 0 2px #648cff80;
+  padding: .45em .86em; gap: .7em; white-space: nowrap;
+}
+.bf-stadium .bf-online-room-tag > span { display: flex; align-items: center; gap: .35em; }
+#ui .bf-stadium .bf-online-dot { width: .78em; height: .78em; border: none; background: #ff786e; }
+#ui .bf-stadium .bf-online-connected .bf-online-dot { background: #54f79d; box-shadow: 0 0 .72em #2effa8; }
+.bf-stadium .bf-room-count { padding-left: .6em; border-left: 2px solid #5872b2; font-size: 1.24em; }
+.bf-room-count .bf-icon { width: 1.4em; height: 1.4em; }
+#ui .bf-stadium .bf-online-waiting {
+  display: grid; grid-template-rows: max(44px, 10.5dvh) minmax(0, 1fr) max(46px, 11.5dvh);
+  padding-bottom: max(6px, .8dvh); animation: none;
+}
+.bf-stadium .bf-online-settings {
+  display: grid; grid-template-columns: 1.7fr 1.27fr .8fr; gap: var(--gap);
+  width: min(82%, 145dvh); justify-self: center;
+}
+.bf-stadium .bf-online-setting {
+  position: relative; isolation: isolate; display: flex; align-items: center;
+  gap: .46em; padding: 0 .66em; min-width: 0;
+  border: var(--bw) solid var(--edge); border-radius: var(--r);
+  background: linear-gradient(168deg, #304a9c 0%, #23387e 58%, #192e71 59%);
+  color: white; font-size: calc(.9 * var(--type));
+  box-shadow: inset 0 2px #859fff91, 0 var(--lift) var(--edge);
+}
+.bf-stadium .bf-online-setting:has(select)::after, #ui .bf-stadium .bf-dance-choose::after {
+  content: ''; flex: none; width: .45em; height: .45em; margin: -.18em 0 0 auto;
+  border: solid white; border-width: 0 .15em .15em 0; transform: rotate(45deg);
+}
+.bf-stadium .bf-online-setting:focus-within { outline: 3px solid #ffe86c; }
+.bf-stadium .bf-online-setting:has(select):hover { border-color: #9beaff; }
+.bf-stadium .bf-online-setting .bf-icon { width: 1.56em; height: 1.56em; flex: none; }
+.bf-setting-copy { display: grid; min-width: 0; gap: .11em; }
+.bf-setting-copy span {
+  font: 800 var(--caption)/1 var(--text-font); letter-spacing: .1em; color: #acdaff;
+}
+.bf-setting-copy strong {
+  font: italic 900 1em/1 var(--display); text-shadow: 0 .085em var(--edge);
+  overflow-wrap: anywhere; padding-right: .14em;
+}
+.bf-stadium .bf-online-setting select {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0;
+  cursor: pointer; font: 700 16px var(--text-font); color: var(--edge);
+}
+.bf-stadium .bf-venue { background: #17285b; padding-left: 0; gap: .3em; }
+.bf-venue-art {
+  order: -1; align-self: stretch; width: 34%; flex: none; border-radius: calc(var(--r) - var(--bw)) 0 0 calc(var(--r) - var(--bw));
+  background-size: cover; background-position: center 60%;
+  clip-path: polygon(0 0, 100% 0, 82% 100%, 0 100%);
+}
+.bf-venue .bf-setting-copy strong { font-size: min(.98em, 1.94vw); }
+
+/* One transparent 3D surface spans all four lanes. */
+.bf-lineup { position: relative; display: grid; grid-template-rows: minmax(0,1fr) max(45px, 12.6dvh); margin: .8dvh 0 2.5dvh; }
+.bf-spots, .bf-online-plates { display: grid; grid-template-columns: var(--lanes); }
+.bf-spots { position: relative; }
+#ui .bf-stadium .bf-online-stage { z-index: 2; }
+.bf-spot { position: relative; display: grid; justify-items: center; }
+.bf-spot::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(transparent 1%, color-mix(in srgb, var(--slot), transparent 52%) 92%, transparent);
+  clip-path: polygon(24% 0,76% 0,99% 86%,84% 94%,16% 94%,1% 86%);
+}
+.bf-podium {
+  position: absolute; width: 93%; height: 23%; top: 72.5%;
+  border: var(--bw) solid #0b103b; border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, #101336 10%, #1b2458 48%, var(--slot) 93%, #efffff 95%, var(--slot) 99%);
+  box-shadow: 0 .65dvh #293c8a, 0 1dvh var(--slot), 0 1.9dvh #101437,
+              0 2.2dvh #080e31, 0 2.8dvh 1dvh #07102c9c, 0 0 2dvh var(--slot);
+}
+.bf-podium::before {
+  content: ''; position: absolute; inset: 10% 3.5%; border-radius: 50%;
+  border: 2px solid #def7ff91; background: radial-gradient(ellipse, #081336c9 15%, transparent 58%);
+}
+.bf-spot.is-open .bf-podium { width: 83%; height: 18%; top: 75%; opacity: .8; }
+.bf-spot.is-open::before { opacity: .35; }
+.bf-mystery {
+  position: absolute; bottom: 14%; height: 58%; aspect-ratio: 160 / 180; max-width: 86%;
+  background: url('/menus/lobby-shadows.svg') 0 center / 300% 100% no-repeat;
+  display: grid; place-items: center; padding-top: 3%;
+  font: italic 900 min(7vw, 12dvh)/1 var(--display);
+  color: var(--slot); text-shadow: 0 .065em #060f39;
+  -webkit-text-stroke: .06em #060f39; paint-order: stroke fill;
+  filter: drop-shadow(0 -2px 0 var(--slot)); opacity: .98;
+}
+.bf-stadium .bf-online-player-plate {
+  position: relative; display: grid; grid-template-columns: minmax(0,1fr); place-content: center; justify-items: center; gap: .4dvh;
+  min-width: 0; margin: 0 3%; padding: 0 .42vw; color: white;
+  background: linear-gradient(170deg,#2b4787 0%,#1b2c68 58%,#142354 59%);
+  border: var(--bw) solid var(--edge); border-radius: var(--r);
+  box-shadow: inset 0 var(--lift) var(--slot), 0 var(--lift) var(--edge);
+}
+.bf-stadium .bf-online-player-plate.is-open {
+  align-self: center; justify-self: center; width: 79%; height: 66%;
+  background: #0c1945e6; box-shadow: inset 0 2px #688adb80, 0 2px #070d31;
+}
+.bf-plate-line { display: flex; min-width: 0; max-width: 100%; align-items: center; justify-content: center; gap: .56vw; }
+.bf-seat, .bf-open-label, .bf-stadium .bf-online-plate-name, .bf-stadium .bf-online-ready-tag {
+  font: italic 900 var(--type)/1.06 var(--display); white-space: nowrap;
+}
+.bf-seat {
+  position: relative; color: var(--edge); background: var(--slot); padding: .1em .35em;
+  border: 2px solid var(--edge); border-radius: .3em; font-size: calc(.78 * var(--type));
+}
+.bf-seat .bf-icon { position: absolute; width: 1.55em; height: 1.55em; left: -.65em; top: -1em; transform: rotate(-22deg); }
+.bf-stadium .bf-online-plate-name { overflow: hidden; text-overflow: ellipsis; padding: 0 .08em; text-shadow: 0 .07em var(--edge); }
+.bf-stadium .bf-online-ready-tag {
+  color: #ffe28b; font-size: calc(1.06 * var(--caption)); padding: .24em .46em; background: #111934; border-radius: .4em;
+}
+.bf-stadium .bf-online-ready-tag.is-ready { color: #082c2b; background: #60f6ae; }
+.bf-online-plate-pick { font: 700 var(--caption)/1.05 var(--text-font); color: #cbe6ff; text-align: center; }
+.bf-open-label { font-size: calc(.78 * var(--type)); color: #c9dbff; letter-spacing: .06em; }
+
+/* Four thumb targets. Split the dance button without shrinking either hit area. */
+.bf-stadium .bf-online-waiting-controls { display: grid; gap: var(--gap); grid-template-columns: 1.1fr .95fr 1fr 1.48fr; }
+.bf-lobby-moves { display: grid; grid-template-columns: 1fr max(44px, 26%); }
+#ui .bf-stadium .bf-online-waiting-controls button, .bf-stadium .bf-online-host-message {
+  display: flex; align-items: center; justify-content: center; gap: .35em;
+  border-radius: var(--r); padding: 0 .25em; min-width: 0; min-height: 44px;
+  border: var(--bw) solid var(--edge); color: white; letter-spacing: .025em;
+  background: linear-gradient(#4588ff, #2157ce 52%, #1c45b2 53%, #2247ab);
+  box-shadow: inset 0 .12em #ffffff52, inset 0 -.16em #0e154740, 0 var(--lift) var(--edge);
+  font: italic 900 var(--type)/1 var(--display); text-shadow: 0 .085em #080e3166;
+}
+#ui .bf-stadium .bf-online-waiting-controls button:active { translate: 0 2px; }
+.bf-online-waiting-controls .bf-icon, .bf-online-dance > svg { width: 1.35em; height: 1.35em; }
+#ui .bf-stadium .bf-lobby-moves button { background: linear-gradient(#ae6bff, #8a4aea 52%, #7436d6 53%, #6824c0); }
+#ui .bf-stadium .bf-lobby-moves .bf-online-dance { border-radius: var(--r) 0 0 var(--r); border-right-width: 0; }
+#ui .bf-stadium .bf-lobby-moves .bf-dance-choose { width: auto; height: auto; border-radius: 0 var(--r) var(--r) 0; border-left-color: #481390; }
+#ui .bf-stadium .bf-dance-choose::after { margin-inline: auto; }
+#ui .bf-stadium .bf-online-waiting-controls .bf-online-ready-on { background: linear-gradient(#2fdc95,#10a667 52%,#078650 53%, #068548); }
+.bf-stadium .bf-ready-check {
+  display: grid; place-items: center; width: 1.05em; height: 1.05em; font: 900 .86em/1 var(--text-font);
+  border: .13em solid white; border-radius: .24em; color: #096443;
+}
+.bf-stadium .bf-online-ready-on .bf-ready-check { background: white; }
+#ui .bf-stadium .bf-online-waiting-controls .bf-online-start {
+  background: linear-gradient(#ffe875, #ffcd37 51%, #ffb31b 52%, #ffb02b);
+  color: var(--edge); font-size: calc(var(--type) * 1.22); text-shadow: 0 2px #fff5;
+}
+#ui .bf-stadium .bf-online-waiting-controls .bf-online-start:disabled {
+  position: relative; background: linear-gradient(#415687, #263769); color: #d5e3ff;
+  flex-direction: column; gap: .15em; font-size: var(--type); opacity: 1; text-shadow: none; padding-left: 1.7em;
+}
+.bf-online-start:disabled .bf-icon { position: absolute; left: 8%; width: 1.3em; height: 1.3em; }
+.bf-online-start small { font: 700 var(--caption)/1 var(--text-font); letter-spacing: 0; }
+.bf-stadium .bf-online-host-message { background: #0a174d; font-size: calc(var(--type) * .76); text-align: center; }
+@media (max-height: 500px), (max-width: 730px) {
+  #ui .bf-stadium { --gap: 6px; --type: clamp(14px, 2.55vw, 21px); --caption: clamp(10px, 1.5vw, 12px); }
+  .bf-stadium .bf-online-settings { width: 87%; }
+  .bf-stadium .bf-online-setting { gap: .3em; padding-inline: .44em; }
+  .bf-stadium .bf-venue { padding-left: 0; }
+  .bf-venue-art { width: 26%; }
+  .bf-stadium .bf-online-player-plate { margin-inline: 2%; padding-top: 2px; }
+  .bf-stadium .bf-online-plate-name { font-size: calc(var(--type) * .88); }
+  .bf-stadium .bf-online-ready-tag { font-size: 10px; }
+  .bf-plate-line { gap: .41vw; }
+  .bf-lineup { margin-bottom: 2dvh; }
+  .bf-stadium .bf-online-waiting-controls { grid-template-columns: 1.25fr .93fr .96fr 1.52fr; }
+}
+
+.bf-stadium .bf-online-change svg { width: 1.24em; height: 1.24em; }
+.bf-podium::after {
+  content: ''; position: absolute; inset: 20% 8%; border-radius: 50%;
+  border-inline: .56vw solid #fff9; box-shadow: inset 0 0 .6dvh var(--slot);
+}
+.bf-stadium .bf-online-player-plate:not(.is-open)::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--slot) 24%, transparent), transparent 60%);
+  border-radius: inherit;
+}
+.bf-stadium .bf-online-plate-pick { position: relative; }
+.bf-plate-line { position: relative; }
+@media (max-width: 620px) {
+  .bf-stadium .bf-online-plate-name { font-size: 12px; }
+  .bf-stadium .bf-seat { padding-inline: .22em; }
+  .bf-stadium .bf-online-ready-tag { padding-inline: .28em; }
+  .bf-stadium .bf-online-settings { width: 94%; }
+  .bf-stadium .bf-online-room-tag { font-size: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.bf-calm) .bf-spot.is-open .bf-mystery {
+    animation: bf-lobby-float 3.6s ease-in-out var(--delay, 0s) infinite;
+  }
+  .bf-spot:nth-child(even) .bf-mystery { --delay: -1.6s; }
+}
+@keyframes bf-lobby-float { 50% { translate: 0 -2%; } }

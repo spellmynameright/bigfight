@@ -96,18 +96,7 @@
 .bf-arena .bf-online-secondary { background: #334d70; }
 .bf-arena .bf-online-step { color: #466a98; }
 .bf-arena .bf-online-select .bf-roster-bar { padding-left: 18px; }
-.bf-arena .bf-online-player-plate { border-radius: 3px; border: 1px solid #a6b9d8; border-top: 4px solid var(--slot, #287bff); box-shadow: 0 6px 15px #0005; }
-.bf-arena .bf-online-plate-name { font-family: var(--arena-display); font-size: clamp(17px, 2vw, 25px); }
-.bf-arena .bf-online-plate-top { color: #334e73; }
-.bf-arena .bf-online-ready-tag { border-radius: 2px; color: #fff; }
-.bf-arena .bf-online-ready-tag.is-ready { background: #197b5c; box-shadow: none; }
-.bf-arena .bf-online-open-plate { border-style: dashed; background: #e5eef9e8; animation: none; }
-.bf-arena .bf-online-waiting-controls { border: 1px solid #b3c4df; border-radius: 4px; box-shadow: 0 8px 24px #0005; }
-.bf-arena .bf-online-settings select { border-radius: 2px; border-color: #a6b6ce; background: #e6edf6; }
 .bf-arena .bf-ready-check { border-radius: 2px; }
-.bf-arena .bf-online-dance { background: #6552b9; }
-.bf-arena .bf-online-ready-on { background: #197b5c; }
-.bf-arena .bf-online-start { background: #ffc94b; color: #382908; }
 .bf-arena .bf-online-toast, .bf-arena .bf-online-error { border-radius: 3px; border-width: 1px; box-shadow: 0 5px 18px #0005; }
 
 /* Fighter card: portrait, player slot, name, damage, and stocks are all live data. */
@@ -167,10 +156,7 @@
   .bf-arena .bf-roster-bar > .bf-button-big { flex: 2; }
   .bf-arena .bf-roster-name { font-size: 27px; }
   .bf-arena .bf-roster-tagline { font-size: 11px; }
-  .bf-arena .bf-online-loadout { display: flex; min-width: 100px; }
   .bf-arena .bf-online-join > p { display: block; font-size: 10px; }
-  .bf-arena .bf-online-settings { min-width: 200px; }
-  .bf-arena .bf-online-waiting-controls { flex-wrap: wrap; }
   .bf-arena .bf-online-browser { grid-template-columns: 1fr 1fr; }
   .bf-arena .bf-online-title { font-size: 24px; }
   .bf-arena .bf-keyhints { left: auto; right: 10px; transform: none; display: grid; grid-template-columns: repeat(3, auto); }
