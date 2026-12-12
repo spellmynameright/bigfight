@@ -22,6 +22,7 @@ export class IntroStory {
   private readonly shadow: HTMLElement;
   private readonly skip: HTMLButtonElement;
   private readonly caption: HTMLElement;
+  private readonly call: HTMLElement;
   private readonly label: HTMLElement;
   private readonly plate: SVGSVGElement;
   private readonly origin;
@@ -83,6 +84,8 @@ export class IntroStory {
     this.caption = el('p', 'bf-origin-caption', overlay);
     this.caption.setAttribute('role', 'status');
     this.caption.id = 'bf-origin-caption';
+    this.call = el('div', 'bf-origin-call', overlay);
+    this.call.setAttribute('role', 'status');
     this.skip = menuButton(calm ? 'NEXT' : 'SKIP', () => this.advance(), { className: 'bf-origin-skip', parent: overlay });
     root.addEventListener(HELD_PRESS, e => {
       if ((e as CustomEvent).detail === 'back') close();
@@ -144,6 +147,14 @@ export class IntroStory {
   private panel(after: boolean): void {
     this.root.dataset.chapter = after ? 'turn' : 'origin';
     this.caption.textContent = after ? this.origin.after : this.origin.before;
+    const call = after ? this.origin.closingCall : this.origin.openingCall;
+    this.call.hidden = true;
+    this.call.textContent = '';
+    if (call) {
+      this.call.style.left = call.x + '%';
+      this.call.style.top = call.y + '%';
+      if (this.calm) this.say(call.line);
+    }
     this.plate.innerHTML = stageOrigin(this.id, this.origin.paint(after), after);
     if (this.id === 'kaze') {
       this.rescue = directRescue(this.plate);
@@ -164,7 +175,13 @@ export class IntroStory {
     }
   }
 
+  private say(line: string): void {
+    this.call.hidden = false;
+    this.call.textContent = line;
+  }
+
   private clearShot(): void {
+    this.call.hidden = true;
     this.actor.classList.remove('bf-tight');
     this.actor.style.removeProperty('transform');
     this.actor.style.removeProperty('opacity');
@@ -210,6 +227,8 @@ export class IntroStory {
     } else if (previous < REVEAL && this.time >= REVEAL) this.playAction(false);
     else if (this.time < REVEAL) {
       if (previous < SHOT && this.time >= SHOT) this.panel(true);
+      const call = this.time < SHOT ? this.origin.openingCall : this.origin.closingCall;
+      if (call && this.call.hidden && this.time % SHOT >= call.delay) this.say(call.line);
       this.direct();
     }
   }

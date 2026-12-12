@@ -135,6 +135,51 @@
   animation: bf-line-in .48s ease-out both;
 }
 [data-chapter="turn"] .bf-origin-caption { animation-name: bf-line-turn; }
+.bf-origin-call {
+  position: absolute;
+  translate: -50% -50%;
+  rotate: -4deg;
+  padding: .36em .8em .4em;
+  max-width: 36vw;
+  font: italic 900 min(3.35vw, 5.9dvh)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .035em;
+  text-align: center;
+  text-wrap: balance;
+  color: #20122f;
+  background: #fffbea;
+  border: .15em solid #190f2e;
+  border-radius: 48% 40% / 54% 48%;
+  box-shadow: 0 .14em 0 #190f2e;
+  transform-origin: 48% 110%;
+  animation: bf-call .29s ease-out both;
+}
+.bf-origin-call::before, .bf-origin-call::after {
+  content: '';
+  position: absolute;
+  top: 88%;
+  left: 43%;
+  width: 1.1em;
+  height: 1.22em;
+  background: #190f2e;
+  clip-path: polygon(0 0, 100% 0, 4% 100%);
+}
+.bf-origin-call::after { top: 80%; height: 1em; background: #fffbea; }
+/* During the cut to Grim listening, point back offscreen at the mine. */
+[data-intro="grim"]:has(.bf-tight) .bf-origin-call {
+  transform: translate(12vw,19dvh);
+  rotate: 4deg;
+  max-width: 26vw;
+}
+[data-intro="grim"]:has(.bf-tight) .bf-origin-call::before,
+[data-intro="grim"]:has(.bf-tight) .bf-origin-call::after {
+  left: 80%;
+  scale: -1 1;
+}
+@keyframes bf-call {
+  from { scale: .2; opacity: 0; }
+  65% { scale: 1.09; }
+}
 .bf-origin-overlay::after {
   content: '';
   position: absolute;
@@ -207,7 +252,7 @@
 @keyframes bf-train { from { translate: 88px 0; } to { translate: -35px 0; } }
 @keyframes bf-brakes { from { translate: 62px 0; } 31% { translate: -13px 0; } 48% { translate: 4px 0; } }
 [data-chapter="turn"] .bf-gate { animation: bf-lift 1.5s cubic-bezier(.28,.08,.22,1) both; }
-@keyframes bf-lift { from { translate: 0 116px; } }
+@keyframes bf-lift { from { translate: 0 208px; } }
 [data-chapter="turn"] .bf-song { animation: bf-song 1.6s ease-in-out infinite alternate; }
 @keyframes bf-song { to { translate: 0 -17px; } }
 .bf-drifter { animation: bf-loose 5s ease-in-out both; }
@@ -446,6 +491,7 @@
 .bf-rescue { animation: bf-rescue 2.6s ease-out both; transform-origin: 220px 270px; }
 @keyframes bf-rescue {
   from { opacity: 0; transform: scale(.42); }
+  14% { opacity: 1; }
   50% { transform: translateY(13px) scale(.84); }
   67% { transform: translateY(-17px); }
   83% { transform: translateY(11px); }
