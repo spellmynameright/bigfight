@@ -10,7 +10,8 @@ import { icon } from './icons';
 import type { Game } from '../Game';
 import { plateUrl } from '../stages/plates';
 import { introThemes } from './introThemes';
-import { IntroStory, REVEAL, storyPose } from './introStory';
+import { IntroStory, REVEAL } from './introStory';
+import { storyFrame, storyPose } from './storyMotion';
 import { calmMotion, menuButton } from './menuKit';
 import { disposeWeapon, MenuStage } from './menuStage';
 import { tippedPrize } from './portraits';
@@ -48,6 +49,7 @@ class MarketIntro {
   private readonly root = uiRoot('bf-menu bf-market-intro');
   private readonly stage: MenuStage;
   private readonly pivot?: THREE.Group;
+  private readonly flap?: (time: number, dt: number) => void;
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
   private readonly story: IntroStory;
@@ -93,7 +95,9 @@ class MarketIntro {
           seconds: REVEAL + this.enterAt,
           sample: p => {
             const t = p * (REVEAL + this.enterAt);
-            return t < REVEAL ? storyPose(t) : theme.arrive!((t - REVEAL) / this.enterAt);
+            return t < REVEAL
+              ? { pose: storyPose(item.id, t), yaw: storyFrame(item.id, t).yaw }
+              : theme.arrive!((t - REVEAL) / this.enterAt);
           },
         },
       });
@@ -113,7 +117,7 @@ class MarketIntro {
         const facing = new THREE.Group();
         facing.rotation.y = -Math.PI / 2 + 0.42;
         facing.add(rig.root);
-        const flap = (time: number, dt: number) => {
+        const flap = this.flap = (time: number, dt: number) => {
           rig.setPose({ motion: { kind: companion.builder === 'dragon' ? 'run' : 'ready', time } }, 1);
           rig.update(dt);
         };
@@ -235,13 +239,12 @@ class MarketIntro {
     }
     if (this.story.active) {
       this.age += dt;
-      if (this.shelf === 'weapons' && this.pivot) {
-        this.pivot.rotation.y = .48 * Math.sin(.76 * this.age);
-        this.pivot.rotation.z = -.18 * Math.cos(.57 * this.age);
-        this.pivot.position.y = .046 * Math.sin(2.1 * this.age);
-        this.pivot.position.z = 0;
+      if (this.pivot) {
+        this.flap?.(this.age, dt);
+        const frame = storyFrame(this.root.dataset.intro!, this.age);
+        this.pivot.rotation.set(0, frame.yaw, frame.tilt);
+        this.pivot.position.set(0, 0, 0);
       }
-      this.fly?.(this.enterAt + this.age, dt);
       this.stage.update(dt);
       this.story.update(dt);
       return;

@@ -1,3 +1,5 @@
+import { shrine } from './shrine';
+
 /** Each painting has a quiet state and an answer, drawn in the same 400-unit frame. */
 interface Origin {
   place: string;
@@ -12,10 +14,6 @@ const at = (x: number, y: number, scale: number, art: string, angle = 0) =>
 const star = '<path fill="#fff7ab" d="M0-40L6-9L31 0L6 7L0 40L-7 7L-31 0L-7-9Z"/>';
 const spark = '<path fill="#fff" d="M0-17L4-5L15 0L4 4L0 17L-4 4L-15 0L-4-5Z"/>';
 const eyes = '<g fill="#fffbd0"><ellipse cx="-9" cy="0" rx="4" ry="7"/><ellipse cx="9" cy="0" rx="4" ry="7"/></g>';
-const lantern = `<path d="M-12-25V-31A12 14 0 0 1 12-31V-25M0 21V43" fill="none" stroke="currentColor" stroke-width="4"/>
-  <rect x="-21" y="-25" width="42" height="51" rx="15" fill="#ff7742"/>
-  <ellipse rx="14" ry="23" fill="#ffdc64"/><ellipse rx="7" ry="21" fill="#fffbc8"/>
-  <path d="M-15-27H15V-21H-15ZM-15 21H15V27H-15ZM0 36L6 53H-6Z"/>`;
 const fire = `<path fill="#ff4724" d="M0 38Q-48 33-33-25L-22-7Q2-38-8-63Q24-46 23-14L34-24Q52 32 0 38Z"/>
   <path fill="#ffe04a" d="M0 38Q-30 36-21-9L-12 3L7-36Q5-20 19-4Q36 30 0 38Z"/>
   <path fill="#fffddf" d="M0 38Q-14 30-10 14L-4 19L5-7Q26 29 0 38Z"/>`;
@@ -64,7 +62,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     after: 'Grim answered with one big stomp. Three miners walked out.',
     paint: on => `<path d="M-40 370L18 185L88 90L229 27L352 113L448 370V456H-40Z"/>
       <path fill="${on ? '#ffdc8a' : '#120d26'}" d="M79 350V210Q172 48 307 189L333 350Z"/>
-      ${on ? row(3, i => at(133+i*70, 243+i%2*21, 1, bot+at(0,-25,.35,star))) :
+      ${on ? row(3, i => motion('rescue',at(133+i*70, 243+i%2*21, 1, bot+at(0,-25,.35,star)),i*.32)) :
       row(6, i => at(113+i%3*81,215+Math.floor(i/3)*87,1,'<path fill="#483364" stroke="currentColor" stroke-width="6" d="M-57 3L-22-59L42-43L61 33L-21 66Z"/>',i*27))
       + row(3, i => at(147+i*47,139-Math.sin(i*1.6)*17,.6,spark))}${ridge}`,
   },
@@ -84,7 +82,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     after: 'By morning, every chimney in the valley was warm.',
     paint: on => row(5,i => at(20+i*92,250+Math.cos(i*3)*24,.88,
       `<path d="M-59 123V0H-77L0-65L29-42V-74H48V-23L76 0H60V123Z"/>
-       <path fill="${on ? '#ffdf61' : '#584870'}" d="M-33 17H-14V41H-33ZM-6 17H13V41H-6ZM21 17H40V41H21Z"/>
+       <path class="bf-hearth" style="animation-delay:${i*.23}s" fill="${on ? '#ffdf61' : '#584870'}" d="M-33 17H-14V41H-33ZM-6 17H13V41H-6ZM21 17H40V41H21Z"/>
        ${on ? '<path d="M38-84Q-23-107 20-143T11-197Q87-161 48-131T38-84" fill="#fff4ce" opacity=".6"/>' : ''}`))
       + ridge + lit(at(194, on ? 126 : 145, on ? 1.26 : .57, fire)),
   },
@@ -95,7 +93,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     paint: on => {
       const points = [[17,220],[113,83],[202,150],[282,65],[371,142],[304,272],[202,150],[143,290]];
       return `<path stroke="#fffac2" stroke-width="2" fill="none" stroke-dasharray="${on ? '0' : '6 9'}" d="M${points.join(' ')}"/>
-        ${points.map(([x,y],i)=>at(x!,y!,i===3 ? 1.58 : .51,i===3&&!on ? '<circle r="19" stroke="#fff" stroke-dasharray="4 6" fill="none"/>' : lit(star))).join('')}
+        ${points.map(([x,y],i)=>at(x!,y!,i===3 ? 1.58 : .51,i===3&&on ? motion('replace-star',lit(star),2.42) : i===3 ? '<circle r="19" stroke="#fff" stroke-dasharray="4 6" fill="none"/>' : lit(star))).join('')}
         ${on ? '' : at(194,299,.97,lit(star))}`;
     },
   },
@@ -103,8 +101,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     place: 'Midnight Shrine',
     before: 'Shade lit the mountain path for travelers lost at night.',
     after: 'Nobody ever saw their guide. Only the lanterns.',
-    paint: on => `<path d="M29 37Q190 75 371 37L351 71L313 77V108H341V123H313L324 352H277L284 123H114L123 352H76L87 123H49V108H87V77L49 70ZM114 81V108H284V81Z" fill-rule="evenodd"/>
-      ${ridge}${row(on ? 8 : 1,i=>at(186+Math.sin(i*1.34)*110,176+i*20,1.1-i*.085,motion('wake',lit(lantern),i*.19),9*Math.sin(i)))}`,
+    paint: shrine,
   },
   titan: {
     place: 'Launch Bay',
@@ -112,7 +109,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     after: 'When the alarms rang, Titan held them open for every last bot.',
     paint: on => `<path d="M-10 360V51L56 8H344L410 51V360H359V70H41V360Z"/>
       <path fill="#ffb340" d="M43 68H357V345H43Z"/>
-      ${row(3,i=>at(95+i*104,260,1.42,bot))}
+      ${row(3,i=>motion('evacuate',at(95+i*104,260,1.42,bot),.91+i*.57))}
       ${motion('gate',at(0,on ? -240 : -45,1,`<path d="M38 59H362V364H38Z"/>
         ${row(6,i=>`<path stroke="#526486" stroke-width="5" d="M41 ${84+40*i}H359"/>`)}
         <path stroke="#ffbd3b" stroke-width="25" stroke-dasharray="24 15" d="M44 346H357"/>`))}
@@ -132,7 +129,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     before: 'Rex heard a squeak inside the vines. An egg!',
     after: 'One chomp freed a tiny friend who called Rex “Mama!”',
     paint: on => `${ridge}<ellipse cx="210" cy="223" rx="102" ry="118" fill="#e8fba9"/>
-      ${on ? at(217,138,2.1,chick)+'<path fill="#e8fba9" d="M113 202L151 169L187 211L234 177L259 212L300 179V249H114Z"/>' :
+      ${on ? motion('hatch',at(217,138,2.1,chick))+'<path fill="#e8fba9" d="M113 202L151 169L187 211L234 177L259 212L300 179V249H114Z"/>' :
         '<path d="M204 103L227 142L197 155L233 201" stroke="currentColor" stroke-width="6" fill="none"/>'}
       ${row(on ? 2 : 5,i=>`<path d="M-18 ${366-i*55}Q180 ${i%2 ? 460-i*40 : 204-i*42} 423 ${320-i*52}" fill="none" stroke="currentColor" stroke-width="12"/><path fill="#3b9736" d="M80 ${352-i*52}q-24-38-53-14q14 37 53 14Z"/>`)}`,
   },
@@ -142,15 +139,15 @@ export const origins: Readonly<Record<string, Origin>> = {
     after: 'Frost froze a bridge all the way home.',
     paint: on => `${waves}<path fill="#99efff" d="M-34 246H120L93 310H-23ZM236 246H430V302H270Z"/>
       <path fill="#fff" d="M-34 246L70 224L120 246ZM236 246L301 225H430V246Z"/>
-      ${on ? '<path fill="#cffaff" d="M29 247L271 241L279 262L217 268L207 290L199 269L130 262L111 282L94 263L27 262Z"/>' : ''}
-      ${at(on ? 151 : 307,197,1.36,chick)}${at(75,185,1.6,chick)}`,
+      ${on ? '<path class="bf-freeze" fill="#cffaff" d="M29 247L271 241L279 262L217 268L207 290L199 269L130 262L111 282L94 263L27 262Z"/>' : ''}
+      ${motion('cross-ice',at(on ? 151 : 307,197,1.36,chick))}${at(75,185,1.6,chick)}`,
   },
   zapDrone: {
     place: 'Signal Tower',
     before: 'A broken radio picked up a tiny call for help.',
     after: 'Zap-Drone followed that signal and found a best friend.',
     paint: on => `${ridge}<path d="M44 327L87 102H102L142 327H116L96 190L70 327Z"/><circle cx="94" cy="108" r="13" fill="#fff378"/>
-      ${row(3,i=>at(97,108,1+i*.46,'<path fill="none" d="M21-38Q65 0 21 38" stroke="#cbffff" stroke-width="6"/>'))}
+      ${row(3,i=>motion('radio',at(97,108,1+i*.46,'<path fill="none" d="M21-38Q65 0 21 38" stroke="#cbffff" stroke-width="6"/>'),i*.31))}
       ${at(288,236,1.34,bot,on ? 0 : 32)}
       ${on ? lit(at(276,130,1.2,'<path fill="#ff4d87" d="M0 30L-26 5C-55-29-10-44 0-17C14-44 57-29 26 5Z"/>')) : ''}`,
   },

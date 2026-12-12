@@ -1,3 +1,7 @@
+import { CHARACTERS } from '../data/characters';
+import { SIDEKICKS } from '../data/sidekicks';
+import { WEAPONS } from '../data/weapons';
+import { showIntro } from '../ui/marketIntro';
 import { events } from '../core/events';
 import type { Game } from '../Game';
 import { button, el } from '../ui/dom';
@@ -25,6 +29,15 @@ export class TitleScreen implements Screen {
   private stage: MenuStage | null = null;
   private t = 0;
   private started = false;
+  private watch?: () => void;
+
+  private start = (): void => {
+    if (this.started) return;
+    if (this.watch) return this.watch();
+    this.started = true;
+    events.emit('ui', { kind: 'confirm' });
+    this.onPlay();
+  };
   /** The hub's pictures are taken once the title's own show is over. */
   private warmed = false;
 
@@ -51,19 +64,32 @@ export class TitleScreen implements Screen {
     this.stage.fighter('grim', { x: 1.6, plinth: 0.74, turn: -0.42, phase: 3.1, delay: 0.7 });
     this.stage.fighter('volt', { x: 0, scale: 1.025, plinth: 0.78, turn: 0.12, phase: 1.9, delay: 0.85, fidget: true });
 
-    const start = (): void => {
-      if (this.started) return;
-      this.started = true;
-      events.emit('ui', { kind: 'confirm' });
-      this.onPlay();
-    };
-    const play = menuButton('PLAY', start, { tone: 'hot', size: 'xl', className: 'bf-title-play', parent: root });
+    const play = menuButton('PLAY', this.start, { tone: 'hot', size: 'xl', className: 'bf-title-play', parent: root });
     play.setAttribute('aria-label', 'Play');
+    // One tap enables audio and opens the actual replay on a private preview.
+    // Returning leaves PLAY and the player's inventory just as they were.
+    if (import.meta.env.VITE_ARENA_PREVIEW === '1') {
+      const id = new URLSearchParams(location.search).get('intro');
+      const shelves = { fighters: CHARACTERS, sidekicks: SIDEKICKS, weapons: WEAPONS };
+      for (const shelf of Object.keys(shelves) as (keyof typeof shelves)[]) {
+        const item = shelves[shelf].find(def => def.id === id);
+        if (!item) continue;
+        const label = play.querySelector('.bf-btn-label')!;
+        label.textContent = 'WATCH INTRO';
+        play.setAttribute('aria-label', 'Watch ' + item.name);
+        this.watch = () => {
+          this.watch = undefined;
+          label.textContent = 'PLAY';
+          play.setAttribute('aria-label', 'Play');
+          showIntro(game, root, this.stage!, play, shelf, { ...item, line: item.tagline }, false);
+        };
+      }
+    }
     root.addEventListener('pointerdown', () => {
       if (this.started) return;
       // The press is still down when the next page appears: its click must not pick a card there.
       swallowPressClick();
-      start();
+      this.start();
     });
     events.emit('music', { mood: 'menu' });
 
@@ -92,11 +118,7 @@ export class TitleScreen implements Screen {
     }
     this.stage?.update(dt);
     // Keyboard start.
-    if (game.input.state.anyPressed && this.t > 0.5 && !this.started) {
-      this.started = true;
-      events.emit('ui', { kind: 'confirm' });
-      this.onPlay();
-    }
+    if (game.input.state.anyPressed && this.t > 0.5) this.start();
   }
 
   render(): void {

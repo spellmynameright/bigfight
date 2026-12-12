@@ -1,5 +1,6 @@
-/* The two story shots share the reveal's renderer. Only the scenery and framing change. */
+/* The story and reward share a single live renderer. */
 .bf-origin, .bf-origin-overlay { display: none; }
+.bf-market-intro > :is(.bf-origin, .bf-origin-overlay, .bf-story-burst, .bf-petals) { animation: none; }
 .bf-market-intro[data-chapter] :is(.bf-intro-copy, .bf-intro-scenery),
 .bf-market-intro[data-chapter] .bf-intro-art::before,
 .bf-market-intro[data-chapter] .bf-intro-art::after { display: none; }
@@ -165,9 +166,9 @@
 /* The ledge catches the colour of the sky. Its lip stays under the feet on the dolly in. */
 .bf-origin-ground {
   position: absolute;
-  inset: 67% 0 0;
+  inset: 73% 0 0;
   background: linear-gradient(175deg, var(--prize), var(--night) 35%);
-  clip-path: polygon(0 14%, 7% 18%, 17% 8%, 22% 10%, 28% 6%, 37% 7%, 44% 13%, 48% 32%, 67% 51%, 81% 34%, 92% 26%, 100% 12%, 100% 100%, 0 100%);
+  clip-path: polygon(0 0, 41% 0, 43% 2%, 61% 1%, 75% 3%, 100% 0, 100% 100%, 0 100%);
 }
 .bf-origin-ground::before {
   content: '';
@@ -176,14 +177,6 @@
   background: var(--night);
   clip-path: polygon(0 25%, 18% 13%, 28% 10%, 38% 11%, 41% 24%, 46% 26%, 50% 45%, 100% 60%, 100% 100%, 0 100%);
 }
-.bf-origin-ground::after {
-  content: '';
-  position: absolute;
-  inset: -8% 58% 83% 18%;
-  background: radial-gradient(closest-side, #04031d, transparent);
-}
-[data-chapter="turn"] .bf-origin-ground { translate: 0 3dvh; }
-[data-shelf="sidekicks"] .bf-origin-ground { translate: 0 7dvh; }
 .bf-origin-specks {
   position: absolute;
   inset: 28% auto auto 4%;
@@ -208,8 +201,6 @@
 @keyframes bf-brakes { from { translate: 62px 0; } 31% { translate: -13px 0; } 48% { translate: 4px 0; } }
 [data-chapter="turn"] .bf-gate { animation: bf-lift 1.5s cubic-bezier(.28,.08,.22,1) both; }
 @keyframes bf-lift { from { translate: 0 193px; } }
-[data-chapter="turn"] .bf-wake { animation: bf-wake 1s var(--m-out) both; }
-@keyframes bf-wake { from { opacity: 0; translate: 0 18px; } }
 [data-chapter="turn"] .bf-song { animation: bf-song 1.6s ease-in-out infinite alternate; }
 @keyframes bf-song { to { translate: 0 -17px; } }
 .bf-drifter { animation: bf-loose 5s ease-in-out both; }
@@ -224,7 +215,7 @@
   transform-origin: center;
   animation-duration: calc(var(--arrival) * .6);
 }
-[data-shelf="weapons"] .bf-origin-ground { translate: 0 10dvh; }
+
 
 /* The third shot opens out to the full fight plane. The horizon follows the camera's floor. */
 .bf-market-intro[data-chapter="action"] .bf-intro-art {
@@ -239,8 +230,7 @@
   filter: none;
 }
 [data-chapter="action"] .bf-origin svg,
-[data-chapter="action"] .bf-origin-halo::before,
-[data-chapter="action"] .bf-origin-ground::after { display: none; }
+[data-chapter="action"] .bf-origin-halo::before { display: none; }
 [data-chapter="action"] .bf-origin-halo {
   background: radial-gradient(ellipse at 44% 68%, var(--light), transparent 64%);
   opacity: .65;
@@ -283,3 +273,200 @@
   [data-shelf="weapons"] .bf-intro-buttons .bf-btn { font-size: min(3.3vw, 5.6dvh); }
   [data-shelf="weapons"] .bf-intro-buttons .bf-intro-done { min-width: 0; padding-inline: .72em; }
 }
+
+/* The camera uses two fixed resolutions so a moving actor never resizes the canvas per frame. */
+:root:not(.bf-calm) .bf-market-intro:is([data-chapter="origin"], [data-chapter="turn"]) .bf-intro-art {
+  width: 100dvh;
+  top: 50%;
+  left: 50%;
+}
+:root:not(.bf-calm) .bf-market-intro:is([data-chapter="origin"], [data-chapter="turn"]) .bf-intro-hero {
+  animation: none;
+  transform-origin: center;
+  filter: drop-shadow(0 .42dvh 0 var(--night)) drop-shadow(0 0 .75dvh var(--light));
+}
+.bf-story-shadow {
+  opacity: 0;
+  position: absolute;
+  left: -21dvh;
+  top: 72%;
+  width: 42dvh;
+  height: 6dvh;
+  background: radial-gradient(closest-side,#09051d,transparent);
+}
+[data-shelf]:not([data-shelf="fighters"]) .bf-story-shadow { display: none; }
+.bf-story-cut {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at 50% 43%, transparent 17%, var(--deep) 78%),
+    repeating-linear-gradient(-9deg,transparent 0 6%, #fff4 6% 6.3%,transparent 6.3% 9%),
+    linear-gradient(-9deg,var(--night) 22%,var(--prize) 22.2% 23%,var(--deep) 23.2% 30%,var(--prize) 30.3% 71%,#fff 71.1% 72%,var(--deep) 72.3%);
+}
+.bf-story-cut::before, .bf-story-cut::after {
+  content: '';
+  position: absolute;
+  inset: -6%;
+  background: repeating-conic-gradient(from 11deg at 50% 44%, #fff8 0 .3deg, transparent .4deg 4deg, #fff4 4deg 5deg, transparent 5.1deg 13deg);
+  mask-image: radial-gradient(ellipse, transparent 32%, black 68%);
+  animation: bf-story-rush .6s linear infinite;
+}
+.bf-story-cut::after {
+  background: radial-gradient(#08041677 21%,transparent 25%) 0 0 / 1.3dvh 1.3dvh;
+  animation: none;
+}
+@keyframes bf-story-rush { from { scale: .88; opacity: 0; } 40% { opacity: .9; } to { scale: 1.18; opacity: 0; } }
+.bf-story-burst, .bf-petals { display: none; pointer-events: none; }
+[data-chapter] .bf-story-burst {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 2;
+  opacity: 0;
+}
+.bf-story-burst i {
+  position: absolute;
+  width: 3dvh;
+  height: var(--reach);
+  background: linear-gradient(white 15%, var(--accent) 50%);
+  transform-origin: top;
+  clip-path: polygon(50% 0, 100% 17%, 50% 100%, 0 17%);
+  transform: rotate(var(--angle)) translateY(8dvh);
+}
+[data-intro="shade"] .bf-origin > :not(svg, .bf-story-cut, .bf-story-shadow) { display: none; }
+[data-intro="shade"][data-chapter] .bf-origin svg {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  translate: none;
+  mask: none;
+  animation: bf-cross-bridge 5s linear both;
+  transform-origin: 50% 74%;
+}
+[data-intro="shade"][data-chapter="turn"] .bf-origin svg { animation-name: bf-mountain; }
+@keyframes bf-cross-bridge { from { transform: scale(1.08) translateX(3%); } to { transform: scale(1.08) translateX(-3%); } }
+@keyframes bf-mountain { to { transform: scale(1.14); } }
+[data-intro="shade"] .bf-story-cut {
+  background:
+    repeating-linear-gradient(-12deg, transparent 0 8%, #fee8ff36 8% 8.45%, transparent 8.45% 12%),
+    linear-gradient(-12deg,#190d35 18%,#f78683 18.1% 18.9%,#541655 19% 25%,#a33071 25.1% 32%,#ff9978cc 32.1% 68%,#ffeba3 68.1% 69%,#411749 69.1% 75%,#120f35 75.1%);
+}
+.bf-kindle { animation: bf-lamp-on .46s ease-out backwards; }
+@keyframes bf-lamp-on { from { opacity: 0; } 43% { opacity: 1; filter: brightness(1.65); } }
+.bf-paper { transform-origin: 0 -52px; animation: bf-breeze 2.8s ease-in-out infinite alternate; }
+@keyframes bf-breeze { from { rotate: -6deg; } to { rotate: 8deg; } }
+.bf-hikers { transform-origin: 812px 747px; animation: bf-climb 3.8s linear 1.2s both; }
+@keyframes bf-climb {
+  from { opacity: 0; transform: translate(-28px,89px) scale(1.41); }
+  12% { opacity: 1; }
+  to { transform: translate(0,-106px) scale(.53); }
+}
+.bf-stride { transform-origin: 0 -40px; animation: bf-step .31s ease-in-out infinite alternate; }
+.bf-other { animation-direction: alternate-reverse; }
+@keyframes bf-step { from { rotate: -15deg; } to { rotate: 16deg; } }
+[data-intro="shade"][data-chapter] .bf-petals {
+  position: absolute;
+  display: block;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+}
+.bf-petals i {
+  position: absolute;
+  width: 2.2dvh;
+  height: 1.2dvh;
+  border-radius: 98% 5% 80% 5%;
+  background: linear-gradient(25deg,#ee4d99,#ffdaea);
+  animation: bf-petal linear infinite;
+}
+.bf-petals i:nth-child(odd) { width: 1.4dvh; height: .8dvh; }
+@keyframes bf-petal {
+  from { transform: translate(0,-5dvh) rotate(6deg); }
+  38% { transform: translate(20vw,31dvh) rotate(153deg) rotateX(132deg); }
+  65% { transform: translate(24vw,56dvh) rotate(265deg) rotateX(240deg); }
+  to { transform: translate(47vw,105dvh) rotate(447deg) rotateX(356deg); }
+}
+.bf-calm [data-intro="shade"][data-chapter="turn"] .bf-intro-art { visibility: hidden; }
+.bf-calm .bf-hikers { transform: translateY(-57px) scale(.71); }
+.bf-calm .bf-petals i { display: none; }
+
+.bf-market-intro[data-chapter] .bf-intro-hero.bf-tight { inset: -30%; }
+.bf-market-intro:is([data-shelf="fighters"],[data-shelf="sidekicks"]):not([data-intro="shade"]) .bf-origin svg {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  translate: none;
+  rotate: none;
+  mask: none;
+  transform-origin: 68% 74%;
+  animation: bf-location 5s ease-out both;
+}
+.bf-market-intro:is([data-shelf="fighters"],[data-shelf="sidekicks"]) .bf-origin-halo::before { display: none; }
+@keyframes bf-location { from { transform: scale(1.09); } }
+.bf-market-intro:not([data-intro="shade"]) .bf-origin-near { opacity: .58; }
+[data-chapter="turn"] .bf-power, [data-chapter="turn"] .bf-hearth { animation: bf-lamp-on .38s ease-out backwards; }
+.bf-return { animation: bf-volts 3.1s both; }
+@keyframes bf-volts {
+  0%, 6%, 12%, 87%, 94% { opacity: 1; }
+  3%, 9%, 17%, 82%, 91%, 100% { opacity: 0; }
+}
+.bf-cloudbank { animation: bf-cloudbank 5s ease-out both; }
+@keyframes bf-cloudbank { from { translate: -220px 0; } to { translate: 104px 0; } }
+.bf-shatter { animation: bf-story-shatter 1.09s both; }
+@keyframes bf-story-shatter {
+  0% { transform: translate(0,0); animation-timing-function: ease-out; }
+  48% { transform: translate(calc(var(--dx) * .63),var(--dy)) rotate(126deg); animation-timing-function: ease-in; }
+  100% { transform: translate(var(--dx),560px) rotate(270deg); opacity: 0; }
+}
+.bf-rescue { animation: bf-rescue 2.6s ease-out both; transform-origin: 220px 270px; }
+@keyframes bf-rescue {
+  from { opacity: 0; transform: scale(.42); }
+  50% { transform: translateY(13px) scale(.84); }
+  67% { transform: translateY(-17px); }
+  83% { transform: translateY(11px); }
+  to { transform: translateY(1px); }
+}
+.bf-catch { stroke-dasharray: 830; animation: bf-throw .43s ease-out both; }
+@keyframes bf-throw { from { stroke-dashoffset: 830; } }
+.bf-ash { animation: bf-ash 3s linear infinite; }
+[data-chapter="turn"] .bf-ash { animation-direction: reverse; }
+@keyframes bf-ash { from { translate: -78px -197px; } to { translate: 90px 195px; } }
+.bf-replace-star, .bf-hatch { animation: bf-hatch .78s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes bf-hatch {
+  from { opacity: 0; scale: .14; translate: 0 69px; }
+  56% { scale: 1.16; translate: 0 -7px; }
+}
+[data-chapter="turn"] .bf-evacuate { animation: bf-evacuate 2.3s ease-in-out both; }
+@keyframes bf-evacuate {
+  0% { translate: 0 0; }
+  23% { translate: 52px -28px; }
+  42% { translate: 110px 10px; }
+  62% { translate: 198px -30px; }
+  78% { translate: 268px 12px; }
+  100% { translate: 481px 3px; }
+}
+.bf-freeze { transform-origin: 25px 236px; animation: bf-story-freeze 1.34s ease-out backwards; }
+@keyframes bf-story-freeze { from { scale: 0 1; } }
+[data-chapter="turn"] .bf-cross-ice { animation: bf-cross 1.96s 1.21s linear both; }
+@keyframes bf-cross {
+  0% { translate: 156px 0; } 20% { translate: 122px -31px; } 40% { translate: 89px 0; }
+  60% { translate: 59px -28px; } 80% { translate: 26px 0; } 90% { translate: 13px -11px; }
+}
+.bf-radio { animation: bf-radio 1.44s linear infinite both; }
+@keyframes bf-radio { 0%, 70%, 100% { opacity: .09; } 25% { opacity: 1; } }
+.bf-echo { stroke-dasharray: 37 820; animation: bf-echo 1.81s linear infinite; }
+@keyframes bf-echo { to { stroke-dashoffset: -857; } }
+.bf-calm .bf-shatter, .bf-calm .bf-return, .bf-calm .bf-echo { display: none; }
+.bf-vanish { stroke-dasharray: 360 1610; animation: bf-vanish .9s .39s linear both; }
+@keyframes bf-vanish {
+  from { stroke-dashoffset: 361; opacity: 0; }
+  25% { opacity: 1; }
+  to { stroke-dashoffset: -1480; opacity: 0; }
+}
+.bf-calm .bf-vanish { display: none; }

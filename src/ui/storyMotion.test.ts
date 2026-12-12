@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CHARACTERS } from '../data/characters';
+import { SIDEKICKS } from '../data/sidekicks';
+import { WEAPONS } from '../data/weapons';
+import { storyFrame, storyPose } from './storyMotion';
+import { origins } from './origins';
+import { stageOrigin } from './originSets';
+
+const frames = Array.from({ length: 600 }, (_, i) => i / 60);
+
+test('every origin moves through a distinct shot sequence and can rewind', () => {
+  const sequences = new Set<string>();
+  for (const { id } of [...CHARACTERS, ...SIDEKICKS, ...WEAPONS]) {
+    const first = storyFrame(id, 0);
+    const shots = frames.map(t => storyFrame(id, t));
+    assert.deepEqual(storyFrame(id, 0), first, id);
+    for (const { x, y, yaw, size, tilt, alpha } of shots) {
+      assert.ok([x, y, yaw, size, tilt, alpha].every(Number.isFinite), id);
+      assert.ok(size > 0 && alpha >= 0 && alpha <= 1, id);
+    }
+    const sequence = JSON.stringify(shots.filter((_, i) => i % 15 === 0).map(s => [s.x, s.y, s.size, s.yaw, s.tilt]));
+    assert.ok(!sequences.has(sequence), id + ' repeats another story');
+    sequences.add(sequence);
+    for (const turn of [true, false]) {
+      const drawing = stageOrigin(id, origins[id]!.paint(turn), turn);
+      assert.doesNotMatch(drawing, /undefined|NaN|Infinity/, id);
+    }
+  }
+});
+
+test('fighters act with their joints and change their footing before the reward', () => {
+  for (const { id } of CHARACTERS) {
+    const gestures = new Set<string>();
+    const motion = new Set<string>();
+    for (const t of frames) {
+      const pose = storyPose(id, t);
+      if (pose.motion) motion.add(pose.motion.kind);
+      else gestures.add(JSON.stringify([pose.head, pose.armL, pose.armR, pose.legL]));
+    }
+    assert.ok(gestures.size > 20, id + ' has no acted gestures');
+    assert.ok(motion.has('run') || motion.has('jump'), id + ' never leaves its mark');
+  }
+});
+
+test('Shade crosses the bridge and disappears before the pair climb to the shrine', () => {
+  assert.ok(storyFrame('shade', .4).x < 15);
+  assert.ok(storyFrame('shade', 1.4).y < storyFrame('shade', 2).y - 15);
+  assert.ok(storyFrame('shade', 4).size > 1.5);
+  assert.equal(storyFrame('shade', 5.4).alpha, 1);
+  for (const t of frames.filter(t => t >= 6.2)) assert.equal(storyFrame('shade', t).alpha, 0);
+  assert.doesNotMatch(origins.shade!.paint(false), /bf-hikers/);
+  assert.match(origins.shade!.paint(true), /bf-hikers/);
+});
