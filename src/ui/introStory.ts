@@ -22,12 +22,15 @@ export class IntroStory {
   private time = 0;
   private readonly skip: HTMLButtonElement;
   private readonly caption: HTMLElement;
+  private readonly label: HTMLElement;
   private readonly plate: SVGSVGElement;
   private readonly origin;
 
   constructor(private root: HTMLElement, private id: string, private calm: boolean,
-    private reveal: () => void, close: () => void) {
-    const story = this.origin = origins[id]!;
+    private reveal: () => void, close: () => void,
+    private action?: { seconds: number; title: string; name: string; start: () => void }) {
+    this.origin = origins[id]!;
+    if (action) root.style.setProperty('--story-duration', this.duration + 's');
     const world = el('div', 'bf-origin', root);
     world.setAttribute('aria-hidden', 'true');
     el('div', 'bf-origin-sky', world);
@@ -39,8 +42,7 @@ export class IntroStory {
     el('div', 'bf-origin-ground', world);
     el('div', 'bf-origin-specks', world);
     const overlay = el('div', 'bf-origin-overlay', root);
-    const label = el('div', 'bf-origin-place', overlay);
-    label.textContent = story.place;
+    this.label = el('div', 'bf-origin-place', overlay);
     this.caption = el('p', 'bf-origin-caption', overlay);
     this.caption.setAttribute('role', 'status');
     this.caption.id = 'bf-origin-caption';
@@ -52,9 +54,13 @@ export class IntroStory {
     this.start();
   }
 
-  get active(): boolean { return this.time < REVEAL; }
+  get active(): boolean { return this.time < this.duration; }
+
+  private get duration(): number { return REVEAL + (this.action?.seconds ?? 0); }
 
   start(): void {
+    this.root.style.removeProperty('--story-offset');
+    this.label.textContent = this.origin.place;
     this.time = 0;
     this.root.dataset.holdKeys = '';
     this.root.setAttribute('aria-describedby', this.caption.id);
@@ -69,10 +75,25 @@ export class IntroStory {
     this.plate.innerHTML = this.origin.paint(after);
   }
 
+  playAction(repeat = true): void {
+    if (!this.action) return;
+    this.time = REVEAL;
+    this.root.dataset.holdKeys = '';
+    if (repeat) this.root.style.setProperty('--story-offset', -REVEAL + 's');
+    this.root.dataset.chapter = 'action';
+    this.root.setAttribute('aria-describedby', this.caption.id);
+    this.label.textContent = this.action.name;
+    this.caption.textContent = this.action.title;
+    this.skip.focus({ preventScroll: true });
+    if (repeat) events.emit('characterIntro', { id: this.id, offset: REVEAL });
+    this.action.start();
+  }
+
   update(dt: number): void {
     const previous = this.time;
     this.time += dt;
-    if (this.time >= REVEAL) this.finish();
+    if (this.time >= this.duration) this.finish();
+    else if (previous < REVEAL && this.time >= REVEAL) this.playAction(false);
     else if (previous < SHOT && this.time >= SHOT) this.panel(true);
   }
 
@@ -81,14 +102,16 @@ export class IntroStory {
     if (this.calm && this.time < SHOT) {
       this.time = SHOT;
       this.panel(true);
+    } else if (this.calm && this.action && this.time < REVEAL) {
+      this.playAction();
     } else {
-      events.emit('characterIntro', { id: this.id, offset: REVEAL });
+      if (this.time < REVEAL) events.emit('characterIntro', { id: this.id, offset: REVEAL });
       this.finish();
     }
   }
 
   private finish(): void {
-    this.time = REVEAL;
+    this.time = this.duration;
     delete this.root.dataset.chapter;
     delete this.root.dataset.holdKeys;
     this.root.setAttribute('aria-describedby', 'bf-intro-line');

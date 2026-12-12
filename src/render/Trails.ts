@@ -214,6 +214,14 @@ export class Trails {
     };
   }
 
+  dispose(): void {
+    for (const { mesh } of this.pool) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+  }
+
   /** Rebuild every live trail. Call once per frame. */
   update(dt: number): void {
     for (const t of this.pool) {

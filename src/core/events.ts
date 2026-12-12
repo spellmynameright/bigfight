@@ -170,6 +170,13 @@ export class EventBus {
     for (const fn of set) (fn as Handler<GameEvents[K]>)(payload);
   }
 
+  /** Route a synchronous preview seek to its own effects, including on early exit. */
+  withListenersOf(bus: EventBus, run: () => void): void {
+    const previous = this.handlers;
+    this.handlers = bus.handlers;
+    try { run(); } finally { this.handlers = previous; }
+  }
+
   clear(): void {
     this.handlers.clear();
   }

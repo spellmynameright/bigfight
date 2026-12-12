@@ -142,7 +142,7 @@
   height: max(3px, .6dvh);
   background: var(--prize);
   transform-origin: left;
-  animation: bf-story-time 10s linear both;
+  animation: bf-story-time var(--story-duration, 10s) linear var(--story-offset, 0s) both;
 }
 @keyframes bf-story-time { from { scale: 0 1; } }
 @keyframes bf-line-in { from { opacity: 0; transform: translateY(25%); } }
@@ -225,3 +225,61 @@
   animation-duration: calc(var(--arrival) * .6);
 }
 [data-shelf="weapons"] .bf-origin-ground { translate: 0 10dvh; }
+
+/* The third shot opens out to the full fight plane. The horizon follows the camera's floor. */
+.bf-market-intro[data-chapter="action"] .bf-intro-art {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  translate: none;
+}
+.bf-market-intro[data-chapter="action"] .bf-intro-hero {
+  animation: none;
+  filter: none;
+}
+[data-chapter="action"] .bf-origin svg,
+[data-chapter="action"] .bf-origin-halo::before,
+[data-chapter="action"] .bf-origin-ground::after { display: none; }
+[data-chapter="action"] .bf-origin-halo {
+  background: radial-gradient(ellipse at 44% 68%, var(--light), transparent 64%);
+  opacity: .65;
+}
+[data-chapter="action"] .bf-origin-near {
+  mask-image: linear-gradient(black, #000a);
+  opacity: .63;
+}
+[data-chapter="action"] .bf-origin-ground {
+  inset: 73% 0 0;
+  translate: none;
+  clip-path: none;
+  background: linear-gradient(var(--light), var(--prize) 3%, var(--deep) 5%, var(--night) 40%);
+}
+[data-chapter="action"] .bf-origin-ground::before {
+  inset: 0;
+  clip-path: none;
+  background:
+    repeating-linear-gradient(111deg, transparent 0 10vw, #fff2 10vw 10.25vw, #09092188 10.25vw 10.6vw),
+    linear-gradient(transparent 25%, var(--prize) 26% 29%, var(--night) 29.5%);
+}
+[data-chapter="action"] .bf-origin-overlay {
+  background: linear-gradient(#07051cec, transparent 27% 77%, #080618f5 86%, #080618);
+}
+[data-chapter="action"] .bf-origin-caption {
+  font: italic 900 min(8.8dvh, 8vw)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .025em;
+  color: white;
+  text-shadow: 0 .06em 0 var(--deep), 0 .11em 0 #080420;
+  animation: bf-line-in .3s ease-out both;
+}
+[data-chapter="action"] .bf-origin-place {
+  color: var(--light);
+  font-size: min(6.5dvh, 7vw);
+}
+.bf-intro-buttons .bf-intro-action { min-width: 0; padding-inline: .65em; }
+@media (max-width: 850px) {
+  [data-shelf="weapons"] .bf-intro-buttons { gap: 6px; }
+  [data-shelf="weapons"] .bf-intro-buttons .bf-btn { font-size: min(3.3vw, 5.6dvh); }
+  [data-shelf="weapons"] .bf-intro-buttons .bf-intro-done { min-width: 0; padding-inline: .72em; }
+}

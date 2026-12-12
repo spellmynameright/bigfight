@@ -14,6 +14,8 @@ import { IntroStory, REVEAL, storyPose } from './introStory';
 import { calmMotion, menuButton } from './menuKit';
 import { disposeWeapon, MenuStage } from './menuStage';
 import { tippedPrize } from './portraits';
+import { ACTION_SECONDS, takes, WeaponShow } from './weaponShow';
+import type { FxSettings } from '../render/fx/viewSettings';
 import './marketIntro.css';
 
 const BANNERS = {
@@ -49,11 +51,12 @@ class MarketIntro {
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
   private readonly story: IntroStory;
+  private show?: WeaponShow;
   private age = 0;
   private readonly enterAt: number;
   private finishAt = Infinity;
 
-  constructor(private readonly shelf: Shelf, item: Prize, private readonly calm: boolean, close: () => void, fresh: boolean) {
+  constructor(private readonly shelf: Shelf, item: Prize, private readonly calm: boolean, close: () => void, fresh: boolean, settings: FxSettings) {
     const root = this.root;
     root.dataset.shelf = shelf;
     root.setAttribute('role', 'dialog');
@@ -179,13 +182,34 @@ class MarketIntro {
     const buttons = el('div', 'bf-intro-buttons', copy);
     const done = menuButton(fresh ? 'GOT IT!' : 'BACK', close, { tone: 'sun', size: 'xl', className: 'bf-intro-done', parent: buttons });
     done.dataset.back = '';
+    const take = shelf === 'weapons' ? takes[item.id] : undefined;
     this.story = new IntroStory(root, item.id, calm, () => {
       this.age = 0;
+      if (this.show && this.pivot) {
+        this.show.dispose();
+        this.show = undefined;
+        this.pivot.visible = true;
+      }
       this.stage.restartEntrance(REVEAL);
       this.fly?.(0, 0);
       this.stage.update(0);
       done.focus({ preventScroll: true });
-    }, close);
+    }, close, take && {
+      seconds: take.seconds ?? ACTION_SECONDS,
+      name: characterById(take.star).name,
+      title: item.name,
+      start: () => {
+        if (this.pivot) this.pivot.visible = false;
+        this.show = new WeaponShow(weaponById(item.id), this.stage.camera, settings, calm);
+        this.stage.scene.add(this.show.scene);
+        this.render();
+      },
+    });
+    if (take) {
+      menuButton('ACTION', () => this.story.playAction(), {
+        tone: 'grape', className: 'bf-intro-action', parent: buttons,
+      }).setAttribute('aria-label', 'Watch the weapon in action');
+    }
     const replay = menuButton('', () => {
       this.age = 0;
       this.stage.restartEntrance();
@@ -204,6 +228,11 @@ class MarketIntro {
 
   update(dt: number): void {
     if (this.calm) return;
+    if (this.show) {
+      this.show.update(dt);
+      this.story.update(dt);
+      return;
+    }
     if (this.story.active) {
       this.age += dt;
       if (this.shelf === 'weapons' && this.pivot) {
@@ -241,10 +270,15 @@ class MarketIntro {
   }
 
   render(): void {
-    if (!this.calm || this.stage.measure()) this.stage.render();
+    if (this.show) {
+      const resized = this.stage.measure();
+      if (this.calm && !resized) return;
+      this.show.draw(() => this.stage.render());
+    } else if (!this.calm || this.stage.measure()) this.stage.render();
   }
 
   dispose(): void {
+    this.show?.dispose();
     this.story.dispose();
     this.free?.();
     this.stage.dispose();
@@ -259,7 +293,7 @@ export function showIntro(game: Game, root: HTMLElement, stage: MenuStage, trigg
   let intro: MarketIntro;
   game.screens.push({
     enter() {
-      intro = new MarketIntro(shelf, item, calmMotion(game), () => game.screens.pop(), fresh);
+      intro = new MarketIntro(shelf, item, calmMotion(game), () => game.screens.pop(), fresh, game.save.settings);
       root.inert = true;
     },
     update(_game, dt) { intro.update(dt); },

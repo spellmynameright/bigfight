@@ -34,7 +34,7 @@ export class Mob extends Fighter {
   private readonly returnPosition: Vec2 = { x: 0, y: 0 };
 
   constructor(def: EnemyDef) {
-    super(toCharacterDef(def), 'enemy');
+    super(enemyCharacter(def), 'enemy');
     this.enemyDef = def;
 
     const mobRig = buildEnemyRig(def);
@@ -269,7 +269,7 @@ export class Mob extends Fighter {
   }
 }
 
-function toCharacterDef(def: EnemyDef): CharacterDef {
+export function enemyCharacter(def: EnemyDef): CharacterDef {
   return {
     id: def.id,
     name: def.name,

@@ -16,7 +16,6 @@ import { computeKnockback, hitstunFor, launchVelocity, resolveAngleDeg } from '.
 import { predictsRingOut } from './lethal';
 import type { ActiveHitbox, FighterLike, Rect } from './types';
 
-const hitboxes: ActiveHitbox[] = [];
 type ScaledVictim = FighterLike & { damageScale?: number; kbImmune?: boolean };
 type PoweredAttacker = FighterLike & { attackMult?: number };
 type ShieldedVictim = FighterLike & {
@@ -57,6 +56,8 @@ export function hitstopFrames(damage: number): number {
 }
 
 export class HitResolver {
+  private readonly hitboxes: ActiveHitbox[] = [];
+
   /**
    * Player-vs-player hit notifications (KO attribution in versus modes).
    * Fires only when both parties carry a match slot; wired by GameplayScreen.
@@ -68,15 +69,16 @@ export class HitResolver {
     { knockback: number; angle?: number; showcase: boolean } | undefined) | null = null;
 
   beginStep(): void {
-    hitboxes.length = 0;
+    this.hitboxes.length = 0;
   }
 
   submit(hitbox: ActiveHitbox): void {
-    hitboxes.push(hitbox);
+    this.hitboxes.push(hitbox);
   }
 
   /** `blast` lets a launch be judged as a ring-out; without it no hit is lethal. */
   resolve(targets: readonly FighterLike[], blast: BlastZone | null = null): void {
+    const { hitboxes } = this;
     for (let hitboxIndex = 0; hitboxIndex < hitboxes.length; hitboxIndex += 1) {
       const hitbox = hitboxes[hitboxIndex];
       if (hitbox === undefined) continue;

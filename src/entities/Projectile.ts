@@ -821,7 +821,7 @@ export class ProjectileManager {
     return this.active.map((projectile) => projectile.threat);
   }
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene, capacity = POOL_PROJECTILES) {
     let nextIndex = 0;
     this.pool = new Pool(
       () => {
@@ -831,7 +831,7 @@ export class ProjectileManager {
         this.scene.add(projectile.group);
         return projectile;
       },
-      POOL_PROJECTILES,
+      capacity,
       (projectile) => projectile.deactivate(),
     );
     this.all = this.pool.all;

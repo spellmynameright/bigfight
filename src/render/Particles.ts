@@ -64,6 +64,13 @@ export class Particles {
     scene.add(this.points);
   }
 
+  dispose(): void {
+    this.points.removeFromParent();
+    this.points.geometry.dispose();
+    // The glow texture is shared by every particle system.
+    (this.points.material as THREE.PointsMaterial).dispose();
+  }
+
   /** Integrate velocity + gravity + life fade. Call once per frame. */
   update(dt: number): void {
     const { pos, col, base, vel, life, maxLife, n } = this;
