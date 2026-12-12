@@ -110,8 +110,8 @@ export const decks = [['pergola', 1000,
   + box(0, 0, 1000, 39, '#472552') + box(0, 12, 1000, 14, brass)
   + repeat(8, i => at(i * 125 + 62, 40, 0.25, flower(i % 2 ? rose : orchid), i * 17))
   + at(500, 60, 0.57, wheel(11))]];
-export const top = box(0, 0, 300, 300, '#341e47') + repeat(4, i => repeat(4, j =>
+export const top = box(0, 0, 300, 300, '#211b46') + repeat(4, i => repeat(4, j =>
   at(i * 75 + 37.5, j * 75 + 37.5, 1,
-    box(-36, -36, 72, 72, '#52305e', 11) + turn(4, () => path('M0 0Q-26 -14 0 -31Q26 -14 0 0', '#673961'))
-    + ring(9, '#925267', '#3f254b', 4))));
+    box(-36, -36, 72, 72, '#38285b', 11) + turn(4, () => path('M0 0Q-26 -14 0 -31Q26 -14 0 0', '#493578'))
+    + ring(9, '#836293', '#28204c', 4))));
 export const mist = 0xa96392;
