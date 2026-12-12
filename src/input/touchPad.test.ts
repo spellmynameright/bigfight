@@ -113,3 +113,18 @@ test('the stick takes a finger on its side and a fresh finger takes it over', ()
   // The empty right side does nothing.
   assert.equal(model.down(3, 560, 120), null);
 });
+
+test('a quick attack remembers the stick even when both thumbs lift before the step', () => {
+  for (const sign of [-1, 1]) {
+    const model = pad();
+    model.down(1, 120, 210);
+    model.move(1, 120, 210 - sign * 80);
+    model.down(2, 640, 318);
+    model.up(1);
+    model.up(2);
+    const first = snap(model);
+    assert.equal(first.attack, true);
+    assert.ok(first.moveY * sign > .5);
+    assert.equal(snap(model).moveY, 0);
+  }
+});

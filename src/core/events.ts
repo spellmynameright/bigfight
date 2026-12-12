@@ -22,7 +22,7 @@ export interface GameEvents {
     facing: -1 | 1;
     combo: number;
     fighterId?: string;
-    branch?: 'low' | 'air';
+    branch?: 'low' | 'air' | 'rise' | 'sky' | 'dive';
     weapon: boolean;
     weaponId?: string;
     /** The equipped model draws this stroke on its own attack clock. */
@@ -90,7 +90,7 @@ export type ShowCueId = 'splash' | 'slam' | 'word' | 'winner' | 'loss' | 'dropIn
 export type HitTier = 0 | 1 | 2 | 3;
 
 export interface HitEvent {
-  /** Where the hit lands: the victim's edge facing the attacker, at the height the hitbox meets it. */
+  /** Contact on the near edge, or inside the overlap for a vertical strike. */
   pos: Vec2;
   damage: number;
   /** Launch speed applied, 0 when blocked or knockback-immune. */
@@ -104,6 +104,8 @@ export interface HitEvent {
   victimPos: Vec2;
   /** Height of the top of the victim's body (its head); a standard fighter's when not given. */
   victimTop?: number;
+  /** Leave the path above a launcher or under a dive clear. */
+  numberSide?: -1 | 1;
   /** Unit vector the victim was sent along (attacker facing when not moved). */
   dir: Vec2;
   tier: HitTier;

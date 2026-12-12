@@ -588,6 +588,11 @@ export class ApprovedRig implements Rig {
       const step = this.subject.id === 'titan' ? .035 : this.subject.id === 'shade' ? .07
         : motion.poseId === 'kick' || motion.poseId === 'spin' ? .20 : .14;
       this.poseRoot.position.x += step * push - .07 * load;
+      // Pull the knees up with the blow. Without this the two high kicks
+      // fold the fighter around the pelvis and the boot stops at chest height.
+      if (motion.vertical === 'sky') {
+        this.poseRoot.position.y += (motion.poseId === 'kick' ? .34 : .16) * push - .06 * load;
+      }
     }
     // A swing on the ground (no climb or fall) keeps its feet down too.
     this.grounded = GROUND_KINDS.has(kind) || (kind === 'attack' && input.vy === 0);

@@ -3,6 +3,7 @@ import type { AttackDef, Faction, Facing, Vec2 } from '../data/types';
 export interface CombatBody {
   pos: Vec2;
   vel: Vec2;
+  grounded?: boolean;
   halfW: number;
   height: number;
 }
@@ -58,5 +59,7 @@ export interface ActiveHitbox {
   /** Mirrors attacker.teamId — the resolve gate compares victim vs this. */
   teamId: number;
   alreadyHit: Set<object>;
+  /** True only during the leading frames of a downward aerial. */
+  spiking?: boolean;
   worldRect(): Rect;
 }

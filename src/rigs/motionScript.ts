@@ -66,14 +66,15 @@ export interface Stretch {
 
 export type MoveId =
   | 'idle' | 'run' | 'skid' | 'turn' | 'turnAround' | 'jump' | 'doubleJump' | 'land'
-  | 'attack1' | 'attack2' | 'attack3' | 'low' | 'air' | 'hit' | 'hitBehind' | 'launched' | 'ko' | 'win' | 'goodSport' | 'faces';
+  | 'attack1' | 'attack2' | 'attack3' | 'low' | 'air' | 'rise' | 'sky' | 'dive' | 'hit' | 'hitBehind' | 'launched' | 'ko' | 'win' | 'goodSport' | 'faces';
 
 export const MOVES: readonly { id: MoveId; label: string }[] = [
   { id: 'idle', label: 'Stand' }, { id: 'run', label: 'Run' }, { id: 'skid', label: 'Stop' },
   { id: 'turn', label: 'Turn' }, { id: 'turnAround', label: 'Turn around' }, { id: 'jump', label: 'Jump' }, { id: 'doubleJump', label: 'Double jump' },
   { id: 'land', label: 'Land' }, { id: 'attack1', label: 'Hit 1' }, { id: 'attack2', label: 'Hit 2' },
   { id: 'attack3', label: 'Hit 3' }, { id: 'low', label: 'Down + attack' },
-  { id: 'air', label: 'Air attack' }, { id: 'hit', label: 'Get hit' }, { id: 'hitBehind', label: 'Hit from behind' },
+  { id: 'rise', label: 'Up + attack' }, { id: 'air', label: 'Air attack' },
+  { id: 'sky', label: 'Up in air' }, { id: 'dive', label: 'Down in air' }, { id: 'hit', label: 'Get hit' }, { id: 'hitBehind', label: 'Hit from behind' },
   { id: 'launched', label: 'Knocked flying' }, { id: 'ko', label: 'Beaten' }, { id: 'win', label: 'Win' },
   { id: 'goodSport', label: 'Good sport' }, { id: 'faces', label: 'Faces' },
 ];
@@ -217,19 +218,32 @@ export function moveStretches(def: CharacterDef, move: MoveId): Stretch[] {
     case 'jump': return [idle(0.3), ...flight(def, 2), { name: 'land', seconds: 0.6, pose: t => withBody(poseIdle(t), 0, 0) }];
     case 'doubleJump': return [idle(0.3), ...flight(def, 0, 0.25), { name: 'land', seconds: 0.6, pose: t => withBody(poseIdle(t), 0, 0) }];
     case 'land': return [...flight(def, 0).slice(1), { name: 'land', seconds: 0.8, pose: t => withBody(poseIdle(t), 0, 0) }];
-    case 'attack1': case 'attack2': case 'attack3': case 'low': case 'air': {
-      const attack = move === 'low' || move === 'air' ? def.routes![move] : def.combo[Number(move.slice(-1)) - 1]!;
+    case 'attack1': case 'attack2': case 'attack3': case 'low': case 'air': case 'rise': case 'sky': case 'dive': {
+      const attack = move === 'low' || move === 'air' || move === 'rise' || move === 'sky' || move === 'dive' ? def.routes![move] : def.combo[Number(move.slice(-1)) - 1]!;
       const clip = swing(attack);
-      const hop = attack.hop ?? 0;
+      const airborne = move === 'sky' || move === 'dive' || move === 'air';
+      const hop = airborne ? def.jumpVel : attack.hop ?? 0;
+      const lead = airborne ? move === 'dive' ? .29 : .13 : 0;
       const height = (t: number) => {
         const dive = attack.dive && t >= attack.windup ? attack.dive : 0;
-        const start = dive ? attack.windup : t;
-        const elapsed = t - start;
+        const start = (dive ? attack.windup : t) + lead;
+        const elapsed = t + lead - start;
         return Math.max(0, hop * start + GRAVITY * start * start / 2 - dive * elapsed + GRAVITY * elapsed * elapsed / 2);
       };
-      return [idle(.3), { ...clip, y: height,
-        pose: t => withBody(clip.pose(t), attack.stride ?? 0, (height(t + FRAME) - height(t)) / FRAME),
-      }, idle(.5)];
+      const parts: Stretch[] = [idle(.3)];
+      if (lead) parts.push({ ...flight(def, 0)[0]!, seconds: lead });
+      parts.push({ ...clip, y: height,
+        pose: t => withBody(clip.pose(t), airborne ? 0 : attack.stride ?? 0, (height(t + FRAME) - height(t)) / FRAME),
+      });
+      if (height(clip.seconds) > 0) {
+        const vy = attack.dive
+          ? -attack.dive + GRAVITY * (clip.seconds - attack.windup)
+          : hop + GRAVITY * (lead + clip.seconds);
+        const fallTime = (-vy - Math.sqrt(vy * vy - 2 * GRAVITY * height(clip.seconds))) / GRAVITY;
+        parts.push({ name: 'fall', seconds: fallTime, y: t => height(t + clip.seconds),
+          pose: t => withBody(poseFall(t), 0, vy + GRAVITY * t) });
+      }
+      return [...parts, idle(.5)];
     }
     case 'hit': return [idle(0.3), struck(0.35, -3), idle(0.6)];
     case 'hitBehind': return [idle(0.3), struck(0.35, 3), idle(0.6)];
@@ -247,7 +261,7 @@ export function moveStretches(def: CharacterDef, move: MoveId): Stretch[] {
  * launched, land, win and good sport.
  */
 export function fightScript(def: CharacterDef): Stretch[] {
-  const order: MoveId[] = ['idle', 'run', 'skid', 'turn', 'jump', 'doubleJump', 'attack1', 'attack2', 'attack3', 'low', 'air',
+  const order: MoveId[] = ['idle', 'run', 'skid', 'turn', 'jump', 'doubleJump', 'attack1', 'attack2', 'attack3', 'low', 'rise', 'air', 'sky', 'dive',
     'hit', 'hitBehind', 'launched', 'win', 'goodSport', 'ko'];
   return order.flatMap(move => moveStretches(def, move));
 }

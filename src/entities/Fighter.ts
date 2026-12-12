@@ -97,6 +97,12 @@ const ATTACK_CODE_WEAPON = 3;
 const ATTACK_CODE_CUSTOM = 4;
 const ATTACK_CODE_LOW = 5;
 const ATTACK_CODE_AIR = 6;
+const ATTACK_CODE_RISE = 7;
+const ATTACK_CODE_SKY = 8;
+const ATTACK_CODE_DIVE = 9;
+
+// Same one-word snapshot slot as the original attack queue.
+enum FollowUp { None, Attack, Jump, JumpAttack }
 
 export class Fighter extends Entity {
   readonly def: CharacterDef;
@@ -128,7 +134,8 @@ export class Fighter extends Entity {
   hitstopTimer = 0;
   invulnTimer = 0;
   comboIndex = 0;
-  comboQueued = false;
+  private followUp = FollowUp.None;
+  get comboQueued(): boolean { return this.followUp !== FollowUp.None; }
   private queuedDirection = 0;
   private queuedAim = 0;
   private connected = false;
@@ -230,7 +237,7 @@ export class Fighter extends Entity {
     this.hitstopTimer = io.f64(this.hitstopTimer);
     this.invulnTimer = io.f64(this.invulnTimer);
     this.comboIndex = io.i32(this.comboIndex);
-    this.comboQueued = io.bool(this.comboQueued);
+    this.followUp = io.i32(this.followUp);
     this.queuedDirection = io.i32(this.queuedDirection);
     this.queuedAim = io.i32(this.queuedAim);
     this.connected = io.bool(this.connected);
@@ -269,6 +276,9 @@ export class Fighter extends Entity {
     for (let i = 0; i < this.def.combo.length; i += 1) {
       if (this.def.combo[i] === attack) return i;
     }
+    if (attack === this.def.routes?.rise) return ATTACK_CODE_RISE;
+    if (attack === this.def.routes?.sky) return ATTACK_CODE_SKY;
+    if (attack === this.def.routes?.dive) return ATTACK_CODE_DIVE;
     if (attack === this.def.routes?.low) return ATTACK_CODE_LOW;
     if (attack === this.def.routes?.air) return ATTACK_CODE_AIR;
     if (this.equippedWeapon && attack === this.equippedWeapon.ability) return ATTACK_CODE_WEAPON;
@@ -279,6 +289,9 @@ export class Fighter extends Entity {
   protected attackForCode(code: number): AttackDef | null {
     if (code === ATTACK_CODE_NONE) return null;
     if (code >= 0 && code < this.def.combo.length) return this.def.combo[code] ?? null;
+    if (code === ATTACK_CODE_RISE) return this.def.routes?.rise ?? null;
+    if (code === ATTACK_CODE_SKY) return this.def.routes?.sky ?? null;
+    if (code === ATTACK_CODE_DIVE) return this.def.routes?.dive ?? null;
     if (code === ATTACK_CODE_LOW) return this.def.routes?.low ?? null;
     if (code === ATTACK_CODE_AIR) return this.def.routes?.air ?? null;
     if (code === ATTACK_CODE_WEAPON) return this.equippedWeapon?.ability ?? null;
@@ -323,7 +336,7 @@ export class Fighter extends Entity {
       this.hitstopTimer,
       this.invulnTimer,
       this.comboIndex,
-      this.comboQueued ? 1 : 0,
+      this.followUp,
       this.queuedDirection,
       this.queuedAim,
       this.connected ? 1 : 0,
@@ -514,8 +527,13 @@ export class Fighter extends Entity {
     }
   }
 
-  onDealtHit(_result: HitResult): void {
-    if (this.currentAttack?.linkFrames !== undefined) this.connected = true;
+  onDealtHit(result: HitResult): void {
+    const move = this.currentAttack;
+    if (move?.vertical === 'dive' && move.rebound && !this.connected && !this.body.grounded && result.kb > 0) {
+      this.body.vel.y = move.rebound;
+      this.body.fastFalling = false;
+    }
+    if (move?.linkFrames !== undefined || move?.vertical) this.connected = true;
     if (!simPhase.resimulating) {
       // The striker flashes yellow, the struck white: both hold through the hitstop.
       this.rig.flashColor(STRIKE_FLASH, 0.035, this.def.routes ? .16 : 1);
@@ -700,19 +718,34 @@ export class Fighter extends Entity {
   }
 
   private clearFollowUp(): void {
-    this.comboQueued = false;
+    this.followUp = FollowUp.None;
     this.queuedDirection = this.queuedAim = 0;
     this.connected = false;
   }
 
   private queueFollowUp(): void {
     const attack = this.currentAttack;
-    if (!attack || this.currentAttackIsWeapon || this.comboQueued || !this.intents.attackPressed || this.comboIndex >= 2) return;
+    if (!attack || this.currentAttackIsWeapon) return;
+    if (attack.vertical === 'rise') {
+      // A jump can be tapped just before impact. Capture the attack
+      // separately so a quick second press survives the hit freeze too.
+      if (this.attackPhaseTime + 2 * TIMESTEP + FRAME_EPSILON < attack.windup) return;
+      if (!this.comboQueued && this.intents.jumpPressed && this.intents.moveY >= -.5) {
+        this.followUp = FollowUp.Jump;
+      }
+      if (this.followUp === FollowUp.Jump && this.intents.attackPressed) {
+        this.followUp = FollowUp.JumpAttack;
+        this.queuedDirection = this.routeDirection();
+        this.queuedAim = this.intents.aimX;
+      }
+      return;
+    }
+    if (this.comboQueued || !this.intents.attackPressed || this.comboIndex >= 2) return;
     // Catch a quick double tap just before impact. The first tap owns the
     // direction, even if the stick or mouse moves before the freeze ends.
     const buffer = this.def.routes ? 2 * TIMESTEP : 0;
     if (this.attackPhaseTime + buffer + FRAME_EPSILON < attack.windup) return;
-    this.comboQueued = true;
+    this.followUp = FollowUp.Attack;
     this.queuedDirection = this.routeDirection();
     this.queuedAim = this.intents.aimX;
   }
@@ -780,6 +813,7 @@ export class Fighter extends Entity {
       this.projectileFired = true;
     } else if (!attack.projectile && activeOrLater && clock < activeEnd) {
       this.activeHitbox.def = attack;
+      this.activeHitbox.spiking = attack.vertical === 'dive' && clock < activeStart + (attack.spikeFrames ?? 0) * TIMESTEP;
       ctx.requestHitbox(this.activeHitbox);
     }
     // Melee weapon signature effect (slash wave / hammer lightning): fired
@@ -815,6 +849,22 @@ export class Fighter extends Entity {
         );
       }
       // (ProjectileManager.fire emits the 'shoot' sfx event per wave.)
+    }
+    if (attack.vertical === 'rise' && this.connected && this.comboQueued && this.body.grounded &&
+        clock >= activeEnd) {
+      const aerial = this.followUp === FollowUp.JumpAttack;
+      const direction = this.queuedDirection;
+      const aim = this.queuedAim;
+      this.endAttack();
+      // Carry a deliberate chase into the jump. With no steering input
+      // stay above the launch point, even at a ledge.
+      this.body.vel.x = this.intents.moveX * this.def.speed * .6;
+      this.groundJump();
+      if (aerial) {
+        this.faceAim(aim);
+        this.startAttack(0, direction);
+      }
+      return;
     }
     const link = this.connected && this.comboQueued && attack.linkFrames !== undefined
       ? activeEnd + attack.linkFrames * TIMESTEP : total;
@@ -854,6 +904,20 @@ export class Fighter extends Entity {
     }
   }
 
+  private groundJump(): void {
+    this.body.vel.y = this.def.jumpVel;
+    this.body.grounded = false;
+    this.jumpsUsed = 1;
+    this.state = 'jump';
+    this.stateTime = 0;
+    events.emit('jump', {
+      isPlayer: this.faction === 'player',
+      pos: { x: this.body.pos.x, y: this.body.pos.y },
+      air: false,
+    });
+    if (!simPhase.resimulating) fighterFx.squash(this, 'jump', 0.16);
+  }
+
   private tryStartJump(): boolean {
     if (!this.intents.jumpPressed) return false;
     if (this.body.grounded && this.intents.moveY < -0.5) {
@@ -862,17 +926,7 @@ export class Fighter extends Entity {
       return true;
     }
     if (this.body.grounded) {
-      this.body.vel.y = this.def.jumpVel;
-      this.body.grounded = false;
-      this.jumpsUsed = 1;
-      this.state = 'jump';
-      this.stateTime = 0;
-      events.emit('jump', {
-        isPlayer: this.faction === 'player',
-        pos: { x: this.body.pos.x, y: this.body.pos.y },
-        air: false,
-      });
-      if (!simPhase.resimulating) fighterFx.squash(this, 'jump', 0.16);
+      this.groundJump();
       return true;
     }
     if (this.jumpsUsed < this.def.jumps) {
@@ -896,7 +950,7 @@ export class Fighter extends Entity {
     if (!this.intents.attackPressed) return false;
     this.faceAim();
     const chaining = this.comboResetTimer > 0 && this.comboIndex < 2;
-    this.startAttack(chaining ? this.comboIndex + 1 : 0, chaining ? this.routeDirection() : 0);
+    this.startAttack(chaining ? this.comboIndex + 1 : 0, this.routeDirection());
     return true;
   }
 
@@ -911,7 +965,10 @@ export class Fighter extends Entity {
     const routes = this.def.routes;
     let attack = this.def.combo[index];
     if (routes && (!this.body.grounded || direction !== 0)) {
-      attack = direction < 0 && this.body.grounded ? routes.low : routes.air;
+      attack = this.body.grounded
+        ? direction < 0 ? routes.low : routes.rise
+        : direction < 0 ? routes.dive : direction > 0 ? routes.sky : routes.air;
+      if (!this.body.grounded) this.body.fastFalling = false;
       index = 2;
     }
     if (!attack) return;
@@ -954,7 +1011,8 @@ export class Fighter extends Entity {
 
   private emitAttackStart(combo: number, weapon: boolean, windup: number): void {
     const routes = this.def.routes;
-    const branch = this.currentAttack === routes?.low ? 'low' : this.currentAttack === routes?.air ? 'air' : undefined;
+    const branch = this.currentAttack?.vertical ??
+      (this.currentAttack === routes?.low ? 'low' : this.currentAttack === routes?.air ? 'air' : undefined);
     events.emit('attackStart', {
       isPlayer: this.faction === 'player',
       slot: this.slotIndex,
@@ -1213,6 +1271,12 @@ export class Fighter extends Entity {
     this.hurtRect.maxX = this.body.maxX - HURTBOX_PAD_X;
     this.hurtRect.minY = this.body.minY;
     this.hurtRect.maxY = this.body.maxY;
+    const attack = this.currentAttack;
+    if (attack?.duck && this.body.grounded) {
+      const t = this.attackPhaseTime - attack.windup;
+      const tuck = clamp(Math.min(1 + t / attack.windup, 1 - (t - attack.active) / (attack.recover * .5)), 0, 1);
+      this.hurtRect.maxY -= attack.duck * this.body.height * tuck;
+    }
     return this.hurtRect;
   }
 
@@ -1227,6 +1291,17 @@ export class Fighter extends Entity {
     this.activeRect.maxX = centerX + halfW;
     this.activeRect.minY = centerY - halfH;
     this.activeRect.maxY = centerY + halfH;
+    if (attack.vertical === 'rise') {
+      const arc = clamp((this.attackPhaseTime - attack.windup) / attack.active, 0, 1);
+      this.activeRect.minY += .62 * arc;
+      this.activeRect.maxY += .28 * arc;
+      // Finish over the crown without hitting all the way behind the back.
+      this.activeRect.minX -= this.facing * .35 * arc;
+      this.activeRect.maxX -= this.facing * .35 * arc;
+    } else if (attack.vertical === 'dive') {
+      // Do not spike through the platform after landing.
+      if (this.body.grounded) this.activeRect.minY = this.body.pos.y;
+    }
     return this.activeRect;
   }
 

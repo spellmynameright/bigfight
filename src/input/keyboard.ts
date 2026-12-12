@@ -12,8 +12,6 @@ export class KeyboardInput {
   upHeld = false;
   /** True while either down key is held. */
   downHeld = false;
-  /** True while any jump key is held. */
-  jumpHeld = false;
   /** True while any attack key is held. */
   attackHeld = false;
   /** True while a keyboard-only weapon key (K/X) is held. */
@@ -29,10 +27,11 @@ export class KeyboardInput {
 
   // A complete tap between two fixed steps must still appear in one input
   // packet. Keep movement axes live and ignore OS key repeats.
-  readonly taps = { jump: false, attack: false, weapon: false, aimedWeapon: false, pause: false };
+  readonly taps = { up: false, upReleased: false, space: false, vertical: 0, attack: false, weapon: false, aimedWeapon: false, pause: false };
 
   clearTaps(): void {
-    this.taps.jump = this.taps.attack = this.taps.weapon = this.taps.aimedWeapon = this.taps.pause = false;
+    this.taps.vertical = 0;
+    this.taps.space = this.taps.upReleased = this.taps.up = this.taps.attack = this.taps.weapon = this.taps.aimedWeapon = this.taps.pause = false;
   }
 
   private readonly heldCodes = new Set<string>();
@@ -57,7 +56,9 @@ export class KeyboardInput {
     event.preventDefault();
     if (!event.repeat) {
       switch (event.code) {
-        case 'ArrowUp': case 'KeyW': case 'Space': this.taps.jump = true; break;
+        case 'ArrowUp': case 'KeyW': this.taps.vertical = 1; this.taps.up = true; break;
+        case 'ArrowDown': case 'KeyS': this.taps.vertical = -1; break;
+        case 'Space': this.taps.space = true; break;
         case 'KeyJ': case 'KeyZ': this.taps.attack = true; break;
         case 'KeyK': case 'KeyX': this.taps.weapon = true; break;
         case 'KeyE': case 'KeyQ': this.taps.aimedWeapon = true; break;
@@ -73,8 +74,10 @@ export class KeyboardInput {
     if (!isGameCode(event.code)) return;
     // Always release held state (focus may have moved into a field mid-hold),
     // but let the field keep the event itself.
+    const wasUp = this.upHeld;
     this.heldCodes.delete(event.code);
     this.refresh();
+    if (wasUp && !this.upHeld) this.taps.upReleased = true;
     if (isEditableTarget(event.target)) return;
     event.preventDefault();
   };
@@ -118,12 +121,13 @@ export class KeyboardInput {
     this.target.document.removeEventListener('visibilitychange', this.onVisibility);
   }
 
+  get spaceHeld(): boolean { return this.heldCodes.has('Space'); }
+
   private refresh(): void {
     this.leftHeld = this.heldCodes.has('KeyA') || this.heldCodes.has('ArrowLeft');
     this.rightHeld = this.heldCodes.has('KeyD') || this.heldCodes.has('ArrowRight');
     this.upHeld = this.heldCodes.has('KeyW') || this.heldCodes.has('ArrowUp');
     this.downHeld = this.heldCodes.has('KeyS') || this.heldCodes.has('ArrowDown');
-    this.jumpHeld = this.heldCodes.has('Space') || this.upHeld;
     this.attackHeld = this.heldCodes.has('KeyJ') || this.heldCodes.has('KeyZ');
     this.weaponHeld = this.heldCodes.has('KeyK') || this.heldCodes.has('KeyX');
     this.aimedWeaponHeld = this.heldCodes.has('KeyE') || this.heldCodes.has('KeyQ');

@@ -547,3 +547,13 @@ test('a three-hit string keeps each damage number legible through the last impac
     } finally { fx.dispose(); }
   }
 });
+
+test('vertical hits leave the space between the fighters clear on either side', () => {
+  for (const side of [-1, 1] as const) {
+    const { bus, fx } = setup();
+    bus.emit('hit', hit({ damage: 6, numberSide: side, victimPos: { x: 0, y: 1 } }));
+    const pos = fx.numbers.mesh.geometry.getAttribute('iPos');
+    assert.ok(pos.getX(0) * side > .7);
+    fx.dispose();
+  }
+});

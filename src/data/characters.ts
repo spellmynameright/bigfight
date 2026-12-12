@@ -15,7 +15,7 @@ function move(
   [startup, active, recover]: [number, number, number],
   [damage, baseKb, kbGrowth, angleDeg]: [number, number, number, number],
   [reach, y, h]: [number, number, number],
-  travel: Pick<AttackDef, 'linkFrames' | 'stride' | 'hop' | 'dive'> = {},
+  travel: Pick<AttackDef, 'linkFrames' | 'stride' | 'hop' | 'dive' | 'duck'> = {},
 ): AttackDef {
   // Overlap at point blank even against the narrowest fighter.
   const near = 0.18;
@@ -24,6 +24,22 @@ function move(
     windup: startup / 60, active: active / 60, recover: recover / 60,
     hitbox: { x: (reach + near) / 2, w: reach - near, y, h },
     sfx: id.endsWith('Jab1') || id.endsWith('Jab2') ? 'hitLight' : 'hitHeavy',
+  };
+}
+
+// The first frame of a launcher catches a standing opponent. Its far
+// edge draws back over the fighter on the way up (Fighter.readAttackBox).
+// Airborne strikes include the centre line so a stacked target is hittable.
+function vertical(
+  id: string, pose: string, kind: NonNullable<AttackDef['vertical']>,
+  frames: [number, number, number], impact: [number, number, number, number],
+  [reach, bottom, top]: [number, number, number],
+  travel: Pick<AttackDef, 'stride' | 'dive' | 'spikeFrames' | 'groundAngle' | 'rebound'> = {},
+): AttackDef {
+  const near = kind === 'rise' ? -.15 : -.44;
+  const attack = move(id, pose, frames, impact, [reach, (bottom + top) / 2, top - bottom]);
+  return { ...attack, vertical: kind, ...travel,
+    hitbox: { ...attack.hitbox, x: (near + reach) / 2, w: reach - near },
   };
 }
 
@@ -46,8 +62,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('voltFinisher', 'finisher', [8, 5, 14], [6, 7, .14, 39], [1.52, 1.04, 1.0], { stride: 3 }),
     ],
     routes: {
-      low: move('voltBreak', 'slam', [7, 5, 15], [5, 6, .12, 68], [1.34, .57, .96], { stride: 2 }),
+      low: move('voltBreak', 'slam', [7, 5, 15], [5, 6, .12, 68], [1.34, .57, .96], { stride: 2, duck: 0.12 }),
       air: move('voltAir', 'kick', [5, 6, 12], [5, 6.1, .12, 34], [1.33, .65, 1.05], { hop: 6, stride: 3 }),
+      rise: vertical('voltRise', 'uppercut', 'rise', [6, 5, 13], [5, 11.6, .12, 85], [1.23, .84, 2.04], { stride: 2.7 }),
+      sky: vertical('voltSky', 'uppercut', 'sky', [4, 5, 11], [4, 9.2, .11, 81], [.97, 1.32, 2.28]),
+      dive: vertical('voltDive', 'kick', 'dive', [6, 6, 14], [6, 8, .13, -76], [.87, -0.16, .51], { dive: 9, spikeFrames: 3, groundAngle: 39, rebound: 6 }),
     },
     unlock: { type: 'starter' },
   },
@@ -69,8 +88,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('kazeFinisher', 'spin', [6, 6, 12], [5, 6.5, .13, 53], [1.37, .89, 1.28], { hop: 5.5, stride: 3 }),
     ],
     routes: {
-      low: move('kazeBreak', 'kick', [5, 4, 10], [4, 5.9, .105, 21], [1.34, .41, .77], { stride: 5 }),
+      low: move('kazeBreak', 'kick', [5, 4, 10], [4, 5.9, .105, 21], [1.34, .41, .77], { stride: 5, duck: 0.11 }),
       air: move('kazeAir', 'spin', [4, 7, 11], [5, 6, .12, 61], [1.24, .85, 1.3], { hop: 7, stride: 5.7 }),
+      rise: vertical('kazeRise', 'kick', 'rise', [5, 5, 11], [4, 12.5, .105, 82], [1.18, .68, 1.9], { stride: 4.8 }),
+      sky: vertical('kazeSky', 'kick', 'sky', [4, 6, 10], [4, 9.7, .103, 75], [1.02, 1.17, 2.06]),
+      dive: vertical('kazeDive', 'kick', 'dive', [5, 5, 11], [5, 7.3, .11, -64], [1.08, -0.17, .56], { dive: 8, spikeFrames: 2, groundAngle: 29, rebound: 7.6 }),
     },
     unlock: { type: 'starter' },
   },
@@ -92,8 +114,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('grimFinisher', 'slam', [10, 6, 17], [8, 7.5, .15, 27], [1.6, 1.04, 1.23], { stride: 1.5 }),
     ],
     routes: {
-      low: move('grimBreak', 'uppercut', [9, 5, 16], [6, 7, .13, 79], [1.45, .96, 1.54], { stride: 1.7 }),
+      low: move('grimBreak', 'uppercut', [9, 5, 16], [6, 7, .13, 79], [1.45, .96, 1.54], { stride: 1.7, duck: 0.14 }),
       air: move('grimAir', 'slam', [8, 7, 17], [7, 7, .14, -46], [1.47, .68, 1.23], { hop: 6, stride: 1.5, dive: 5 }),
+      rise: vertical('grimRise', 'uppercut', 'rise', [9, 6, 17], [7, 10.2, .135, 83], [1.42, .92, 2.23], { stride: 2.3 }),
+      sky: vertical('grimSky', 'uppercut', 'sky', [7, 7, 15], [7, 8, .14, 86], [1.23, 1.24, 2.42]),
+      dive: vertical('grimDive', 'slam', 'dive', [9, 8, 18], [8, 9, .15, -80], [1.18, -0.32, .74], { dive: 12, spikeFrames: 4, groundAngle: 52, rebound: 2.5 }),
     },
     unlock: { type: 'starter' },
   },
@@ -115,8 +140,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('aceFinisher', 'finisher', [7, 5, 13], [6, 7, .14, 32], [1.5, 1.13, 1.07], { stride: 3 }),
     ],
     routes: {
-      low: move('aceBreak', 'kick', [6, 5, 11], [4, 6.3, .12, 19], [1.42, .67, .98], { stride: 2.8 }),
+      low: move('aceBreak', 'kick', [6, 5, 11], [4, 6.3, .12, 19], [1.42, .67, .98], { stride: 2.8, duck: 0.12 }),
       air: move('aceAir', 'kick', [5, 5, 13], [5, 6.8, .115, 28], [1.45, .74, 1.05], { hop: 5, stride: 3 }),
+      rise: vertical('aceRise', 'uppercut', 'rise', [4, 4, 13], [5, 11.9, .115, 81], [1.3, .91, 2.0], { stride: 2.1 }),
+      sky: vertical('aceSky', 'kick', 'sky', [5, 5, 11], [5, 9, .12, 78], [1.07, 1.14, 2.05]),
+      dive: vertical('aceDive', 'kick', 'dive', [5, 6, 13], [5, 7.7, .116, -60], [1.04, -0.18, .56], { dive: 7, spikeFrames: 3, groundAngle: 23, rebound: 5 }),
     },
     unlock: { type: 'level', level: 3 },
   },
@@ -138,8 +166,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('blazeFinisher', 'finisher', [7, 5, 14], [6, 7, .14, 46], [1.42, .88, 1.16], { hop: 4, stride: 3 }),
     ],
     routes: {
-      low: move('blazeBreak', 'jab1', [5, 6, 12], [5, 5.4, .105, 36], [1.36, .55, .85], { stride: 5 }),
+      low: move('blazeBreak', 'jab1', [5, 6, 12], [5, 5.4, .105, 36], [1.36, .55, .85], { stride: 5, duck: 0.22 }),
       air: move('blazeAir', 'jab1', [6, 6, 12], [5, 6.8, .12, -24], [1.35, .61, 1.2], { hop: 6, stride: 4, dive: 4 }),
+      rise: vertical('blazeRise', 'uppercut', 'rise', [5, 6, 12], [5, 11.7, .112, 82], [1.24, .69, 2.02], { stride: 4.6 }),
+      sky: vertical('blazeSky', 'uppercut', 'sky', [5, 6, 12], [5, 9.5, .12, 73], [1.16, 1.11, 2.12]),
+      dive: vertical('blazeDive', 'jab1', 'dive', [6, 7, 13], [6, 8, .12, -67], [1.06, -0.16, .61], { dive: 10, spikeFrames: 3, groundAngle: 33, rebound: 6.8 }),
     },
     unlock: { type: 'level', level: 6 },
   },
@@ -161,8 +192,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('novaFinisher', 'uppercut', [8, 6, 14], [6, 7.5, .14, 80], [1.36, 1.17, 1.58], { hop: 4.5, stride: 1.5 }),
     ],
     routes: {
-      low: move('novaBreak', 'jab2', [7, 5, 12], [5, 6.4, .12, 34], [1.45, .88, 1.07], { stride: 2.5 }),
+      low: move('novaBreak', 'jab2', [7, 5, 12], [5, 6.4, .12, 34], [1.45, .88, 1.07], { stride: 2.5, duck: 0.11 }),
       air: move('novaAir', 'uppercut', [6, 7, 14], [5, 7.1, .13, 83], [1.24, 1.21, 1.56], { hop: 7.5, stride: 3.4 }),
+      rise: vertical('novaRise', 'uppercut', 'rise', [7, 6, 12], [5, 12.6, .12, 90], [1.23, .85, 2.12], { stride: 1.3 }),
+      sky: vertical('novaSky', 'uppercut', 'sky', [5, 8, 12], [5, 10, .13, 90], [.98, 1.27, 2.39]),
+      dive: vertical('novaDive', 'kick', 'dive', [6, 7, 14], [5, 7.8, .13, -89], [.83, -0.14, .44], { dive: 8, spikeFrames: 3, groundAngle: 82, rebound: 8.5 }),
     },
     unlock: { type: 'level', level: 9 },
   },
@@ -184,8 +218,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('shadeFinisher', 'spin', [5, 5, 11], [5, 6.5, .13, 38], [1.37, .88, 1.25], { hop: 5.5, stride: 4 }),
     ],
     routes: {
-      low: move('shadeBreak', 'jab2', [4, 4, 11], [4, 5.9, .11, 65], [1.21, .83, 1.14], { stride: 4.5 }),
+      low: move('shadeBreak', 'jab2', [4, 4, 11], [4, 5.9, .11, 65], [1.21, .83, 1.14], { stride: 4.5, duck: 0.09 }),
       air: move('shadeAir', 'kick', [5, 5, 10], [5, 6.4, .11, -38], [1.26, .55, 1.07], { hop: 6, stride: 4, dive: 6 }),
+      rise: vertical('shadeRise', 'uppercut', 'rise', [4, 4, 11], [4, 12.7, .11, 87], [1.17, .84, 1.88], { stride: 3.6 }),
+      sky: vertical('shadeSky', 'uppercut', 'sky', [3, 5, 11], [4, 9.8, .11, 84], [.89, 1.19, 2.05]),
+      dive: vertical('shadeDive', 'kick', 'dive', [4, 5, 13], [5, 7.6, .115, -87], [.74, -0.17, .39], { dive: 13, spikeFrames: 2, groundAngle: 69, rebound: 3 }),
     },
     unlock: { type: 'gold', cost: 750 },
   },
@@ -207,8 +244,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('titanFinisher', 'slam', [11, 6, 19], [9, 8, .16, 47], [1.72, .91, 1.41], { stride: 1.5 }),
     ],
     routes: {
-      low: move('titanBreak', 'jab1', [9, 6, 17], [7, 7.6, .145, 19], [1.68, .73, 1.04], { stride: 1.8 }),
+      low: move('titanBreak', 'jab1', [9, 6, 17], [7, 7.6, .145, 19], [1.68, .73, 1.04], { stride: 1.8, duck: 0.11 }),
       air: move('titanAir', 'kick', [8, 8, 17], [8, 7.5, .15, -64], [1.3, .44, 1.22], { hop: 5, stride: 2.5, dive: 8 }),
+      rise: vertical('titanRise', 'uppercut', 'rise', [10, 6, 19], [8, 10.4, .15, 84], [1.55, .93, 2.37], { stride: 1.4 }),
+      sky: vertical('titanSky', 'uppercut', 'sky', [8, 6, 17], [8, 8.2, .14, 80], [1.15, 1.42, 2.59]),
+      dive: vertical('titanDive', 'kick', 'dive', [9, 8, 21], [9, 9.5, .16, -90], [1, -0.21, .52], { dive: 15, spikeFrames: 4, groundAngle: 63, rebound: 0 }),
     },
     unlock: { type: 'gold', cost: 1200 },
   },
@@ -230,8 +270,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('cometFinisher', 'finisher', [7, 6, 13], [6, 7, .14, 59], [1.49, 1.1, 1.13], { hop: 5, stride: 1.6 }),
     ],
     routes: {
-      low: move('cometBreak', 'kick', [6, 6, 13], [5, 6.6, .115, 27], [1.37, .6, .95], { stride: 3.2 }),
+      low: move('cometBreak', 'kick', [6, 6, 13], [5, 6.6, .115, 27], [1.37, .6, .95], { stride: 3.2, duck: 0.08 }),
       air: move('cometAir', 'jab1', [7, 7, 14], [6, 6.8, .125, -53], [1.37, .68, 1.18], { hop: 7, stride: 2.4, dive: 7 }),
+      rise: vertical('cometRise', 'uppercut', 'rise', [6, 6, 13], [5, 12.4, .115, 84], [1.24, .78, 2.07], { stride: 4 }),
+      sky: vertical('cometSky', 'uppercut', 'sky', [5, 6, 12], [5, 9.8, .12, 79], [1.09, 1.29, 2.29]),
+      dive: vertical('cometDive', 'jab1', 'dive', [7, 7, 15], [7, 8.3, .132, -73], [.96, -0.37, .55], { dive: 14, spikeFrames: 3, groundAngle: 38, rebound: 4.5 }),
     },
     unlock: { type: 'level', level: 4 },
   },
@@ -253,8 +296,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('rexFinisher', 'spin', [9, 6, 14], [7, 7.2, .14, 37], [1.55, .83, 1.25], { stride: 2 }),
     ],
     routes: {
-      low: move('rexBreak', 'jab1', [6, 5, 13], [5, 6.3, .115, 67], [1.32, 1.03, 1.1], { stride: 3.5 }),
+      low: move('rexBreak', 'jab1', [6, 5, 13], [5, 6.3, .115, 67], [1.32, 1.03, 1.1], { stride: 3.5, duck: 0.15 }),
       air: move('rexAir', 'jab1', [6, 7, 13], [6, 6.7, .13, 29], [1.4, 1, 1.17], { hop: 5.5, stride: 3.5 }),
+      rise: vertical('rexRise', 'uppercut', 'rise', [7, 5, 14], [6, 11.4, .12, 85], [1.28, .88, 2.02], { stride: 2.9 }),
+      sky: vertical('rexSky', 'uppercut', 'sky', [6, 6, 13], [6, 9, .127, 77], [1.04, 1.26, 2.16]),
+      dive: vertical('rexDive', 'kick', 'dive', [7, 6, 15], [7, 8.4, .13, -71], [1.04, -0.17, .52], { dive: 10, spikeFrames: 3, groundAngle: 44, rebound: 4 }),
     },
     unlock: { type: 'level', level: 13 },
   },
@@ -276,8 +322,11 @@ export const CHARACTERS: readonly CharacterDef[] = [
       move('frostFinisher', 'slam', [10, 6, 16], [8, 7.8, .15, 50], [1.59, .91, 1.34], { stride: 1.8 }),
     ],
     routes: {
-      low: move('frostBreak', 'slam', [8, 7, 16], [6, 7, .13, 30], [1.55, .58, 1.08], { stride: 3 }),
+      low: move('frostBreak', 'slam', [8, 7, 16], [6, 7, .13, 30], [1.55, .58, 1.08], { stride: 3, duck: 0.17 }),
       air: move('frostAir', 'jab2', [7, 8, 16], [7, 7, .13, 54], [1.45, .84, 1.4], { hop: 5.5, stride: 3 }),
+      rise: vertical('frostRise', 'uppercut', 'rise', [8, 7, 16], [6, 10.6, .13, 85], [1.45, .73, 2.19], { stride: 2.2 }),
+      sky: vertical('frostSky', 'uppercut', 'sky', [7, 8, 14], [6, 8.4, .132, 87], [1.3, 1.19, 2.39]),
+      dive: vertical('frostDive', 'slam', 'dive', [8, 8, 17], [8, 8.8, .142, -78], [1.22, -0.2, .69], { dive: 11, spikeFrames: 4, groundAngle: 59, rebound: 3.4 }),
     },
     unlock: { type: 'level', level: 14 },
   },

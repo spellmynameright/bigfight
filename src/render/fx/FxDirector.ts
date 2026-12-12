@@ -44,6 +44,20 @@ const STROKES: Record<string, [Stroke, Stroke, Stroke, Stroke, Stroke]> = {
   rex: [[1.16,.71,-1.32,.12],[1.25,.73,-1.66,-.29],[1.48,2.8,-5.1,.14],[1.41,1.36,-2.42,-.31],[1.32,.61,-1.45,-.17]],
   frost: [[1.18,-1.04,2.15,-.1],[1.29,-.84,2,.08],[1.51,1.58,-2.65,-.12],[1.39,-1.16,2.12,-.37],[1.43,1.4,-2.36,-.21]],
 };
+// The finishing arc clears the head on the way up and the feet on a dive.
+const VERTICAL_STROKES: Record<string, Record<'rise' | 'sky' | 'dive', Stroke>> = {
+  volt:  { rise: [1.14,-.27,1.84,.07], sky: [1.18,.66,1.46,.15], dive: [1.18,-.65,-1.48,-.14] },
+  kaze:  { rise: [1.14,-.65,2.68,.03], sky: [1.21,-.1,2.74,.07], dive: [1.18,.26,-2.10,-.18] },
+  grim:  { rise: [1.41,-.55,2.15,.1], sky: [1.39,.18,2.62,.11], dive: [1.38,.6,-2.49,-.13] },
+  ace:   { rise: [1.14,.06,1.43,.04], sky: [1.15,.03,2.08,.11], dive: [1.13,.16,-1.68,-.17] },
+  blaze: { rise: [1.16,-.78,2.42,.05], sky: [1.17,-.33,2.54,.09], dive: [1.16,.52,-2.55,-.18] },
+  nova:  { rise: [1.17,-.28,2.27,.1], sky: [1.32,.12,2.8,.15], dive: [1.24,-.61,-1.88,-.17] },
+  shade: { rise: [1.09,-.16,1.92,.03], sky: [1.12,.55,1.53,.11], dive: [1.09,-.9,-1.14,-.21] },
+  titan: { rise: [1.42,-.1,1.63,.15], sky: [1.49,.51,1.76,.12], dive: [1.43,-.57,-1.96,-.14] },
+  comet: { rise: [1.25,-.39,1.92,.05], sky: [1.24,.43,1.44,.12], dive: [1.29,-.32,-1.48,-.11] },
+  rex:   { rise: [1.16,-.42,2.12,.12], sky: [1.18,.23,2.09,.18], dive: [1.17,-.07,-1.89,-.21] },
+  frost: { rise: [1.34,-.68,2.54,.09], sky: [1.37,.05,2.98,.1], dive: [1.39,.46,-2.61,-.15] },
+};
 /** Half a standard fighter's height, for a hit that does not say how tall its victim is. */
 const STANDARD_HALF_HEIGHT = 0.9;
 
@@ -613,6 +627,26 @@ export class FxDirector {
       this.back.spawn(s, now);
     }
 
+    // Thin speed lines bracket the actual launch, leaving its centre
+    // clear for the fighters. Misses and shields only show the swing.
+    if (h.numberSide && h.kb > 0 && !motionReduced(this.settings())) {
+      for (const side of [-1, 1]) {
+        const offset = side * .47 * reach;
+        reset(s, Shape.Streak, x - h.dir.y * offset, y + h.dir.x * offset);
+        s.rot = dirA;
+        s.vx = h.dir.x * 4;
+        s.vy = h.dir.y * 4;
+        s.w0 = .46 * reach;
+        s.w1 = (side === h.numberSide ? 1.85 : 1.36) * reach;
+        s.h0 = .12 * reach;
+        s.h1 = .02 * reach;
+        s.life = .16;
+        s.color = accent;
+        s.color2 = rim;
+        this.back.spawn(s, now);
+      }
+    }
+
     if (tier === 3) {
       // The ring-out read: a jagged burst in the attacker's colour with a dark heart.
       reset(s, Shape.Jagged, x, y);
@@ -637,12 +671,24 @@ export class FxDirector {
       // Resting on the victim's head, on the frame the hit lands.
       const view = viewHeight(this.camera.distance, CAM_FOV);
       const top = h.victimTop ?? h.victimPos.y + STANDARD_HALF_HEIGHT;
+      let x = h.victimPos.x;
+      let y = top + view * NUMBER_SCREEN_SHARE[tier] * NUMBER_REST;
+      let drift = h.dir.x;
+      if (h.numberSide) {
+        // A second hit travels through the first number on a vertical
+        // chase. Clear that path, and turn inward near the screen edge.
+        const bounds = this.camera.viewRect();
+        const offset = .62 + view * .046;
+        const outside = x + h.numberSide * (offset + view * .06);
+        drift = outside < bounds.left || outside > bounds.right ? -h.numberSide : h.numberSide;
+        x += drift * offset;
+        y = Math.min(top, bounds.top - view * .12);
+      }
       this.numbers.spawn({
-        x: h.victimPos.x,
-        y: top + view * NUMBER_SCREEN_SHARE[tier] * NUMBER_REST,
+        x, y,
         amount: h.damage,
         tier,
-        dirX: h.dir.x,
+        dirX: drift,
         onPlayer: h.victimIsPlayer,
         viewHeight: view,
       }, now);
@@ -744,7 +790,9 @@ export class FxDirector {
     const s = this.spec;
     const step = clamp(a.combo, 0, 2);
     const index = a.branch === 'low' ? 3 : a.branch === 'air' ? 4 : step;
-    const stroke = !a.weapon && a.fighterId ? STROKES[a.fighterId]?.[index] : undefined;
+    const vertical = a.branch === 'rise' || a.branch === 'sky' || a.branch === 'dive' ? a.branch : undefined;
+    const stroke = a.weapon || !a.fighterId ? undefined
+      : vertical ? VERTICAL_STROKES[a.fighterId]?.[vertical] : STROKES[a.fighterId]?.[index];
     const radius = stroke?.[0] ?? [1.1, 1.3, 1.7][step]!;
     const start = stroke?.[1] ?? [1.2, -0.85, 1.9][step]!;
     const sweep = stroke?.[2] ?? [-1.9, 2.1, -2.8][step]!;

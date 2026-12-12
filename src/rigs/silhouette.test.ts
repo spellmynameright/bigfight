@@ -59,7 +59,7 @@ function fighterRows(): Row[] {
   const rows: Row[] = [];
   for (const def of CHARACTERS) {
     const height = def.proportions.height;
-    const moves = [...[...def.combo, def.routes!.air, def.routes!.low].map(attack => ({ attack, weapon: null })), ...WEAPONS.map(weapon => ({ attack: weapon.ability, weapon }))];
+    const moves = [...[...def.combo, ...Object.values(def.routes!)].map(attack => ({ attack, weapon: null })), ...WEAPONS.map(weapon => ({ attack: weapon.ability, weapon }))];
     moves.forEach(({ attack, weapon }, n) => {
       // A shot is the shot's to show; the body only throws it.
       if (attack.projectile || attack.hitbox.w <= 0) return;

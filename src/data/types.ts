@@ -133,10 +133,20 @@ export interface AttackDef {
   linkFrames?: number;
   /** Forward speed during a committed step, in world units per second. */
   stride?: number;
+  /** Fraction of standing height tucked away during the low strike. */
+  duck?: number;
   /** Takeoff speed when started on the ground. Never refreshes a jump in midair. */
   hop?: number;
   /** Minimum descent speed at aerial contact. */
   dive?: number;
+  /** A rising arc finishes overhead. A dive spikes briefly, then knocks away. */
+  vertical?: 'rise' | 'sky' | 'dive';
+  /** First active frames that can spike an airborne target. */
+  spikeFrames?: number;
+  /** Launch angle on grounded or late contact. */
+  groundAngle?: number;
+  /** Upward kickback on a clean diving hit, without restoring jumps. */
+  rebound?: number;
   /** Melee hitbox; ignored when `projectile` is set. */
   hitbox: HitboxRect;
   /** SFX key understood by audio/sfx.ts. */
@@ -190,7 +200,7 @@ export interface CharacterDef {
   /** 3-hit regular combo chain. */
   combo: [AttackDef, AttackDef, AttackDef];
   /** Directional endings for playable fighters. Enemies only use the regular chain. */
-  routes?: { low: AttackDef; air: AttackDef };
+  routes?: { low: AttackDef; rise: AttackDef; air: AttackDef; sky: AttackDef; dive: AttackDef };
   unlock: UnlockRule;
 }
 

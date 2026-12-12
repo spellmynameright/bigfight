@@ -96,7 +96,9 @@ export class HitResolver {
         if (!overlaps(attackRect, victimRect)) continue;
 
         hitbox.alreadyHit.add(victim);
-        const x = contactEdge(hitbox, victim, victimRect);
+        const x = hitbox.def.vertical
+          ? overlapCenter(attackRect.minX, attackRect.maxX, victimRect.minX, victimRect.maxX)
+          : contactEdge(hitbox, victim, victimRect);
         const y = overlapCenter(attackRect.minY, attackRect.maxY, victimRect.minY, victimRect.maxY);
         const shieldedVictim = victim as ShieldedVictim;
         if ((shieldedVictim.shieldHits ?? 0) > 0) {
@@ -134,7 +136,9 @@ export class HitResolver {
         );
         const impact = this.tuneImpact?.(victim, hitbox, baseKb);
         const kb = impact?.knockback ?? baseKb;
-        const angleDeg = impact?.angle ?? resolveAngleDeg(hitbox.def, kb);
+        const glancing = hitbox.def.vertical === 'dive' &&
+          (victim.body.grounded || attacker.body.grounded || !hitbox.spiking);
+        const angleDeg = impact?.angle ?? (glancing ? hitbox.def.groundAngle : undefined) ?? resolveAngleDeg(hitbox.def, kb);
         if (!kbImmune) {
           launchVelocity(victim.body.vel, kb, angleDeg, hitbox.attacker.facing, victim.diY);
         }
@@ -232,6 +236,7 @@ function describeHit(hitbox: ActiveHitbox, victim: FighterLike, x: number, y: nu
     attackerSlot: attackerInfo.slotIndex ?? -1,
     victimPos: { x: victim.body.pos.x, y: victim.body.pos.y + victim.body.height * 0.5 },
     victimTop: victim.body.pos.y + victim.body.height,
+    numberSide: hitbox.def.vertical ? hitbox.attacker.facing : undefined,
     victimGrounded: victimInfo.body.grounded === true,
     color: attackerInfo.def?.palette?.accent ?? COLOR_NEON_YELLOW,
     victimKind: (victimInfo.slotIndex ?? -1) < 0 ? victimInfo.def?.id : undefined,

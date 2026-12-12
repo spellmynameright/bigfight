@@ -127,8 +127,13 @@ export class FighterBot implements ThinkingIntentSource {
       return;
     }
 
-    const normal = !body.grounded && me.def.routes ? me.def.routes.air : attack;
+    const routes = me.def.routes;
+    const direction = dy > .85 ? 1 : !body.grounded && dy < -.85 ? -1 : 0;
+    const normal = !routes ? attack : body.grounded
+      ? direction > 0 ? routes.rise : attack
+      : direction > 0 ? routes.sky : direction < 0 ? routes.dive : routes.air;
     if (canSwing && !swung && reaches(body, normal, target, aim, tolerance, prediction, floor.y)) {
+      state.moveY = direction;
       state.attackHeld = state.attackPressed = true;
       state.anyPressed = true;
       if (controllable) this.afterAttack(view);

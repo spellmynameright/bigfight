@@ -106,8 +106,15 @@ function exerciseRoster(): void {
 
           // Every route from both sides, including the lowest part of
           // a dive and the transition back to carrying the item.
-          for (const y of [0, -1, 1]) {
-            const end = y === 0 ? def.combo[2] : y < 0 ? def.routes!.low : def.routes!.air;
+          const routes = def.routes!;
+          for (const end of [def.combo[2], ...Object.values(routes)]) {
+            const y = end === routes.low || end === routes.dive ? -1 : end === routes.rise || end === routes.sky ? 1 : 0;
+            if (end === routes.air || end === routes.sky || end === routes.dive) {
+              input.state.jumpPressed = true;
+              tick();
+              input.state.jumpPressed = false;
+              for (let i = 0; i < 12; i++) tick();
+            }
             input.state.moveY = y;
             input.state.attackPressed = true;
             for (let i = 0; i < 100 && actor.currentAttack !== end; i++) tick();
@@ -126,6 +133,7 @@ function exerciseRoster(): void {
             assert.equal(!!ribbon?.visible, overhead, tag + ' ' + end.id);
             if (overhead) assert.ok(lift - angle() > .55, tag + ' ' + end.id + ' travel');
             for (let i = 0; actor.currentAttack && i < 80; i++) tick();
+            for (let i = 0; !actor.body.grounded && i < 60; i++) tick();
             assert.ok(!actor.currentAttack && actor.rig.weaponSocket.visible && art.visible && !ribbon?.visible, tag);
           }
           assert.ok(art.getWorldPosition(new THREE.Vector3()).distanceTo(actor.rig.weaponSocket.getWorldPosition(new THREE.Vector3())) < 0.14, tag);

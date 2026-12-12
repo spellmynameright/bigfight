@@ -66,7 +66,9 @@ export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: Po
   if (attacking && !ability && !sweep) {
     // Let a carried item rock with the jab without playing its special move.
     const extension = smoothstep(v / 0.3) * smoothstep((1 - v) / 0.35);
-    if (motion.poseId === 'spin') {
+    if (motion.poseId === 'uppercut') {
+      angle = lerp(angle, .38 + 1.13 * smoothstep((v - .12) / .42), extension);
+    } else if (motion.poseId === 'spin') {
       // Turn the guard edge-on through the low part of the somersault.
       angle = lerp(angle, 0.235, extension);
       roll = Math.PI * 0.5 * extension;

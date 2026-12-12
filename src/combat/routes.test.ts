@@ -81,8 +81,8 @@ for (const def of CHARACTERS) {
         const advance = () => {
           for (let i = 0; i < 40 && actor.currentAttack === def.combo[0]; i++) step();
           assert.equal(actor.facing, -1);
-          assert.equal(actor.currentAttack?.id, def.id + (y < 0 ? 'Break' : 'Air'));
-          assert.equal(actor.body.grounded, y < 0);
+          assert.equal(actor.currentAttack?.id, def.id + (y < 0 ? 'Break' : 'Rise'));
+          assert.equal(actor.body.grounded, true);
           return save();
         };
         const start = advance();
@@ -115,7 +115,7 @@ for (const def of CHARACTERS) {
           step(press ? 2 | 8 | 16 : 8, press && hits.length === 2 ? y : 0);
           if (rival.damage > before) hits.push(actor.currentAttack!.id);
         }
-        assert.deepEqual(hits, [def.combo[0].id, def.combo[1].id, (y < 0 ? def.routes!.low : def.routes!.air).id]);
+        assert.deepEqual(hits, [def.combo[0].id, def.combo[1].id, (y < 0 ? def.routes!.low : def.routes!.rise).id]);
       } finally { dispose(); }
     }
   });
@@ -124,7 +124,7 @@ for (const def of CHARACTERS) {
     const { actor, step, dispose } = duel(def.id);
     try {
       step(3, 127);
-      assert.equal(actor.currentAttack, def.routes!.air);
+      assert.equal(actor.currentAttack, def.routes!.sky);
       assert.ok(actor.body.vel.y > def.jumpVel - 1);
       assert.equal(actor.jumpsUsed, 1);
     } finally { dispose(); }
@@ -169,3 +169,151 @@ test('an unsteered opening step brakes at a ledge, but the player can commit to 
     }
   }
 });
+
+for (const def of CHARACTERS) {
+  test(def.id + ' aims on the first tap and launches straight overhead from either side', () => {
+    for (const facing of [1, -1] as const) {
+      for (const y of [-127, 127]) {
+        const { actor, rival, step, dispose } = duel(def.id, 'volt', facing);
+        try {
+          step(2, y);
+          assert.equal(actor.currentAttack?.id, def.id + (y < 0 ? 'Break' : 'Rise'));
+          for (let i = 0; i < 20 && !rival.damage; i++) step();
+          assert.ok(rival.damage > 0);
+          assert.ok(actor.body.grounded);
+          if (y > 0) {
+            assert.ok(rival.body.vel.y > Math.abs(rival.body.vel.x) * 2);
+            step(1);
+            for (let i = 0; i < 17 && actor.currentAttack; i++) step();
+            assert.equal(actor.state, 'jump');
+            assert.equal(actor.jumpsUsed, 1);
+          }
+        } finally { dispose(); }
+      }
+    }
+  });
+
+  test(def.id + ' strikes above and below, once per aerial, and replays from windup', () => {
+    for (const y of [-127, 0, 127]) {
+      const { actor, rival, step, save, sync, dispose } = duel(def.id);
+      try {
+        for (const f of [actor, rival]) {
+          f.body.grounded = false;
+          f.body.pos.y = 9;
+          f.state = 'fall';
+          f.jumpsUsed = 1;
+        }
+        if (y) {
+          rival.body.pos.y += y > 0 ? 1.84 : -1.84;
+          rival.body.pos.x = 0;
+        }
+        step(2, y);
+        const move = actor.currentAttack!;
+        assert.equal(move.id, def.id + (y < 0 ? 'Dive' : y > 0 ? 'Sky' : 'Air'));
+        const start = save();
+        const run = () => {
+          for (let i = 0; i < 20 && !rival.damage; i++) step();
+          assert.equal(rival.damage, move.damage);
+          if (y) assert.ok(y * rival.body.vel.y > 0, move.id);
+          assert.equal(actor.jumpsUsed, 1);
+          for (let i = 0; i < 45; i++) step();
+          assert.equal(rival.damage, move.damage);
+          return save().toBytes();
+        };
+        const expected = run();
+        start.beginRead();
+        sync(start);
+        assert.deepEqual(run(), expected);
+      } finally { dispose(); }
+    }
+  });
+}
+
+for (const def of CHARACTERS) {
+  test(def.id + ' ducks during a low strike and stands back up in recovery', () => {
+    const { actor, rival, step, dispose } = duel(def.id);
+    try {
+      rival.body.pos.x = 8;
+      const standing = actor.hurtbox.rect().maxY;
+      step(2, -127);
+      const low = def.routes!.low;
+      for (let i = 0; i < Math.round(low.windup / TIMESTEP); i++) step();
+      assert.ok(actor.hurtbox.rect().maxY < standing);
+      assert.equal(actor.hurtbox.rect().minY, 0);
+      for (let i = 0; i < Math.round((low.active + low.recover * .75) / TIMESTEP); i++) step();
+      assert.equal(actor.currentAttack, low);
+      assert.equal(actor.hurtbox.rect().maxY, standing);
+    } finally { dispose(); }
+  });
+
+  test(def.id + ' buffers a jump and aerial through a clean launch only', () => {
+    for (const mode of ['hit', 'shield', 'miss']) {
+      const { actor, rival, step, save, sync, dispose } = duel(def.id);
+      try {
+        rival.body.pos.x = mode === 'miss' ? 8 : .95;
+        if (mode === 'shield') rival.shieldHits = 1;
+        step(2, 127);
+        const rise = def.routes!.rise;
+        for (let i = 0; i < Math.round(rise.windup / TIMESTEP); i++) step();
+        step(1, 0, 127);
+        step(2, 127, 127);
+        const banked = save();
+        const follow = () => {
+          for (let i = 0; i < 40 && actor.currentAttack === rise; i++) step(0, 0, 127);
+          if (mode === 'hit') {
+            assert.equal(actor.currentAttack, def.routes!.sky);
+            for (let i = 0; i < 15 && rival.damage === rise.damage; i++) step(0, 0, 127);
+            assert.equal(rival.damage, rise.damage + def.routes!.sky.damage);
+          } else {
+            assert.equal(actor.currentAttack, null);
+            assert.ok(actor.body.grounded);
+            assert.equal(rival.damage, 0);
+          }
+          return save().toBytes();
+        };
+        const expected = follow();
+        banked.beginRead();
+        sync(banked);
+        assert.deepEqual(follow(), expected);
+      } finally { dispose(); }
+    }
+  });
+
+  test(def.id + ' only spikes early airborne hits and never gains a jump on rebound', () => {
+    for (const mode of ['early', 'late', 'ground', 'shield']) {
+      const { actor, rival, step, dispose } = duel(def.id);
+      try {
+        const dive = def.routes!.dive;
+        actor.body.grounded = false;
+        actor.body.pos.y = mode === 'ground' ? 1.6 : 8;
+        actor.state = 'fall';
+        actor.jumpsUsed = def.jumps;
+        rival.body.pos.x = 0;
+        if (mode !== 'ground') {
+          rival.body.grounded = false;
+          rival.body.pos.y = 6.2;
+          rival.state = 'fall';
+        }
+        if (mode === 'shield') rival.shieldHits = 1;
+        if (mode === 'late') rival.body.pos.x = 5;
+        step(2, -127);
+        const contact = Math.round(dive.windup / TIMESTEP);
+        for (let i = 0; i < contact + (mode === 'late' ? dive.spikeFrames! : 0); i++) step();
+        if (mode === 'late') {
+          rival.body.pos.x = 0;
+          step();
+        }
+        assert.equal(actor.jumpsUsed, def.jumps);
+        if (mode === 'shield') {
+          assert.equal(rival.damage, 0);
+          assert.equal(rival.shieldHits, 0);
+          assert.ok(actor.body.vel.y < 0);
+        } else {
+          assert.equal(rival.damage, dive.damage);
+          assert.equal(rival.body.vel.y < 0, mode === 'early');
+          assert.equal(actor.body.vel.y > 0, !!dive.rebound);
+        }
+      } finally { dispose(); }
+    }
+  });
+}

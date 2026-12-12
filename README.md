@@ -32,6 +32,11 @@ A bright, chunky, Smash-Bros-style platform fighter that runs in your browser â€
 With the mouse, attacks and weapons fire toward the pointer: a click on the other side of
 your fighter turns around and hits that way, even in the air.
 
+Aim up or down as you attack, even on the first tap. On a keyboard, press W or S
+together with attack. W alone jumps. After launching a rival, jump and attack up
+to chase them. Aim down on the ground to duck and strike low. In the air, hit
+early to drive a rival down. A late hit knocks them away instead.
+
 ## Tech
 Three.js + TypeScript + Vite. **100% procedural** â€” every model, animation, stage, sound
 effect, and music track is generated in code; the repo contains zero asset files.

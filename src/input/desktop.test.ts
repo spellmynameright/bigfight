@@ -195,3 +195,77 @@ for (const interruption of ['blur', 'hidden', 'disarm']) {
     assert.equal(input.state.attackPressed || input.state.weaponPressed || input.state.pausePressed, false);
   });
 }
+
+test('W + attack aims up without jumping, including taps released between steps', t => {
+  const { input, send } = desktop(t);
+  send('keydown', { code: 'KeyW' });
+  send('mousedown', { button: 0, clientX: 900 });
+  send('mouseup', { button: 0, clientX: 900 });
+  send('keyup', { code: 'KeyW' });
+  input.update();
+  assert.equal(input.state.moveY, 1);
+  assert.equal(input.state.attackPressed, true);
+  assert.equal(input.state.jumpHeld, false);
+  input.update();
+  assert.equal(input.state.moveY, 0);
+  send('keydown', { code: 'ArrowUp' });
+  send('keydown', { code: 'KeyJ' });
+  input.update();
+  assert.equal(input.state.jumpPressed, false);
+  input.update();
+  assert.equal(input.state.jumpHeld, false);
+  send('keydown', { code: 'Space' });
+  input.update();
+  assert.equal(input.state.jumpPressed, true);
+  send('keyup', { code: 'ArrowUp' });
+  send('keyup', { code: 'Space' });
+  send('keyup', { code: 'KeyJ' });
+  input.update();
+  send('keydown', { code: 'KeyW' });
+  input.update();
+  input.update();
+  input.update();
+  assert.equal(input.state.jumpPressed, true);
+  input.update();
+  assert.equal(input.state.jumpPressed, false);
+});
+
+for (const lead of [1, 2]) {
+  test('up can lead the click by ' + lead + ' simulation ticks without spending a jump', t => {
+    const { input, send } = desktop(t);
+    send('keydown', { code: 'KeyW' });
+    for (let i = 0; i < lead; i++) {
+      input.update();
+      assert.equal(input.state.jumpPressed, false);
+    }
+    send('mousedown', { button: 0, clientX: 900 });
+    if (lead === 1) send('keyup', { code: 'KeyW' });
+    input.update();
+    assert.equal(input.state.attackPressed, true);
+    assert.equal(input.state.moveY, 1);
+    for (let i = 0; i < 4; i++) {
+      input.update();
+      assert.equal(input.state.jumpHeld, false);
+    }
+  });
+}
+
+test('a short W jump survives release, but focus loss cancels it and Space is immediate', t => {
+  const { input, send } = desktop(t);
+  send('keydown', { code: 'KeyW' });
+  input.update();
+  send('keyup', { code: 'KeyW' });
+  input.update();
+  assert.equal(input.state.jumpPressed, true);
+  input.update();
+  send('keydown', { code: 'KeyW' });
+  input.update();
+  send('blur');
+  for (let i = 0; i < 4; i++) {
+    input.update();
+    assert.equal(input.state.jumpHeld, false);
+  }
+  send('keydown', { code: 'Space' });
+  input.update();
+  assert.equal(input.state.jumpPressed, true);
+});

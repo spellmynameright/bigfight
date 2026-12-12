@@ -48,6 +48,8 @@ export class InputManager implements IInput {
   /** One-step pause request: the pad that drove the fighter went away. */
   private pausePulse = false;
   private prevJumpHeld = false;
+  private upConsumed = false;
+  private upGrace = 0;
   private prevAttackHeld = false;
   private prevWeaponHeld = false;
   private prevPauseHeld = false;
@@ -84,9 +86,22 @@ export class InputManager implements IInput {
     const unaimedAttackHeld = this.keyboard.attackHeld || taps.attack || this.touch.attackHeld || pad.attackHeld;
     const unaimedWeaponHeld = this.keyboard.weaponHeld || taps.weapon || this.touch.weaponHeld || pad.weaponHeld;
 
-    const jumpHeld = this.keyboard.jumpHeld || taps.jump || this.touch.jumpHeld || pad.jumpHeld;
     const attackHeld = aimedAttackHeld || unaimedAttackHeld;
     const weaponHeld = aimedWeaponHeld || unaimedWeaponHeld;
+    // Give the two hands two steps to meet. Only a held W / Up waits.
+    // Releasing early jumps on release, and dedicated jump buttons act now.
+    if (taps.up) {
+      this.upGrace = this.gameplayActive ? 2 : 0;
+      this.upConsumed = false;
+    }
+    const up = this.keyboard.upHeld || taps.up || (this.upGrace > 0 && taps.upReleased);
+    const jumpButton = this.keyboard.spaceHeld || taps.space || this.touch.jumpHeld || pad.jumpHeld;
+    const aiming = attackHeld && !this.prevAttackHeld;
+    if (up && (aiming || jumpButton)) this.upConsumed = true;
+    const wait = this.keyboard.upHeld && this.upGrace > 0;
+    this.upGrace = wait ? this.upGrace - 1 : 0;
+    const jumpHeld = jumpButton || (up && !wait && !this.upConsumed);
+    const keyboardY = this.keyboard.moveY || (aiming ? taps.vertical || (up ? 1 : 0) : 0);
     // A fresh keyboard tap can resume on the very next tick. A buffered
     // tap is an edge, so it must not keep the held state high after keyup.
     const pauseTap = taps.pause;
@@ -131,7 +146,7 @@ export class InputManager implements IInput {
     }
 
     this.state.moveX = clamp(this.keyboard.moveX + this.touch.moveX + pad.moveX, -1, 1);
-    this.state.moveY = clamp(this.keyboard.moveY + this.touch.moveY + pad.moveY, -1, 1);
+    this.state.moveY = clamp(keyboardY + this.touch.moveY + pad.moveY, -1, 1);
     this.state.jumpPressed = jumpPressed;
     this.state.jumpHeld = jumpHeld;
     this.state.attackPressed = attackPressed;
@@ -161,7 +176,11 @@ export class InputManager implements IInput {
 
   /** Gameplay on/off: touch overlay (touch devices only) and mouse combat. */
   setGameplayControlsActive(active: boolean): void {
-    if (this.gameplayActive !== active) this.keyboard.clearTaps();
+    if (this.gameplayActive !== active) {
+      this.keyboard.clearTaps();
+      this.upGrace = 0;
+      this.upConsumed = this.keyboard.upHeld;
+    }
     this.gameplayActive = active;
     this.touch.setVisible(this.isTouch && active);
     this.mouse.setArmed(active);

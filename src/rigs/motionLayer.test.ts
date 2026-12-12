@@ -160,7 +160,7 @@ test('the striking part is inside the hitbox on the first active frame', () => {
     const rig = fighterRig(def);
     try {
       const moves: [AttackDef, (typeof WEAPONS)[number] | null][] = [
-        ...[...def.combo, def.routes!.air, def.routes!.low].map(attack => [attack, null] as [AttackDef, null]),
+        ...[...def.combo, ...Object.values(def.routes!)].map(attack => [attack, null] as [AttackDef, null]),
         ...WEAPONS.map(weapon => [weapon.ability, weapon] as [AttackDef, (typeof WEAPONS)[number]]),
       ];
       for (const [attack, weapon] of moves) {
@@ -182,7 +182,8 @@ test('the striking part is inside the hitbox on the first active frame', () => {
         const box = new THREE.Box3();
         if (model) meshBounds(model, box);
         else if (attack.id === 'rexFinisher') meshBounds(rig.root.getObjectByName('tail')!, box);
-        else if (['rexJab1', 'rexBreak', 'rexAir', 'grimBreak'].includes(attack.id)) meshBounds(rig.joints.head, box);
+        else if (['rexJab1', 'rexBreak', 'rexAir', 'grimBreak', 'grimRise', 'rexRise', 'rexSky'].includes(attack.id)) meshBounds(rig.joints.head, box);
+        else if (['shadeRise', 'novaRise', 'titanSky', 'blazeSky'].includes(attack.id)) meshBounds(rig.joints.foreArmL, box);
         else for (const part of striker[attack.poseId] ?? ['foreArmR']) meshBounds(rig.joints[part], box);
         const hb = attack.hitbox;
         const inside = box.max.x >= hb.x - hb.w / 2 && box.min.x <= hb.x + hb.w / 2

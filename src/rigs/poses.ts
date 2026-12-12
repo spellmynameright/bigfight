@@ -26,6 +26,7 @@ export interface PoseMotion {
   poseId?: string;
   /** Authored fighter move, separate from the gameplay action. */
   comboId?: string;
+  vertical?: AttackDef['vertical'];
   /** Body velocity in units per second: forward along the facing, and up. */
   vx?: number;
   vy?: number;
@@ -324,7 +325,7 @@ export function attackBlend(pose: Pose, smooth: number): number {
   return lerp(join, 1, .84 * snap);
 }
 
-export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'> & { id?: string }): Pose {
+export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'> & { id?: string; vertical?: AttackDef['vertical'] }): Pose {
   const frames = attackFrames[poseId] ?? attackFrames.finisher!;
   let visualPhase = clamp(phase, 0, 1);
   if (timing && visualPhase < 1) {
@@ -355,7 +356,7 @@ export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDe
       const arc = smoothstep((v - .27) / .60) * 2 * Math.PI;
       pose.hips!.z += id === 'shadeFinisher' ? -arc : arc;
     }
-    pose.motion = { kind: 'attack', phase: visualPhase, poseId, comboId: id };
+    pose.motion = { kind: 'attack', phase: visualPhase, poseId, comboId: id, vertical: timing?.vertical };
     return pose;
   }
   let jointPhase = phase;

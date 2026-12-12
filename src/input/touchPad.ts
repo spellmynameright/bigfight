@@ -40,6 +40,7 @@ export class TouchPadModel {
   readonly stick = new StickModel();
   private circles: ButtonCircle[] = [];
   private readonly owners = new Map<number, Owner>();
+  private attackY = 0;
   private stickPointer: number | null = null;
   /** Buttons that went down since the last snapshot (short taps). */
   private readonly latched = new Set<TouchButtonId>();
@@ -58,6 +59,7 @@ export class TouchPadModel {
     const hit = this.hitTest(x, y, true);
     if (hit) {
       this.owners.set(pointerId, { kind: 'button', id: hit });
+      if (hit === 'attack') this.attackY = this.stick.moveY;
       this.latched.add(hit);
       return hit;
     }
@@ -82,6 +84,7 @@ export class TouchPadModel {
     const hit = this.hitTest(x, y, false);
     if (hit && hit !== owner.id) {
       this.owners.set(pointerId, { kind: 'button', id: hit });
+      if (hit === 'attack') this.attackY = this.stick.moveY;
       this.latched.add(hit);
     }
   }
@@ -129,7 +132,7 @@ export class TouchPadModel {
     out.weapon = this.held('weapon') || this.latched.has('weapon');
     out.pause = this.held('pause') || this.latched.has('pause');
     out.moveX = this.stick.moveX;
-    out.moveY = this.stick.moveY;
+    out.moveY = this.latched.has('attack') && Math.abs(this.attackY) > .5 ? this.attackY : this.stick.moveY;
     this.latched.clear();
     return out;
   }
