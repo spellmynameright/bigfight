@@ -120,7 +120,7 @@ export const origins: Readonly<Record<string, Origin>> = {
       ${ridge}
       ${on ? row(3, i => i === 1
         ? `<g class="bf-miner-escape">${at(206,180,.88,miner(i,true))}</g>`
-        : motion('rescue',at(116+i*91,259,1,miner(i,true)),.42+i*.32))
+        : motion('rescue',at(116+i*91,271,1,miner(i,true)),.42+i*.32))
         : at(206,180,.88,miner(1,false))}
       ${caveIn(on)}`,
   },

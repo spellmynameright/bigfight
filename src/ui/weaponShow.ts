@@ -131,7 +131,8 @@ export class WeaponShow {
       // Carry the opponent clear before the rescue resumes. Match balance stays untouched.
       this.hits.tuneImpact = (_, box, kb) => {
         if (!/(Finisher|Air|Break)$/.test(box.def.id)) {
-          // Volt's opening taps keep the ghosts within reach of the next blow.
+          // Keep the second blow in reach in the staged combinations.
+          if (weapon === 'grim' && box.def.id === 'grimJab1') return { knockback: kb * .7, showcase: false };
           return weapon === 'volt' ? { knockback: kb * .64, showcase: false } : undefined;
         }
         const angle = weapon === 'shade' ? 31 : weapon === 'volt' ? 23 : Math.min(78, Math.max(19, box.def.angleDeg));

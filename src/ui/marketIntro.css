@@ -286,13 +286,13 @@
   67% { scale: 1.09; translate: 0 1%; }
 }
 @keyframes bf-draw {
-  from { translate: 0 -3%; scale: .84; opacity: 0; }
-  32% { opacity: 1; scale: .85; }
+  from { translate: 0 -3%; scale: .84; }
+  32% { scale: .85; }
   76% { scale: 1.02; }
 }
 @keyframes bf-ignite {
-  from { translate: 0 51%; opacity: 0; }
-  38% { translate: 0 9%; opacity: 1; }
+  from { translate: 0 51%; }
+  38% { translate: 0 9%; }
   73% { translate: 0 -9%; }
 }
 @keyframes bf-launch {
@@ -324,8 +324,7 @@
   70% { translate: -6% -6%; }
 }
 @keyframes bf-skate {
-  from { translate: 77% 0; opacity: 0; }
-  36% { opacity: 1; }
+  from { translate: 77% 0; }
   63% { translate: -7% 0; }
 }
 @keyframes bf-boot {

@@ -478,26 +478,24 @@
 @keyframes bf-cloudbank { from { translate: -220px 0; } to { translate: 104px 0; } }
 .bf-shatter { animation: bf-story-shatter .91s both; }
 .bf-miner-escape { transform-origin: 206px 180px; transform: translateY(88px) scale(1.13); }
-[data-intro="grim"]:not(.bf-calm) .bf-miner-escape { animation: bf-climb-out 1.13s ease-in-out both; }
+[data-intro="grim"]:not(.bf-calm) .bf-miner-escape { animation: bf-climb-out .58s both; }
 @keyframes bf-climb-out {
-  from { transform: none; }
-  36% { transform: translateY(-13px) scale(.95); }
-  74% { transform: translateY(93px) scale(1.1,.96); }
-  88% { transform: translateY(80px) scale(1.12); }
+  from { transform: none; animation-timing-function: ease-in; }
+  57% { transform: translateY(95px) scale(1.18,.96); animation-timing-function: ease-out; }
+  78% { transform: translateY(79px) scale(1.09,1.13); }
 }
 @keyframes bf-story-shatter {
   0% { transform: translate(0,0); animation-timing-function: ease-out; }
-  44% { transform: translate(calc(var(--dx) * .63),var(--dy)) rotate(108deg) scale(.64); animation-timing-function: ease-in; }
-  100% { transform: translate(var(--dx),260px) rotate(270deg) scale(.28); opacity: 0; }
+  44% { transform: translate(calc(var(--dx) * .63),var(--dy)) rotate(108deg) scale(.56); animation-timing-function: ease-in; }
+  100% { transform: translate(var(--dx),260px) rotate(270deg) scale(.08); }
 }
-.bf-rescue { animation: bf-rescue 2.6s ease-out both; transform-origin: 220px 270px; }
+.bf-rescue { animation: bf-rescue 1.52s ease-in-out both; transform-box: fill-box; transform-origin: 50% 100%; }
 @keyframes bf-rescue {
-  from { opacity: 0; transform: scale(.42); }
-  14% { opacity: 1; }
-  50% { transform: translateY(13px) scale(.84); }
-  67% { transform: translateY(-17px); }
-  83% { transform: translateY(11px); }
-  to { transform: translateY(1px); }
+  from { transform: scale(.78); }
+  30% { transform: scale(.95,.76); }
+  51% { transform: translateY(-27px) scale(.96,1.06); }
+  74% { transform: scale(1.07,.88); }
+  89% { transform: translateY(-7px); }
 }
 .bf-catch { filter: drop-shadow(0 2px 3px #9f4b1a); }
 .bf-ash { animation: bf-ash 3s linear infinite; }
