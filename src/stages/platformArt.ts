@@ -14,6 +14,30 @@ export const ONE_WAY_DEPTH = 0.38;
  * in front of it and never inside it.
  */
 export const BACKDROP_Z = -1.15;
+/**
+ * Drop-through decks belong behind the fighters, even when viewed from
+ * below. Keep projected x/y, lighting and the actual landing line intact.
+ * Shift only depth, far enough to clear a model's back at BACKDROP_Z.
+ */
+export const DECK_DEPTH = /* glsl */ `
+  vec4 behind = projectionMatrix * vec4(0.0, 0.0, -gl_Position.w - ${(2 * HALF_DEPTH + 0.2).toFixed(2)}, 1.0);
+  gl_Position.z = behind.z * gl_Position.w / behind.w;
+`;
+
+/** The built slab and rim use the same depth rule as their painting. */
+export function applyDeckDepth(material: THREE.Material): void {
+  const compile = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    shader.vertexShader = 'attribute float deck;\n' + shader.vertexShader.replace(
+      '#include <logdepthbuf_vertex>',
+      `if (deck > 0.5) { ${DECK_DEPTH} }\n#include <logdepthbuf_vertex>`,
+    );
+  };
+  material.customProgramCacheKey = () => key + ':deck-depth';
+}
+
 /** Rims overhang the collider by this much, so the ledge reads as a lip. */
 export const LIP_OVERHANG = 0.07;
 const LIP_LIFT = 0.015;
@@ -50,14 +74,20 @@ export function buildPlatformArt(def: StageDef, kit: ThemeKit, painted = false):
   const span = def.blast.right - def.blast.left;
   def.platforms.forEach((platform, index) => {
     const block = platformBlock(platform, index);
-    if (painted) {
-      addBlock(art, kit, block, true);
+    if (platform.oneWay) {
+      const buckets = Object.values(art);
+      const starts = buckets.map((bucket) => bucket.vertexCount);
+      addBlock(art, kit, block, painted);
+      if (!painted) {
+        addUnderside(art, kit, block, 0.55 + hash(index, 7) * 0.25);
+        addFaceDetails(art, kit, block);
+      }
+      buckets.forEach((bucket, i) => bucket.markDeck(starts[i]!));
       return;
     }
-    addBlock(art, kit, block);
-    if (platform.oneWay) {
-      addUnderside(art, kit, block, 0.55 + hash(index, 7) * 0.25);
-    } else if (platform.w >= span * 0.9) {
+    addBlock(art, kit, block, painted);
+    if (painted) return;
+    if (platform.w >= span * 0.9) {
       // Walk-off floors run past the camera bounds: a cliff body down out of view.
       addCliff(art, kit, block, def.blast.bottom - 4);
     } else {

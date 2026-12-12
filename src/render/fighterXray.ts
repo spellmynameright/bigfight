@@ -5,7 +5,7 @@ import { addXray, type OutlineXray } from './outline';
 
 /**
  * View only: the silhouettes of the human players' fighters, switched on each
- * frame when a boss or a big enemy (or a platform) is over one of
+ * frame when a boss or a big enemy (or most of a platform) is over one of
  * them. The depth test then shows each only where it is really hidden.
  */
 
@@ -77,14 +77,8 @@ export class FighterXrays {
         xray.setCover(false, false);
         continue;
       }
-      const bounds = boxOf(fighter, 0);
-      const look = coverShows(coverOf(bounds, bodies, this.platforms));
-      // Thin drop-through decks can hide the face or the striking arm but
-      // never half the body. Ignore a boot grazing the top or end of a deck.
-      const crossed = stage.oneWays.some(deck =>
-        Math.min(deck.maxX, bounds.maxX) - Math.max(deck.minX, bounds.minX) > fighter.body.halfW * 0.5 &&
-        Math.min(deck.y, bounds.maxY) - Math.max(deck.y - ONE_WAY_DEPTH, bounds.minY) > ONE_WAY_DEPTH * 0.35);
-      xray.setCover(look.shown || crossed, look.throughPlatforms || crossed);
+      const look = coverShows(coverOf(boxOf(fighter, 0), bodies, this.platforms));
+      xray.setCover(look.shown, look.throughPlatforms);
     }
   }
 

@@ -436,3 +436,20 @@ test('each floating slab is closed underneath, exactly within its collision foot
     });
   }
 });
+
+test('only drop-through surfaces move behind the actors when drawn, including their rims', () => {
+  for (const def of CASES) for (const painted of LOOKS) {
+    for (const platform of def.platforms) {
+      const art = buildPlatformArt({ ...def, platforms: [platform], walls: [] }, THEME_KITS[def.theme], painted);
+      for (const name of BUCKETS) {
+        if (!art[name].vertexCount) continue;
+        const geometry = art[name].toGeometry();
+        const deck = geometry.getAttribute('deck');
+        for (let i = 0; i < art[name].vertexCount; i++) {
+          assert.equal(Boolean(deck?.getX(i)), Boolean(platform.oneWay), def.id + ' ' + name);
+        }
+        geometry.dispose();
+      }
+    }
+  }
+});

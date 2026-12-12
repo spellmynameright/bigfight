@@ -35,6 +35,12 @@ export class MeshBucket {
   private readonly uvs: number[] = [];
   private readonly colors: number[] = [];
   private readonly indices: number[] = [];
+  private readonly decks: [number, number][] = [];
+
+  /** Mark the vertices just added for a drop-through platform. */
+  markDeck(first: number): void {
+    if (first < this.vertexCount) this.decks.push([first, this.vertexCount]);
+  }
 
   get vertexCount(): number {
     return this.positions.length / 3;
@@ -171,6 +177,11 @@ export class MeshBucket {
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    if (this.decks.length) {
+      const deck = new Uint8Array(this.vertexCount);
+      for (const [start, end] of this.decks) deck.fill(1, start, end);
+      geometry.setAttribute('deck', new THREE.BufferAttribute(deck, 1));
+    }
     geometry.setIndex(this.indices);
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();

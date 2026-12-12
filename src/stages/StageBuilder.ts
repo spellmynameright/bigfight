@@ -8,7 +8,7 @@ import { buildClassicStage } from './classicStage';
 import { Motes } from './motes';
 import { buildPaintedPlatforms, makePaintMaterial } from './paintedPlatforms';
 import { PAINT_KITS } from './paintKits';
-import { buildPlatformArt, type BucketName } from './platformArt';
+import { applyDeckDepth, buildPlatformArt, type BucketName } from './platformArt';
 import { currentPaintSet, decodedKit } from './plates';
 import { buildScenery } from './Scenery';
 import { faceTexture, topTexture } from './surfaces';
@@ -114,6 +114,9 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
     group.add(mesh);
   }
   applyPresentation(group, 'stage');
+  for (const mesh of group.children) {
+    if (mesh instanceof THREE.Mesh && mesh.geometry.hasAttribute('deck')) applyDeckDepth(mesh.material);
+  }
   // Added after the presentation pass: the painting keeps its own unlit material.
   if (paint) group.add(paint.mesh);
 

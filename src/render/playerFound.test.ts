@@ -181,14 +181,6 @@ test('a human player\'s silhouette switches on behind a boss or big enemy, and n
   golem.body.pos.x = 8;
   xrays.update(golem, [], stage);
   assert.equal(xray.visible, false, 'in the open, standing on the floor');
-  volt.body.pos.x = 4;
-  volt.body.pos.y = 0.6;
-  xrays.update(null, [], stage);
-  assert.equal(xray.visible, true, 'the thin floating deck crosses the player even though it can never cover half a body');
-  volt.body.pos.y = 2;
-  xrays.update(null, [], stage);
-  assert.equal(xray.visible, false, 'standing on the same deck');
-  volt.body.pos.x = volt.body.pos.y = 0;
   const slime = subject('magmaSlime', 0.2, 0.5, 1.2);
   xrays.update(null, [slime], stage);
   assert.equal(xray.visible, false, 'a small enemy is never in the way');

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PlatformDef, StageDef } from '../data/types';
 import type { PaintKit, PaintSet, PaintStrip } from './paintKits';
-import { BACKDROP_Z, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH } from './platformArt';
+import { BACKDROP_Z, DECK_DEPTH, HALF_DEPTH, ONE_WAY_DEPTH, SOLID_DEPTH } from './platformArt';
 
 /**
  * Painted platform masses.
@@ -220,6 +220,7 @@ void main() {
   vChains = chains;
   vPart = part;
   gl_Position = projectionMatrix * viewMatrix * world;
+  if (frame.w > 0.5) { ${DECK_DEPTH} }
   #include <logdepthbuf_vertex>
 }
 `;
