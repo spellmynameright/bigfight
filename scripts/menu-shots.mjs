@@ -1952,6 +1952,7 @@ async function runFlows(size) {
     ['backup', backupFlow],
     ['results', resultsFlow],
     ['map', mapFlow],
+    ['starfall', starfallFlow],
     ['market', marketFlow],
     ...['quick', 'road', 'endless', 'bossRush', 'launch', 'wild'].map((mode) => [mode, (page) => offlineFlow(page, mode)]),
     ['lesson-learn', (page) => lessonFlow(page, true)],
@@ -3280,6 +3281,62 @@ async function resultsFlow(page, found) {
     if (JSON.stringify(await receipt()) !== JSON.stringify(original)) found.push('Changed rewards or save after returning from ' + route);
   }
   return cases;
+}
+
+// Exercise the Gamepad API through the real input manager. Geometric focus
+// alone skips stops at a bend and cannot cross the gap between maps.
+async function starfallFlow(page, found) {
+  await page.evaluate(() => window.__bf.flow.goLevelMap(window.__bf.game));
+  await page.waitForSelector('.bf-starfall .bf-world .bf-node-selected');
+  const report = await page.evaluate(async () => {
+    const { LEVELS, WORLD_ONE_END } = await import('/bigfight/src/data/levels.ts');
+    const { PAD } = await import('/bigfight/src/input/gamepad.ts');
+    const { input } = window.__bf.game;
+    const buttons = Array.from({ length: 17 }, () => ({ value: 0, pressed: false }));
+    const pad = { index: 0, id: 'Test pad', mapping: 'standard', connected: true, axes: [0, 0, 0, 0], buttons };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+    function press(key) {
+      const b = buttons[key];
+      b.value = 1;
+      b.pressed = true;
+      input.update();
+      b.value = 0;
+      b.pressed = false;
+      input.update();
+    }
+    const errors = [];
+    const selected = () => Number(document.querySelector('.bf-node-selected')?.dataset.level);
+    const check = (id) => {
+      const focused = Number(document.activeElement?.dataset?.level);
+      const card = document.querySelector('.bf-level-card-kicker')?.textContent;
+      if (selected() !== id || focused !== id || !card?.startsWith('LEVEL ' + id)) {
+        errors.push(`Pad expected ${id}, focus ${focused}, selection ${selected()}, card ${card}`);
+      }
+    };
+    try {
+      press(PAD.A);
+      check(LEVELS.length);
+      for (const level of LEVELS.slice(0, -1).reverse()) {
+        press(PAD.LEFT);
+        check(level.id);
+      }
+      for (const level of LEVELS.slice(1)) {
+        press(PAD.RIGHT);
+        check(level.id);
+      }
+      press(PAD.RIGHT);
+      press(PAD.UP);
+      press(PAD.A);
+      check(WORLD_ONE_END);
+      return { errors, last: LEVELS.length };
+    } finally {
+      delete navigator.getGamepads;
+    }
+  });
+  found.push(...report.errors);
+  await page.locator('.bf-map-travel').click();
+  const back = await page.locator('.bf-node-selected').getAttribute('data-level');
+  if (Number(back) !== report.last) found.push(`Return trip selected ${back} instead of ${report.last}`);
 }
 
 /**

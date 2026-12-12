@@ -40,6 +40,8 @@ const FOCUS_CLASS = 'bf-kb-focus';
 
 /** The event a held root gets for confirm and back. */
 export const HELD_PRESS = 'bf-held-press';
+/** A menu with its own route can take a direction before the nearest button is chosen. */
+export const MENU_MOVE = 'bf-menu-move';
 export type HeldPress = 'confirm' | 'back';
 
 /** Installs the global handler; returns an uninstaller. */
@@ -224,6 +226,7 @@ function moveFocus(root: HTMLElement, dir: MenuDir): void {
     setFocus(root, initialButton(root));
     return;
   }
+  if (!from.dispatchEvent(new CustomEvent<MenuDir>(MENU_MOVE, { detail: dir, bubbles: true, cancelable: true }))) return;
   const next = neighbor(from, buttonsIn(root), dir);
   if (next) setFocus(root, next);
 }

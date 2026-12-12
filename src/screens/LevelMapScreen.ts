@@ -7,6 +7,7 @@ import { powerupById } from '../data/powerups';
 import { stageById } from '../data/stages';
 import type { LevelDef, LevelMedal } from '../data/types';
 import type { Game } from '../Game';
+import { MENU_MOVE, type MenuDir } from '../input/menuKeys';
 import { parSecondsForLevel, starTotals } from '../progress/medals';
 import { plateUrl } from '../stages/plates';
 import {
@@ -49,18 +50,6 @@ export function warmMapPictures(): void {
   }
 }
 
-type ArrowDir = 'left' | 'right' | 'up' | 'down';
-const ARROWS: Record<string, ArrowDir> = {
-  ArrowLeft: 'left',
-  KeyA: 'left',
-  ArrowRight: 'right',
-  KeyD: 'right',
-  ArrowUp: 'up',
-  KeyW: 'up',
-  ArrowDown: 'down',
-  KeyS: 'down',
-};
-
 /**
  * The campaign as a journey through a painted world: a floating island for
  * every visit, a node for every level standing on its island, and one road
@@ -80,9 +69,6 @@ export class LevelMapScreen implements Screen {
   private readonly resize = new ResizeObserver(() => this.centre(this.selected, false));
   private selected = 1;
   private game: Game | null = null;
-  /** The last focus change: which button lost focus, and when. */
-  private focusMove: { from: EventTarget | null; at: number } = { from: null, at: -Infinity };
-
   constructor(
     private readonly callbacks: {
       onPickLevel: (levelId: number) => void;
@@ -125,7 +111,7 @@ export class LevelMapScreen implements Screen {
     this.cardEl = el('aside', 'bf-level-card', body);
     this.cardEl.dataset.content = '';
     this.openWorld(game, openingLevel(game.save));
-    window.addEventListener('keydown', this.onArrow, { capture: true });
+    root.addEventListener(MENU_MOVE, this.onMove);
     root.addEventListener('focusin', this.onFocusIn);
     events.emit('music', { mood: 'menu' });
   }
@@ -330,9 +316,7 @@ export class LevelMapScreen implements Screen {
     if (focused) this.focusLevel(this.selected);
   }
 
-  /** Remembers which button focus came from, so an arrow press can walk the path from there. */
   private readonly onFocusIn = (event: FocusEvent): void => {
-    this.focusMove = { from: event.relatedTarget, at: event.timeStamp };
     const target = event.target;
     if (!(target instanceof HTMLButtonElement) || !this.game) return;
     const level = Number(target.dataset.level);
@@ -345,42 +329,39 @@ export class LevelMapScreen implements Screen {
     }
   };
 
-  /**
-   * Arrows walk the path from one level to the next. The menu keys have
-   * already moved focus to the nearest button that way; from a level node
-   * the path wins instead, and off the end of the path focus goes to FIGHT
-   * (forward) or to the world switch (back).
-   */
-  private readonly onArrow = (event: KeyboardEvent): void => {
-    const dir = ARROWS[event.code];
+  /** The d-pad and keyboard follow the same road, including the crossing between worlds. */
+  private readonly onMove = (event: Event): void => {
+    const from = event.target;
     const game = this.game;
-    if (!dir || !game || !this.root?.isConnected) return;
-    const moved = this.focusMove.at >= event.timeStamp;
-    const from = event.target instanceof HTMLButtonElement ? event.target
-      : moved ? this.focusMove.from : document.activeElement;
-    if (!(from instanceof HTMLButtonElement) || !this.root.contains(from)) return;
+    if (!game || !this.root || !(from instanceof HTMLButtonElement)) return;
+    const dir = (event as CustomEvent<MenuDir>).detail;
     const level = Number(from.dataset.level);
-    if (!level) return;
-    const step = pathStep(game.save, level, dir);
-    if (step !== null && !this.nodes.has(step)) {
+    let target: HTMLButtonElement | null;
+    if (level) {
+      const step = pathStep(game.save, level, dir);
+      if (step !== null) {
+        event.preventDefault();
+        if (!this.nodes.has(step)) this.openWorld(game, step);
+        this.focusLevel(step);
+        return;
+      }
+      const forward = dir === 'right' || dir === 'down';
+      target = this.root.querySelector(forward ? '.bf-level-card-fight' : '.bf-map-travel');
+    } else if (from.matches('.bf-level-card-fight') && dir === 'up') {
+      target = this.root.querySelector('.bf-map-travel');
+    } else if ((from.matches('.bf-level-card-fight') && dir === 'left')
+      || (from.matches('.bf-topbar button') && dir === 'down')) {
       event.preventDefault();
-      this.openWorld(game, step);
-      this.focusLevel(step);
+      this.focusLevel(this.selected);
+      return;
+    } else {
       return;
     }
-    // The menu keys may have passed over another level on the way. Keep
-    // the card we came from when moving on to FIGHT or the travel button.
-    if (step === null && this.selected !== level) this.select(game, level);
-    const end = dir === 'right' || dir === 'down' ? '.bf-level-card-fight' : '.bf-map-travel';
-    const target = step === null ? this.root.querySelector<HTMLButtonElement>(end) : this.nodes.get(step);
     if (!target) return;
     event.preventDefault();
-    for (const stale of this.root.querySelectorAll('.bf-kb-focus')) stale.classList.remove('bf-kb-focus');
     target.classList.add('bf-kb-focus');
     target.focus({ preventScroll: true });
-    if (step === null && target.classList.contains('bf-level-card-fight')) {
-      target.scrollIntoView({ block: 'nearest' });
-    }
+    target.scrollIntoView({ block: 'nearest' });
   };
 
   private fight(levelId: number): void {
@@ -463,7 +444,7 @@ export class LevelMapScreen implements Screen {
   }
 
   exit(): void {
-    window.removeEventListener('keydown', this.onArrow, { capture: true });
+    this.root?.removeEventListener(MENU_MOVE, this.onMove);
     this.phone.removeEventListener('change', this.onPhoneChange);
     this.resize.disconnect();
     this.root?.removeEventListener('focusin', this.onFocusIn);
