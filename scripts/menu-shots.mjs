@@ -2745,6 +2745,12 @@ async function captureLooks(size) {
 async function hubFlow(page, found) {
   const cards = () => page.evaluate(() => [...document.querySelectorAll('.bf-mode-card')].map((card) => card.dataset.mode));
   await page.evaluate(() => window.__bf.flow.goModeSelect(window.__bf.game));
+  // With nothing focused the first confirm selects the main action, even when
+  // the fighter's dance target takes up more room than the campaign poster.
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('Enter');
+  const first = await page.evaluate(() => document.activeElement?.dataset.mode ?? document.activeElement?.className);
+  if (first !== 'campaign') found.push(`first confirm selected ${first} instead of campaign`);
   const routed = await page.evaluate(async () => {
     const { MODES } = await import('/bigfight/src/data/modes.ts');
     return Object.keys(MODES);

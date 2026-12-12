@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 600" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="beam" x2="0" y2="1">
+      <stop stop-color="#8ddaff" stop-opacity="0"/><stop offset=".75" stop-color="#93cdff" stop-opacity=".45"/><stop offset="1" stop-color="#f5ffff" stop-opacity=".9"/>
+    </linearGradient>
+    <linearGradient id="stands" x2="0" y2="1">
+      <stop stop-color="#193980"/><stop offset="1" stop-color="#0b123a"/>
+    </linearGradient>
+    <radialGradient id="flare">
+      <stop stop-color="white"/><stop offset=".25" stop-color="#73dfff" stop-opacity=".9"/><stop offset="1" stop-color="#3ec9ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="seats" width="29" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(7)">
+      <path fill="#0e1955" d="M0 13Q4 6 8 13L9 18 17 16Q16 8 22 8T26 18L29 21V28H0Z"/>
+      <path stroke="#4bc5ff" stroke-width="2" d="M4 8L2 3M15 19L17 13"/>
+      <circle cx="26" cy="4" r="1.6" fill="#ffc0f4"/>
+    </pattern>
+    <g id="tower">
+      <path fill="url(#beam)" d="M48 360L118 0 270 0 56 360Z"/>
+      <path fill="url(#beam)" d="M32 360L-95 22 -16 0 40 360Z"/>
+      <path d="M32 369L20 485H56L48 368 M31 387L49 407 26 429 54 447" fill="none" stroke="#0d1a54" stroke-width="5"/>
+      <g transform="rotate(10 39 364)">
+        <rect x="5" y="349" width="69" height="32" rx="6" fill="#0d1a54"/>
+        <ellipse cx="39" cy="363" rx="71" ry="47" fill="url(#flare)"/>
+        <path d="M17 359H62M17 371H62" stroke="white" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 10"/>
+      </g>
+    </g>
+    <g id="bleachers">
+      <path fill="url(#stands)" d="M0 403Q110 450 223 450V600H0Z"/>
+      <path d="M0 408Q110 454 223 454V511Q110 511 0 485Z" fill="url(#seats)"/>
+      <path fill="none" stroke="#70e2ff" stroke-width="3" d="M0 404Q110 450 223 450M0 482Q110 508 223 508" />
+      <path fill="none" stroke="#403ba3" stroke-width="10" d="M0 494Q110 520 223 520"/>
+    </g>
+  </defs>
+  <use href="#tower"/><use href="#tower" transform="translate(440) scale(-1 1)"/>
+  <use href="#bleachers"/><use href="#bleachers" transform="translate(440) scale(-1 1)"/>
+</svg>

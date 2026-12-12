@@ -36,14 +36,14 @@ let renderer: THREE.WebGLRenderer | null = null;
  * look (skin) given: no look, or one that does not fit this fighter, is the
  * fighter's own colours.
  */
-export function characterPortrait(characterId: string, skinId?: string): string {
-  return cached(`character:${characterId}:${skinId ?? ''}`, () => {
+export function characterPortrait(characterId: string, skinId?: string, turn = 0): string {
+  return cached(`character:${characterId}:${skinId ?? ''}:${turn}`, () => {
     const rig = buildCharacterRig(dressed(characterId, skinId));
     rig.setShadow(null, 0);
     // t=0 keeps the idle sway centered: any other phase bakes a lean into
     // every portrait and the faces sit visibly off-center in their tiles.
     rig.setPose(poseIdle(0), 1);
-    rig.root.rotation.y = -Math.PI / 2; // face the camera
+    rig.root.rotation.y = -Math.PI / 2 + turn; // face the camera unless turned toward a rival
     const url = photograph(rig.root, 'face', TILE_SIZE, rig.joints.head);
     rig.dispose();
     return url;

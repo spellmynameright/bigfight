@@ -1145,14 +1145,36 @@ body.bf-aiming {
 .bf-update-pill { position: absolute; z-index: 3; top: calc(var(--safe-t) + var(--pad) * 0.6); right: calc(var(--safe-r) + var(--pad)); }
 
 /* ---- hub: pick your fight ---- */
-.bf-hub {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  gap: var(--gap);
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  grid-auto-flow: column dense;
+/* A single evening arena behind the fighter. Keep all navigation on its dark sky. */
+.bf-mode-screen .bf-scene { background: #172264; }
+.bf-mode-screen .bf-scene-layer { mix-blend-mode: luminosity; opacity: .45; }
+.bf-mode-screen .bf-scene-shade {
+  background:
+    radial-gradient(ellipse 28% 64% at 14% 53%, #64ddff99, #487cff55 57%, transparent 94%),
+    linear-gradient(180deg, #090e36 0, #17255d99 25%, #29339866 59%, #111538f5);
 }
+.bf-mode-screen .bf-topbar :is(.bf-counter,.bf-btn-plain,.bf-back) {
+  color: white;
+  background: linear-gradient(#394e99, #223271);
+  border-color: #0a1038;
+  box-shadow: inset 0 var(--bw) 0 #ffffff30, inset 0 calc(-1 * var(--bw)) 0 #11184266, 0 var(--bw) 0 #080d33;
+}
+.bf-mode-screen .bf-topbar .bf-counter { background: #090f31aa; box-shadow: inset 0 -1px 0 #95bfff52; }
+.bf-mode-screen .bf-counter-words { color: #d2e7ff; }
+.bf-mode-screen .bf-screen-title { transform: none; letter-spacing: .01em; }
+.bf-mode-screen .bf-screen-title::after { display: none; }
+.bf-hub {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1.84fr) repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  min-height: 0;
+}
+.bf-hub .bf-mode-campaign { grid-column: span 2; }
+.bf-hub:is([data-count='1'], [data-count='2']) { grid-template-rows: minmax(0, 1fr); }
+.bf-hub:is([data-count='3'], [data-count='4'], [data-count='5']) { grid-template-rows: minmax(0, 1.6fr) minmax(0, 1fr); }
+.bf-hub[data-count='1'] .bf-mode-campaign,
+.bf-hub[data-count='3'] .bf-mode-card:last-child { grid-column: 1 / -1; }
 /* Your own fighter stands at the front door, the cards beside them. */
 .bf-hub-body { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
 .bf-hub-body > .bf-hub { flex: 1; min-width: 0; }
@@ -1167,20 +1189,17 @@ body.bf-aiming {
   flex-direction: column;
   justify-content: flex-end;
 }
-/* A spotlight in the fighter's colour behind them, on a quiet pattern of stripes. */
+/* Floodlights and stands wrap around the live plinth on the left. */
 .bf-hub-hero::before {
   content: '';
   position: absolute;
-  inset: 4% -4% 6%;
+  inset: -5% -3% -9% -12%;
   z-index: -1;
-  border-radius: 46% 46% 12% 12% / 30% 30% 8% 8%;
   background:
-    radial-gradient(ellipse 60% 48% at 50% 58%, color-mix(in srgb, var(--hero) 55%, #ffffff) 0%, color-mix(in srgb, var(--hero) 40%, transparent) 45%, transparent 72%),
-    repeating-linear-gradient(115deg, #ffffff14 0 14px, transparent 14px 34px);
-  mask-image: radial-gradient(ellipse 70% 60% at 50% 55%, #000 55%, transparent 80%);
-  animation: bf-hero-glow 4.2s ease-in-out infinite alternate;
+    url('/menus/modes/arena.svg') center / 100% 100% no-repeat,
+    radial-gradient(ellipse 54% 53% at 50% 54%, color-mix(in srgb, var(--hero) 38%, white), transparent);
+  mask-image: linear-gradient(90deg, #000 0 91%, transparent);
 }
-@keyframes bf-hero-glow { to { opacity: 0.75; scale: 1.04; } }
 .bf-hub-hero-stage { position: absolute; inset: -6% -12% 0; pointer-events: none; }
 /* A squarer screen (a tablet held flat) draws the hero taller in the same column: the
    column widens a little and the hero stands left of its middle, so a dancing arm stays
@@ -1216,7 +1235,6 @@ body.bf-aiming {
   color: #ffffff;
   text-align: left;
   cursor: pointer;
-  rotate: -1.5deg;
 }
 .bf-hub-hero-level {
   display: grid;
@@ -1246,151 +1264,177 @@ body.bf-aiming {
 .bf-hub-hero-bar { height: calc(var(--bw) * 3.2); border: var(--bw) solid var(--ink); border-radius: 999px; background: #1d123688; overflow: hidden; }
 .bf-hub-hero-fill { display: block; height: 100%; width: calc(var(--fill, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, var(--sun), #fff27a); }
 .bf-hub-hero-more { font: italic 900 var(--fs-h3) / 1 var(--display); -webkit-text-stroke: var(--bw) var(--ink); paint-order: stroke fill; }
-/* Campaign is the biggest card, and stands the full height. Online stands
-   tall beside it when the rest pair up evenly. */
-.bf-hub .bf-mode-campaign { grid-row: span 2; }
-.bf-hub:is([data-count='2'], [data-count='4'], [data-count='6'], [data-count='8']) .bf-mode-online { grid-row: span 2; }
-.bf-hub[data-count='1'] { grid-template-columns: 1fr; }
-.bf-hub[data-count='2'] { grid-template-columns: 1.35fr 1fr; }
-.bf-hub[data-count='3'] { grid-template-columns: 1.3fr 1fr; }
-.bf-hub:is([data-count='4'], [data-count='5']) { grid-template-columns: 1.3fr 1fr 1fr; }
-.bf-hub:is([data-count='6'], [data-count='7']) { grid-template-columns: 1.4fr 1fr 1fr 1fr; }
-.bf-hub[data-count='8'] { grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr; grid-auto-flow: row dense; }
-/* With all eight, Online lies wide across two columns, its four friends side by side. */
-.bf-hub[data-count='8'] .bf-mode-online { grid-row: auto; grid-column: span 2; }
+@keyframes bf-card-in { from { opacity: 0; transform: translateY(var(--m-rise-by)) scale(0.9); } 40% { opacity: 1; } }
 .bf-mode-card {
-  --card: var(--sky);
+  --rim: #090e35;
+  --base: #155473;
+  --light: #39ffbf;
   appearance: none;
   position: relative;
+  isolation: isolate;
+  container-type: size;
   min-width: 0;
   min-height: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  /* One column as wide as the card: a long lock line wraps, it never widens the card's words. */
-  grid-template-columns: minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
-  border: calc(var(--bw) * 1.2) solid var(--ink);
+  border: var(--bw) solid var(--rim);
   border-radius: calc(var(--r) * 1.3);
-  background: var(--card);
-  color: #ffffff;
+  background: var(--base);
+  color: #fff;
   text-align: left;
-  box-shadow: inset 0 calc(var(--bw) * 1.3) 0 #ffffff70, 0 calc(var(--bw) * 1.8) 0 var(--ink), 0 calc(var(--bw) * 4) calc(var(--bw) * 6) #1d123666;
+  box-shadow: 0 calc(var(--bw) * 1.5) 0 var(--rim), 0 .45em .9em #060b3055;
   cursor: pointer;
-  transform: rotate(-0.6deg);
-  transition: transform 140ms cubic-bezier(0.3, 1.5, 0.5, 1), filter 140ms ease;
+  transition: transform 160ms var(--m-pop), filter 140ms ease;
   animation: bf-card-in var(--m-enter) var(--m-pop) backwards;
   animation-delay: calc(var(--m-hand) + var(--m-step) + min(var(--i, 0) * var(--m-list-step), var(--m-list-max)));
 }
-.bf-mode-card:nth-child(even) { transform: rotate(0.6deg); }
-@keyframes bf-card-in { from { opacity: 0; transform: translateY(var(--m-rise-by)) scale(0.9); } 40% { opacity: 1; } }
-.bf-mode-card:hover:not(.bf-mode-locked) { transform: rotate(0deg); filter: brightness(1.06); }
-.bf-mode-art { position: relative; display: block; overflow: hidden; border-bottom: calc(var(--bw) * 1.2) solid var(--ink); }
-.bf-mode-plate { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.08); animation: bf-drift-far 30s ease-in-out infinite alternate; }
-/* The card's colour washes the painted plate, with a quiet stripe, so every card is loud. */
-.bf-mode-art::before {
+.bf-mode-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 max(1px, .65 * var(--bw)) #ffffff40, inset 0 var(--bw) 0 #ffffff44, inset 0 calc(-2 * var(--bw)) 0 #0c103c35;
+  pointer-events: none;
+}
+.bf-mode-quick { --base: #006151; --light: #26fcb5; }
+.bf-mode-road { --base: #3e3380; --light: #ad8dff; }
+.bf-mode-endless { --base: #263585; --light: #409eff; }
+.bf-mode-bossRush { --base: #861842; --light: #ff5c75; }
+.bf-mode-launch { --base: #aa3916; --light: #ffcd27; }
+.bf-mode-wild { --base: #5c177f; --light: #ff4ad8; }
+.bf-mode-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse 82% 140% at 87% 22%, var(--light), var(--base));
+}
+.bf-mode-art img { position: absolute; user-select: none; pointer-events: none; }
+.bf-mode-art:has(.bf-mode-emblem)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(120deg, transparent 47%, #ffffff18 47% 52%, transparent 52% 55%, #ffffff22 55% 73%, transparent 73%),
+    radial-gradient(#ffffff55 18%, transparent 21%) 0 0 / 3cqi 3cqi;
+  mask-image: linear-gradient(105deg, transparent 15%, black);
+}
+.bf-mode-emblem {
+  right: 1%;
+  top: 50%;
+  width: 50%;
+  height: 100%;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 3cqh 0 #200b4155);
+  transition: transform .25s var(--m-pop);
+}
+.bf-mode-words {
+  position: absolute;
+  inset: 0 0 0 7%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6cqh;
+}
+.bf-mode-name {
+  display: block;
+  color: white;
+  font: italic 900 min(13.8cqi, 34cqh)/.94 var(--display);
+  white-space: pre;
+  letter-spacing: .008em;
+  -webkit-text-stroke: .115em #100e36;
+  paint-order: stroke fill;
+  text-shadow: 0 .094em 0 #100e36;
+}
+.bf-mode-locked { cursor: default; }
+.bf-mode-locked .bf-mode-art { filter: saturate(.76) brightness(.74); }
+.bf-mode-lock {
+  display: flex;
+  align-items: center;
+  gap: .35em;
+  white-space: nowrap;
+  padding: .18em .6em .18em .37em;
+  color: #fff7c4;
+  background: #100e36ed;
+  font: 850 max(11px, min(5.7cqi, 13cqh))/1 var(--text-font);
+  border-radius: .48em;
+}
+.bf-mode-lock-badge { display: block; width: 1.22em; height: 1.22em; }
+.bf-mode-lock-icon { width: 100%; height: 100%; }
+
+.bf-mode-campaign { --base: #6a359f; border-color: #ffdc65; }
+.bf-mode-vista, .bf-mode-foreground { inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 65%; }
+.bf-mode-foreground { object-position: center bottom; }
+.bf-mode-campaign .bf-mode-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse 39% 100% at 79% 55%, #ffbb68ba, transparent),
+    linear-gradient(95deg, #160e47 0%, #2e1c6fca 34%, transparent 68%);
+}
+.bf-mode-boss {
+  z-index: 2;
+  height: 164%;
+  width: 75%;
+  right: -12%;
+  top: 0;
+  object-fit: contain;
+  object-position: center top;
+  transform: scaleX(-1) rotate(-7deg) scale(1.04);
+  filter: drop-shadow(.6cqi 0 0 #ffed9c) drop-shadow(0 1cqi 1.5cqi #37083799);
+}
+.bf-mode-campaign .bf-mode-words { left: 5.5%; z-index: 2; gap: 4cqh; }
+.bf-mode-campaign .bf-mode-name { font-size: min(12.6cqi, 28cqh); }
+.bf-mode-destination {
+  font: 850 max(11px, min(3.65cqi, 9cqh))/1.16 var(--text-font);
+  text-shadow: 0 .12em .2em #13093e;
+}
+.bf-mode-play {
+  margin-top: 4cqh;
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  font: italic 900 min(4.8cqi, 11cqh)/1 var(--display);
+  padding: .42em 1.2em;
+  color: #1f113a;
+  background: linear-gradient(#fff786,#ffbe18 70%);
+  box-shadow: inset 0 .09em #fffcd1, inset 0 -.14em #e98906, 0 .14em #160f39;
+  border: .095em solid #190f3b;
+  border-radius: .48em;
+}
+.bf-mode-play::after { content: ''; border: .31em solid transparent; border-right: 0; border-left: .43em solid currentColor; }
+.bf-mode-online .bf-mode-art { background: linear-gradient(105deg,#ff3538,#ff9653 48%,#32ddff 49%,#0f53de); }
+.bf-mode-rival { width: 77%; top: -3%; height: 85%; object-fit: cover; }
+.bf-mode-rival:first-child { left: -15%; object-position: 62% 45%; clip-path: polygon(0 0,100% 0,71% 100%,0 100%); }
+.bf-mode-rival:last-child { right: -15%; object-position: 24% 45%; clip-path: polygon(29% 0,100% 0,100% 100%,0 100%); }
+/* On taller posters, leave both eyes on the correct side of the bolt. */
+@container (aspect-ratio < 1/1) {
+  .bf-mode-rival { height: 76%; top: 0; }
+}
+.bf-mode-online .bf-mode-art::before {
   content: '';
   position: absolute;
   z-index: 1;
   inset: 0;
-  background:
-    radial-gradient(ellipse at 50% 75%, #fff9, transparent 66%),
-    repeating-conic-gradient(from 8deg at 50% 84%, #ffffff1e 0deg 8deg, transparent 8deg 20deg),
-    linear-gradient(180deg, color-mix(in srgb, var(--card) 22%, transparent) 0%, color-mix(in srgb, var(--card) 62%, transparent) 100%);
+  background: #fff;
+  clip-path: polygon(59% 0,64% 0,51% 32%,58% 29%,39% 74%,47% 39%,41% 42%);
 }
-.bf-mode-heroes { position: absolute; z-index: 2; inset: 2% 0 0; display: flex; justify-content: center; align-items: flex-end; }
-.bf-mode-hero { height: 100%; max-width: 84%; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 calc(var(--bw) * 1.5) 0 #1d1236aa); opacity: 0; transition: opacity 0.3s ease; }
-.bf-mode-hero.bf-photo-ready { opacity: 1; }
-.bf-mode-campaign .bf-mode-hero { height: 112%; max-width: 128%; }
-.bf-mode-heroes-2 .bf-mode-hero { max-width: 64%; margin: 0 -9%; }
-.bf-mode-heroes-2 .bf-mode-hero:first-child { transform: translateY(4%) scale(0.92); }
-/* A whole moment of the fight stands on the card's floor, as wide as the card lets it. */
-.bf-mode-hero.bf-mode-scene { width: 100%; height: 100%; max-width: 100%; padding: 4% 4% 0; box-sizing: border-box; object-fit: contain; object-position: center bottom; }
-/* The campaign's scene is tall (the boss looms over the fighter): it may use the card's whole width. */
-.bf-mode-campaign .bf-mode-hero.bf-mode-scene { padding: 2% 0 0; }
-.bf-mode-words {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 0.1em;
-  padding: calc(var(--pad) * 0.4) calc(var(--pad) * 0.6) calc(var(--pad) * 0.45);
-  /* The card's own colour under the picture, a quiet stripe across it, white words outlined in ink. */
-  border-top: calc(var(--bw) * 1.2) solid var(--ink);
-  background:
-    radial-gradient(#ffffff1c 1px, transparent 1.3px) 0 0 / 6px 6px,
-    linear-gradient(180deg, var(--card) 0%, color-mix(in srgb, var(--card) 72%, var(--ink)) 100%);
-}
-.bf-mode-chip {
-  align-self: flex-start;
-  padding: 0.15em 0.6em;
-  border-radius: 999px;
-  background: var(--ink);
-  color: #ffffff;
-  font: italic 900 var(--fs-small) / 1.2 var(--display);
-  letter-spacing: 0.1em;
-}
-.bf-mode-chip:empty { display: none; }
-.bf-mode-name {
-  /* The longest word (CAMPAIGN) always fits on one line of its card. */
-  font: italic 900 min(var(--fs-h2), 22cqi) / 0.92 var(--display);
-  letter-spacing: 0.02em;
-  color: #ffffff;
-  -webkit-text-stroke: calc(var(--bw) * 1.3) var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 calc(var(--bw) * 1.2) 0 var(--ink);
-}
-.bf-hub .bf-mode-campaign .bf-mode-name { font-size: min(calc(var(--fs-title) * 1.15), 22cqi); }
-.bf-hub .bf-mode-online .bf-mode-name, .bf-hub[data-count='2'] .bf-mode-name { font-size: min(var(--fs-title), 22cqi); }
-.bf-mode-line { font-weight: 800; font-size: var(--fs-small); line-height: 1.2; color: #ffffff; text-shadow: 0 1px 0 var(--ink), 0 0 3px #1d1236; }
-.bf-mode-campaign .bf-mode-line { font-size: var(--fs-body); }
-/* A locked card keeps its own picture and colour, dimmed and a little
-   quieter, with a lock badge and a few words: never a grey box. */
-.bf-mode-locked { cursor: default; }
-.bf-mode-locked .bf-mode-art { filter: saturate(0.6) brightness(0.6); }
-.bf-mode-locked .bf-mode-words {
-  background:
-    repeating-linear-gradient(115deg, #ffffff0d 0 10px, transparent 10px 24px),
-    linear-gradient(180deg, color-mix(in srgb, var(--card) 58%, #2a2250) 0%, color-mix(in srgb, var(--card) 34%, var(--ink)) 100%);
-}
-.bf-mode-locked .bf-mode-line { color: #ffffffd9; }
-.bf-mode-card > .bf-mode-art { grid-row: 1; grid-column: 1; }
-.bf-mode-lock {
-  position: relative;
-  z-index: 3;
-  grid-row: 1;
-  grid-column: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+.bf-mode-online .bf-mode-words {
+  inset: 0;
+  z-index: 1;
+  justify-content: flex-end;
   align-items: center;
-  justify-content: center;
-  gap: 0.35em;
-  padding: var(--pad);
-  text-align: center;
-  pointer-events: none;
+  background: linear-gradient(transparent 41%, #141054e6 72%, #15104b);
+  padding-bottom: 7cqh;
+  gap: 3cqh;
 }
-.bf-mode-lock-badge {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: calc(var(--fs-h2) * 1.9);
-  aspect-ratio: 1;
-  border: calc(var(--bw) * 1.1) solid var(--ink);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #4b3d8f, #1d1236);
-  box-shadow: 0 0 0 calc(var(--bw) * 0.9) var(--sun), 0 calc(var(--bw) * 1.4) 0 calc(var(--bw) * 0.9) var(--ink);
-}
-.bf-mode-lock-icon { width: 64%; height: 64%; filter: drop-shadow(0 var(--bw) 0 var(--ink)); }
-.bf-mode-lock-hint {
-  padding: 0.25em 0.8em;
-  border: var(--bw) solid var(--ink);
-  border-radius: 999px;
-  background: var(--paper);
-  color: var(--ink);
-  font: italic 900 calc(var(--fs-small) * 1.1) / 1.15 var(--display);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  box-shadow: 0 var(--bw) 0 var(--ink);
+.bf-mode-online .bf-mode-name { font-size: min(21cqi, 25cqh); }
+.bf-mode-players { color: #9ae9ff; font: 900 max(11px, min(6cqi, 9cqh))/1 var(--text-font); letter-spacing: .065em; }
+@media (hover:hover) {
+  .bf-mode-card:hover:not(.bf-mode-locked) { filter: brightness(1.09); }
+  :root:not(.bf-calm) .bf-mode-card:hover:not(.bf-mode-locked) .bf-mode-emblem { transform: translateY(-51%) rotate(5deg) scale(1.04); }
 }
 
 /* ---- campaign map ---- */
@@ -2420,22 +2464,16 @@ body.bf-aiming {
   .bf-counter { min-height: 34px; font-size: 16px; padding-right: 0.5em; }
   .bf-topbar-right .bf-btn { min-height: 44px; }
   .bf-hub { gap: 6px; }
-  .bf-mode-words { padding: 4px 8px 6px; }
-  /* A phone's cards are narrow: the hint lies on one line along the picture's floor, the lock
-     sits on top of it like a tag's lock, and both stay clear of the players chip in the top corner. */
-  .bf-mode-lock { justify-content: flex-end; padding: 4px; gap: 0; }
-  .bf-mode-lock-badge { position: relative; z-index: 1; width: 18px; margin-bottom: -4px; }
-  .bf-mode-lock-hint { font-size: 12px; padding: 2px 7px 1px; }
-  .bf-mode-chip { position: absolute; top: 5px; right: 5px; z-index: 3; font-size: 11px; padding: 1px 6px; }
-  /* Keep faces below the player count when the chip moves over the art. */
-  .bf-mode-card:not(.bf-mode-locked) .bf-mode-heroes { top: 20px; }
-  .bf-mode-card:not(.bf-mode-locked) .bf-mode-hero.bf-mode-scene { padding-top: 0; }
-  .bf-mode-line { font-size: 11px; line-height: 1.12; }
   .bf-hub-body { gap: 6px; }
   .bf-hub-hero { flex-basis: 27%; }
   /* The cards sit only 6px away on a phone: the hero stands a little left of the
      column's middle, so a dancing arm stays off the Campaign card. */
-  .bf-hub-hero-stage { inset: -6% -4% 0 -20%; }
+  .bf-hub-hero-stage { inset: -10% -8% 4% -16%; }
+  .bf-hub-hero-level { width: 40px; }
+  .bf-hub-hero-level-value { font-size: 21px; }
+  .bf-hub-hero-plate { padding-block: 3px; gap: 5px; }
+  .bf-hub-hero-words { gap: 2px; }
+  .bf-hub-hero-name { font-size: 20px; }
   .bf-map { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; }
   .bf-map-view { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
   .bf-map-view::-webkit-scrollbar { display: none; }

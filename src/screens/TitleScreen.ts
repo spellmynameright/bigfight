@@ -87,7 +87,7 @@ export class TitleScreen implements Screen {
     this.t += dt;
     if (!this.warmed && this.t > WARM_AFTER) {
       this.warmed = true;
-      warmHubPictures();
+      warmHubPictures(game.save);
       warmMapPictures();
     }
     this.stage?.update(dt);

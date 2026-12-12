@@ -1,31 +1,32 @@
 import { MODES } from '../data/modes';
-import type { StageTheme } from '../data/types';
+import { LEVELS } from '../data/levels';
+import { openingLevel } from './campaignMap';
+import type { SaveData, StageTheme } from '../data/types';
 import type { GameModeId } from '../progress/types';
 
-/**
- * The hub's cards, one per way to play, in the order they are drawn
- * (Campaign first and biggest). Keyed by the game's mode ids. The name and
- * one line repeat the mode table's words in capitals for the card; what the
- * hub adds is the art, photographed from the live models, the colour and
- * the painted stage behind it.
- */
-export interface HubArt {
-  /** One model standing on the card, or ('scene') a whole moment of the fight, named by the mode's id. */
-  kind: 'fighter' | 'boss' | 'enemy' | 'scene';
-  id: string;
+/** The campaign poster follows the same stop as the map, looking ahead to its boss. */
+export function campaignPoster(save: SaveData) {
+  const level = LEVELS[openingLevel(save) - 1]!;
+  const show = LEVELS.find((stop) => stop.id >= level.id && stop.bossId);
+  return { level, show, cleared: save.levelsBeaten >= LEVELS.length };
 }
+
+export type HubArt =
+  | { kind: 'campaign' }
+  | { kind: 'matchup'; fighters: readonly [string, string] }
+  | { kind: 'emblem'; file: string };
 
 export interface HubMode {
   id: GameModeId;
   name: string;
   line: string;
-  /** Who plays: shown as a chip on the card. */
+  /** Who plays this mode. */
   players: string;
   /** Card colour, the fight's saturated candy set. */
   color: string;
-  /** Painted stage the card's picture stands in. */
+  /** Stage used on the mode and results pages. */
   theme: StageTheme;
-  art: readonly HubArt[];
+  art: HubArt;
 }
 
 const HUB_ART: readonly Omit<HubMode, 'name' | 'line'>[] = [
@@ -34,56 +35,56 @@ const HUB_ART: readonly Omit<HubMode, 'name' | 'line'>[] = [
     players: '1 PLAYER',
     color: '#ff4b5c',
     theme: 'finale',
-    art: [{ kind: 'scene', id: 'campaign' }],
+    art: { kind: 'campaign' },
   },
   {
     id: 'online',
     players: '2-4 PLAYERS',
     color: '#2f7bff',
     theme: 'peak',
-    art: [{ kind: 'scene', id: 'online' }],
+    art: { kind: 'matchup', fighters: ['blaze', 'grim'] },
   },
   {
     id: 'quick',
     players: '1 PLAYER',
     color: '#3fbf5e',
     theme: 'cavern',
-    art: [{ kind: 'fighter', id: 'grim' }],
+    art: { kind: 'emblem', file: 'glove.svg' },
   },
   {
     id: 'road',
     players: '1 PLAYER',
     color: '#ff8a2b',
     theme: 'rooftop',
-    art: [{ kind: 'scene', id: 'road' }],
+    art: { kind: 'emblem', file: 'flags.svg' },
   },
   {
     id: 'endless',
     players: '1 PLAYER',
     color: '#8b5cf6',
     theme: 'graveyard',
-    art: [{ kind: 'scene', id: 'endless' }],
+    art: { kind: 'emblem', file: 'phantom.svg' },
   },
   {
     id: 'bossRush',
     players: '1 PLAYER',
     color: '#e8473a',
     theme: 'volcano',
-    art: [{ kind: 'scene', id: 'bossRush' }],
+    art: { kind: 'emblem', file: 'crown.svg' },
   },
   {
     id: 'launch',
     players: '1 PLAYER',
     color: '#f2b51c',
     theme: 'peak',
-    art: [{ kind: 'scene', id: 'launch' }],
+    art: { kind: 'emblem', file: 'launch.svg' },
   },
   {
     id: 'wild',
     players: '1 PLAYER',
     color: '#16b3b8',
     theme: 'ghostship',
-    art: [{ kind: 'scene', id: 'wild' }],
+    art: { kind: 'emblem', file: 'wild.svg' },
   },
 ];
 

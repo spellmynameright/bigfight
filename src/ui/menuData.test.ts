@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { CHARACTERS } from '../data/characters';
-import { BOSSES, ENEMIES } from '../data/enemies';
+import { BOSSES } from '../data/enemies';
 import { freshSave } from '../core/save';
 import { isModeUnlocked, modeUnlockHint } from '../progression';
 import type { GameModeId } from '../progress/types';
-import { HUB_SCENES } from './hubScenes';
-import { HUB_MODES } from './hubModes';
+import { LEVELS } from '../data/levels';
+import { campaignPoster, HUB_MODES } from './hubModes';
 import { hasIcon, MATERIAL_IDS, MATERIAL_NAMES } from './icons';
 
 /** Every mode a fight can be banked under. A new mode fails to compile here until it is listed. */
@@ -34,17 +35,35 @@ test('the hub has one card for every mode, campaign first', () => {
   assert.equal(HUB_MODES.find((mode) => mode.id === 'online')?.name, 'ONLINE', 'the online test finds the card by the word ONLINE');
 });
 
-test('every hub picture names a real fighter, boss or creature, or its own mode\'s scene', () => {
-  for (const mode of HUB_MODES) {
-    assert.ok(mode.art.length > 0, `${mode.id} has no picture`);
-    for (const piece of mode.art) {
-      if (piece.kind === 'scene') {
-        assert.ok((HUB_SCENES as readonly string[]).includes(piece.id) && piece.id === mode.id, `${mode.id} pictures a missing scene ${piece.id}`);
-        continue;
-      }
-      const table = piece.kind === 'fighter' ? CHARACTERS : piece.kind === 'boss' ? BOSSES : ENEMIES;
-      assert.ok(table.some((entry) => entry.id === piece.id), `${mode.id} pictures a missing ${piece.kind} ${piece.id}`);
+test('the hub shows a boss, a pair of real rivals and a distinct drawing for each other mode', () => {
+  const emblems = new Set<string>();
+  for (const { id, art } of HUB_MODES) {
+    if (id === 'campaign') assert.equal(art.kind, 'campaign');
+    else if (id === 'online') {
+      assert.ok(art.kind === 'matchup');
+      assert.equal(new Set(art.fighters).size, 2);
+      for (const fighter of art.fighters) assert.ok(CHARACTERS.some((entry) => entry.id === fighter), fighter);
+    } else {
+      assert.ok(art.kind === 'emblem');
+      assert.ok(!emblems.has(art.file), `${id} reuses ${art.file}`);
+      emblems.add(art.file);
+      const drawing = readFileSync(new URL(`../../public/menus/modes/${art.file}`, import.meta.url), 'utf8');
+      assert.match(drawing, /<svg .*viewBox=/);
+      assert.match(drawing, /<path /);
     }
+  }
+});
+
+test('the hub points to the next level and keeps its boss until that fight is won', () => {
+  const save = freshSave();
+  for (const beaten of [0, ...LEVELS.map(({ id }) => id)]) {
+    save.levelsBeaten = beaten;
+    const { level, show, cleared } = campaignPoster(save);
+    assert.equal(level, LEVELS[Math.min(beaten, LEVELS.length - 1)]);
+    assert.equal(cleared, beaten === LEVELS.length);
+    assert.ok(show?.bossId && BOSSES.some((boss) => boss.id === show.bossId));
+    assert.ok(show.id >= level.id);
+    assert.ok(!LEVELS.some((stop) => stop.id >= level.id && stop.id < show.id && stop.bossId));
   }
 });
 
