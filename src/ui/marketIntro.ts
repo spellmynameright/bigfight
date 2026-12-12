@@ -7,7 +7,11 @@ import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { el, uiRoot } from './dom';
 import { icon } from './icons';
-import { menuButton } from './menuKit';
+import type { Game } from '../Game';
+import { plateUrl } from '../stages/plates';
+import { characterCssColor } from './cardColors';
+import { introThemes } from './introThemes';
+import { calmMotion, menuButton } from './menuKit';
 import { disposeWeapon, MenuStage } from './menuStage';
 import { tippedPrize } from './portraits';
 import './marketIntro.css';
@@ -38,16 +42,17 @@ function centre(subject: THREE.Object3D, span: number): THREE.Group {
 }
 
 /** A replay only runs the presentation. It has no access to the save or the purchase. */
-export class MarketIntro {
+class MarketIntro {
   private readonly root = uiRoot('bf-menu bf-market-intro');
   private readonly stage: MenuStage;
   private readonly pivot?: THREE.Group;
   private readonly fly?: (time: number, dt: number) => void;
   private readonly free?: () => void;
   private age = 0;
+  private enterAt = Infinity;
   private finishAt = Infinity;
 
-  constructor(private readonly shelf: Shelf, item: Prize, private readonly calm: boolean, close: () => void) {
+  constructor(private readonly shelf: Shelf, item: Prize, private readonly calm: boolean, close: () => void, fresh: boolean) {
     const root = this.root;
     root.dataset.shelf = shelf;
     root.style.setProperty('--prize', item.color);
@@ -58,16 +63,33 @@ export class MarketIntro {
 
     const art = el('div', 'bf-intro-art', root);
     art.setAttribute('aria-hidden', 'true');
-    el('div', 'bf-intro-rays', art);
-    el('div', 'bf-intro-burst', art);
+    const theme = shelf === 'weapons' ? undefined : introThemes[item.id];
+    if (theme) {
+      root.dataset.intro = item.id;
+      root.style.setProperty('--night', theme.ink);
+      root.style.setProperty('--prize', theme.light);
+      root.style.setProperty('--arrival', theme.seconds + 's');
+      root.style.setProperty('--sky', `url("${plateUrl(theme.world, 'far', theme.level)}")`);
+      const scene = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      scene.setAttribute('viewBox', '0 0 600 600');
+      scene.classList.add('bf-intro-scene');
+      scene.innerHTML = theme.scenery();
+      el('div', 'bf-intro-scenery', art).append(scene);
+      this.enterAt = theme.seconds;
+    } else {
+      el('div', 'bf-intro-rays', art);
+      el('div', 'bf-intro-burst', art);
+    }
     const host = el('div', 'bf-intro-hero', art);
     this.stage = new MenuStage(host, { calm, aimedOutside: shelf !== 'fighters' });
     if (shelf === 'fighters') {
-      this.stage.fighter(item.id, { ring: false, pose: 'stance', turn: 0.38, already: true, scale: 1.03 });
+      this.stage.fighter(item.id, {
+        ring: false, pose: 'stance', turn: 0.38, already: true, scale: 1.03,
+        entrance: theme?.arrive && { seconds: theme.seconds, sample: theme.arrive },
+      });
       const def = characterById(item.id);
       const last = def.combo[def.combo.length - 1]!;
-      this.finishAt = 0.42 + def.combo.slice(0, -1).reduce((t, hit) => t + hit.windup + hit.active + hit.recover, last.windup);
-      art.style.setProperty('--finish', '#' + def.palette.accent.toString(16).padStart(6, '0'));
+      this.finishAt = this.enterAt + def.combo.slice(0, -1).reduce((t, hit) => t + hit.windup + hit.active + hit.recover, last.windup);
     } else {
       if (shelf === 'weapons') {
         const def = weaponById(item.id);
@@ -81,32 +103,52 @@ export class MarketIntro {
         const facing = new THREE.Group();
         facing.rotation.y = -Math.PI / 2 + 0.42;
         facing.add(rig.root);
-        this.fly = (time, dt) => {
+        const flap = (time: number, dt: number) => {
           rig.setPose({ motion: { kind: companion.builder === 'dragon' ? 'run' : 'ready', time } }, 1);
           rig.update(dt);
         };
-        this.fly(0, 0);
-        this.pivot = centre(facing, companion.builder === 'dragon' ? 1.16 : 1.29);
+        flap(0, 0);
+        const pivot = this.pivot = centre(facing, companion.builder === 'dragon' ? 1.16 : 1.29);
+        this.fly = (t, dt) => {
+          flap(t, dt);
+          const p = Math.min(t / this.enterAt, 1);
+          const fade = (1 - p) ** 2;
+          if (companion.builder === 'dragon') {
+            pivot.rotation.y = -2.2 * fade + .25 * Math.sin(t * 2.2);
+            pivot.rotation.z = -.58 * Math.sin(2 * Math.PI * p) * (1 - p) + .07 * Math.sin(4 * t);
+            pivot.position.y = .08 * Math.sin(4 * t);
+          } else if (item.id === 'zapDrone') {
+            pivot.rotation.y = Math.PI * 2 * fade + .34 * Math.sin(t * 2);
+            pivot.rotation.z = .16 * Math.sin(p * Math.PI * 3) * fade;
+            pivot.position.y = .036 * Math.sin(5 * t);
+          } else {
+            pivot.rotation.y = .65 * Math.sin(t * 1.9);
+            pivot.rotation.z = .21 * Math.cos(t * 2.6);
+            pivot.position.y = .12 * Math.sin(2.6 * t);
+          }
+        };
         this.free = () => rig.dispose();
       }
       this.stage.scene.add(this.pivot);
       this.stage.camera.position.z = 1 / Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov / 2));
     }
 
-    // Fragments leave the impact point in streaks, then the four larger stars hold the silhouette.
-    for (let i = 0; i < 18; i++) {
-      const shard = el('i', 'bf-intro-shard', art);
-      shard.style.setProperty('--angle', (i * 20 + (i % 3) * 6) + 'deg');
-      shard.style.setProperty('--distance', (38 + i % 5 * 6) + 'cqw');
+    if (!theme) {
+      // Fragments leave the impact point in streaks, then the four larger stars hold the silhouette.
+      for (let i = 0; i < 18; i++) {
+        const shard = el('i', 'bf-intro-shard', art);
+        shard.style.setProperty('--angle', (i * 20 + (i % 3) * 6) + 'deg');
+        shard.style.setProperty('--distance', (38 + i % 5 * 6) + 'cqw');
+      }
+      for (let i = 0; i < 4; i++) el('i', 'bf-intro-star', art);
     }
-    for (let i = 0; i < 4; i++) el('i', 'bf-intro-star', art);
 
     const copy = el('div', 'bf-intro-copy', root);
     const [symbol, words] = BANNERS[shelf];
     const banner = el('div', 'bf-intro-banner', copy);
     banner.id = 'bf-intro-kind';
     icon(symbol, '', banner);
-    el('span', '', banner).textContent = words;
+    el('span', '', banner).textContent = theme && !fresh ? theme.title.toUpperCase() : words;
     const name = el('h2', 'bf-intro-name', copy);
     name.id = 'bf-intro-name';
     name.textContent = item.name;
@@ -128,16 +170,18 @@ export class MarketIntro {
       }
     }
     const buttons = el('div', 'bf-intro-buttons', copy);
-    const done = menuButton('GOT IT!', close, { tone: 'sun', size: 'xl', className: 'bf-intro-done', parent: buttons });
+    const done = menuButton(fresh ? 'GOT IT!' : 'BACK', close, { tone: 'sun', size: 'xl', className: 'bf-intro-done', parent: buttons });
     done.dataset.back = '';
     if (!calm) {
       const replay = menuButton('', () => {
         this.age = 0;
+        this.stage.restartEntrance();
         art.classList.remove('bf-intro-finish');
         // Completed entrance animations are no longer in getAnimations().
         root.classList.add('bf-intro-reset');
         void root.offsetWidth;
         root.classList.remove('bf-intro-reset');
+        this.update(0);
       }, { iconName: 'again', className: 'bf-icon-button bf-intro-replay', tone: 'grape', parent: buttons });
       replay.setAttribute('aria-label', 'Replay intro');
     }
@@ -152,9 +196,8 @@ export class MarketIntro {
     this.age += dt;
     const t = this.age;
     if (this.pivot) {
-      const spinTime = Math.max(0, t - (this.shelf === 'weapons' ? 0.19 : 0));
-      const wind = Math.max(0, 1 - spinTime / 0.67) ** 3;
       if (this.shelf === 'weapons') {
+        const wind = Math.max(0, 1 - Math.max(0, t - .19) / .67) ** 3;
         // Start deeper in the shot so long tips stay in frame during the turn.
         this.pivot.position.z = -1.45 * wind;
         this.pivot.rotation.y = -wind * Math.PI * 1.8 + Math.sin(t * 1.7) * 0.21;
@@ -162,11 +205,8 @@ export class MarketIntro {
         this.pivot.position.y = Math.sin(t * 2.3) * 0.035;
       } else {
         this.fly?.(t, dt);
-        this.pivot.rotation.y = -wind * 1.6 + Math.sin(t * 2) * 0.23;
-        this.pivot.rotation.z = wind * 0.72 + Math.sin(t * 3.4) * 0.06;
-        this.pivot.position.y = Math.sin(t * 3.4) * 0.07 - Math.sin(wind * Math.PI) * 0.24;
       }
-    } else if (previous < 0.42 && t >= 0.42) {
+    } else if (previous < this.enterAt && t >= this.enterAt) {
       this.stage.play('hit');
     } else if (previous < this.finishAt && t >= this.finishAt) {
       this.root.querySelector('.bf-intro-art')?.classList.add('bf-intro-finish');
@@ -183,4 +223,35 @@ export class MarketIntro {
     this.stage.dispose();
     this.root.remove();
   }
+}
+
+/** The parent keeps its exact selection, scroll and animation time while the intro borrows the canvas. */
+export function showIntro(game: Game, root: HTMLElement, stage: MenuStage, trigger: HTMLElement | null,
+  shelf: Shelf, item: Prize, fresh: boolean): void {
+  if (root.inert || !root.isConnected) return;
+  let intro: MarketIntro;
+  game.screens.push({
+    enter() {
+      intro = new MarketIntro(shelf, item, calmMotion(game), () => game.screens.pop(), fresh);
+      root.inert = true;
+    },
+    update(_game, dt) { intro.update(dt); },
+    render() { intro.render(); },
+    exit() {
+      stage.mount();
+      intro.dispose();
+      root.inert = false;
+      stage.render();
+      trigger?.focus({ preventScroll: true });
+    },
+  });
+}
+
+export function fighterIntro(game: Game, root: HTMLElement, stage: MenuStage, fresh: boolean) {
+  return (id: string, trigger: HTMLButtonElement) => {
+    const def = characterById(id);
+    showIntro(game, root, stage, trigger, 'fighters', {
+      id, name: def.name, color: characterCssColor(def), line: def.tagline,
+    }, fresh);
+  };
 }

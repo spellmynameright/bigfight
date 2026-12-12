@@ -16,6 +16,7 @@ import { el } from '../ui/dom';
 import { HUB_MODES } from '../ui/hubModes';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../ui/icons';
 import { takeLastFrame } from '../ui/lastFrame';
+import { fighterIntro } from '../ui/marketIntro';
 import { calmMotion, counter, formatClock, formatCount, menuButton, menuRoot } from '../ui/menuKit';
 import { MenuStage, type StageAct, type StageFighterOptions } from '../ui/menuStage';
 import { modeRoute } from '../ui/modeRoutes';
@@ -331,7 +332,7 @@ export class ResultsScreen implements Screen {
       icon('clock', '', timer);
       el('span', '', timer).textContent = record?.type === 'record' ? 'New best ' + record.value : formatClock((frames ?? 0) / 60);
     }
-    drawRewards(side, recap, this.fighterId);
+    drawRewards(side, recap, this.fighterId, fighterIntro(game, root, this.stage!, true));
     this.spot = el('div', 'bf-recap-footer', top.celebrate ? root.querySelector<HTMLElement>('.bf-rs-fighter')! : side);
     if (top.celebrate) this.showNextLevel();
     else this.tip(this.spot);
@@ -760,7 +761,7 @@ export class ResultsScreen implements Screen {
       fn();
     };
     if (header.won && onNext) {
-      menuButton(header.levelId === WORLD_ONE_END ? 'WORLD 2 ▶' : 'NEXT LEVEL ▶', go(onNext), { tone: 'go', size: 'xl', parent: actions, className: 'bf-results-next' });
+      menuButton(header.levelId === WORLD_ONE_END ? 'WORLD 2 ▶' : 'NEXT LEVEL ▶', go(onNext), { tone: 'go', size: 'xl', parent: actions, className: 'bf-results-next' }).dataset.menuFirst = '';
     }
     if (onRetry) {
       const loud = !(header.won && onNext);

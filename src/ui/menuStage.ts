@@ -42,6 +42,8 @@ export interface StageFighterOptions {
   /** Turn from facing the camera, radians. Positive turns toward screen left. */
   turn?: number;
   pose?: StagePose;
+  /** Lead-in choreography for a solo entrance, sampled before its combo. */
+  entrance?: { seconds: number; sample: (fraction: number) => { pose: Pose; yaw: number } };
   danceId?: DanceId;
   weaponId?: string | null;
   skin?: string;
@@ -158,6 +160,7 @@ class StageFighter {
   private wait = 0;
   /** A one-off move playing, with the seconds since it began and how long it lasts. */
   private act: { kind: StageAct; age: number; seconds: number } | null = null;
+  private readonly entrance: StageFighterOptions['entrance'];
   private readonly fidget: boolean;
   private fidgetIn: number;
   pose: StagePose;
@@ -170,6 +173,7 @@ class StageFighter {
   constructor(readonly characterId: string, opts: StageFighterOptions, calm: boolean) {
     const def = characterById(characterId);
     this.t = opts.phase ?? 0;
+    this.entrance = opts.entrance;
     this.danceId = opts.danceId ?? 'signature';
     this.pose = opts.pose ?? 'stance';
     this.skin = opts.skin;
@@ -235,6 +239,12 @@ class StageFighter {
       from.rig.root,
     );
     this.update(0, calm);
+  }
+
+  restartEntrance(): void {
+    this.t = 0;
+    this.act = null;
+    this.snap = true;
   }
 
   /** Plays a one-off move: a dance for `seconds`, or a short cheer. Calm holds a still victory pose instead. */
@@ -449,7 +459,12 @@ class StageFighter {
     const dancing = move ? move.kind === 'dance' : this.pose === 'dance' || this.pose === 'win';
     const stowed = move?.kind === 'hit' && this.weaponId && weaponById(this.weaponId).ability.projectile;
     this.rig.weaponSocket.visible = !dancing && this.pose !== 'goodSport' && !stowed;
-    if (dancing) {
+    const entrance = !calm && !move && this.entrance && this.t < this.entrance.seconds
+      ? this.entrance.sample(this.t / this.entrance.seconds) : null;
+    if (this.entrance) this.holder.rotation.y = entrance?.yaw ?? 0;
+    if (entrance) {
+      aim(entrance.pose);
+    } else if (dancing) {
       const dance = danceFor(this.characterId, this.danceId);
       const time = calm ? 0 : move?.age ?? this.t;
       aim(dance.pose(time));
@@ -520,7 +535,7 @@ class StageFighter {
    */
   quiet(calm: boolean): boolean {
     if (calm) return true;
-    if (this.wait > 0 || this.appear < 1 || this.act) return false;
+    if (this.wait > 0 || this.appear < 1 || this.act || (this.entrance && this.t < this.entrance.seconds)) return false;
     return this.pose === 'stance' || this.pose === 'idle';
   }
 
@@ -757,6 +772,11 @@ export class MenuStage {
       });
     }
     return points;
+  }
+
+  restartEntrance(): void {
+    this.owed = 0;
+    this.fighters[0]?.restartEntrance();
   }
 
   /** The fighter standing at `x` plays a one-off move. */

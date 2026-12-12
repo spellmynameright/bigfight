@@ -3,8 +3,10 @@ import { characterById } from '../data/characters';
 import { skinById, skinsForCharacter, titleById } from '../data/skins';
 import type { Game } from '../Game';
 import { isSkinUnlocked, masteryGrant, masteryProgress, MASTERY_THRESHOLDS } from '../progress/mastery';
+import { isCharacterUnlocked } from '../progression';
 import { el } from '../ui/dom';
 import { lookShot } from '../ui/lookShots';
+import { fighterIntro } from '../ui/marketIntro';
 import { calmMotion, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { MenuStage } from '../ui/menuStage';
 import { MOTION } from '../ui/motion';
@@ -42,12 +44,19 @@ export class FighterPageScreen implements Screen {
     const fighter = characterById(this.id);
     const root = this.root = menuRoot(game, 'bf-pages bf-fighter-page', WORLD);
     root.style.setProperty('--hero', `#${fighter.palette.core.toString(16).padStart(6, '0')}`);
-    topBar(root, { title: fighter.name, onBack: this.onBack });
+    const { right } = topBar(root, { title: fighter.name, onBack: this.onBack });
     const body = el('div', 'bf-fighter-body', root);
     const hero = el('div', 'bf-fighter-page-hero', body);
     hero.dataset.scene = '';
     hero.dataset.content = '';
     const stage = this.stage = new MenuStage(hero, { calm: calmMotion(game), span: 2.2, drawsPast: true });
+    if (isCharacterUnlocked(fighter, save)) {
+      const watch = fighterIntro(game, root, stage, false);
+      const intro = menuButton('INTRO', () => {
+        this.show?.skip();
+        watch(fighter.id, intro);
+      }, { parent: right, tone: 'sun', iconName: 'again' });
+    }
     let trying: number | null = null;
     let tryCount = 0;
     const showLook = () => {

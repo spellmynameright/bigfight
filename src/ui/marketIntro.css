@@ -76,8 +76,6 @@
   filter: drop-shadow(0 1.4cqw 0 #120a3c66);
   animation: bf-intro-forge 580ms var(--m-out) both;
 }
-[data-shelf='fighters'] .bf-intro-hero { animation-name: bf-intro-land; }
-[data-shelf='sidekicks'] .bf-intro-hero { animation-name: bf-intro-swoop; }
 .bf-intro-shard {
   top: 50%;
   left: 50%;
@@ -176,8 +174,6 @@
 }
 @keyframes bf-intro-twinkle { 0%, 100% { scale: .15; opacity: .2; } 22% { scale: 1.16; opacity: 1; } 55% { scale: .8; opacity: .9; } }
 @keyframes bf-intro-forge { from { scale: .02; opacity: 0; } 30% { opacity: 1; } 62% { scale: 1.09; } }
-@keyframes bf-intro-land { from { translate: 0 -78%; scale: .7; } 48% { translate: 0 2%; } 67% { translate: 0 -3%; } }
-@keyframes bf-intro-swoop { from { translate: -90% -14%; scale: .36; } 60% { translate: 4% -5%; scale: 1.04; } }
 @keyframes bf-intro-slash { from { translate: 45% 0; opacity: 0; } }
 @keyframes bf-intro-stamp { from { opacity: 0; scale: 1.45; } 55% { opacity: 1; scale: .95; } }
 @keyframes bf-intro-in { from { opacity: 0; translate: 0 16%; } }
@@ -189,12 +185,213 @@
   .bf-intro-short { font-size: min(19vw, 13dvh); }
   .bf-intro-banner { font-size: min(5vw, 3dvh); }
 }
-.bf-intro-finish .bf-intro-shard {
-  background: var(--finish);
-  animation: bf-intro-impact 430ms ease-out both;
+
+/* One painted skyline and a live silhouette, with the type set against the unlit edge. */
+.bf-market-intro[data-intro] {
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(110deg, transparent 20%, color-mix(in srgb, var(--night) 87%, transparent) 57%, var(--night) 97%),
+    radial-gradient(ellipse at 25% 48%, var(--prize), transparent 53%),
+    var(--sky) center / cover, var(--night);
+  background-blend-mode: normal, hard-light, normal;
 }
-@keyframes bf-intro-impact {
-  from { opacity: 1; transform: rotate(var(--angle)) translateY(13cqw) scaleY(.15); }
-  42% { opacity: 1; }
-  to { opacity: 0; transform: rotate(var(--angle)) translateY(52cqw) scaleY(1.45); }
+.bf-market-intro[data-intro]::before {
+  background: linear-gradient(0deg, var(--night), transparent 24% 73%, color-mix(in srgb, var(--night) 65%, transparent));
+  mask-image: none;
 }
+.bf-market-intro[data-intro]::after {
+  background: radial-gradient(#fff2 16%, transparent 23%) 0 0 / max(5px, .65vw) max(5px, .65vw);
+  mask-image: linear-gradient(125deg, transparent 53%, black);
+  clip-path: none;
+}
+[data-intro] .bf-intro-art::before {
+  inset: -11%;
+  border: none;
+  box-shadow: none;
+  background: radial-gradient(closest-side, var(--light) 8%, transparent 85%);
+  animation: none;
+}
+[data-intro] .bf-intro-art::after { z-index: 0; }
+.bf-intro-scenery {
+  position: absolute;
+  inset: -25%;
+  mask-image: linear-gradient(90deg, transparent, black 11% 76%, transparent 86%),
+    linear-gradient(transparent 6%, black 17% 71%, transparent 83%);
+  mask-composite: intersect;
+}
+.bf-intro-scene {
+  position: absolute;
+  inset: calc(100% / 6);
+  width: calc(100% * 2 / 3);
+  height: calc(100% * 2 / 3);
+  overflow: visible;
+}
+[data-intro="ace"] .bf-intro-scenery { mask-image: radial-gradient(closest-side, black 57%, transparent 79%); }
+[data-intro="comet"] .bf-intro-scenery { mask-image: linear-gradient(90deg, transparent, black 15% 62%, transparent 86%); }
+[data-intro="nova"] .bf-orbits { transform-origin: 300px 300px; }
+[data-intro="titan"] .bf-press { transform-origin: 0 300px; }
+[data-intro] .bf-intro-hero {
+  z-index: 1;
+  transform-origin: 50% 86%;
+  animation: var(--entry) var(--arrival) ease-out backwards;
+  filter: drop-shadow(0 .9cqw 0 #0c052b88) drop-shadow(0 0 1.4cqw #fffc);
+}
+[data-intro] .bf-intro-banner { animation-delay: calc(var(--arrival) * .36); }
+[data-intro] .bf-intro-name { animation-delay: calc(var(--arrival) * .58); }
+[data-intro] .bf-intro-line { animation-delay: calc(var(--arrival) * .82); }
+[data-intro] .bf-intro-copy { z-index: 2; }
+@media (max-aspect-ratio: 1/1) {
+  .bf-market-intro[data-intro] {
+    background: linear-gradient(transparent 20%, var(--night) 61%),
+      radial-gradient(ellipse at 50% 23%, var(--prize), transparent 48%),
+      var(--sky) center top / auto 60% no-repeat, var(--night);
+  }
+}
+
+[data-intro="volt"] { --entry: bf-charge; }
+[data-intro="kaze"] { --entry: bf-twister; }
+[data-intro="grim"] { --entry: bf-rush; }
+[data-intro="ace"] { --entry: bf-draw; }
+[data-intro="blaze"] { --entry: bf-ignite; }
+[data-intro="nova"] { --entry: bf-launch; }
+[data-intro="shade"] { --entry: bf-blink; }
+[data-intro="titan"] { --entry: bf-drop; }
+[data-intro="comet"] { --entry: bf-streak; }
+[data-intro="rex"] { --entry: bf-stomp; }
+[data-intro="frost"] { --entry: bf-skate; }
+[data-intro="zapDrone"] { --entry: bf-boot; }
+[data-intro="miniDragon"] { --entry: bf-dive; }
+[data-intro="ghostBuddy"] { --entry: bf-haunt; }
+
+@keyframes bf-charge {
+  from { translate: -102% 0; }
+  33% { translate: -43% -14%; }
+  65% { translate: 6% 0; }
+}
+@keyframes bf-twister {
+  from { translate: -75% 6%; scale: .46; }
+  44% { translate: -12% -18%; scale: .85; }
+  76% { translate: 1% 2%; }
+}
+@keyframes bf-rush {
+  from { scale: .25; translate: 0 -18%; }
+  67% { scale: 1.09; translate: 0 1%; }
+}
+@keyframes bf-draw {
+  from { translate: 0 -3%; scale: .84; opacity: 0; }
+  32% { opacity: 1; scale: .85; }
+  76% { scale: 1.02; }
+}
+@keyframes bf-ignite {
+  from { translate: 0 51%; opacity: 0; }
+  38% { translate: 0 9%; opacity: 1; }
+  73% { translate: 0 -9%; }
+}
+@keyframes bf-launch {
+  from { translate: 0 82%; scale: .76; }
+  44% { translate: 0 -18%; scale: .81; animation-timing-function: ease-in; }
+  84% { translate: 0 2%; }
+}
+@keyframes bf-blink {
+  from { translate: -88% 12%; opacity: 0; }
+  22% { translate: 20% -9%; opacity: .7; }
+  34% { translate: 48% -18%; opacity: 0; }
+  40% { translate: 42% -14%; opacity: 0; }
+  66% { translate: -4% 1%; opacity: 1; }
+}
+@keyframes bf-drop {
+  0%, 20% { translate: 0 -115%; animation-timing-function: ease-in; }
+  60% { translate: 0 3%; }
+  71% { translate: 0 -1%; }
+}
+@keyframes bf-streak {
+  from { translate: -110% 80%; scale: .38; }
+  54% { translate: 6% -14%; scale: .92; }
+  76% { translate: 1% 1%; }
+}
+@keyframes bf-stomp {
+  from { translate: -73% 0; scale: .65; }
+  30% { translate: -24% -7%; }
+  48% { translate: -15% 0; }
+  70% { translate: -6% -6%; }
+}
+@keyframes bf-skate {
+  from { translate: 77% 0; opacity: 0; }
+  36% { opacity: 1; }
+  63% { translate: -7% 0; }
+}
+@keyframes bf-boot {
+  from { clip-path: inset(0 0 100%); scale: .7; }
+  68% { clip-path: inset(0); scale: 1.05; }
+}
+@keyframes bf-dive {
+  from { translate: -91% -61%; scale: .29; }
+  46% { translate: -17% 14%; scale: .8; }
+  78% { translate: 4% -5%; }
+}
+@keyframes bf-haunt {
+  from { translate: 0 49%; opacity: 0; scale: .4; }
+  50% { translate: -9% -12%; opacity: .9; }
+  75% { translate: 4% 3%; }
+}
+
+/* Artwork has a resting pose for reduced motion. The last hit drives the second beat. */
+.bf-drift, .bf-wisp { animation: bf-float 3.5s ease-in-out infinite alternate; }
+.bf-drift { animation-name: bf-flutter; }
+.bf-electric { animation: bf-crackle .51s ease-out both; }
+.bf-gust { animation: bf-sweep .7s ease-out both; }
+.bf-quake { animation: bf-shatter .52s .45s ease-out both; }
+.bf-badge { animation: bf-unfold .94s ease-out backwards; }
+.bf-flames { animation: bf-burn .68s ease-out backwards; transform-origin: 300px 512px; }
+.bf-claws { animation: bf-rake .55s .21s ease-out both; }
+.bf-orbits { animation: bf-orbit 4s ease-in-out infinite alternate; }
+.bf-cross { animation: bf-cut .7s ease-out both; }
+.bf-cogs { animation: bf-turn 34s linear infinite; }
+.bf-press { animation: bf-doors .69s ease-in-out backwards; }
+.bf-meteor { animation: bf-speed 1.86s linear infinite; }
+.bf-jaws { animation: bf-bite .86s ease-out backwards; }
+.bf-spire { animation: bf-freeze .59s ease-out backwards; }
+.bf-scan { animation: bf-scan .74s ease-in-out both; opacity: 0; }
+.bf-radar { animation: bf-turn 3.4s linear infinite; }
+.bf-wing { animation: bf-flap .83s ease-in-out infinite alternate; transform-origin: 300px 350px; }
+.bf-embers { animation: bf-turn 4s linear infinite; }
+.bf-intro-finish :is(.bf-electric,.bf-gust,.bf-quake,.bf-badge,.bf-flames,.bf-claws,.bf-cross,.bf-jaws,.bf-spire,.bf-press) {
+  animation-delay: 0s;
+  animation-duration: .46s;
+  animation-name: bf-second;
+}
+.bf-intro-finish .bf-gust { animation-name: bf-sweep-back; }
+.bf-intro-finish .bf-badge { animation-name: bf-badge-spin; }
+.bf-intro-finish .bf-press { animation-name: bf-ram; }
+.bf-intro-finish .bf-jaws { animation-name: bf-snap; }
+.bf-intro-finish .bf-quake { animation-name: bf-uproot; }
+.bf-intro-finish .bf-claws { animation-name: bf-scars; }
+.bf-intro-finish .bf-cross { animation-name: bf-second-cut; }
+.bf-intro-finish :is(.bf-orbits,.bf-cogs,.bf-meteor) { scale: 1.08; transition: scale .2s ease-out; }
+.bf-intro-scene :is(.bf-gust,.bf-electric,.bf-claws,.bf-cross,.bf-jaws,.bf-quake) { transform-origin: 300px 300px; }
+@keyframes bf-float { from { translate: 0 -27px; rotate: -10deg; } to { translate: -14px 23px; rotate: 10deg; } }
+@keyframes bf-flutter { from { translate: 24px -62px; rotate: -58deg; } to { translate: -35px 62px; rotate: 61deg; } }
+@keyframes bf-crackle { from { opacity: 0; scale: .45; } 60% { scale: 1.07; } }
+@keyframes bf-sweep { from { rotate: -176deg; scale: .15; } }
+@keyframes bf-shatter { from { translate: 0 121px; opacity: 0; scale: .42; } 55% { translate: 0 -21px; } }
+@keyframes bf-unfold { from { rotate: -230deg; scale: .1; } 73% { scale: 1.08; } }
+@keyframes bf-burn { from { scale: 1 0; } 68% { scale: 1 1.12; } }
+@keyframes bf-rake { from { translate: 72% -43%; } }
+@keyframes bf-orbit { from { rotate: -11deg; } to { rotate: 23deg; } }
+@keyframes bf-cut { from { scale: .14; rotate: -97deg; } }
+@keyframes bf-turn { to { rotate: 1turn; } }
+@keyframes bf-doors { from { translate: 223px 0; } }
+@keyframes bf-speed { from { translate: -520px 0; } to { translate: 710px 0; } }
+@keyframes bf-bite { from { translate: 0 -240px; } 68% { translate: 0 31px; } }
+@keyframes bf-freeze { from { scale: 1 0; } 64% { scale: 1 1.08; } }
+@keyframes bf-scan { from { translate: 0 -250px; opacity: 1; } to { translate: 0 250px; opacity: 0; } }
+@keyframes bf-flap { from { rotate: 9deg; } to { rotate: -8deg; } }
+@keyframes bf-sweep-back { from { rotate: -150deg; } }
+@keyframes bf-badge-spin { from { rotate: -60deg; } }
+@keyframes bf-ram { 26% { translate: 67px 0; } }
+@keyframes bf-snap { 32% { translate: 0 77px; } }
+@keyframes bf-uproot { 38% { translate: 0 -47px; scale: 1.1; } }
+@keyframes bf-second { from { scale: .82; } 32% { scale: 1.12; } }
+@keyframes bf-scars { from { translate: -35% 30%; opacity: 0; } 32% { translate: 10% -8%; } }
+@keyframes bf-second-cut { from { scale: .14; rotate: 60deg; } 41% { scale: 1.06; } }

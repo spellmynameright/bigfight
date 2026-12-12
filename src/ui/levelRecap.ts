@@ -54,7 +54,8 @@ export function levelRecap(payouts: readonly Payout[]) {
   return { prizes, materials, gold, xp, level, beats };
 }
 
-export function drawRewards(parent: HTMLElement, recap: ReturnType<typeof levelRecap>, fighter: string): void {
+export function drawRewards(parent: HTMLElement, recap: ReturnType<typeof levelRecap>, fighter: string,
+  watch: (id: string, button: HTMLButtonElement) => void): void {
   const row = el('ol', 'bf-recap-stats bf-rs-chips', parent);
   row.dataset.done = '';
   row.setAttribute('aria-label', 'Rewards');
@@ -88,5 +89,12 @@ export function drawRewards(parent: HTMLElement, recap: ReturnType<typeof levelR
     const caption = el('div', 'bf-prize-copy', item);
     el('span', '', caption).textContent = prize.label;
     el('strong', '', caption).textContent = prize.name;
+    if (prize.picture.kind === 'fighter') {
+      const { id } = prize.picture;
+      const play = el('button', 'bf-prize-intro', item);
+      play.type = 'button';
+      play.setAttribute('aria-label', `Play ${prize.name} intro`);
+      play.addEventListener('click', () => watch(id, play));
+    }
   }
 }

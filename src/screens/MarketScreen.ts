@@ -9,7 +9,7 @@ import { characterCssColor } from '../ui/cardColors';
 import { el } from '../ui/dom';
 import { icon, MATERIAL_IDS, MATERIAL_NAMES } from '../ui/icons';
 import { fighterOffer, sidekickOffer, weaponOffer, yourFighter, type Offer } from '../ui/marketOffer';
-import { MarketIntro } from '../ui/marketIntro';
+import { showIntro } from '../ui/marketIntro';
 import { calmMotion, counter, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { MenuStage } from '../ui/menuStage';
 import { fighterShot, photoInto, prizeShot, sidekickPortrait } from '../ui/portraits';
@@ -59,7 +59,6 @@ export class MarketScreen implements Screen {
   private board: HTMLElement | null = null;
   private info: HTMLElement | null = null;
   private stage: MenuStage | null = null;
-  private intro: MarketIntro | null = null;
   private tab: Tab = 'weapons';
   private picked: string | null = null;
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
@@ -272,11 +271,11 @@ export class MarketScreen implements Screen {
     const { offer } = item;
     const actions = offer.state === 'owned' ? el('div', 'bf-shop-owned-actions', info) : info;
     const action = menuButton(offer.word, () => {
-      if (offer.state !== 'ready' || !action.isConnected || this.intro || !item.get()) return;
+      if (offer.state !== 'ready' || !action.isConnected || this.root?.inert || !item.get()) return;
       game.persist();
       events.emit('ui', { kind: 'buy' });
       this.refresh(game);
-      this.introduce(game, item);
+      this.introduce(game, item, true);
     }, {
       tone: offer.state === 'ready' ? 'go' : 'plain',
       size: offer.state === 'ready' ? 'xl' : 'lg',
@@ -286,7 +285,7 @@ export class MarketScreen implements Screen {
     });
     action.disabled = offer.state !== 'ready';
     if (offer.state === 'owned') {
-      menuButton('INTRO', () => this.introduce(game, item), {
+      menuButton('INTRO', () => this.introduce(game, item, false), {
         tone: 'grape', iconName: 'again', parent: actions,
       }).setAttribute('aria-label', `Show ${item.name} intro again`);
     }
@@ -308,32 +307,16 @@ export class MarketScreen implements Screen {
     }
   }
 
-  private introduce(game: Game, item: Item): void {
-    if (!this.root || !this.stage || this.intro) return;
-    this.intro = new MarketIntro(this.tab, item, calmMotion(game), () => {
-      this.stage?.mount();
-      this.intro?.dispose();
-      this.intro = null;
-      if (this.root) this.root.inert = false;
-      this.stage?.render();
-      this.board?.querySelector<HTMLButtonElement>('.bf-tile-selected')?.focus({ preventScroll: true });
-    });
-    this.root.inert = true;
+  private introduce(game: Game, item: Item, fresh: boolean): void {
+    if (!this.root || !this.stage) return;
+    const tile = this.board?.querySelector<HTMLButtonElement>('.bf-tile-selected') ?? null;
+    showIntro(game, this.root, this.stage, tile, this.tab, item, fresh);
   }
 
-  update(_game: Game, dt: number): void {
-    if (this.intro) this.intro.update(dt);
-    else this.stage?.update(dt);
-  }
-
-  render(): void {
-    if (this.intro) this.intro.render();
-    else this.stage?.render();
-  }
+  update(_game: Game, dt: number): void { this.stage?.update(dt); }
+  render(): void { this.stage?.render(); }
 
   exit(): void {
-    this.intro?.dispose();
-    this.intro = null;
     this.stage?.dispose();
     this.stage = null;
     this.root?.remove();

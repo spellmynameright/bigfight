@@ -5,6 +5,7 @@ import type { Game } from '../../Game';
 import { drawRewards, levelRecap } from '../../ui/levelRecap';
 import type { Payout } from '../../progress/types';
 import { el } from '../../ui/dom';
+import { fighterIntro } from '../../ui/marketIntro';
 import { calmMotion, menuButton, menuRoot } from '../../ui/menuKit';
 import { MenuStage } from '../../ui/menuStage';
 import type { Screen } from '../Screen';
@@ -89,13 +90,14 @@ export class CoopResultsScreen implements Screen {
     const local = fighters.find(p => p.playerId === content.localPlayerId);
     el('p', 'bf-coop-message', side).textContent = content.note;
     const recap = levelRecap(content.payouts);
-    drawRewards(side, recap, local?.characterId ?? 'volt');
+    drawRewards(side, recap, local?.characterId ?? 'volt', fighterIntro(game, root, this.stage, true));
     const foot = el('div', 'bf-coop-foot', root);
     const actions = el('div', 'bf-results-actions', foot);
     this.roomButton = menuButton('BACK TO SAME ROOM', () => {
       events.emit('ui', { kind: 'confirm' });
       content.onRoom();
     }, { tone: 'go', size: 'xl', iconName: 'again', parent: actions, className: 'bf-coop-room' });
+    this.roomButton.dataset.menuFirst = '';
     const exit = menuButton('EXIT ONLINE', () => {
       events.emit('ui', { kind: 'back' });
       content.onExit();

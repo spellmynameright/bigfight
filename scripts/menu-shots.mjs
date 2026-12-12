@@ -2365,6 +2365,11 @@ async function progressPagesFlow(page) {
   await page.locator('[data-tile-id="volt"]').click();
   await clickText(page, 'SEE FIGHTER ▶');
   await page.locator('.bf-fighter-page').waitFor();
+  const intro = page.locator('.bf-fighter-page .bf-topbar button', { hasText: 'INTRO' });
+  await intro.click();
+  await page.locator('[data-intro="volt"] .bf-intro-hero canvas').waitFor();
+  await page.keyboard.press('Escape');
+  if (!(await intro.evaluate(button => button === document.activeElement))) throw new Error('Intro lost fighter page focus');
   const look = page.locator('.bf-look:not([aria-disabled="true"])').nth(1);
   await look.click();
   const selected = await look.getAttribute('data-pick');
@@ -3247,6 +3252,20 @@ async function resultsFlow(page, found) {
       for (let i = 0; i < 180; i++) g.screens.update(1 / 60);
       if (JSON.stringify(first) !== JSON.stringify(read()) || clicks.length) errors.push('prizes changed or advanced without a choice');
       const main = buttons[0];
+      const fighter = window.__bf.data.LEVELS.find(l => l.id === levelId)?.unlocks?.characterId;
+      if (fighter && kind === 'win') {
+        const trigger = document.querySelector('.bf-prize-intro');
+        if (!trigger) errors.push('missing fighter intro');
+        else {
+          trigger.click();
+          const dialog = document.querySelector('.bf-market-intro');
+          if (dialog?.dataset.intro !== fighter || !dialog.querySelector('canvas')) errors.push('wrong fighter intro');
+          dialog?.querySelector('.bf-intro-replay')?.click();
+          dialog?.querySelector('.bf-intro-done')?.click();
+          if (trigger !== document.activeElement || JSON.stringify(read()) !== JSON.stringify(first) ||
+              !document.querySelector('.bf-rs-stage canvas') || clicks.length) errors.push('intro lost the recap');
+        }
+      }
       if (how === 'touch') {
         main.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
         main.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
