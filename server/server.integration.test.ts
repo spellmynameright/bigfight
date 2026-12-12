@@ -210,9 +210,9 @@ test('the server refuses the old online protocol before admitting that page to a
     socket.once('open', resolve);
     socket.once('error', reject);
   });
-  client.send({ t: 'hello', protocol: 6, releaseId: 'release-test' });
+  client.send({ t: 'hello', protocol: PROTOCOL_VERSION - 1, releaseId: 'release-test' });
   assert.deepEqual(await client.waitFor((message) => message.t === 'protocolMismatch'),
-    { t: 'protocolMismatch', expected: 7 });
+    { t: 'protocolMismatch', expected: PROTOCOL_VERSION });
 });
 
 test('resuming while the other player is disconnected keeps everyone informed, not stranded', async (t) => {
