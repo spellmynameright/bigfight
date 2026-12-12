@@ -129,6 +129,14 @@ export interface AttackDef {
   windup: number;
   active: number;
   recover: number;
+  /** Recovery frames before a clean hit can chain. Misses and blocks recover in full. */
+  linkFrames?: number;
+  /** Forward speed during a committed step, in world units per second. */
+  stride?: number;
+  /** Takeoff speed when started on the ground. Never refreshes a jump in midair. */
+  hop?: number;
+  /** Minimum descent speed at aerial contact. */
+  dive?: number;
   /** Melee hitbox; ignored when `projectile` is set. */
   hitbox: HitboxRect;
   /** SFX key understood by audio/sfx.ts. */
@@ -181,6 +189,8 @@ export interface CharacterDef {
   proportions: Proportions;
   /** 3-hit regular combo chain. */
   combo: [AttackDef, AttackDef, AttackDef];
+  /** Directional endings for playable fighters. Enemies only use the regular chain. */
+  routes?: { low: AttackDef; air: AttackDef };
   unlock: UnlockRule;
 }
 

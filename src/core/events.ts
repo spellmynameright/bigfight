@@ -14,7 +14,7 @@ export interface GameEvents {
   jump: { isPlayer: boolean; pos: Vec2; air: boolean };
   /** A fighter touched down. speed = downward speed at contact (units/s). */
   land: { isPlayer: boolean; pos: Vec2; speed: number; hard: boolean };
-  /** A melee swing or weapon ability began. combo is 0-2 for the 3-hit string. */
+  /** A melee swing or weapon windup began. combo is 0-2 for the 3-hit string. */
   attackStart: {
     isPlayer: boolean;
     slot: number;
@@ -22,6 +22,7 @@ export interface GameEvents {
     facing: -1 | 1;
     combo: number;
     fighterId?: string;
+    branch?: 'low' | 'air';
     weapon: boolean;
     weaponId?: string;
     /** The equipped model draws this stroke on its own attack clock. */

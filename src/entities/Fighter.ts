@@ -21,6 +21,7 @@ import { Body } from '../physics/Body';
 import { addSweep, hasHeldSweep, poseHeldArt } from '../rigs/weaponMotion';
 import { FighterRig, type Rig } from '../rigs/FighterRig';
 import {
+  attackBlend,
   poseAttack,
   poseFall,
   poseHit,
@@ -50,6 +51,8 @@ export interface FighterIntent {
 
 const HURTBOX_PAD_X = 0.02;
 const ATTACK_CHAIN_RESET = 0.4;
+// A move lasting n ticks must finish on tick n despite accumulated float error.
+const FRAME_EPSILON = 1e-9;
 const ATTACK_STOP_ACCEL = FRICTION_GROUND * 2.4;
 const POSE_DAMPING = 24;
 /** How much of the struck pose each frozen frame of a hit draws. */
@@ -88,10 +91,12 @@ const STATE_NAMES: readonly FighterStateName[] = [
   'respawning',
 ];
 
-/** currentAttack wire codes: -1 none · 0-2 combo · 3 weapon ability · 4 custom. */
+/** currentAttack wire codes: -1 none · 0-2 combo · 3 weapon ability · 4 custom · 5 low · 6 air. */
 const ATTACK_CODE_NONE = -1;
 const ATTACK_CODE_WEAPON = 3;
 const ATTACK_CODE_CUSTOM = 4;
+const ATTACK_CODE_LOW = 5;
+const ATTACK_CODE_AIR = 6;
 
 export class Fighter extends Entity {
   readonly def: CharacterDef;
@@ -124,6 +129,9 @@ export class Fighter extends Entity {
   invulnTimer = 0;
   comboIndex = 0;
   comboQueued = false;
+  private queuedDirection = 0;
+  private queuedAim = 0;
+  private connected = false;
   currentAttack: AttackDef | null = null;
   attackPhaseTime = 0;
   weaponCooldown = 0;
@@ -223,6 +231,9 @@ export class Fighter extends Entity {
     this.invulnTimer = io.f64(this.invulnTimer);
     this.comboIndex = io.i32(this.comboIndex);
     this.comboQueued = io.bool(this.comboQueued);
+    this.queuedDirection = io.i32(this.queuedDirection);
+    this.queuedAim = io.i32(this.queuedAim);
+    this.connected = io.bool(this.connected);
     const attackCode = io.i32(this.encodeAttack());
     if (io.reading) this.currentAttack = this.attackForCode(attackCode);
     this.currentAttackIsWeapon = io.bool(this.currentAttackIsWeapon);
@@ -248,6 +259,7 @@ export class Fighter extends Entity {
   /** Post-rollback view repair: visibility + transform snap (pose follows). */
   reconcileView(): void {
     this.group.visible = this.alive;
+    this.syncEquipment();
     this.syncGroupToBody();
   }
 
@@ -257,6 +269,8 @@ export class Fighter extends Entity {
     for (let i = 0; i < this.def.combo.length; i += 1) {
       if (this.def.combo[i] === attack) return i;
     }
+    if (attack === this.def.routes?.low) return ATTACK_CODE_LOW;
+    if (attack === this.def.routes?.air) return ATTACK_CODE_AIR;
     if (this.equippedWeapon && attack === this.equippedWeapon.ability) return ATTACK_CODE_WEAPON;
     return ATTACK_CODE_CUSTOM;
   }
@@ -265,6 +279,8 @@ export class Fighter extends Entity {
   protected attackForCode(code: number): AttackDef | null {
     if (code === ATTACK_CODE_NONE) return null;
     if (code >= 0 && code < this.def.combo.length) return this.def.combo[code] ?? null;
+    if (code === ATTACK_CODE_LOW) return this.def.routes?.low ?? null;
+    if (code === ATTACK_CODE_AIR) return this.def.routes?.air ?? null;
     if (code === ATTACK_CODE_WEAPON) return this.equippedWeapon?.ability ?? null;
     return this.def.combo[0] ?? null;
   }
@@ -308,7 +324,10 @@ export class Fighter extends Entity {
       this.invulnTimer,
       this.comboIndex,
       this.comboQueued ? 1 : 0,
-      this.currentAttack ? 1 : 0,
+      this.queuedDirection,
+      this.queuedAim,
+      this.connected ? 1 : 0,
+      this.encodeAttack(),
       this.attackPhaseTime,
       this.weaponCooldown,
       this.currentAttackIsWeapon ? 1 : 0,
@@ -352,7 +371,7 @@ export class Fighter extends Entity {
       // The contact frames are part of the combo window. Buffer the next
       // swing here without advancing the attack clock or touching recovery.
       if (this.faction === 'player' && this.state === 'attack' && this.currentAttack) {
-        this.queueFollowUp(this.attackPhaseTime >= this.currentAttack.windup);
+        this.queueFollowUp();
       }
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       // A hit lands with its shape: the struck body is half folded on the first
@@ -422,9 +441,22 @@ export class Fighter extends Entity {
     if (!simPhase.resimulating) this.updateVisuals(ctx, dt);
   }
 
-  afterPhysics(_ctx: WorldCtx): void {
+  afterPhysics(ctx: WorldCtx): void {
     if (this.hitstopTimer > 0) return;
 
+    // Contact freezes the pose for several frames. Draw it at the resolved
+    // position, including the final step of a lunge or a landing.
+    if (this.currentAttack && this.def.routes && !simPhase.resimulating) {
+      const moved = this.group.position.x !== this.body.pos.x || this.group.position.y !== this.body.pos.y;
+      if (moved) {
+        this.syncGroupToBody();
+        const clearance = this.updateShadow(ctx);
+        const art = this.modelOverride ?? this.weaponModel;
+        if (art && this.rig.weaponSocket.visible) {
+          poseHeldArt(this.rig.root, art, this.selectPose(this.stateTime).motion, this.currentAttackIsWeapon, clearance);
+        }
+      }
+    }
     const landed = !this.wasGroundedForStep && this.body.grounded;
     if (landed) {
       events.emit('land', {
@@ -463,15 +495,16 @@ export class Fighter extends Entity {
     this.currentAttackIsWeapon = false;
     this.projectileFired = false;
     this.slashWaveFired = false;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.comboResetTimer = 0;
     this.body.fastFalling = false;
     this.state = result.launched ? 'launched' : 'hitstun';
     this.stateTime = -result.hitstun;
     if (!simPhase.resimulating) {
       this.stopEmote();
-      // White through the whole hitstop, then a quick fade.
-      this.rig.flashColor(0xffffff, 0.06);
+      this.syncEquipment();
+      // Keep the fighter’s colors readable through the impact flash.
+      this.rig.flashColor(0xffffff, 0.06, this.def.routes ? .44 : 1);
       this.rig.holdFlash?.(framesFrozen(this.hitstopTimer) * TIMESTEP);
       fighterFx.hitShake(this, this.body.grounded, 1);
     }
@@ -482,9 +515,10 @@ export class Fighter extends Entity {
   }
 
   onDealtHit(_result: HitResult): void {
+    if (this.currentAttack?.linkFrames !== undefined) this.connected = true;
     if (!simPhase.resimulating) {
       // The striker flashes yellow, the struck white: both hold through the hitstop.
-      this.rig.flashColor(STRIKE_FLASH, 0.035);
+      this.rig.flashColor(STRIKE_FLASH, 0.035, this.def.routes ? .16 : 1);
       this.rig.holdFlash?.(framesFrozen(this.hitstopTimer) * TIMESTEP);
       fighterFx.hitShake(this, this.body.grounded, 1 / 3);
     }
@@ -505,7 +539,7 @@ export class Fighter extends Entity {
     this.currentAttackIsWeapon = false;
     this.projectileFired = false;
     this.slashWaveFired = false;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.body.fastFalling = false;
     this.body.vel.x *= 0.15;
     if (this.body.vel.y > 1) this.body.vel.y = 1;
@@ -553,7 +587,7 @@ export class Fighter extends Entity {
     this.currentAttackIsWeapon = true;
     this.projectileFired = false;
     this.slashWaveFired = false;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.attackPhaseTime = 0;
     this.stateTime = 0;
     this.state = 'attack';
@@ -587,7 +621,7 @@ export class Fighter extends Entity {
     this.currentAttackIsWeapon = false;
     this.projectileFired = false;
     this.slashWaveFired = false;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.comboIndex = 0;
     this.comboResetTimer = 0;
     this.trail?.setActive(false);
@@ -606,7 +640,7 @@ export class Fighter extends Entity {
     this.currentAttackIsWeapon = false;
     this.projectileFired = false;
     this.slashWaveFired = false;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.damageScale = 1;
     this.kbImmune = false;
     this.shieldHits = 0;
@@ -636,7 +670,10 @@ export class Fighter extends Entity {
     this.stateTime += dt;
     this.body.fastFalling = false;
     this.handleFacing();
-    if (this.tryStartJump()) return;
+    if (this.tryStartJump()) {
+      if (this.def.routes && this.state === 'jump') this.tryStartAttack();
+      return;
+    }
     if (this.tryStartWeaponAbility()) return;
     if (this.tryStartAttack()) return;
     this.applyGroundMove(dt);
@@ -647,7 +684,10 @@ export class Fighter extends Entity {
 
   private updateAir(_ctx: WorldCtx, dt: number): void {
     this.stateTime += dt;
-    if (this.tryStartJump()) return;
+    if (this.tryStartJump()) {
+      if (this.def.routes && this.state === 'jump') this.tryStartAttack();
+      return;
+    }
     if (this.tryStartWeaponAbility()) return;
     if (this.tryStartAttack()) return;
     this.applyAirMove(dt, AIR_CONTROL);
@@ -659,10 +699,39 @@ export class Fighter extends Entity {
     return false;
   }
 
-  private queueFollowUp(activeOrLater: boolean): void {
-    if (!this.currentAttackIsWeapon && this.intents.attackPressed && activeOrLater && this.comboIndex < 2) {
-      this.comboQueued = true;
-    }
+  private clearFollowUp(): void {
+    this.comboQueued = false;
+    this.queuedDirection = this.queuedAim = 0;
+    this.connected = false;
+  }
+
+  private queueFollowUp(): void {
+    const attack = this.currentAttack;
+    if (!attack || this.currentAttackIsWeapon || this.comboQueued || !this.intents.attackPressed || this.comboIndex >= 2) return;
+    // Catch a quick double tap just before impact. The first tap owns the
+    // direction, even if the stick or mouse moves before the freeze ends.
+    const buffer = this.def.routes ? 2 * TIMESTEP : 0;
+    if (this.attackPhaseTime + buffer + FRAME_EPSILON < attack.windup) return;
+    this.comboQueued = true;
+    this.queuedDirection = this.routeDirection();
+    this.queuedAim = this.intents.aimX;
+  }
+
+  private routeDirection(): number {
+    if (!this.def.routes) return 0;
+    return this.intents.moveY > 0.5 ? 1 : this.intents.moveY < -0.5 ? -1 : 0;
+  }
+
+  // Don't walk an unsteered combo off a lip. Physics still resolves the
+  // motion against walls, platforms and other fighters in the normal step.
+  private canStep(ctx: WorldCtx, dx: number): boolean {
+    const x = this.body.pos.x + dx;
+    const y = this.body.pos.y;
+    const floor = ctx.stage?.colliders;
+    if (!floor || this.intents.moveX * this.facing > .5) return true;
+    for (const s of floor.solids) if (x >= s.minX && x <= s.maxX && Math.abs(s.maxY - y) < .05) return true;
+    for (const p of floor.oneWays) if (x >= p.minX && x <= p.maxX && Math.abs(p.y - y) < .05) return true;
+    return false;
   }
 
   private updateAttack(ctx: WorldCtx, dt: number): void {
@@ -685,7 +754,11 @@ export class Fighter extends Entity {
         this.handleFacing2();
         this.applyGroundMove(dt);
       } else {
-        this.body.vel.x = moveToward(this.body.vel.x, 0, ATTACK_STOP_ACCEL * dt);
+        const stride = attack.hop ? 0 : attack.stride ?? 0;
+        const speed = stride && this.attackPhaseTime <= attack.windup + FRAME_EPSILON
+          ? stride * this.facing
+          : moveToward(this.body.vel.x, 0, ATTACK_STOP_ACCEL * dt);
+        this.body.vel.x = stride && speed && !this.canStep(ctx, speed * dt) ? 0 : speed;
       }
     } else {
       this.applyAirMove(dt, AIR_CONTROL);
@@ -694,12 +767,18 @@ export class Fighter extends Entity {
     const activeStart = attack.windup;
     const activeEnd = attack.windup + attack.active;
     const total = activeEnd + attack.recover;
-    const activeOrLater = this.attackPhaseTime >= activeStart;
-    this.queueFollowUp(activeOrLater);
+    const clock = this.attackPhaseTime + (this.def.routes && !this.currentAttackIsWeapon ? FRAME_EPSILON : 0);
+    const activeOrLater = clock >= activeStart;
+    this.queueFollowUp();
+    if (activeOrLater && clock - dt < activeStart && this.def.routes && !this.currentAttackIsWeapon) {
+      // Start the arc from the actual swing, after any travel or wall contact.
+      this.emitAttackStart(this.comboIndex, false, 0);
+      if (attack.dive && !this.body.grounded) this.body.vel.y = Math.min(this.body.vel.y, -attack.dive);
+    }
     if (attack.projectile && activeOrLater && !this.projectileFired) {
       this.fireProjectileAttack(ctx, attack);
       this.projectileFired = true;
-    } else if (!attack.projectile && this.attackPhaseTime >= activeStart && this.attackPhaseTime < activeEnd) {
+    } else if (!attack.projectile && activeOrLater && clock < activeEnd) {
       this.activeHitbox.def = attack;
       ctx.requestHitbox(this.activeHitbox);
     }
@@ -737,10 +816,12 @@ export class Fighter extends Entity {
       }
       // (ProjectileManager.fire emits the 'shoot' sfx event per wave.)
     }
-    if (this.attackPhaseTime >= total) {
+    const link = this.connected && this.comboQueued && attack.linkFrames !== undefined
+      ? activeEnd + attack.linkFrames * TIMESTEP : total;
+    if (clock >= link) {
       if (!this.currentAttackIsWeapon && this.comboQueued && this.comboIndex < 2) {
-        this.faceAim();
-        this.startAttack(this.comboIndex + 1);
+        this.faceAim(this.queuedAim);
+        this.startAttack(this.comboIndex + 1, this.queuedDirection);
       } else {
         this.endAttack();
       }
@@ -814,13 +895,8 @@ export class Fighter extends Entity {
   private tryStartAttack(): boolean {
     if (!this.intents.attackPressed) return false;
     this.faceAim();
-    // Spin fighters (Kaze, Shade) use their spin as the air attack directly.
-    if (!this.body.grounded && this.def.combo[2].poseId === 'spin') {
-      this.startAttack(2);
-      return true;
-    }
-    const nextIndex = this.comboResetTimer > 0 ? clamp(this.comboIndex + 1, 0, 2) : 0;
-    this.startAttack(nextIndex);
+    const chaining = this.comboResetTimer > 0 && this.comboIndex < 2;
+    this.startAttack(chaining ? this.comboIndex + 1 : 0, chaining ? this.routeDirection() : 0);
     return true;
   }
 
@@ -831,17 +907,22 @@ export class Fighter extends Entity {
     return true;
   }
 
-  private startAttack(index: number): void {
-    const attack = this.def.combo[index];
-    if (attack === undefined) return;
-    // Grounded spin gets a little hop (Link-style spin attack) — carries the
-    // spin clear of the floor and feels great.
-    if (attack.poseId === 'spin' && this.body.grounded) {
-      this.body.vel.y = 5.5;
+  private startAttack(index: number, direction: number): void {
+    const routes = this.def.routes;
+    let attack = this.def.combo[index];
+    if (routes && (!this.body.grounded || direction !== 0)) {
+      attack = direction < 0 && this.body.grounded ? routes.low : routes.air;
+      index = 2;
+    }
+    if (!attack) return;
+    if (attack.hop && this.body.grounded) {
+      this.body.vel.y = attack.hop;
+      this.body.vel.x = (attack.stride ?? 0) * this.facing;
       this.body.grounded = false;
+      this.jumpsUsed = Math.max(1, this.jumpsUsed);
     }
     this.comboIndex = index;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.currentAttack = attack;
     this.currentAttackIsWeapon = false;
     this.projectileFired = false;
@@ -851,11 +932,12 @@ export class Fighter extends Entity {
     this.state = 'attack';
     this.comboResetTimer = 0;
     this.alreadyHit.clear();
-    this.emitAttackStart(index, false);
+    if (!simPhase.resimulating) fighterFx.squash(this, 'swing', [0.06, 0.08, 0.12][index] ?? 0.06, attack.windup);
+    if (!routes) this.emitAttackStart(index, false, attack.windup);
   }
 
   private startWeaponAbility(weapon: WeaponDef): void {
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.currentAttack = weapon.ability;
     this.currentAttackIsWeapon = true;
     this.projectileFired = false;
@@ -866,12 +948,13 @@ export class Fighter extends Entity {
     this.comboResetTimer = 0;
     this.weaponCooldown = weapon.cooldown;
     this.alreadyHit.clear();
-    this.emitAttackStart(0, true);
+    if (!simPhase.resimulating) fighterFx.squash(this, 'swing', 0.1, weapon.ability.windup);
+    this.emitAttackStart(0, true, weapon.ability.windup);
   }
 
-  private emitAttackStart(combo: number, weapon: boolean): void {
-    const windup = this.currentAttack?.windup ?? 0;
-    if (!simPhase.resimulating) fighterFx.squash(this, 'swing', weapon ? 0.1 : [0.06, 0.08, 0.12][combo] ?? 0.06, windup);
+  private emitAttackStart(combo: number, weapon: boolean, windup: number): void {
+    const routes = this.def.routes;
+    const branch = this.currentAttack === routes?.low ? 'low' : this.currentAttack === routes?.air ? 'air' : undefined;
     events.emit('attackStart', {
       isPlayer: this.faction === 'player',
       slot: this.slotIndex,
@@ -879,6 +962,7 @@ export class Fighter extends Entity {
       facing: this.facing,
       combo,
       fighterId: this.def.id,
+      branch,
       weapon,
       projectile: !!this.currentAttack?.projectile,
       weaponId: weapon ? this.equippedWeapon?.id : undefined,
@@ -894,9 +978,9 @@ export class Fighter extends Entity {
     this.currentAttackIsWeapon = false;
     this.projectileFired = false;
     this.slashWaveFired = false;
-    this.comboQueued = false;
+    this.clearFollowUp();
     this.attackPhaseTime = 0;
-    this.comboResetTimer = wasWeapon ? this.comboResetTimer : ATTACK_CHAIN_RESET;
+    this.comboResetTimer = !wasWeapon && this.comboIndex < 2 ? ATTACK_CHAIN_RESET : 0;
     this.state = this.body.grounded
       ? Math.abs(this.intents.moveX) > 0.1 ? 'run' : 'idle'
       : this.body.vel.y >= 0 ? 'jump' : 'fall';
@@ -914,9 +998,9 @@ export class Fighter extends Entity {
   }
 
   /** Mouse play: a new swing or shot turns toward the pointer, even mid-air. */
-  private faceAim(): void {
-    if (this.intents.aimX > 0) this.facing = 1;
-    else if (this.intents.aimX < 0) this.facing = -1;
+  private faceAim(aim = this.intents.aimX): void {
+    if (aim > 0) this.facing = 1;
+    else if (aim < 0) this.facing = -1;
   }
 
   private handleFacing(): void {
@@ -965,11 +1049,7 @@ export class Fighter extends Entity {
     this.rig.setGhostOpacity(1);
     setSafeLook(this.rig.root, this.invulnTimer);
     this.rig.setPose(pose, blend);
-    // Free the hand for a bare combo. The equipped item returns on release,
-    // interruption or a special, including after a rollback.
-    // Boss rigs also run this step but have no equipment socket.
-    const socket = this.rig.weaponSocket;
-    if (socket) socket.visible = !emote && (!pose.motion?.comboId || !this.equippedWeapon?.ability.projectile || !!this.modelOverride);
+    this.syncEquipment();
     const lift = emote ? (emote.dance.bob?.(time) ?? 0) * 0.5 : 0;
     const clearance = this.updateShadow(ctx, lift);
     this.rig.update(dt);
@@ -1030,8 +1110,8 @@ export class Fighter extends Entity {
   }
 
   /** The share of `pose` this frame draws; `smooth` is the fighter's own smoothing (view only). */
-  protected poseBlend(_pose: Pose, smooth: number): number {
-    return smooth;
+  protected poseBlend(pose: Pose, smooth: number): number {
+    return attackBlend(pose, smooth);
   }
 
   protected selectPose(t: number): Pose {
@@ -1113,6 +1193,15 @@ export class Fighter extends Entity {
       return;
     }
     this.trail = ctx.trails.acquire(this.def.palette.glow, 0.36);
+  }
+
+  // Stow ranged gear while the hands are fighting or recoiling. A long
+  // barrel across both silhouettes would hide the point of contact.
+  private syncEquipment(): void {
+    const socket = this.rig.weaponSocket;
+    if (!socket) return;
+    const handsBusy = this.state === 'attack' || this.state === 'hitstun' || this.state === 'launched';
+    socket.visible = !this.emote && (!handsBusy || !this.equippedWeapon?.ability.projectile || !!this.modelOverride);
   }
 
   private syncGroupToBody(): void {

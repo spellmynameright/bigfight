@@ -4,7 +4,7 @@ import { CHARACTERS } from '../data/characters';
 import { poseAttack } from './poses';
 
 test('every combo move has a distinct windup, contact and follow-through on the fight clock', () => {
-  const all = CHARACTERS.flatMap(fighter => fighter.combo);
+  const all = CHARACTERS.flatMap(f => [...f.combo, f.routes!.low, f.routes!.air]);
   for (const phase of ['load', 'contact', 'follow'] as const) {
     const silhouettes = new Map<string, string>();
     for (const attack of all) {

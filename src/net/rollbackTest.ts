@@ -1,3 +1,4 @@
+import { getMobAttackTokens, setMobAttackTokens } from '../ai/MobBrain';
 import { TIMESTEP } from '../config';
 import { events } from '../core/events';
 import type { Game } from '../Game';
@@ -12,7 +13,7 @@ import { LoopbackHub, type PeerSlot } from './transport';
 /**
  * Rollback GOLDEN TEST (the M1 exit gate).
  *
- * Reference run: a 2-player FFA match simulated straight-line with two input
+ * Reference run: a 2-player FFA or co-op match simulated straight-line with two input
  * bots. Then the SAME match runs as two full netplay stacks (two screens, two
  * rollback sessions) over a lossy/jittery loopback network. If rollback is
  * correct, both peers converge to EXACTLY the reference digest — despite
@@ -37,14 +38,17 @@ export interface RollbackTestReport {
   detail: string;
 }
 
-function testMatchConfig(): MatchConfig {
+type TestMode = 'ffa' | 'coop';
+
+function testMatchConfig(mode: TestMode): MatchConfig {
+  const coop = mode === 'coop';
   return {
-    mode: 'ffa',
+    mode,
     players: [
-      { slot: 0, characterId: 'volt', weaponId: 'rustyPistol', sidekickId: null, teamId: 1, nickname: 'A' },
-      { slot: 1, characterId: 'kaze', weaponId: 'practiceSword', sidekickId: null, teamId: 2, nickname: 'B' },
+      { slot: 0, characterId: coop ? 'shade' : 'volt', weaponId: 'rustyPistol', sidekickId: null, teamId: 1, nickname: 'A' },
+      { slot: 1, characterId: coop ? 'titan' : 'kaze', weaponId: 'practiceSword', sidekickId: null, teamId: coop ? 1 : 2, nickname: 'B' },
     ],
-    stageId: 'rooftop',
+    ...(coop ? { levelId: 3 } : { stageId: 'rooftop' }),
     stocks: 5,
     crates: true,
     powerupIds: [...ALL_POWERUP_IDS],
@@ -52,11 +56,12 @@ function testMatchConfig(): MatchConfig {
   };
 }
 
-export function runRollbackTest(game: Game): RollbackTestReport {
+export function runRollbackTest(game: Game, mode: TestMode = 'ffa'): RollbackTestReport {
+  const savedTokens = getMobAttackTokens();
   events.setSuppressed(true);
   try {
     // --- reference: straight-line 2P sim ---
-    const refDigest = runReference(game);
+    const refDigest = runReference(game, mode);
 
     // --- netplay: two full stacks over a hostile loopback network ---
     const hub = new LoopbackHub();
@@ -64,8 +69,8 @@ export function runRollbackTest(game: Game): RollbackTestReport {
     hub.jitterMs = 30;
     hub.lossRate = 0.05;
 
-    const peerA = createPeer(game, hub, 0, INPUT_SEED_A);
-    const peerB = createPeer(game, hub, 1, INPUT_SEED_B);
+    const peerA = createPeer(game, mode, hub, 0, INPUT_SEED_A);
+    const peerB = createPeer(game, mode, hub, 1, INPUT_SEED_B);
 
     // Drive both peers + the network until both simulate TEST_FRAMES.
     let guard = TEST_FRAMES * 40;
@@ -81,8 +86,8 @@ export function runRollbackTest(game: Game): RollbackTestReport {
         peerB.session.repairConnections();
       }
       hub.pump(1000 * TIMESTEP);
-      if (peerA.session.frame < TEST_FRAMES) peerA.session.pump(1);
-      if (peerB.session.frame < TEST_FRAMES) peerB.session.pump(1);
+      if (peerA.session.frame < TEST_FRAMES) peerA.pump();
+      if (peerB.session.frame < TEST_FRAMES) peerB.pump();
       networkTick += 1;
       guard -= 1;
     }
@@ -90,12 +95,12 @@ export function runRollbackTest(game: Game): RollbackTestReport {
     // rollbacks converge both peers onto fully-confirmed state.
     for (let i = 0; i < 240; i += 1) {
       hub.pump(1000 * TIMESTEP);
-      peerA.session.flush();
-      peerB.session.flush();
+      peerA.flush();
+      peerB.flush();
     }
 
-    const aDigest = peerA.screen.stateDigest();
-    const bDigest = peerB.screen.stateDigest();
+    const aDigest = peerA.digest();
+    const bDigest = peerB.digest();
     const statsA = peerA.session.stats;
     const statsB = peerB.session.stats;
 
@@ -115,7 +120,7 @@ export function runRollbackTest(game: Game): RollbackTestReport {
       aDigest === bDigest &&
       aDigest === refDigest &&
       statsA.rollbacks + statsB.rollbacks > 0 &&
-      statsA.desyncs === 0;
+      statsA.desyncs === 0 && statsB.desyncs === 0;
 
     return {
       pass,
@@ -130,21 +135,23 @@ export function runRollbackTest(game: Game): RollbackTestReport {
       detail,
     };
   } finally {
+    setMobAttackTokens(savedTokens);
     events.setSuppressed(false);
     simPhase.resimulating = false;
   }
 }
 
-function runReference(game: Game): number {
+function runReference(game: Game, mode: TestMode): number {
   const botA = new ScriptedIntentSource(INPUT_SEED_A);
   const botB = new ScriptedIntentSource(INPUT_SEED_B);
   // Mirror the netplay input path EXACTLY: encode → NetIntentSource decode,
   // including the 2-frame input delay the sessions apply.
   const srcA = new NetIntentSource();
   const srcB = new NetIntentSource();
+  const match = testMatchConfig(mode);
   const screen = new GameplayScreen({
-    match: testMatchConfig(),
-    characterId: 'volt',
+    match,
+    characterId: match.players[0]!.characterId,
     intentSources: [srcA, srcB],
     localSlot: 0,
     onMatchEnd: () => undefined,
@@ -177,11 +184,12 @@ function runReference(game: Game): number {
   return digest;
 }
 
-function createPeer(game: Game, hub: LoopbackHub, slot: PeerSlot, inputSeed: number) {
+function createPeer(game: Game, mode: TestMode, hub: LoopbackHub, slot: PeerSlot, inputSeed: number) {
   const sources = [new NetIntentSource(), new NetIntentSource()];
+  const match = testMatchConfig(mode);
   const screen = new GameplayScreen({
-    match: testMatchConfig(),
-    characterId: slot === 0 ? 'volt' : 'kaze',
+    match,
+    characterId: match.players[slot]!.characterId,
     intentSources: sources,
     localSlot: slot,
     onMatchEnd: () => undefined,
@@ -201,7 +209,21 @@ function createPeer(game: Game, hub: LoopbackHub, slot: PeerSlot, inputSeed: num
       return bot.state;
     },
   });
-  return { screen, session, bot };
+  // Each device normally owns a separate module context. Preserve that
+  // isolation when both co-op simulations run in the same JS realm.
+  let tokens = getMobAttackTokens();
+  function isolated<T>(run: () => T): T {
+    setMobAttackTokens(tokens);
+    const value = run();
+    tokens = getMobAttackTokens();
+    return value;
+  }
+  return {
+    screen, session,
+    pump: () => isolated(() => session.pump(1)),
+    flush: () => isolated(() => session.flush()),
+    digest: () => isolated(() => screen.stateDigest()),
+  };
 }
 
 function diffPeers(a: GameplayScreen, b: GameplayScreen): string {

@@ -242,7 +242,7 @@ function touchCap(id: TouchButtonId | 'stick', parent: HTMLElement): HTMLElement
 const KEY_ROWS: ControlRow[] = [
   { picture: 'move', keys: ['A D', '← →'], what: 'MOVE' },
   { picture: 'jump', keys: ['SPACE', 'W', '↑'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
-  { picture: 'sword', keys: ['LMB'], what: 'ATTACK', tip: 'Hit toward the mouse. Click 3 times for 3 hits.' },
+  { picture: 'sword', keys: ['LMB'], what: 'ATTACK', tip: 'Aim and click 3 times. Add W or S on hit 2 or 3.' },
   { picture: 'bolt', keys: ['RMB', 'E'], what: 'WEAPON', tip: 'Aim with the mouse. Wait to use it again.' },
   { picture: 'fall', keys: ['S', '↓'], what: 'FALL FAST', tip: 'Hold in the air. S + SPACE drops through a platform.' },
   { picture: 'pause', keys: ['ESC', 'P'], what: 'PAUSE', tip: 'Esc is at the top left.' },
@@ -253,7 +253,7 @@ const KEY_ROWS: ControlRow[] = [
 const PAD_ROWS: ControlRow[] = [
   { picture: 'move', keys: ['PAD_STICK', 'PAD_DPAD'], what: 'MOVE' },
   { picture: 'jump', keys: ['PAD_A'], what: 'JUMP', tip: 'Press again in the air to jump twice.' },
-  { picture: 'sword', keys: ['PAD_X'], what: 'ATTACK', tip: 'Press 3 times for 3 hits.' },
+  { picture: 'sword', keys: ['PAD_X'], what: 'ATTACK', tip: 'Press 3 times. Try up or down on hit 2 or 3.' },
   { picture: 'bolt', keys: ['PAD_B', 'PAD_RT'], what: 'WEAPON', tip: 'Wait a moment before using it again.' },
   { picture: 'fall', keys: ['~DOWN'], what: 'FALL FAST', tip: 'Hold in the air. DOWN + A drops through a platform.' },
   { picture: 'pause', keys: ['PAD_START'], what: 'PAUSE', tip: 'Unplug your controller and the game pauses for you.' },
@@ -263,7 +263,7 @@ const PAD_ROWS: ControlRow[] = [
 const TOUCH_ROWS: ControlRow[] = [
   { picture: 'move', keys: ['@stick'], what: 'MOVE', tip: 'Drag on the left. Push far to run.' },
   { picture: 'jump', keys: ['@jump'], what: 'JUMP', tip: 'Tap again in the air to jump twice.' },
-  { picture: 'sword', keys: ['@attack'], what: 'ATTACK', tip: 'Tap 3 times for 3 hits.' },
+  { picture: 'sword', keys: ['@attack'], what: 'ATTACK', tip: 'Tap 3 times. Drag up or down on hit 2 or 3.' },
   { picture: 'bolt', keys: ['@weapon'], what: 'WEAPON', tip: 'Use it again when the ring fills.' },
   { picture: 'drop', keys: ['~DOWN_+ @jump'], what: 'DROP DOWN', tip: 'Fall through a platform.' },
   { picture: 'fall', keys: ['~DRAG_DOWN'], what: 'FAST FALL', tip: 'Drag down in the air.' },

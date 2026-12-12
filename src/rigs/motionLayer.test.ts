@@ -14,7 +14,7 @@ const { WEAPONS } = await import('../data/weapons');
 const { buildWeaponModel } = await import('./weaponBuilders');
 const { buildApprovedRig } = await import('./ApprovedRig');
 const { ENEMIES, WORLD_ONE_BOSSES } = await import('../data/enemies');
-const { poseAttack, poseIdle, withBody } = await import('./poses');
+const { attackBlend, poseAttack, poseIdle, withBody } = await import('./poses');
 const { computeOverlay, defeatSeconds, emptyInput, emptyOverlay, personaFor } = await import('./motionLayer');
 const { BLEND, FRAME, SWING_BLEND, bossScript, bossStretches, enemyScript, enemyStretches, fightScript } = await import('./motionScript');
 type Stretch = import('./motionScript').Stretch;
@@ -160,7 +160,7 @@ test('the striking part is inside the hitbox on the first active frame', () => {
     const rig = fighterRig(def);
     try {
       const moves: [AttackDef, (typeof WEAPONS)[number] | null][] = [
-        ...def.combo.map(attack => [attack, null] as [AttackDef, null]),
+        ...[...def.combo, def.routes!.air, def.routes!.low].map(attack => [attack, null] as [AttackDef, null]),
         ...WEAPONS.map(weapon => [weapon.ability, weapon] as [AttackDef, (typeof WEAPONS)[number]]),
       ];
       for (const [attack, weapon] of moves) {
@@ -172,7 +172,8 @@ test('the striking part is inside the hitbox on the first active frame', () => {
         const total = attack.windup + attack.active + attack.recover;
         const firstActive = Math.ceil(attack.windup * 60 - 1e-9);
         for (let frame = 1; frame <= firstActive; frame += 1) {
-          rig.setPose(withBody(poseAttack(attack.poseId, Math.min(1, frame / 60 / total), attack), 0, 0), SWING_BLEND);
+          const pose = withBody(poseAttack(attack.poseId, Math.min(1, frame / 60 / total), attack), 0, 0);
+          rig.setPose(pose, attackBlend(pose, SWING_BLEND));
           rig.update(FRAME);
         }
         rig.root.updateMatrixWorld(true);
@@ -180,6 +181,8 @@ test('the striking part is inside the hitbox on the first active frame', () => {
         assert.ok(rig.drawnTurn < PROFILE_TURN, `${def.id} ${weapon?.id ?? attack.poseId}: still turned ${rig.drawnTurn.toFixed(3)} rad toward the camera on frame ${firstActive}`);
         const box = new THREE.Box3();
         if (model) meshBounds(model, box);
+        else if (attack.id === 'rexFinisher') meshBounds(rig.root.getObjectByName('tail')!, box);
+        else if (['rexJab1', 'rexBreak', 'rexAir', 'grimBreak'].includes(attack.id)) meshBounds(rig.joints.head, box);
         else for (const part of striker[attack.poseId] ?? ['foreArmR']) meshBounds(rig.joints[part], box);
         const hb = attack.hitbox;
         const inside = box.max.x >= hb.x - hb.w / 2 && box.min.x <= hb.x + hb.w / 2

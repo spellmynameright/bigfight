@@ -75,13 +75,14 @@ export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: Po
     }
   }
   const hammer = (id === 'thunderHammer' || id === 'powerupGiantHammer') && clearance < 1;
+  const blade = !hammer && attacking && !ability && ribbons.has(model) && clearance < 1;
   parent.identity();
-  if (hammer) mount.identity();
+  if (hammer || blade) mount.identity();
   for (let node = model.parent; node && node !== root; node = node.parent) {
     parent.premultiply(node.quaternion);
-    if (hammer) mount.premultiply(local.compose(node.position, node.quaternion, node.scale));
+    if (hammer || blade) mount.premultiply(local.compose(node.position, node.quaternion, node.scale));
   }
-  if (hammer) {
+  if (hammer || blade) {
     // The same arc lands at different heights on short and tall fighters. Stop
     // when the bottom corner meets the floor, including the oversized pickup.
     // Project the floor normal into the untwisted hand. This includes the
@@ -89,12 +90,19 @@ export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: Po
     const m = mount.elements;
     vertical.set(m[1]!, m[5]!, m[9]!).applyQuaternion(parent);
     const pitch = Math.atan2(vertical.x, vertical.y);
-    const room = (m[13]! + clearance - 0.024 - Math.abs(vertical.z) * model.scale.z * 0.264)
-      / Math.max(0.001, Math.hypot(vertical.x, vertical.y));
-    const drop = model.scale.x * (0.395 * Math.cos(roll) + 0.264 * Math.sin(roll));
-    const reach = 0.08 + model.scale.y * (room > drop ? 1.014 : 0.486);
+    const depth = hammer ? .264 : .08;
+    const room = (m[13]! + clearance - .024 - Math.abs(vertical.z) * model.scale.z * depth)
+      / Math.max(.001, Math.hypot(vertical.x, vertical.y));
+    const width = hammer ? .395 : .14;
+    const drop = model.scale.x * (width * Math.cos(roll) + depth * Math.sin(roll));
+    const reach = .08 + model.scale.y * (hammer ? (room > drop ? 1.014 : .486) : 1.17);
     const floorAngle = Math.atan2(drop, reach) - Math.asin(THREE.MathUtils.clamp(room / Math.hypot(drop, reach), -1, 1));
     angle = Math.max(angle, floorAngle - pitch);
+    if (blade && room < .55) {
+      // At the end of a low cut it can be the wide guard, not the point,
+      // that touches first. Roll that guard edge-on as the wrist descends.
+      roll = Math.max(roll, Math.PI * .5 * smoothstep((.55 - room) / .28));
+    }
   }
   model.quaternion.setFromAxisAngle(z, Math.PI / 2 + angle).premultiply(parent.invert());
   if (roll) model.rotateY(roll);

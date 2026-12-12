@@ -1,5 +1,5 @@
 import { clamp, lerp, smoothstep } from '../core/math';
-import { COMBO_KEYS } from './comboStyles';
+import { COMBO_KEYS, HIP_PITCH } from './comboStyles';
 import type { AttackDef } from '../data/types';
 
 // Profile rig faces +X; z = sagittal swing (visible from camera), x = lateral/roll (depth), y = yaw. Author all new poses in this convention.
@@ -314,6 +314,16 @@ export function withBody(pose: Pose, vx: number, vy: number, airJump = false): P
   return pose;
 }
 
+/** Join from the last drawn pose, including a cancelled recovery. Catch
+ * up by impact so hitstop never holds a half-extended punch. */
+export function attackBlend(pose: Pose, smooth: number): number {
+  if (!pose.motion?.comboId) return smooth;
+  const phase = pose.motion.phase ?? 0;
+  const join = smooth * (.56 + .44 * smoothstep(phase / .1));
+  const snap = smoothstep((phase - .14) / .16) * (1 - smoothstep((phase - .31) / .23));
+  return lerp(join, 1, .84 * snap);
+}
+
 export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'> & { id?: string }): Pose {
   const frames = attackFrames[poseId] ?? attackFrames.finisher!;
   let visualPhase = clamp(phase, 0, 1);
@@ -327,11 +337,23 @@ export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDe
   }
   const id = timing?.id;
   if (id && Object.prototype.hasOwnProperty.call(COMBO_KEYS, id)) {
-    const pose = blendFrames(COMBO_KEYS[id]!, visualPhase);
-    if (poseId === 'spin') {
-      const arc = smoothstep((visualPhase - .22) / .60) * 2 * Math.PI;
-      if (id === 'rexFinisher') pose.hips!.y = arc;
-      else pose.hips!.z = id === 'shadeFinisher' ? -arc : arc;
+    const keys = COMBO_KEYS[id]!;
+    const pose = blendFrames(keys, visualPhase);
+    const v = visualPhase;
+    const [load, hit, through, recoil] = HIP_PITCH[id]!;
+    const pitch = v < .12 ? load * smoothstep(v / .12)
+      : v < .3 ? lerp(load, hit, smoothstep((v - .12) / .18))
+      : v < .56 ? lerp(hit, through, smoothstep((v - .3) / .26))
+      : v < .79 ? lerp(through, recoil, smoothstep((v - .56) / .23))
+      : recoil * (1 - smoothstep((v - .79) / .21));
+    pose.hips!.z = -pitch * Math.PI / 180;
+    // Turn Rex's *tail* into the hit. Hold it across the active frames
+    // before the feet complete the turn. The two ninjas roll in profile.
+    if (id === 'rexFinisher') {
+      pose.hips!.y = Math.PI * (smoothstep(v / .30) + smoothstep((v - .55) / .42));
+    } else if (poseId === 'spin') {
+      const arc = smoothstep((v - .27) / .60) * 2 * Math.PI;
+      pose.hips!.z += id === 'shadeFinisher' ? -arc : arc;
     }
     pose.motion = { kind: 'attack', phase: visualPhase, poseId, comboId: id };
     return pose;

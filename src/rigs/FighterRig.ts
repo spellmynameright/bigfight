@@ -28,7 +28,7 @@ export interface Rig {
   setPose(pose: Pose, blend: number): void;
   setFacing(f: 1 | -1): void;
   setShadow(groundLocalY: number | null, airborneT: number): void;
-  flashColor(color: number, seconds: number): void;
+  flashColor(color: number, seconds: number, most?: number): void;
   /**
    * A warning (an enemy winding up): a light tint of `color` that fades over `seconds`, never held back by
    * the flash cap (rigs that can; the others take `flashColor`).

@@ -5,6 +5,8 @@ import type { HitEvent, KoEvent } from '../core/events';
 import type { SaveSettings, StageTheme } from '../data/types';
 import { STAGES } from '../data/stages';
 import { CAM_FOV } from '../config';
+import { CHARACTERS } from '../data/characters';
+import { hitstopFrames } from '../combat/HitResolver';
 
 // The damage-number atlas is painted on a 2D canvas; the test runner has no DOM.
 const fakeContext = new Proxy({}, { get: () => () => {}, set: () => true });
@@ -523,5 +525,25 @@ test('hard landings kick up material in every arena, with only dust in reduced m
       assert.equal(fx.back.liveCount(fxTimeNow() + 0.8), 0);
       fx.dispose();
     }
+  }
+});
+
+test('a three-hit string keeps each damage number legible through the last impact', () => {
+  for (const { combo } of CHARACTERS) {
+    const intervals = combo.slice(0, 2).map((move, i) =>
+      hitstopFrames(move.damage) + Math.round((move.active + combo[i + 1]!.windup) / DT) + move.linkFrames!);
+    const { bus, fx } = setup();
+    try {
+      bus.emit('hit', hit({ damage: 3 }));
+      for (const frames of intervals) {
+        for (let i = 0; i < frames; i++) fx.update(DT);
+        bus.emit('hit', hit({ damage: 4 }));
+      }
+      const pos = fx.numbers.mesh.geometry.getAttribute('iPos');
+      for (let i = 1; i < 3; i++) {
+        const dx = Math.abs(pos.getX(i) - pos.getX(i - 1));
+        assert.ok(dx > pos.getW(i), 'consecutive numbers overlap after ' + intervals[i - 1] + ' frames');
+      }
+    } finally { fx.dispose(); }
   }
 });

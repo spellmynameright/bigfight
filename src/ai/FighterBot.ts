@@ -127,8 +127,7 @@ export class FighterBot implements ThinkingIntentSource {
       return;
     }
 
-    const spin = !body.grounded && me.def.combo[2].poseId === 'spin';
-    const normal = spin && controllable ? me.def.combo[2] : attack;
+    const normal = !body.grounded && me.def.routes ? me.def.routes.air : attack;
     if (canSwing && !swung && reaches(body, normal, target, aim, tolerance, prediction, floor.y)) {
       state.attackHeld = state.attackPressed = true;
       state.anyPressed = true;

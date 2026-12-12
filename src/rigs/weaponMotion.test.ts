@@ -48,7 +48,7 @@ function exerciseRoster(): void {
       actor.afterPhysics(world);
       actor.group.updateMatrixWorld(true);
       const art = actor.rig.weaponSocket.children[0];
-      if (!art?.visible) return;
+      if (!art?.visible || !actor.rig.weaponSocket.visible) return;
       // The merged outline stores points in bone space. Measure the solid parts.
       art.traverse(node => {
         if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || node.name === 'swing-ribbon') return;
@@ -104,24 +104,30 @@ function exerciseRoster(): void {
           for (let i = 0; actor.currentAttack && i < 70; i++) tick();
           assert.ok(!actor.currentAttack && art.visible && !ribbon?.visible, tag);
 
-          // A normal three-tap finisher can launch a target with a weapon equipped.
-          // It must follow the hand even when the ability is on cooldown.
-          input.state.attackPressed = true;
-          for (let i = 0; i < 100 && actor.currentAttack !== def.combo[2]; i++) tick();
-          input.state.attackPressed = false;
-          assert.equal(actor.currentAttack, def.combo[2], tag);
-          released = false;
-          let lift = angle();
-          for (let i = 0; !released && i < 40; i++) {
-            tick();
-            lift = Math.max(lift, angle());
+          // Every route from both sides, including the lowest part of
+          // a dive and the transition back to carrying the item.
+          for (const y of [0, -1, 1]) {
+            const end = y === 0 ? def.combo[2] : y < 0 ? def.routes!.low : def.routes!.air;
+            input.state.moveY = y;
+            input.state.attackPressed = true;
+            for (let i = 0; i < 100 && actor.currentAttack !== end; i++) tick();
+            input.state.attackPressed = false;
+            input.state.moveY = 0;
+            assert.equal(actor.currentAttack, end, tag);
+            released = false;
+            let lift = angle();
+            for (let i = 0; !released && i < 40; i++) {
+              tick();
+              lift = Math.max(lift, angle());
+            }
+            assert.ok(released, tag);
+            assert.equal(actor.rig.weaponSocket.visible, !weapon.ability.projectile, tag);
+            const overhead: boolean = !!ribbon && ['slam', 'finisher'].includes(end.poseId);
+            assert.equal(!!ribbon?.visible, overhead, tag + ' ' + end.id);
+            if (overhead) assert.ok(lift - angle() > .55, tag + ' ' + end.id + ' travel');
+            for (let i = 0; actor.currentAttack && i < 80; i++) tick();
+            assert.ok(!actor.currentAttack && actor.rig.weaponSocket.visible && art.visible && !ribbon?.visible, tag);
           }
-          assert.ok(released, tag);
-          const overhead = !!ribbon && ['slam', 'finisher'].includes(def.combo[2]!.poseId);
-          assert.equal(!!ribbon?.visible, overhead, tag + ' combo finisher');
-          if (overhead) assert.ok(lift - angle() > 0.55, tag + ' combo travel');
-          for (let i = 0; actor.currentAttack && i < 80; i++) tick();
-          assert.ok(!actor.currentAttack && !ribbon?.visible, tag);
           assert.ok(art.getWorldPosition(new THREE.Vector3()).distanceTo(actor.rig.weaponSocket.getWorldPosition(new THREE.Vector3())) < 0.14, tag);
         }
       }

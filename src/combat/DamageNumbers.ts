@@ -19,7 +19,9 @@ const GLYPH_ASPECT = CELL_W / CELL_H;
 /** Advance between digits as a share of the glyph width (the italic digits overlap a little). */
 const ADVANCE = 0.78;
 const LIFE = 0.8;
-const STACK_WINDOW = .2;
+// Keep a lane until the shader starts fading the previous number. Heavy
+// follow-ups can land more than a third of a second after the first hit.
+const STACK_WINDOW = LIFE * .7;
 /** Number height as a share of the view height, by hit tier: a light hit's at least as big as the live game's. */
 export const NUMBER_SCREEN_SHARE = [0.068, 0.071, 0.078, 0.09] as const;
 /** How much bigger a number starts than it settles. */

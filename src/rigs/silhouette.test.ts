@@ -14,7 +14,7 @@ const { CHARACTERS } = await import('../data/characters');
 const { WEAPONS } = await import('../data/weapons');
 const { ENEMIES, WORLD_ONE_BOSSES } = await import('../data/enemies');
 const { buildWeaponModel } = await import('./weaponBuilders');
-const { poseAttack, poseIdle, withBody } = await import('./poses');
+const { attackBlend, poseAttack, poseIdle, withBody } = await import('./poses');
 const { BLEND, BOSS_MOVES, FRAME, SWING_BLEND, bossStretches, enemyStretches } = await import('./motionScript');
 type Rig = import('./ApprovedRig').ApprovedRig;
 type Stretch = import('./motionScript').Stretch;
@@ -59,7 +59,7 @@ function fighterRows(): Row[] {
   const rows: Row[] = [];
   for (const def of CHARACTERS) {
     const height = def.proportions.height;
-    const moves = [...def.combo.map(attack => ({ attack, weapon: null })), ...WEAPONS.map(weapon => ({ attack: weapon.ability, weapon }))];
+    const moves = [...[...def.combo, def.routes!.air, def.routes!.low].map(attack => ({ attack, weapon: null })), ...WEAPONS.map(weapon => ({ attack: weapon.ability, weapon }))];
     moves.forEach(({ attack, weapon }, n) => {
       // A shot is the shot's to show; the body only throws it.
       if (attack.projectile || attack.hitbox.w <= 0) return;
@@ -70,7 +70,8 @@ function fighterRows(): Row[] {
       const firstActive = Math.ceil(attack.windup * 60 - 1e-9);
       let windup: Uint8Array | null = null;
       for (let f = 1; f <= firstActive; f += 1) {
-        rig.setPose(withBody(poseAttack(attack.poseId, Math.min(1, f / 60 / total), attack), 0, 0), SWING_BLEND);
+        const pose = withBody(poseAttack(attack.poseId, Math.min(1, f / 60 / total), attack), 0, 0);
+        rig.setPose(pose, attackBlend(pose, SWING_BLEND));
         rig.update(FRAME);
         if (f === Math.max(1, firstActive - 1)) windup = outline(rig, height);
       }

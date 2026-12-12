@@ -9,7 +9,7 @@ import type { AttackDef } from './data/types';
 import { CHARACTERS, characterById } from './data/characters';
 import { WEAPONS } from './data/weapons';
 import { toonRamp } from './render/toon';
-import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
+import { attackBlend, poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
 import { PedestalRoom } from './mockup/PedestalRoom';
 import { MotionReview } from './mockup/motionReview';
 import { labLooksFor } from './mockup/styles/labLooks';
@@ -624,7 +624,7 @@ function tick(dt: number): void {
     pose = poseFightStance(t);
   }
   const blend = 1 - Math.exp(-(attackQueue.length > 0 ? 55 : 16) * dt);
-  rig.setPose(pose, blend);
+  rig.setPose(pose, attackBlend(pose, blend));
   rig.update(dt);
 
   pedestalRoom.update(camera, dt);

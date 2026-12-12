@@ -803,6 +803,16 @@ function hit(o: Overlay, p: Persona, input: MotionInput): void {
   // Folds away from where the hit came from: back for a hit from the front.
   const dir = input.fromBehind ? 1 : -1;
   const env = settle(a, 14, 6);
+  // A rising blow opens the chest and leaves the feet behind. A downward
+  // blow buckles the knees. Keep the initial direction through the recoil.
+  const rise = Math.max(-1, Math.min(1, input.vy / 5)) * Math.max(0, env);
+  o.torso.pitch -= rise * .25;
+  o.head.pitch -= rise * .19;
+  o.arms[0].swing -= .53 * rise;
+  o.arms[1].swing += .32 * rise;
+  o.legs[0].lift += .46 * Math.abs(rise);
+  o.legs[1].bend += .73 * Math.max(0, -rise);
+  o.sy *= 1 + .1 * rise;
   o.lean += dir * (0.12 + 0.3 * power) * env * (1 - p.heavy * 0.35);
   if (input.fromBehind) o.torso.pitch += 0.45 * Math.max(0, env);
   else o.torso.pitch -= 0.15 * power * env;

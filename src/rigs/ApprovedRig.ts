@@ -252,6 +252,7 @@ export class ApprovedRig implements Rig {
   private lifeTime = 0;
   private hitStart = 0;
   private hitPower = 0;
+  private hitLift = 0;
   private hitBehind = false;
   private landedFromAir = false;
   private roseFromGetUp = false;
@@ -532,6 +533,7 @@ export class ApprovedRig implements Rig {
         this.hitStart = time;
         this.hitPower = clamp01((Math.max(0, -time) - 0.08) / 0.45);
         this.hitBehind = vx > 0.5;
+        this.hitLift = motion.vy ?? 0;
       } else if (kind === 'ko') {
         this.hitStart = time;
       }
@@ -545,7 +547,7 @@ export class ApprovedRig implements Rig {
     input.phase = motion.phase ?? 0;
     input.speed = motion.speed ?? 1;
     input.vx = vx;
-    input.vy = motion.vy ?? 0;
+    input.vy = kind === 'hit' ? this.hitLift : motion.vy ?? 0;
     input.age = HIT_KINDS.has(kind) ? Math.max(0, time - this.hitStart) : Math.max(0, time);
     input.power = this.hitPower;
     input.fromBehind = this.hitBehind;
@@ -577,6 +579,16 @@ export class ApprovedRig implements Rig {
       for (const leg of overlay.legs) leg.lift = leg.bend = 0;
     }
     this.applyOverlay(overlay);
+    if (motion.comboId) {
+      // Shift the centre of mass from the back foot to the supporting side.
+      // The small figures have shorter limbs for the same arena distances.
+      const v = input.phase;
+      const load = smooth(v / .12) * (1 - smooth((v - .12) / .16));
+      const push = smooth((v - .12) / .18) * (1 - smooth((v - .55) / .36));
+      const step = this.subject.id === 'titan' ? .035 : this.subject.id === 'shade' ? .07
+        : motion.poseId === 'kick' || motion.poseId === 'spin' ? .20 : .14;
+      this.poseRoot.position.x += step * push - .07 * load;
+    }
     // A swing on the ground (no climb or fall) keeps its feet down too.
     this.grounded = GROUND_KINDS.has(kind) || (kind === 'attack' && input.vy === 0);
     this.plantMode = motion.comboId && this.grounded && this.persona.hover === 0 ? 'feet'
