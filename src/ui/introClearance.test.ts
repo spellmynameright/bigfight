@@ -153,11 +153,17 @@ test('action scenes keep hands clear and preserve actor placement through the ca
             assert.ok(Math.abs(50 * (1 - feet.y) - (previous.y + previous.size * 32)) < 2, item + ' changes floor');
           });
         }
+        const previousTorso = new THREE.Quaternion();
         for (let n = 0; n < duration * 60; n++) {
           show.update(1/60);
           let fault;
           show.draw(() => {
             fault = inspect();
+            // Check the actual drawn joints, including the frame that enters hitstop.
+            const torso = hero.rig.joints.torso.quaternion;
+            const turn = THREE.MathUtils.radToDeg(previousTorso.angleTo(torso));
+            if (n && turn > 14) failures.push([hero.def.id, 'torso snap', n + 1, turn]);
+            previousTorso.copy(torso);
 
             // Keep the ice crown clear of the visor during the rush into the jab.
             if (item === 'volt' && n >= 115 && n < 135) {
