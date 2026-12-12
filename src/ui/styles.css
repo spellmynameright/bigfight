@@ -1315,8 +1315,8 @@ body.bf-aiming {
   position: relative;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--columns, 4), minmax(0, 1fr));
   gap: calc(var(--gap) * 0.8) var(--gap);
   padding: calc(var(--pad) * 0.4);
 }
@@ -2341,9 +2341,6 @@ body.bf-aiming {
   .bf-hub-hero-words { gap: 2px; }
   .bf-hub-hero-name { font-size: 20px; }
   .bf-map { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; }
-  .bf-map-view { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
-  .bf-map-view::-webkit-scrollbar { display: none; }
-  .bf-world { width: calc(100cqh * var(--world-ratio, 1.6)); margin: auto; }
   .bf-map-board .bf-node-name { position: absolute; left: 50%; bottom: calc(var(--fs-small) * 1.25 + 4px); translate: -50% 0; z-index: 1; width: max-content; max-width: 98%; padding: 0 0.4em; border-radius: 0.6em; background: var(--ink); font-size: 11px; line-height: 1.05; white-space: normal; text-align: center; -webkit-text-stroke: 0; }
   .bf-level-card { gap: 5px; padding: 8px 10px; }
   .bf-level-card-art { aspect-ratio: 1.7; }
@@ -2422,6 +2419,120 @@ body.bf-aiming {
   .bf-goal-icon, .bf-goal-star { width: 15px; height: 15px; }
   .bf-level-prize { font-size: 12px; }
   .bf-level-prize-face, .bf-level-prize-icon { width: 24px; height: 24px; }
+}
+
+@media (max-height: 500px), (max-width: 900px) {
+  .bf-map-view { overflow-x: auto; touch-action: pan-x; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .bf-map-view::-webkit-scrollbar { display: none; }
+  .bf-world { width: calc(100cqh * var(--world-ratio, 1.6)); margin: auto; }
+}
+
+/* The chapter stays with the title so travel never scrolls away on a phone. */
+.bf-map-screen .bf-screen-title { font-size: calc(var(--fs-title) * 0.89); }
+.bf-map-chapter {
+  display: block;
+  margin: 0.18em 0 0 0.14em;
+  font-size: max(13px, var(--fs-body));
+  letter-spacing: 0.1em;
+  color: #ffdf70;
+  -webkit-text-stroke-width: calc(var(--bw) * 0.9);
+  text-shadow: 0 var(--bw) 0 var(--ink);
+}
+.bf-map-travel {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: var(--btn-h);
+  padding: 0.28em 1.2em;
+  margin-left: auto;
+  border-radius: var(--r);
+  border: var(--bw) solid var(--ink);
+  color: #fff;
+  background: linear-gradient(160deg, #494598, #171843 85%);
+  box-shadow: inset 0 0 0 calc(var(--bw) * 0.68) #64cfff, 0 var(--bw) 0 var(--ink);
+  font: italic 900 var(--fs-h3) / 1 var(--display);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.bf-map-travel small { display: block; font: 800 max(13px, var(--fs-small)) / 1.25 var(--text-font); letter-spacing: normal; color: #87fce4; }
+.bf-map-travel[aria-disabled='true'] small { color: #ffdf70; }
+.bf-travel-lock { width: 1.36em; height: 1.36em; }
+.bf-map-screen .bf-travel-say { width: max-content; translate: -50% 80%; }
+.bf-map-screen .bf-travel-say::after { top: calc(var(--bw) * -1 - 0.5em); bottom: auto; rotate: 225deg; }
+.bf-map-screen .bf-node:focus-visible, .bf-map-screen .bf-map-travel:focus-visible,
+.bf-map-screen .bf-kb-focus { outline: var(--bw) solid white; outline-offset: var(--bw); }
+
+/* Hold node centers on the road through menu hover, focus and reduced motion. */
+.bf-menu.bf-map-screen .bf-world .bf-node { translate: -50% -50% !important; }
+.bf-starfall .bf-scene { background: #171843; }
+.bf-starfall .bf-scene-layer { visibility: hidden; }
+.bf-starfall .bf-island { filter: drop-shadow(0 1.5cqh 1.2cqh #100d4059); }
+.bf-starfall .bf-world-path-shade { stroke: #171843; stroke-width: 2.1; }
+.bf-starfall .bf-world-path-all { stroke: #a9bfea; stroke-width: 0.7; stroke-dasharray: 0.75 1.5; }
+.bf-starfall .bf-world-path-done { stroke: #32e5c0; stroke-width: 1.38; filter: drop-shadow(0 0 1px #1bbfe9); }
+.bf-starlight { stroke: #fffbea; stroke-width: 0.65; stroke-dasharray: 3 9; }
+.bf-world-live .bf-starlight { animation: bf-starlight 1.4s linear infinite; }
+.bf-starfall .bf-world-live .bf-world-path-all { animation: bf-star-trail 3.5s linear infinite; }
+@keyframes bf-starlight { to { stroke-dashoffset: -12; } }
+@keyframes bf-star-trail { to { stroke-dashoffset: -2.25; } }
+.bf-link-dark, .bf-link-lit { stroke: #171843; stroke-width: 0.52; stroke-linejoin: round; fill: #968cbc; }
+.bf-link-lit { fill: #fff7a6; stroke: #0b686c; filter: drop-shadow(0 0 1px #32e5c0); }
+.bf-starfall .bf-world .bf-node-beaten::before {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(155deg, white 18%, #ffdf70 50%, #32e5c0 82%);
+  clip-path: polygon(50% 0, 62% 25%, 85% 15%, 76% 38%, 100% 50%, 76% 62%, 85% 85%, 62% 76%, 50% 100%, 38% 76%, 15% 85%, 24% 62%, 0 50%, 24% 38%, 15% 15%, 38% 25%);
+  pointer-events: none;
+}
+.bf-starfall .bf-world .bf-node-beaten:not(.bf-node-boss) .bf-node-disc { background: radial-gradient(circle at 35% 22%, white, #79ffe0 45%, #16aaa7); }
+.bf-starfall .bf-world .bf-node-next::after { border-color: #bffaff; }
+.bf-starfall .bf-world .bf-node-locked .bf-node-disc { background: radial-gradient(circle at 33% 23%, #505381, #171843 85%); }
+.bf-starfall .bf-world .bf-node-locked.bf-node-boss::before { background: radial-gradient(circle, #9386d6 44%, #46447e 68%); }
+.bf-map-screen .bf-level-card { overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: thin; }
+.bf-map-screen .bf-level-card > * { flex-shrink: 0; }
+.bf-map-screen .bf-level-card-head { grid-template-rows: auto auto auto; row-gap: 0; }
+.bf-map-screen .bf-level-card-kicker { grid-row: 1; align-self: end; }
+.bf-map-screen .bf-level-card-name { grid-row: 2; }
+.bf-map-screen .bf-level-card-stage { grid-row: 3; }
+.bf-starfall .bf-level-card {
+  gap: calc(var(--gap) * 0.6);
+  padding: calc(var(--pad) * 0.8);
+  background:
+    repeating-linear-gradient(115deg, #ffffff08 0 14px, transparent 14px 34px),
+    radial-gradient(ellipse at 25% 0%, #50519d, transparent 68%),
+    linear-gradient(165deg, #312667, #171843);
+}
+.bf-starfall .bf-level-card-name { font-size: calc(var(--fs-h2) * 0.89); }
+.bf-starfall .bf-level-card-kicker { color: #ffdf70; }
+.bf-stage-hint { margin: 0; font: 800 var(--fs-body) / 1.15 var(--text-font); color: #86ffe1; }
+.bf-starfall .bf-level-prize { font-size: calc(var(--fs-body) * 1.12); }
+.bf-starfall .bf-level-prize-icon { width: 1.6em; height: 1.6em; }
+
+@media (max-height: 500px) {
+  .bf-map-screen .bf-screen-title { font-size: min(4vw, 28px); }
+  .bf-map-chapter { margin-top: 0.12em; letter-spacing: 0.04em; }
+  .bf-map-travel { font-size: 16px; padding: 3px 9px; min-height: 44px; }
+  .bf-map-screen .bf-level-card { gap: 3px; padding: 5px 8px; }
+  .bf-map-screen .bf-level-card-head { grid-template-columns: minmax(0, 0.52fr) minmax(0, 1fr); column-gap: 6px; }
+  .bf-map-screen .bf-level-card-name { font-size: 20px; }
+  .bf-map-screen .bf-level-card-stage { font-size: 13px; line-height: 1.05; }
+  .bf-map-screen .bf-level-card-art { aspect-ratio: 1.14; }
+  .bf-map-screen .bf-level-card-fight.bf-btn-xl { min-height: 44px; }
+  .bf-map-screen .bf-level-card .bf-goal { padding-block: 1px; line-height: 1.05; }
+  .bf-map-screen .bf-level-card .bf-goal-icon, .bf-map-screen .bf-level-card .bf-goal-star { width: 15px; height: 15px; }
+  .bf-map-screen .bf-level-prize { font-size: 14px; }
+  .bf-map-screen .bf-level-prize-icon { width: 19px; height: 19px; }
+}
+@media (max-width: 600px) {
+  .bf-map-screen .bf-topbar { gap: 4px; }
+  .bf-map-screen .bf-map-travel { padding-inline: 6px; gap: 4px; }
+  .bf-map-screen .bf-map-travel small { max-width: 9em; line-height: 1; }
+  .bf-map-screen .bf-counter { font-size: 13px; padding-inline: 4px; }
+  .bf-map-screen .bf-counter-words { letter-spacing: normal; }
+  .bf-map-screen .bf-map { grid-template-columns: minmax(0, 1fr) minmax(216px, 0.86fr); }
 }
 
 /* ============ online lobby and online results in the menu look ============

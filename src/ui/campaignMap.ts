@@ -1,4 +1,4 @@
-import { LEVELS } from '../data/levels';
+import { LEVELS, levelById, WORLD_ONE_END } from '../data/levels';
 import type { LevelDef, SaveData, StageTheme } from '../data/types';
 
 /**
@@ -9,11 +9,8 @@ import type { LevelDef, SaveData, StageTheme } from '../data/types';
  * rules, so the map screen only draws them and the tests can measure the
  * very road it draws.
  *
- * There are two worlds with the same islands: one that snakes across a
- * computer screen in three rows, and a wider one for phones that zigzags
- * once from left to right and scrolls sideways so every stop stays big
- * enough to press. Positions are in world units from the top left; a world
- * unit is the same size across and down.
+ * Each region has a desktop layout and a wide, scrolling phone layout.
+ * Positions are in world units from the top left, equal across and down.
  */
 
 /** The painted island pictures, one per place and a second for places visited twice. */
@@ -25,7 +22,8 @@ export type IslandPicture =
   | 'peak'
   | 'finale'
   | 'volcano' | 'volcano2'
-  | 'ice';
+  | 'ice'
+  | 'kiteport' | 'clockgarden' | 'moonspire';
 
 export interface Island {
   /** The place: every level on the island is fought on a stage of this theme. */
@@ -69,6 +67,9 @@ export const ISLAND_SPOTS: Readonly<Record<IslandPicture, readonly Spot[]>> = {
   volcano: [[0.5, 0.58]],
   volcano2: [[0.5, 0.54]],
   ice: [[0.3, 0.6], [0.72, 0.6]],
+  kiteport: [[0.21, 0.59], [0.48, 0.52], [0.76, 0.60]],
+  clockgarden: [[0.21, 0.62], [0.5, 0.54], [0.79, 0.62]],
+  moonspire: [[0.22, 0.58], [0.51, 0.51], [0.79, 0.59]],
 };
 
 /** The visits, in road order: picture and levels. Both worlds place these. */
@@ -86,11 +87,17 @@ const VISITS: readonly (readonly [StageTheme, IslandPicture, readonly number[]])
   ['volcano', 'volcano2', [16]],
 ];
 
-function place(width: number, height: number, spots: readonly (readonly [number, number, number, boolean?])[]): World {
+const STARFALL_VISITS: typeof VISITS = [
+  ['kiteport', 'kiteport', [17, 18, 19]],
+  ['clockgarden', 'clockgarden', [20, 21, 22]],
+  ['moonspire', 'moonspire', [23, 24, 25]],
+];
+
+function place(width: number, height: number, spots: readonly (readonly [number, number, number, boolean?])[], visits = VISITS): World {
   return {
     width,
     height,
-    islands: VISITS.map(([theme, picture, levels], index) => {
+    islands: visits.map(([theme, picture, levels], index) => {
       const [x, y, size, flip] = spots[index]!;
       return { theme, picture, levels, x, y, size, ...(flip ? { flip } : {}) };
     }),
@@ -115,6 +122,46 @@ export const WIDE_WORLD: World = place(459, 100, [
   [271, 66, 58], [311, 34, 58], [346, 66, 58], [386, 34, 58], [428, 64, 62],
 ]);
 
+/** A high garden between the harbor and the observatory. */
+export const STARFALL = place(150, 100, [
+  [34, 66, 68], [75, 33, 66], [116, 66, 68],
+], STARFALL_VISITS);
+export const WIDE_STARFALL = place(276, 100, [
+  [48, 52, 96], [138, 48, 96], [228, 52, 96],
+], STARFALL_VISITS);
+
+export function worldLevels(world: World): readonly LevelDef[] {
+  return world.islands.flatMap((island) => island.levels.map(levelById));
+}
+
+export function mapFor(levelId: number, phone: boolean): World {
+  if (levelId > WORLD_ONE_END) return phone ? WIDE_STARFALL : STARFALL;
+  return phone ? WIDE_WORLD : WORLD;
+}
+
+/** The farthest available fight in the other world, including on a return trip. */
+export function travelLevel(save: SaveData, from: number): number | null {
+  if (save.levelsBeaten < WORLD_ONE_END) return null;
+  return from > WORLD_ONE_END ? WORLD_ONE_END : openingLevel(save);
+}
+
+export function stageHint(theme: StageTheme): string | undefined {
+  switch (theme) {
+    case 'kiteport': return 'Jump in the side gusts to rise!';
+    case 'clockgarden': return 'Duck to skip a flower bounce!';
+    case 'moonspire': return 'Star zones slow your fall!';
+  }
+}
+
+/** The fallback board snakes back at the end of each row. */
+export function boardStops(count: number, columns: number): Point[] {
+  return Array.from({ length: count }, (_, index) => {
+    const y = Math.floor(index / columns);
+    const x = index % columns;
+    return { x: y % 2 === 0 ? x : columns - 1 - x, y };
+  });
+}
+
 /** The island a level stands on. */
 export function islandForLevel(level: LevelDef, world: World = WORLD): Island {
   const island = world.islands.find((entry) => entry.levels.includes(level.id));
@@ -130,19 +177,19 @@ export interface Stop {
 }
 
 /** Where each level's stop stands, in world units. */
-export function nodePositions(levels: readonly LevelDef[] = LEVELS, world: World = WORLD): Map<number, Stop> {
+export function nodePositions(world: World = WORLD): Map<number, Stop> {
   const out = new Map<number, Stop>();
-  for (const level of levels) {
-    const island = islandForLevel(level, world);
-    const index = island.levels.indexOf(level.id);
-    const spot = ISLAND_SPOTS[island.picture][index];
-    if (!spot) throw new Error(`Island ${island.picture} has no spot for level ${level.id}`);
-    const across = island.flip ? 1 - spot[0] : spot[0];
-    out.set(level.id, {
-      levelId: level.id,
-      x: island.x + (across - 0.5) * island.size,
-      y: island.y + (spot[1] - 0.5) * island.size,
-      island,
+  for (const island of world.islands) {
+    island.levels.forEach((levelId, index) => {
+      const spot = ISLAND_SPOTS[island.picture][index];
+      if (!spot) throw new Error(`Island ${island.picture} has no spot for level ${levelId}`);
+      const across = island.flip ? 1 - spot[0] : spot[0];
+      out.set(levelId, {
+        levelId,
+        x: island.x + (across - 0.5) * island.size,
+        y: island.y + (spot[1] - 0.5) * island.size,
+        island,
+      });
     });
   }
   return out;
@@ -163,9 +210,8 @@ export interface RoadPiece {
  * as cubic pieces), one piece from each level to the next. The map draws
  * exactly these pieces and the tests walk them.
  */
-export function roadPieces(world: World = WORLD, levels: readonly LevelDef[] = LEVELS): RoadPiece[] {
-  const stops = nodePositions(levels, world);
-  const points = levels.map((level) => stops.get(level.id)!);
+export function roadPieces(world: World = WORLD): RoadPiece[] {
+  const points = [...nodePositions(world).values()];
   const pieces: RoadPiece[] = [];
   for (let i = 0; i + 1 < points.length; i += 1) {
     const p0 = points[Math.max(0, i - 1)]!;
@@ -218,7 +264,7 @@ export interface MapNode {
 
 /** Every level's node as a save sees it. */
 export function mapNodes(save: SaveData, levels: readonly LevelDef[] = LEVELS): MapNode[] {
-  const beaten = Math.max(0, Math.min(save.levelsBeaten, levels.length));
+  const beaten = Math.max(0, save.levelsBeaten);
   return levels.map((level) => {
     const medal = save.medals[String(level.id)];
     const state: NodeState = level.id <= beaten ? 'beaten' : level.id === beaten + 1 ? 'next' : 'locked';

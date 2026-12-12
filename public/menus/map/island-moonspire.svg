@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="800" viewBox="0 0 600 600">
+  <defs>
+    <linearGradient id="edge" x2=".85" y2=".45">
+      <stop stop-color="#fffbd2"/><stop offset=".42" stop-color="#ffdf70"/><stop offset=".67" stop-color="#d07645"/><stop offset=".9" stop-color="#ffcd69"/><stop offset="1" stop-color="#fff3ae"/>
+    </linearGradient>
+    <linearGradient id="stone">
+      <stop stop-color="#faf8ff"/><stop offset=".27" stop-color="#c6cbff"/><stop offset=".49" stop-color="#918be5"/><stop offset=".77" stop-color="#5b4bbb"/><stop offset="1" stop-color="#30257c"/>
+    </linearGradient>
+    <linearGradient id="spire" x2=".35" y2="1">
+      <stop stop-color="#95fff6"/><stop offset=".36" stop-color="#3db4e9"/><stop offset=".63" stop-color="#405ec7"/><stop offset="1" stop-color="#452382"/>
+    </linearGradient>
+    <radialGradient id="opal" cx=".3" cy=".3" r=".72">
+      <stop stop-color="white"/><stop offset=".28" stop-color="#51fff4"/><stop offset=".55" stop-color="#55bee6"/><stop offset=".8" stop-color="#8266e1"/><stop offset="1" stop-color="#fa9acb"/>
+    </radialGradient>
+    <radialGradient id="floor">
+      <stop stop-color="#adf5ff"/><stop offset=".75" stop-color="#807ade"/><stop offset="1" stop-color="#4a47aa"/>
+    </radialGradient>
+    <path id="star" d="M0 -32L8 -9 26 0 8 8 0 32 -8 8 -26 0 -8 -9Z" fill="#fffbd2" stroke-width="3"/>
+    <path id="moon" d="M22 -40A45 45 0 1 0 45 11Q-18 33 22 -40Z" fill="url(#edge)"/>
+    <g id="tower">
+      <path d="M-47 3H47L57 149H-57Z" fill="url(#stone)"/>
+      <path d="M-14 136V51L0 27 14 51V136Z" fill="#302777"/>
+      <path d="M-7 87V52L0 39 7 52V87Z" fill="#a3fbff" stroke="none"/>
+      <path d="M0 -116C-12 -83 -93 -56 -52 2Q0 26 52 2C93 -56 12 -83 0 -116Z" fill="url(#spire)"/>
+      <path d="M-39 5Q-62 -27 0 -106Q-12 -31 -5 8M32 10Q60 -41 0 -106" stroke="#92e0ff" stroke-width="4" fill="none"/>
+      <path d="M-59 -6Q0 9 59 -6V11Q0 28 -59 11Z" fill="url(#edge)"/>
+      <path d="M-42 24L-37 128M41 23L36 128" fill="none" stroke="#fbc584"/>
+      <use xlink:href="#moon" transform="translate(0 -124) scale(.54)"/>
+    </g>
+    <g id="crystal">
+      <path fill="url(#stone)" d="M-42 0L-24 89 7 131 42 61 35 0Z"/>
+      <path fill="url(#spire)" d="M-42 0L-5 20 7 131 -24 89Z"/>
+      <path fill="#c4fcff" d="M-28 26L-12 35 1 102Z" stroke="none"/>
+    </g>
+    <g id="orbit" fill="none">
+      <ellipse rx="273" ry="98" stroke="#39275f" stroke-width="15"/>
+      <ellipse rx="273" ry="98" stroke="url(#edge)" stroke-width="8"/>
+      <ellipse rx="295" ry="113" stroke="#80e8ff" stroke-width="3" stroke-dasharray="4 13"/>
+    </g>
+    <radialGradient id="aura">
+      <stop offset=".42" stop-color="#5acbff" stop-opacity=".64"/>
+      <stop offset="1" stop-color="#5acbff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="300" cy="300" r="300" fill="url(#aura)"/>
+  <g stroke="#20194d" stroke-width="6" stroke-linejoin="round">
+    <use xlink:href="#orbit" transform="translate(301 222) rotate(-26)"/>
+    <path fill="#3f3285" d="M58 343L102 401 228 479 300 554 417 441 499 402 550 323Z"/>
+    <use xlink:href="#crystal" transform="translate(102 374) scale(.58)"/>
+    <use xlink:href="#crystal" transform="translate(165 395) scale(.82)"/>
+    <use xlink:href="#crystal" transform="translate(235 416) scale(.87)"/>
+    <use xlink:href="#crystal" transform="translate(304 422) scale(1.18 1.29)"/>
+    <use xlink:href="#crystal" transform="translate(379 416) scale(.9)"/>
+    <use xlink:href="#crystal" transform="translate(444 397) scale(.8)"/>
+    <use xlink:href="#crystal" transform="translate(513 369) scale(.62)"/>
+    <path d="M36 319H564V366C554 489 48 489 36 366Z" fill="url(#stone)"/>
+    <path d="M40 357C73 474 545 468 562 353L562 376C525 502 64 480 38 378Z" fill="url(#edge)"/>
+    <ellipse cx="300" cy="319" rx="264" ry="106" fill="url(#edge)"/>
+    <ellipse cx="300" cy="319" rx="247" ry="95" fill="url(#floor)"/>
+    <ellipse cx="300" cy="319" rx="201" ry="75" fill="none" stroke="#b5eeff" stroke-width="9" stroke-dasharray="4 18"/>
+    <path d="M150 319L251 312 305 250 358 312 462 319 357 341 303 399 254 342Z" fill="#8dd3fc" stroke="#5551b1"/>
+    <use xlink:href="#tower" transform="translate(170 206) scale(.76 .78)"/>
+    <use xlink:href="#tower" transform="translate(440 190) scale(.77 .96)"/>
+    <use xlink:href="#tower" transform="translate(91 268) scale(.46 .45)"/>
+    <use xlink:href="#tower" transform="translate(530 254) scale(.56 .59)"/>
+    <path d="M190 276L253 174H364L402 277Q300 316 190 276Z" fill="url(#stone)"/>
+    <path d="M217 273L257 202M375 274L346 206" stroke="#ffdf70" stroke-width="10"/>
+    <circle cx="300" cy="166" r="109" fill="url(#edge)"/>
+    <circle cx="300" cy="166" r="94" fill="#242061"/>
+    <circle cx="300" cy="166" r="80" fill="none" stroke="#e0d4ff" stroke-dasharray="3 11"/>
+    <circle cx="300" cy="166" r="69" fill="url(#opal)"/>
+    <use xlink:href="#star" transform="translate(300 166) scale(1.85)"/>
+    <use xlink:href="#moon" transform="translate(300 50) rotate(-36)"/>
+    <ellipse cx="300" cy="166" rx="128" ry="32" transform="rotate(-19 300 166)" stroke="#fff7b2" stroke-width="5" fill="none"/>
+    <path d="M38 354C18 492 345 514 551 391Q594 363 565 329Q576 344 558 359C464 464 61 493 38 354Z" fill="url(#edge)" stroke-width="4"/>
+    <circle cx="405" cy="451" r="24" fill="url(#opal)"/>
+    <use xlink:href="#star" x="166" y="458"/><use xlink:href="#star" x="552" y="99"/>
+    <use xlink:href="#star" transform="translate(87 132) scale(.73)"/>
+    <use xlink:href="#star" transform="translate(460 496) scale(.6)"/>
+    <circle cx="97" cy="354" r="12" fill="url(#opal)"/>
+    <circle cx="130" cy="508" r="12" fill="url(#opal)"/>
+    <circle cx="530" cy="153" r="16" fill="url(#opal)"/>
+  </g>
+</svg>

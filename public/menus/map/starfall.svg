@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="night" x2=".25" y2="1">
+      <stop stop-color="#111139"/><stop offset=".4" stop-color="#302668"/><stop offset=".68" stop-color="#5c4b9d"/><stop offset=".9" stop-color="#b963aa"/><stop offset="1" stop-color="#fa8fa2"/>
+    </linearGradient>
+    <radialGradient id="mist">
+      <stop stop-color="#64cfff" stop-opacity=".62"/><stop offset="1" stop-color="#297abc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="silk" x2="0" y2="1">
+      <stop stop-color="#64cfff" stop-opacity="0"/><stop offset=".68" stop-color="#4eaeea" stop-opacity=".15"/><stop offset=".96" stop-color="#32e5c0" stop-opacity=".72"/><stop offset="1" stop-color="#b2f8f0" stop-opacity=".88"/>
+    </linearGradient>
+    <linearGradient id="bank" x2="0" y2="1">
+      <stop stop-color="#fcacca"/><stop offset=".3" stop-color="#bd80ce"/><stop offset="1" stop-color="#544086"/>
+    </linearGradient>
+    <linearGradient id="tail">
+      <stop stop-color="#ccfaff"/><stop offset="1" stop-color="#9cb2ff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="glint" d="M0 -21 Q2 -2 15 0 Q2 2 0 21 Q-2 2 -15 0 Q-2 -2 0 -21" fill="#ffefbf"/>
+    <pattern id="dust" width="373" height="263" patternUnits="userSpaceOnUse">
+      <g fill="#f0f7ff">
+        <circle cx="91" cy="75" r="2"/><circle cx="27" cy="17" r="1"/><circle cx="130" cy="229" r="1.7"/>
+        <circle cx="38" cy="126" r="1.4"/><circle cx="252" cy="13" r="1.8"/><circle cx="208" cy="35" r="1.2"/>
+        <circle cx="163" cy="101" r="1"/><circle cx="242" cy="190" r="2.2"/><circle cx="311" cy="162" r="1.2"/>
+        <circle cx="280" cy="117" r="1.4"/><circle cx="343" cy="52" r="1.2"/><circle cx="188" cy="164" r="1.6"/>
+        <circle cx="5" cy="211" r="1"/><circle cx="294" cy="237" r="1"/><circle cx="63" cy="84" r="1"/>
+      </g>
+      <use xlink:href="#glint" transform="translate(66 195) scale(.38)"/>
+      <use xlink:href="#glint" transform="translate(297 74) scale(.25)"/>
+    </pattern>
+    <g id="meteor">
+      <path d="M0 0 Q140 -5 325 4 Q153 3 0 6" fill="url(#tail)"/>
+      <use xlink:href="#glint" y="3"/>
+    </g>
+    <path id="cloud" d="M-30 0 Q14 -80 77 -56 Q109 -120 172 -94 Q226 -205 322 -118 Q416 -134 438 -64 Q486 -96 533 -38 Q597 -49 632 14 Q711 161 618 198 H45Q-90 161 -30 0Z"/>
+  </defs>
+  <path fill="url(#night)" d="M0 0H1920V1080H0Z"/>
+  <ellipse cx="262" cy="609" rx="681" ry="573" fill="url(#mist)"/>
+  <ellipse cx="1474" cy="312" rx="622" ry="534" fill="url(#mist)" opacity=".65"/>
+  <g fill="url(#silk)">
+    <path d="M-75 43 Q433 288 952 -160 L982 60 C768 281 478 87 218 328 Q90 442 -75 423Z" opacity=".54"/>
+    <path d="M674 -80 C1124 294 1265 -181 1996 195 L1996 554 C1693 381 1594 197 1268 322 S765 250 674 -80Z" opacity=".66"/>
+    <path d="M-50 152 C340 115 558 519 847 237 L900 356 Q658 658 155 389 Q55 356 -50 433Z" opacity=".34"/>
+  </g>
+  <path d="M0 0H1920V1080H0Z" fill="url(#dust)"/>
+  <g fill="none" stroke="#b9dfff" stroke-width="2" opacity=".24">
+    <ellipse cx="680" cy="614" rx="842" ry="318" transform="rotate(-21 680 614)"/>
+    <ellipse cx="680" cy="614" rx="855" ry="338" transform="rotate(-21 680 614)" stroke-dasharray="4 13"/>
+    <path d="m47 299 148 -60 74 45 113 -77 112 33M939 285l80 -79 116 40 39 -77 51 37M498 949l80 -56 92 73 114 -44"/>
+  </g>
+  <use xlink:href="#meteor" transform="translate(273 317) rotate(-26)"/>
+  <use xlink:href="#meteor" transform="translate(151 336) rotate(-26) scale(.48)"/>
+  <use xlink:href="#meteor" transform="translate(948 361) rotate(-34) scale(.8)"/>
+  <use xlink:href="#glint" x="195" y="239"/><use xlink:href="#glint" x="382" y="207"/>
+  <use xlink:href="#glint" x="1135" y="246"/><use xlink:href="#glint" x="1019" y="206"/>
+  <use xlink:href="#glint" x="578" y="893"/><use xlink:href="#glint" x="784" y="922"/>
+  <g fill="url(#bank)">
+    <use xlink:href="#cloud" transform="translate(-438 826) scale(1.2)"/>
+    <use xlink:href="#cloud" x="1203" y="926"/>
+    <use xlink:href="#cloud" x="619" y="1025"/>
+    <use xlink:href="#cloud" x="121" y="1042"/>
+    <use xlink:href="#cloud" transform="translate(1476 910) scale(1.5)"/>
+  </g>
+  <g fill="#423277" stroke="#9e77c1" stroke-width="6">
+    <use xlink:href="#cloud" transform="translate(-174 1090) scale(1.1 1.4)"/>
+    <use xlink:href="#cloud" transform="translate(710 1134) scale(1.65 1.4)"/>
+  </g>
+</svg>
