@@ -17,6 +17,30 @@ const paint = new Proxy({ createRadialGradient: gradient, createLinearGradient: 
 };
 const { ACTION_SECONDS, WeaponShow, takes } = await import('./weaponShow');
 
+test('slow motion advances the strike and launch effects between simulation ticks', async () => {
+  const { duels } = await import('./originDuels');
+  for (const item of [...Object.keys(duels), ...WEAPONS]) {
+    const id = typeof item === 'string' ? item : item.id;
+    const camera = new THREE.PerspectiveCamera(26, 2, .1, 100);
+    const show = new WeaponShow(item, camera, DEFAULT_FX_SETTINGS, false);
+    try {
+      let previous = -1;
+      const duration = typeof item === 'string' ? 5 : takes[id]!.seconds ?? ACTION_SECONDS;
+      for (let n = 0; n < duration * 60; n++) {
+        show.update(TIMESTEP);
+        const clock = fxTime();
+        show.draw(() => {
+          const time = show['fx'].material.uniforms.uTime!.value;
+          assert.ok(time > previous, id + ' stalled at ' + n);
+          assert.equal(show['fx'].edgeBack.material.uniforms.uTime!.value, time);
+          previous = time;
+        });
+        assert.equal(show['fx'].material.uniforms.uTime!.value, clock);
+      }
+    } finally { show.dispose(); }
+  }
+});
+
 for (const weapon of WEAPONS) {
   test(weapon.name + ' hits its cast before the reveal and restores the menu on exit', () => {
     const take = takes[weapon.id];

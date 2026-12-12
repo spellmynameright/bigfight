@@ -107,7 +107,7 @@ export class WeaponShow {
   private impact = Infinity;
   private released = false;
 
-  constructor(private weapon: WeaponDef | string, private camera: THREE.PerspectiveCamera, settings: FxSettings, calm: boolean) {
+  constructor(private weapon: WeaponDef | string, private camera: THREE.PerspectiveCamera, settings: FxSettings, private readonly calm: boolean) {
     this.previousPosition = camera.position.clone();
     const duel = typeof weapon === 'string' ? duels[weapon]! : undefined;
     this.take = typeof weapon === 'string'
@@ -252,7 +252,14 @@ export class WeaponShow {
 
   draw(render: () => void): void {
     this.tween.blend(this.bank / TIMESTEP);
+    // Slow motion can display a single tick for several frames. Sample the
+    // two shader clocks at the same fraction as the rig, keeping the still
+    // illustration and all event times on the original simulation clock.
+    const ink = this.fx.material.uniforms.uTime!;
+    const edge = this.fx.edgeBack.material.uniforms.uTime!;
+    const now = ink.value;
     try {
+      if (!this.calm) ink.value = edge.value = now - TIMESTEP + this.bank;
       if (!this.acting) clearIntroArms(this.take.star, this.hero.rig);
       this.frameCamera();
       if (this.exit && this.weapon !== 'volt') {
@@ -267,6 +274,7 @@ export class WeaponShow {
       if (this.acting) this.acting.draw(this.elapsed, render, true);
       else render();
     } finally {
+      ink.value = edge.value = now;
       if (this.exit && this.camera.view?.enabled) this.camera.clearViewOffset();
       this.tween.restore();
       this.heroTurn.rotation.y = 0;
