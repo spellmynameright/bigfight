@@ -90,12 +90,16 @@ export function weaponEffects(weapon: WeaponDef | string, fx: FxDirector, bus: E
       }
     }
     if (typeof weapon === 'string' ? id === 'frost' : weapon.ability.freezeTime) {
+      // Frost has 41 simulation ticks from impact to the bridge shot.
+      // Dissolve the outer crystals first, then clear the center for the chick.
+      const rescue = typeof weapon === 'string';
       for (let i = -3; i <= 3; i++) {
         const h = y * (i % 2 ? 1.9 : 2.65);
-        ink(Shape.Debris, x + i * .24, h * .35, .08, .05, .93, {
+        const life = rescue ? .58 - .045 * Math.abs(i) : .93;
+        ink(Shape.Debris, x + i * .24, h * .35, .08, .05, life, {
           rot: -i * .17, w1: .54, h1: h, color: i % 2 ? 0x44bfff : 0x83fff9, color2: 0x436acf,
         });
-        ink(Shape.Spark, x + i * .24, y * .3, .39, .12, .68, {
+        ink(Shape.Spark, x + i * .24, y * .3, .39, .12, rescue ? .52 : .68, {
           vx: i * .44, vy: 3.9 - Math.abs(i) * .56, gravity: 3, w1: .1, h1: .04, color: 0xcfffff,
         }, true);
       }

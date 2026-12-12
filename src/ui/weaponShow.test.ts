@@ -5,6 +5,8 @@ import { TIMESTEP } from '../config';
 import { events } from '../core/events';
 import { WEAPONS } from '../data/weapons';
 import { DEFAULT_FX_SETTINGS, fxSettings } from '../render/fx/viewSettings';
+import { fxTime } from '../render/fx/fxClock';
+import { Shape } from '../render/fx/FxField';
 
 // Only the canvas-backed textures need a browser. Use the real rigs, attacks and collisions.
 const gradient = () => ({ addColorStop() {} });
@@ -213,6 +215,16 @@ test('every rescue stops each attacker on the scored contacts without taking a h
             time = n / hz;
             fight.update(1 / hz);
             if (n % 5 === 0) fight.draw(() => fight.scene.updateMatrixWorld());
+            if (n === 5 * hz - 1) {
+              // Large shards must finish dissolving before the story takes over.
+              const geometry = fight['fx'].back.mesh.geometry;
+              const times = geometry.getAttribute('iTime');
+              const sizes = geometry.getAttribute('iSize');
+              for (let k = 0; k < times.count; k++) {
+                if (times.getZ(k) !== Shape.Debris || sizes.getW(k) < 1) continue;
+                assert.ok(times.getX(k) + times.getY(k) <= fxTime(), id + ' cuts off debris at ' + hz);
+              }
+            }
           }
           assert.deepEqual(cleared, duel.rushes.map(r => r[0]), id);
           assert.equal(contacts.length, duel.pulses.length - 1, id);
