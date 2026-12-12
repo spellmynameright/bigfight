@@ -11,7 +11,8 @@ document.documentElement.classList.toggle('bf-arena', ARENA_PRESENTATION);
 // the default roster, or the Lab's side-by-side comparison.
 async function start() {
   const params = new URLSearchParams(location.search);
-  if (ARENA_PRESENTATION && params.has('cast')) {
+  const previewCast = import.meta.env.VITE_ARENA_PREVIEW === '1' && !params.has('original');
+  if (ARENA_PRESENTATION && (previewCast || params.has('cast'))) {
     const status = document.createElement('div');
     status.className = 'bf-cast-loading';
     status.setAttribute('role', 'status');
@@ -27,6 +28,7 @@ async function start() {
       retry.onclick = () => location.reload();
       const regular = document.createElement('a');
       params.delete('cast');
+      if (previewCast) params.set('original', '1');
       regular.href = '?' + params;
       regular.textContent = 'Play with original models';
       status.append(retry, regular);

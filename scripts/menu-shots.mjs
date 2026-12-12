@@ -3183,7 +3183,7 @@ async function stillPosesFlow(page, found) {
 
 async function resultsFlow(page, found) {
   const cases = [];
-  for (const [levelId, kind, how] of [[4, 'win', 'touch'], [3, 'win', 'pad'], [1, 'repeat', 'keys'], [2, 'loss', 'touch'], [16, 'win', 'keys']]) {
+  for (const [levelId, kind, how] of [[4, 'win', 'touch'], [3, 'win', 'pad'], [1, 'repeat', 'keys'], [2, 'loss', 'touch'], [16, 'win', 'keys'], [17, 'win', 'touch'], [25, 'win', 'keys']]) {
     const result = await page.evaluate(async ({ levelId, kind, how }) => {
       const g = window.__bf.game;
       const { ResultsScreen } = await import('/bigfight/src/screens/ResultsScreen.ts');
@@ -3216,10 +3216,12 @@ async function resultsFlow(page, found) {
       if (levelId === 3 && (!first.includes('Ace') || !first.includes('Glitch Pop') || !first.includes('Lime Kaze'))) errors.push('missing fighter, dance or mastery colour');
       if (kind === 'repeat' && first.includes('Moon Slide')) errors.push('repeat clear awarded the dance twice');
       if (!won && !document.querySelector('.bf-results-tip-text')) errors.push('missing loss tip');
-      if (won && levelId === 16 && !document.querySelector('.bf-rs-next')?.textContent.includes('Campaign complete')) errors.push('missing last-level star total');
+      if (levelId === 16 && !first.includes('Starfall Isles')) errors.push('missing World 2 unlock');
+      if (levelId === 17 && !first.some(name => name.includes('other modes'))) errors.push('missing arena unlock');
+      if (won && levelId === window.__bf.data.LEVELS.length && !document.querySelector('.bf-rs-next')?.textContent.includes('Campaign complete')) errors.push('missing last-level star total');
       if (document.querySelector('.bf-results-skip, .bf-rs-beat, .bf-rs[data-hold-keys]')) errors.push('still showing a reward sequence');
       const buttons = [...document.querySelectorAll('.bf-results-actions button')];
-      const expected = next ? ['NEXT LEVEL ▶','AGAIN','MARKET','MAP'] : [won ? 'AGAIN' : 'TRY AGAIN','MARKET','MAP'];
+      const expected = next ? [levelId === 16 ? 'WORLD 2 ▶' : 'NEXT LEVEL ▶','AGAIN','MARKET','MAP'] : [won ? 'AGAIN' : 'TRY AGAIN','MARKET','MAP'];
       if (JSON.stringify(buttons.map(b => b.textContent.trim())) !== JSON.stringify(expected)) errors.push('wrong actions');
       for (const button of buttons) {
         const box = button.getBoundingClientRect();

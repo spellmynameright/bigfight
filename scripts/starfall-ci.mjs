@@ -95,7 +95,7 @@ async function play() {
         window.scenarios = await import('./scripts/starfall-game.mjs');
       });
     }
-    await page.goto(server.resolvedUrls.local[0] + '?trailer', { waitUntil: 'domcontentloaded' });
+    await page.goto(server.resolvedUrls.local[0] + '?trailer&cast', { waitUntil: 'domcontentloaded' });
     await prepare(page);
     if (!values.coop) {
       for (const item of cases) {

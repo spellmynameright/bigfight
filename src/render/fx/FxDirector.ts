@@ -100,6 +100,9 @@ const KO_LAUNCH_SECONDS = 3;
 
 // The chips use the same two instance buffers as the rest of the fight.
 const SURFACES = {
+  kiteport:  { dust: 0xfff2db, shade: 0x365578, chip: 0x9cfff1, shape: Shape.Debris, width: 0.26, height: 0.066 },
+  clockgarden: { dust: 0xffcfbb, shade: 0x823c63, chip: 0xffdf87, shape: Shape.Debris, width: 0.16, height: 0.115 },
+  moonspire: { dust: 0xdbe4ff, shade: 0x514d99, chip: 0x90eaff, shape: Shape.Spark, width: 0.32, height: 0.078 },
   rooftop:   { dust: 0xd6eaff, shade: 0x66749e, chip: 0x9dfbff, shape: Shape.Spark,  width: 0.34, height: 0.066 },
   cavern:    { dust: 0xc0e9c9, shade: 0x437467, chip: 0xb5fb88, shape: Shape.Debris, width: 0.19, height: 0.1 },
   graveyard: { dust: 0xe1d4ff, shade: 0x79588d, chip: 0xd896ff, shape: Shape.Spark,  width: 0.18, height: 0.11 },

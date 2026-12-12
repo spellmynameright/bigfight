@@ -77,6 +77,7 @@ export class MouseInput {
   };
 
   private readonly releaseAll = (): void => {
+    this.interactionQueued = false;
     this.attackTap = this.attackHeld = false;
     this.weaponTap = this.weaponHeld = false;
   };

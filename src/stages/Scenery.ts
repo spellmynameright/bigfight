@@ -74,6 +74,7 @@ function followCamera(mesh: THREE.Mesh, index: number, layers: number): void {
 // Source x in each sky painting. The sign picks which side the second
 // shaft appears on. Never draw light across the foreground or a fighter.
 const SKY_LIGHT: Record<PlateTheme, [number, number]> = {
+  kiteport: [0xfff6d3, -0.68], clockgarden: [0xffda9f, 0.27], moonspire: [0xa2dcff, -0.76],
   rooftop: [0xfff5bc, -0.71], cavern: [0x8affef, 0.31], graveyard: [0xbaaaff, -0.73],
   ghostship: [0x96fff4, 0.23], peak: [0xfff9e5, 0.3], finale: [0xffec9e, -0.68],
   volcano: [0xffab56, -0.77], ice: [0xbdfaff, 0.29], launch: [0xfff4bf, 0.19],

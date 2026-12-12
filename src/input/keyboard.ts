@@ -61,7 +61,7 @@ export class KeyboardInput {
         case 'KeyJ': case 'KeyZ': this.taps.attack = true; break;
         case 'KeyK': case 'KeyX': this.taps.weapon = true; break;
         case 'KeyE': case 'KeyQ': this.taps.aimedWeapon = true; break;
-        case 'KeyP': case 'Escape': this.taps.pause = true; break;
+        case 'KeyP': case 'Escape': if (!this.pauseHeld) this.taps.pause = true; break;
       }
     }
     this.heldCodes.add(event.code);
@@ -81,6 +81,7 @@ export class KeyboardInput {
 
   /** Alt-tab or a hidden tab swallows the keyup: let go of everything. */
   private readonly releaseAll = (): void => {
+    this.interactionQueued = false;
     this.heldCodes.clear();
     this.clearTaps();
     this.refresh();

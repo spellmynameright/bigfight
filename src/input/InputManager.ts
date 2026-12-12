@@ -87,7 +87,10 @@ export class InputManager implements IInput {
     const jumpHeld = this.keyboard.jumpHeld || taps.jump || this.touch.jumpHeld || pad.jumpHeld;
     const attackHeld = aimedAttackHeld || unaimedAttackHeld;
     const weaponHeld = aimedWeaponHeld || unaimedWeaponHeld;
-    const pauseHeld = this.keyboard.pauseHeld || taps.pause || this.touch.pauseHeld || pad.pauseHeld;
+    // A fresh keyboard tap can resume on the very next tick. A buffered
+    // tap is an edge, so it must not keep the held state high after keyup.
+    const pauseTap = taps.pause;
+    const pauseHeld = this.keyboard.pauseHeld || this.touch.pauseHeld || pad.pauseHeld;
     this.keyboard.clearTaps();
     this.mouse.attackTap = this.mouse.weaponTap = false;
     const jumpPressed = jumpHeld && !this.prevJumpHeld;
@@ -110,7 +113,7 @@ export class InputManager implements IInput {
       if (pad.confirmPressed) menuConfirm();
       if (pad.backPressed && !menuBack()) this.pausePulse = true;
     }
-    const pausePressed = (pauseHeld && !this.prevPauseHeld) || this.pausePulse;
+    const pausePressed = pauseTap || (pauseHeld && !this.prevPauseHeld) || this.pausePulse;
     this.pausePulse = false;
 
     // Same-step presses from both hands: the pointer wins, it is the newer habit.
