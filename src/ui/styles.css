@@ -2526,10 +2526,21 @@ body.bf-aiming {
   .bf-map-screen .bf-level-prize { font-size: 14px; }
   .bf-map-screen .bf-level-prize-icon { width: 19px; height: 19px; }
 }
+/* Keep the entire fight button above the bottom edge on short landscape phones. */
+@media (max-height: 365px) {
+  .bf-map-screen .bf-level-card { gap: 2px; padding: 4px 6px; }
+  .bf-map-screen .bf-level-card-head { grid-template-columns: 58px 1fr; }
+  .bf-map-screen .bf-level-card-name { margin: 0; font-size: 18px; }
+  .bf-map-screen .bf-level-card-facts { flex-direction: row; align-items: center; gap: 5px; }
+  .bf-map-screen .bf-level-fact { flex: 1; gap: 3px; line-height: 1.04; }
+  .bf-map-screen .bf-level-fact-icon, .bf-map-screen .bf-level-prize-icon { width: 16px; flex: none; }
+  .bf-map-screen .bf-level-prize { flex: 1.6; gap: 4px; padding-inline: 3px; font-size: 13px; }
+  .bf-map-screen .bf-stage-hint { font-size: 13px; }
+}
 @media (max-width: 600px) {
   .bf-map-screen .bf-topbar { gap: 4px; }
   .bf-map-screen .bf-map-travel { padding-inline: 6px; gap: 4px; }
-  .bf-map-screen .bf-map-travel small { max-width: 9em; line-height: 1; }
+  .bf-map-screen .bf-map-travel small { line-height: 1; }
   .bf-map-screen .bf-counter { font-size: 13px; padding-inline: 4px; }
   .bf-map-screen .bf-counter-words { letter-spacing: normal; }
   .bf-map-screen .bf-map { grid-template-columns: minmax(0, 1fr) minmax(216px, 0.86fr); }
