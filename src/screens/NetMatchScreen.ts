@@ -92,7 +92,7 @@ export class NetMatchScreen implements Screen {
   private prepareFight(game: Game): boolean {
     const config = this.opts.match;
     const stageId = config.stageId ?? LEVELS.find((level) => level.id === config.levelId)?.stageId;
-    if (stageId && !stageDecoded(stageId) && this.now() < this.opts.startEpochMs - STAGE_BUILD_LEAD_MS) return false;
+    if (stageId && !stageDecoded(stageId, config.levelId) && this.now() < this.opts.startEpochMs - STAGE_BUILD_LEAD_MS) return false;
     this.loadingRoot?.remove();
     this.loadingRoot = null;
     simPhase.netMode = true;

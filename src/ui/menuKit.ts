@@ -20,11 +20,11 @@ export function calmMotion(game: Game): boolean {
 }
 
 /** A menu screen's root under #ui, drawn over a painted stage. */
-export function menuRoot(game: Game, className: string, theme: StageTheme): HTMLElement {
+export function menuRoot(game: Game, className: string, theme: StageTheme, levelId?: number): HTMLElement {
   document.documentElement.classList.toggle('bf-calm', calmMotion(game));
   installMotion();
   const root = uiRoot(`bf-menu ${className}`);
-  backdrop(root, theme);
+  backdrop(root, theme, levelId);
   return root;
 }
 
@@ -39,11 +39,11 @@ export interface BackdropPicture {
  * shows them, so a screen never opens on a frame of bare colour once its
  * plates have loaded before.
  */
-export function backdrop(parent: HTMLElement, world: StageTheme | BackdropPicture): HTMLElement {
+export function backdrop(parent: HTMLElement, world: StageTheme | BackdropPicture, levelId?: number): HTMLElement {
   const scene = el('div', 'bf-scene', parent);
   scene.setAttribute('aria-hidden', 'true');
   const layers = typeof world === 'string'
-    ? PLATE_LAYERS[world].map((layer) => ({ url: plateUrl(world, layer), className: `bf-scene-layer bf-scene-${layer}` }))
+    ? PLATE_LAYERS[world].map((layer) => ({ url: plateUrl(world, layer, levelId), className: `bf-scene-layer bf-scene-${layer}` }))
     : [{ url: world.picture, className: 'bf-scene-layer' }];
   if (typeof world === 'string') scene.dataset.theme = world;
   else scene.classList.add('bf-scene-picture');

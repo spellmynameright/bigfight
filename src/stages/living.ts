@@ -34,26 +34,21 @@ export const SLOWEST_BREATH = 5;
 
 const EVERYWHERE: Area = [0, 0, 1, 1];
 
-// Bounding box in the source illustrations' 1600 by 900 coordinates.
-function dial(x: number, y: number, radius: number): Area {
-  return [(x - radius) / 1600, (y - radius) / 900, (x + radius) / 1600, (y + radius) / 900];
-}
-
 /** Each theme's living things, by plate layer name. */
 export const LIVING: Readonly<Record<PlateTheme, Readonly<Record<string, readonly LivingEffect[]>>>> = {
   kiteport: {
-    far: [
-      { kind: 'sway', area: [0.67, 0.135, 0.9, 0.38], feather: 0.045, offset: [0.002, -0.0044], period: 5.6 },
-      { kind: 'mist', area: [0, 0.58, 1, 0.96], feather: 0.09, colour: 0xfff9f0, amount: 0.24, scale: [6, 16], velocity: [0.025, 0] },
-    ],
+    far: [{ kind: 'mist', area: [0, 0.48, 1, 0.96], feather: 0.09, colour: 0xfff9f0, amount: 0.24, scale: [6, 16], velocity: [0.025, 0] }],
+    mid: [{ kind: 'sway', area: [0.59, 0.34, 0.76, 0.61], feather: 0.035, offset: [0.002, -0.0044], period: 5.6 }],
   },
   clockgarden: {
-    far: [{ kind: 'spin', area: dial(445, 302, 49 * 1.63), period: 24 }],
-    near: [{ kind: 'glow', hue: [158, 195], saturation: 0.24, value: 0.64, amount: 0.19, period: 7, phase: 1.5 }],
+    far: [{ kind: 'mist', area: [0, 0.45, 1, 1], feather: 0.14, colour: 0xffdbc5, amount: 0.24, scale: [6, 13], velocity: [-0.017, 0.003] }],
+    mid: [{ kind: 'sway', area: [0.37, 0.21, 0.51, 0.49], feather: 0.03, offset: [-0.001, 0.0048], period: 7 }],
   },
   moonspire: {
-    far: [{ kind: 'flow', hue: [140, 202], saturation: 0.21, value: 0.5, area: [0, 0, 1, 0.42], amount: 0.28, scale: [16, 2], velocity: [-0.011, 0.006] }],
-    near: [{ kind: 'spin', area: dial(1424, 462, 81 * 1.11), period: 38 }],
+    far: [
+      { kind: 'flow', hue: [140, 202], saturation: 0.21, value: 0.5, area: [0, 0, 1, 0.42], amount: 0.28, scale: [16, 2], velocity: [-0.011, 0.006] },
+      { kind: 'glow', hue: [22, 54], saturation: 0.16, value: 0.67, area: [0.72, 0.43, 1, 0.72], amount: 0.18, period: 8, phase: 3 },
+    ],
   },
   volcano: {
     // The lava breathes its glow, and its light runs down the streams.

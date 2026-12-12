@@ -16,7 +16,7 @@ const { STAGES } = await import('../data/stages');
 const { buildStage } = await import('./StageBuilder');
 const { loadThemePlates, decodedPlates, decodedKit, preloadStage, stageDecoded, resetPlatesForTest, PLATE_LAYERS, kitLayers } = await import('./plates');
 const { PAINT_KITS } = await import('./paintKits');
-const { buildScenery, plateRect } = await import('./Scenery');
+const { buildScenery, plateRect, PLATE_OVERSCAN, ISLAND_OVERSCAN } = await import('./Scenery');
 const { Motes, REDUCED_SHARE } = await import('./motes');
 const { THEME_KITS } = await import('./themes');
 const { LIVING, LIVING_PER_PLATE, SLOWEST_BREATH } = await import('./living');
@@ -341,12 +341,14 @@ test('backdrop plates cover the whole view for every camera the fight can use', 
         for (const aspect of [4 / 3, 16 / 10, 16 / 9, 19.5 / 9, 21 / 9]) {
           for (const x of [-26, -12, 0, 12, 26]) {
             for (const y of [-12, 0, 3, 14, 24]) {
-              plateRect(rect, { x, y, z }, FOV, aspect, 1, FAR, index, layers);
-              const where = `layer ${index}/${layers} camera (${x}, ${y}, ${z}) aspect ${aspect.toFixed(2)}`;
-              assert.ok(Math.abs(rect.dx) + rect.viewWidth / 2 <= rect.width / 2, `${where}: a side edge shows`);
-              assert.ok(Math.abs(rect.dy) + rect.viewHeight / 2 <= rect.height / 2, `${where}: a top or bottom edge shows`);
-              assert.ok(rect.distance > z && rect.distance <= FAR, `${where}: plate is not behind the stage`);
-              checked += 1;
+              for (const overscan of [PLATE_OVERSCAN, ISLAND_OVERSCAN]) {
+                plateRect(rect, { x, y, z }, FOV, aspect, 1, FAR, index, layers, overscan);
+                const where = `layer ${index}/${layers} camera (${x}, ${y}, ${z}) aspect ${aspect.toFixed(2)}`;
+                assert.ok(Math.abs(rect.dx) + rect.viewWidth / 2 <= rect.width / 2, `${where}: a side edge shows`);
+                assert.ok(Math.abs(rect.dy) + rect.viewHeight / 2 <= rect.height / 2, `${where}: a top or bottom edge shows`);
+                assert.ok(rect.distance > z && rect.distance <= FAR, `${where}: plate is not behind the stage`);
+                checked += 1;
+              }
             }
           }
         }
@@ -370,4 +372,30 @@ test('reduced motion draws half the motes at half the speed', () => {
     assert.equal(motes.drawn, kit.motes.count, theme);
     motes.dispose();
   }
+});
+
+test('Starfall visits load nine distinct skies and share the deck between visits', async () => {
+  const { LEVELS, WORLD_ONE_END } = await import('../data/levels');
+  const skies = new Set<string>();
+  const requested: string[] = [];
+  resetPlatesForTest(async url => { requested.push(url); return fakeImage(url); });
+  for (const level of LEVELS.filter(level => level.id > WORLD_ONE_END)) {
+    const def = STAGES.find(stage => stage.id === level.stageId)!;
+    assert.equal(stageDecoded(def.id, level.id), false, level.name);
+    await Promise.all([preloadStage(def.id, level.id), preloadStage(def.id, level.id)]);
+    const stage = buildStage(def, new THREE.Scene(), level.id);
+    await stage.ready;
+    const sky = stage.group.getObjectByName('scenery-far') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    const url = (sky.material.map!.image as { url: string }).url;
+    assert.equal(skies.has(url), false, level.name);
+    skies.add(url);
+    assert.equal(requested.filter(file => file === url).length, 1);
+    assert.equal(requested.filter(file => file.includes('/' + def.theme + '/platforms')).length, 1);
+    for (const layer of ['mid', 'near']) {
+      assert.equal(requested.filter(file => file.endsWith('/' + def.theme + '/' + layer + '.webp')).length, 1, level.name);
+    }
+    assert.ok(stageDecoded(def.id, level.id));
+    stage.dispose();
+  }
+  assert.equal(skies.size, 9);
 });

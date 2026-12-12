@@ -237,7 +237,7 @@ export function goCharacterSelect(game: Game, levelId: number, characterId?: str
   if (!isCampaignLevelOpen(levelId, game.save)) return goLevelMap(game);
   // The backdrop decodes while fighter and weapon are picked. A failed load
   // only leaves the painted stand-in, so it is not an error here.
-  void preloadStage(levelById(levelId).stageId).catch(() => undefined);
+  void preloadStage(levelById(levelId).stageId, levelId).catch(() => undefined);
   game.screens.replace(
     new CharacterSelectScreen({
       onPick: (picked) => goWeaponSelect(game, levelId, picked, review),
@@ -269,13 +269,13 @@ export function startLevel(
 ): void {
   if (!isCampaignLevelOpen(levelId, game.save)) return goLevelMap(game);
   const stageId = levelById(levelId).stageId;
-  if (stageDecoded(stageId)) {
+  if (stageDecoded(stageId, levelId)) {
     openLevel(game, levelId, characterId, weaponId);
     return;
   }
   const from = game.screens.top;
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, BACKDROP_WAIT_MS));
-  void Promise.race([preloadStage(stageId).catch(() => undefined), timeout]).then(() => {
+  void Promise.race([preloadStage(stageId, levelId).catch(() => undefined), timeout]).then(() => {
     // Leaving the screen meanwhile (Back, or a second press) cancels this start.
     if (game.screens.top === from) openLevel(game, levelId, characterId, weaponId);
   });

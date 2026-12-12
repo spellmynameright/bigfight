@@ -4,13 +4,14 @@ import test from 'node:test';
 import { recover, stageFloor } from '../ai/botStage';
 import { AIR_CONTROL, TIMESTEP } from '../config';
 import { CHARACTERS } from '../data/characters';
+import { LEVELS } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { PlatformDef, Vec2 } from '../data/types';
 import { Body } from '../physics/Body';
 import { buildColliders } from '../physics/collision';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { PAINT_KITS } from './paintKits';
-import { PLATE_LAYERS } from './plates';
+import { PLATE_LAYERS, plateUrl } from './plates';
 
 const islands = ['kiteport', 'clockgarden', 'moonspire'] as const;
 
@@ -127,6 +128,11 @@ test('Starfall scenery and both platform sets ship at their declared sizes', () 
       assert.deepEqual(size, [width, height], `${id} ${name}`);
     };
     for (const name of PLATE_LAYERS[id]) check(name, 1536, 864);
+    for (const level of LEVELS.filter((entry) => entry.stageId === id)) {
+      const file = (layer: string) => plateUrl(id, layer, level.id).split('/').pop()!.replace('.webp', '');
+      check(file('far'), 1536, 864);
+      check(file('card'), 384, 216);
+    }
     check('top', 512, 512);
     for (const set of [kit.desktop, kit.phone]) check(set.file, set.width, set.height);
   }

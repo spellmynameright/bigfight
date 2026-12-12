@@ -538,7 +538,7 @@ export class OnlineLobbyScreen implements Screen {
     venue.classList.add('bf-venue');
     const scene = el('span', 'bf-venue-art', venue);
     scene.style.backgroundImage = [...PLATE_LAYERS[stage.theme]].reverse()
-      .map(layer => 'url("' + plateUrl(stage.theme, layer) + '")').join(', ');
+      .map(layer => 'url("' + plateUrl(stage.theme, layer, level?.id) + '")').join(', ');
     const rules = this.setting(settings, editable, 'MODE', [
       ['ffa', 'FREE FOR ALL'], ['teams', 'TEAMS'], ['coop', 'CO-OP'],
     ], mode, value => this.session.setSettings({ mode: value as RoomState['settings']['mode'] }));

@@ -63,7 +63,7 @@ async function campaign(level, lose = false) {
   const before = game.save.levelsBeaten;
   const first = !lose && before < id;
   const gold = game.save.gold;
-  await preloadStage(stageId);
+  await preloadStage(stageId, id);
   flow.startLevel(game, id, hero.characterId, hero.weaponId);
   let coins = 0;
   const off = game.events.on('loot', drop => { coins += drop.gold; });
@@ -242,7 +242,7 @@ function record(match, level) {
 }
 
 export async function peer(match, localSlot, transport, tape) {
-  await preloadStage(levelById(match.levelId).stageId);
+  await preloadStage(levelById(match.levelId).stageId, match.levelId);
   const sources = match.players.map(() => new NetIntentSource());
   const screen = openCoop(structuredClone(match), localSlot, sources);
   const neutral = new NetIntentSource().state;
@@ -257,7 +257,7 @@ export async function peer(match, localSlot, transport, tape) {
 
 export async function coop({ id, match }, guest) {
   const level = levelById(id);
-  await preloadStage(level.stageId);
+  await preloadStage(level.stageId, id);
   const ref = record(match, level);
   const hub = new LoopbackHub();
   hub.delayMs = 125;

@@ -267,3 +267,23 @@ test('a ride or brace is marked on its own fighter and clears on a rollback, a K
   }
   for (const p of players) p.dispose();
 });
+
+test('the next air lane signals the switch without offering an early ride', () => {
+  for (const level of levels) {
+    const a = arenaFor(level.stageId, level.id)!;
+    if (a.kind === 'spring' || !a.alternate) continue;
+    const marks = new ArenaMarks(new THREE.Scene(), a, 1);
+    const lanes = marks.group.children.slice(0, 2);
+    for (const motion of [true, false]) {
+      for (const f of [1, a.period - 61, a.period - 60, a.period - 1, a.period, a.period * 2 - 16, a.period - 1]) {
+        marks.draw(f, [], 0, motion);
+        for (const [index, lane] of lanes.entries()) {
+          const active = sideOn(a, sides[index]!, f);
+          assert.equal(lane.getObjectByName('incoming')?.visible, !active && a.period - f % a.period <= 60);
+          assert.equal(lane.getObjectByName('current')?.visible, active);
+        }
+      }
+    }
+    marks.dispose();
+  }
+});

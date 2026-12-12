@@ -23,8 +23,7 @@ import type { Screen } from './Screen';
 
 const MAP_DIR = `${import.meta.env.BASE_URL}menus/map/`;
 const skyUrl = (starfall: boolean): string => MAP_DIR + (starfall ? 'starfall.svg' : 'sky.webp');
-const islandUrl = (picture: string, starfall: boolean): string =>
-  `${MAP_DIR}island-${picture}.${starfall ? 'svg' : 'webp'}`;
+const islandUrl = (picture: string): string => `${MAP_DIR}island-${picture}.webp`;
 
 /** The map's pictures, decoded ahead and held, so the map arrives whole in its first frame. */
 const warmMap: HTMLImageElement[] = [];
@@ -38,9 +37,9 @@ export function warmMapPictures(): void {
   if (warmMap.length > 0) return;
   const urls = new Set([
     skyUrl(false), skyUrl(true),
-    ...WORLD.islands.map((island) => islandUrl(island.picture, false)),
-    ...STARFALL.islands.map((island) => islandUrl(island.picture, true)),
-    ...LEVELS.map((level) => plateUrl(stageById(level.stageId).theme, 'far')),
+    ...WORLD.islands.map((island) => islandUrl(island.picture)),
+    ...STARFALL.islands.map((island) => islandUrl(island.picture)),
+    ...LEVELS.map((level) => plateUrl(stageById(level.stageId).theme, 'card', level.id)),
   ]);
   for (const url of urls) {
     const picture = new Image();
@@ -163,7 +162,6 @@ export class LevelMapScreen implements Screen {
   private drawWorld(game: Game, view: HTMLElement): void {
     const calm = calmMotion(game);
     const shape = mapFor(this.selected, this.phone.matches);
-    const starfall = this.selected > WORLD_ONE_END;
     view.querySelector('.bf-world')?.remove();
     this.nodes.clear();
     const world = el('div', 'bf-world', view);
@@ -183,7 +181,7 @@ export class LevelMapScreen implements Screen {
       picture.addEventListener('error', () => {
         if (picture.isConnected) this.fallBack(game);
       }, { once: true });
-      picture.src = islandUrl(island.picture, starfall);
+      picture.src = islandUrl(island.picture);
     }
 
     const positions = nodePositions(shape);
@@ -248,7 +246,7 @@ export class LevelMapScreen implements Screen {
       plate.draggable = false;
       plate.decoding = 'sync';
       plate.addEventListener('error', () => plate.remove(), { once: true });
-      plate.src = plateUrl(stageById(level.stageId).theme, 'far');
+      plate.src = plateUrl(stageById(level.stageId).theme, 'card', level.id);
     }
     if (node.boss && level.bossId && !(fallback && locked)) {
       const face = el('img', 'bf-node-boss-face', disc);
@@ -394,7 +392,7 @@ export class LevelMapScreen implements Screen {
     plate.alt = '';
     plate.decoding = 'sync';
     plate.addEventListener('error', () => plate.remove(), { once: true });
-    plate.src = plateUrl(stage.theme, 'far');
+    plate.src = plateUrl(stage.theme, 'card', level.id);
     if (level.bossId) {
       const face = el('img', 'bf-level-card-boss', art);
       face.alt = '';

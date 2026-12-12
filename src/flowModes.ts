@@ -53,7 +53,7 @@ async function play(
   title?: string,
 ) {
   const previous = game.screens.top;
-  await preloadStage(match.level?.stageId ?? match.stageId!);
+  await preloadStage(match.level?.stageId ?? match.stageId!, match.level?.id ?? match.levelId);
   if (game.screens.top !== previous) throw new Error('Left before the fight started');
   return new Promise<{ outcome: FightOutcome; stocksLeft: number }>((resolve) => {
     const player = match.players[0]!;
@@ -85,7 +85,7 @@ export async function startLesson(game: Game, request: ModeRequest, hooks: ModeH
 
 async function playPractice(game: Game, match: MatchConfig, fightMode: FightMode, hooks: ModeHooks) {
   const from = game.screens.top;
-  const painted = preloadStage(match.level!.stageId);
+  const painted = preloadStage(match.level!.stageId, match.level!.id);
   await (fightMode === 'launch' ? painted.catch(() => undefined) : painted);
   if (game.screens.top !== from) return undefined;
 

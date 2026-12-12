@@ -326,7 +326,7 @@ export class GameplayScreen implements Screen {
     );
     this.rng = rng;
 
-    this.stage = buildStage(stageDef, game.renderer.scene);
+    this.stage = buildStage(stageDef, game.renderer.scene, this.level?.id);
     this.arena = arenaFor(stageDef.id, this.level?.id);
     const trackAction = this.arena !== null || this.opts.fightMode === 'bossRush';
     this.spentWind = 0;

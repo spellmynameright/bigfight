@@ -149,7 +149,8 @@ class OnlineFlow {
     if (settings) {
       const level = LEVELS.find((entry) => entry.id === settings.levelId);
       const stageId = settings.mode === 'ffa' || settings.mode === 'teams' ? settings.stageId : level?.stageId;
-      if (stageId && !stageDecoded(stageId)) void preloadStage(stageId).catch(() => undefined);
+      const visit = settings.mode === 'coop' ? level?.id : undefined;
+      if (stageId && !stageDecoded(stageId, visit)) void preloadStage(stageId, visit).catch(() => undefined);
     }
     // Host migration can happen after a device has locally finished. The new
     // host takes over both result submission and the requested lobby return.

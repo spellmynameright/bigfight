@@ -213,7 +213,7 @@ export class ResultsScreen implements Screen {
       payouts: this.options.payouts,
     });
     this.top = top;
-    const root = menuRoot(game, `bf-results-screen bf-rs ${top.celebrate ? 'bf-results-won' : 'bf-results-lost'}`, this.theme());
+    const root = menuRoot(game, `bf-results-screen bf-rs ${top.celebrate ? 'bf-results-won' : 'bf-results-lost'}`, this.theme(), header.levelId);
     this.root = root;
     root.style.setProperty('--hero', characterCssColor(fighter));
 
@@ -646,7 +646,7 @@ export class ResultsScreen implements Screen {
     if (next && !onNext) return;
     const card = el('div', 'bf-rs-next', this.spot);
     const stage = stageById((next ?? levelById(header.levelId)).stageId);
-    card.style.backgroundImage = `url("${plateUrl(stage.theme, 'far')}")`;
+    card.style.backgroundImage = `url("${plateUrl(stage.theme, 'card', next?.id ?? header.levelId)}")`;
     const words = el('div', 'bf-rs-next-words', card);
     if (next) {
       el('span', '', words).textContent = header.levelId === WORLD_ONE_END

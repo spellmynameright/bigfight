@@ -47,15 +47,25 @@ type Decode = (url: string) => Promise<PlateImage>;
 /** Decoded plates stay cached for this many themes: the one in play and the next. */
 const KEEP_THEMES = 2;
 
-const pending = new Map<PlateTheme, Promise<readonly PlateImage[]>>();
-const decoded = new Map<PlateTheme, readonly PlateImage[]>();
+const pending = new Map<string, Promise<readonly PlateImage[]>>();
+const decoded = new Map<string, readonly PlateImage[]>();
 const kitPending = new Map<StageTheme, Promise<readonly PlateImage[]>>();
 const kitDecoded = new Map<StageTheme, readonly PlateImage[]>();
 /** Themes whose kit failed on its last try: a fight starts without waiting on it again. */
 const kitFailed = new Set<StageTheme>();
 let decode: Decode = decodeImage;
 
-export function plateUrl(theme: PlateTheme, layer: string): string {
+// The first visit doubles as the free-play view. A later visit changes
+// only the distant painting. The two nearer parallax layers and kit stay.
+const FIRST_VISIT: Partial<Record<PlateTheme, number>> = { kiteport: 17, clockgarden: 20, moonspire: 23 };
+
+export function plateUrl(theme: PlateTheme, layer: string, levelId?: number): string {
+  const first = FIRST_VISIT[theme];
+  if (first && levelId && levelId >= first && levelId < first + 3) {
+    if (layer === 'card') layer = `card-${levelId}`;
+    if (layer === 'far' && levelId !== first) layer = `sky-${levelId}`;
+  }
+  if (layer === 'card') layer = 'far';
   return `${import.meta.env?.BASE_URL ?? '/'}backgrounds/${theme}/${layer}.webp`;
 }
 
@@ -71,27 +81,37 @@ function decodeImage(url: string): Promise<PlateImage> {
  * Loads and decodes every plate of a theme. Repeated calls share one request.
  * A failed load is forgotten, so the next fight tries again.
  */
-export function loadThemePlates(theme: PlateTheme): Promise<readonly PlateImage[]> {
-  const ready = decoded.get(theme);
+export function loadThemePlates(theme: PlateTheme, levelId?: number): Promise<readonly PlateImage[]> {
+  const key = plateUrl(theme, 'far', levelId);
+  const ready = decoded.get(key);
   if (ready) {
-    touch(theme, ready);
+    keepRecent(decoded, key, ready);
     return Promise.resolve(ready);
   }
-  let request = pending.get(theme);
+  let request = pending.get(key);
   if (!request) {
-    // A decoder that throws still settles the request as a rejection.
-    request = Promise.all(PLATE_LAYERS[theme].map((layer) => Promise.resolve().then(() => decode(plateUrl(theme, layer))))).then(
+    // Successive island visits can reuse the decoded clouds and moving
+    // scenery without keeping anything beyond the two cached views alive.
+    const first = FIRST_VISIT[theme];
+    let shared: readonly PlateImage[] | null = null;
+    if (first) {
+      for (let visit = first; !shared && visit < first + 3; visit++) shared = decodedPlates(theme, visit);
+    }
+    request = Promise.all(PLATE_LAYERS[theme].map(async (layer, index) => {
+      if (layer !== 'far' && shared?.[index]) return shared[index];
+      return decode(plateUrl(theme, layer, levelId));
+    })).then(
       (images) => {
-        if (pending.get(theme) === request) pending.delete(theme);
-        touch(theme, images);
+        if (pending.get(key) === request) pending.delete(key);
+        keepRecent(decoded, key, images);
         return images;
       },
       (error: unknown) => {
-        if (pending.get(theme) === request) pending.delete(theme);
+        if (pending.get(key) === request) pending.delete(key);
         throw error;
       },
     );
-    pending.set(theme, request);
+    pending.set(key, request);
   }
   return request;
 }
@@ -132,8 +152,8 @@ export function decodedKit(theme: StageTheme): readonly PlateImage[] | null {
 }
 
 /** The decoded plates of a theme, or null while they are still loading. */
-export function decodedPlates(theme: PlateTheme): readonly PlateImage[] | null {
-  return decoded.get(theme) ?? null;
+export function decodedPlates(theme: PlateTheme, levelId?: number): readonly PlateImage[] | null {
+  return decoded.get(plateUrl(theme, 'far', levelId)) ?? null;
 }
 
 /**
@@ -142,27 +162,23 @@ export function decodedPlates(theme: PlateTheme): readonly PlateImage[] | null {
  * throws, when the stage is unknown or a plate cannot load. A platform kit that
  * cannot load does not reject it: the fight keeps the built platforms.
  */
-export function preloadStage(stageId: string): Promise<void> {
+export function preloadStage(stageId: string, levelId?: number): Promise<void> {
   return Promise.resolve().then((): Promise<unknown> => {
     if (stageId === LAUNCHPAD.id) return loadThemePlates('launch');
     const theme = stageById(stageId).theme;
     const kit = PAINT_KITS[theme]
       ? loadThemeKit(theme).catch(() => { console.warn(`Platform art for ${theme} did not load; keeping the built platforms.`); })
       : undefined;
-    return Promise.all([loadThemePlates(theme), kit]);
+    return Promise.all([loadThemePlates(theme, levelId), kit]);
   }).then(() => undefined);
 }
 
 /** Whether a stage's backdrop and platform art are decoded, so a fight can start on them at once. */
-export function stageDecoded(stageId: string): boolean {
-  if (stageId === LAUNCHPAD.id) return decoded.has('launch');
+export function stageDecoded(stageId: string, levelId?: number): boolean {
+  if (stageId === LAUNCHPAD.id) return decodedPlates('launch') !== null;
   const stage = STAGES.find((entry) => entry.id === stageId);
-  if (!stage || !decoded.has(stage.theme)) return false;
+  if (!stage || !decodedPlates(stage.theme, levelId)) return false;
   return !PAINT_KITS[stage.theme] || kitDecoded.has(stage.theme) || kitFailed.has(stage.theme);
-}
-
-function touch(theme: PlateTheme, images: readonly PlateImage[]): void {
-  keepRecent(decoded, theme, images);
 }
 
 /** Marks a theme most recent and drops the oldest past `KEEP_THEMES`. */

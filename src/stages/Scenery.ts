@@ -6,6 +6,7 @@ import type { ThemeKit } from './themes';
 
 /** Plates are drawn this much larger than the view, so parallax never shows an edge. */
 export const PLATE_OVERSCAN = 1.2;
+export const ISLAND_OVERSCAN = 1.04;
 /** Seconds a late plate takes to fade in over the painted fallback. */
 const FADE_IN = 0.3;
 
@@ -34,12 +35,13 @@ export function plateRect(
   far: number,
   index: number,
   layers: number,
+  overscan = PLATE_OVERSCAN,
 ): PlateRect {
   const factor = index === 0 ? 0.08 : index === layers - 1 ? 0.6 : 0.28;
   const distance = Math.min(far * 0.8, Math.max(40, cam.z + 60 - index));
   const viewHeight = (2 * distance * Math.tan(THREE.MathUtils.degToRad(fov / 2))) / zoom;
   const viewWidth = viewHeight * aspect;
-  const height = Math.max(viewHeight, (viewWidth * 9) / 16) * PLATE_OVERSCAN;
+  const height = Math.max(viewHeight, (viewWidth * 9) / 16) * overscan;
   const width = (height * 16) / 9;
   const ratio = distance / Math.max(16, cam.z);
   out.dx = THREE.MathUtils.clamp(-cam.x * factor * ratio, -(width - viewWidth) * 0.45, (width - viewWidth) * 0.45);
@@ -53,7 +55,7 @@ export function plateRect(
 }
 
 /** Keeps a mesh glued to the camera at its layer's place. Allocation-free per frame. */
-function followCamera(mesh: THREE.Mesh, index: number, layers: number): void {
+function followCamera(mesh: THREE.Mesh, index: number, layers: number, overscan: number): void {
   const cameraPosition = new THREE.Vector3();
   const offset = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
@@ -64,7 +66,7 @@ function followCamera(mesh: THREE.Mesh, index: number, layers: number): void {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     camera.getWorldPosition(cameraPosition);
     camera.getWorldQuaternion(rotation);
-    plateRect(rect, cameraPosition, camera.fov, camera.aspect, camera.zoom, camera.far, index, layers);
+    plateRect(rect, cameraPosition, camera.fov, camera.aspect, camera.zoom, camera.far, index, layers, overscan);
     offset.set(rect.dx, rect.dy, -rect.distance).applyQuaternion(rotation).add(cameraPosition);
     scale.set(rect.width, rect.height, 1);
     mesh.matrixWorld.compose(offset, rotation, scale);
@@ -74,7 +76,7 @@ function followCamera(mesh: THREE.Mesh, index: number, layers: number): void {
 // Source x in each sky painting. The sign picks which side the second
 // shaft appears on. Never draw light across the foreground or a fighter.
 const SKY_LIGHT: Record<PlateTheme, [number, number]> = {
-  kiteport: [0xfff6d3, -0.68], clockgarden: [0xffda9f, 0.27], moonspire: [0xa2dcff, -0.76],
+  kiteport: [0xfff6d3, 0.08], clockgarden: [0xffda9f, -0.875], moonspire: [0xa2dcff, 0.15],
   rooftop: [0xfff5bc, -0.71], cavern: [0x8affef, 0.31], graveyard: [0xbaaaff, -0.73],
   ghostship: [0x96fff4, 0.23], peak: [0xfff9e5, 0.3], finale: [0xffec9e, -0.68],
   volcano: [0xffab56, -0.77], ice: [0xbdfaff, 0.29], launch: [0xfff4bf, 0.19],
@@ -96,7 +98,7 @@ export interface Scenery {
  */
 export function buildScenery(
   theme: StageTheme, kit: ThemeKit, parent: THREE.Group, proceduralSky?: () => THREE.Texture,
-  plateTheme: PlateTheme = theme,
+  plateTheme: PlateTheme = theme, levelId?: number,
 ): Scenery {
   const group = new THREE.Group();
   group.name = 'generated-scenery';
@@ -130,7 +132,10 @@ export function buildScenery(
     mesh.name = `scenery-${name}`;
     mesh.renderOrder = -100 + index;
     mesh.userData.stagePart = true;
-    followCamera(mesh, index, layers.length);
+    // Keep the outlying landmarks inside the frame. The distant plane
+    // tracks only 8% of a pan and remains clamped to its own margin.
+    const isles = theme === 'kiteport' || theme === 'clockgarden' || theme === 'moonspire';
+    followCamera(mesh, index, layers.length, isles && index === 0 ? ISLAND_OVERSCAN : PLATE_OVERSCAN);
     group.add(mesh);
     return mesh;
   });
@@ -147,7 +152,7 @@ export function buildScenery(
   sky.name = 'scenery-fallback-sky';
   sky.renderOrder = -101;
   sky.userData.stagePart = true;
-  followCamera(sky, 0, layers.length);
+  followCamera(sky, 0, layers.length, PLATE_OVERSCAN);
   fallback.add(sky);
 
   let disposed = false;
@@ -171,14 +176,14 @@ export function buildScenery(
   };
 
   let ready: Promise<void>;
-  const cached = decodedPlates(plateTheme);
+  const cached = decodedPlates(plateTheme, levelId);
   if (cached) {
     show(cached, false);
     ready = Promise.resolve();
   } else {
     fade = 0;
     applyFade();
-    ready = loadThemePlates(plateTheme).then(
+    ready = loadThemePlates(plateTheme, levelId).then(
       (images) => { if (!disposed) show(images, true); },
       () => { if (!disposed) console.warn(`Backdrop for ${plateTheme} did not load; keeping the painted sky.`); },
     );

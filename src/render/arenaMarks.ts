@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Player } from '../entities/Player';
 import { braced, canRide, flowerCycle, flowerIn, inLane, sideOn, type Arena, type Side } from '../physics/starfall';
-import { MeshBucket, rgb, type V2 } from '../stages/meshKit';
+import { MeshBucket, mix, rgb, type V2 } from '../stages/meshKit';
 
 const INK = 0x171843;
 const PEARL = 0xf2fffd;
@@ -20,14 +20,17 @@ class Art extends MeshBucket {
     this.polygonXY(points, 0, () => tint);
   }
 
-  oval(x: number, y: number, w: number, h: number, color: number, angle = 0): void {
+  oval(x: number, y: number, w: number, h: number, color: number, angle = 0, shade = color): void {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
-    this.shape(Array.from({ length: 32 }, (_, i) => {
+    const top = rgb(color);
+    const bottom = rgb(shade);
+    const radius = Math.hypot(s * w, c * h);
+    this.polygonXY(Array.from({ length: 32 }, (_, i) => {
       const dx = w * Math.cos(i * TAU / 32);
       const dy = h * Math.sin(i * TAU / 32);
       return [x + dx * c - dy * s, y + dx * s + dy * c];
-    }), color);
+    }), 0, (_, py) => mix(bottom, top, 0.5 + (py - y) / (2 * radius)));
   }
 
   star(x: number, y: number, size: number, color: number): void {
@@ -48,7 +51,7 @@ class Art extends MeshBucket {
   }
 
   hoop(y: number, w: number, h: number, color: number): void {
-    for (const thickness of [0.085, 0.039]) {
+    for (const thickness of [0.049, 0.027]) {
       for (const side of SIDES) {
         const arc: V2[] = [];
         for (const d of [-thickness, thickness]) {
@@ -57,7 +60,7 @@ class Art extends MeshBucket {
             arc.push([(w + d) * Math.cos(a), y + side * (h + d) * Math.sin(a)]);
           }
         }
-        this.shape(arc, thickness > 0.05 ? INK : color);
+        this.shape(arc, thickness > 0.04 ? 0x443980 : color);
       }
     }
   }
@@ -79,6 +82,43 @@ class Art extends MeshBucket {
 
 type Draw = (frame: number, motion: boolean) => void;
 
+// Keep the field matched to its physics box, with a softer centre behind the
+// fighters. Two banks of curling air travel at different speeds. The outer
+// stream runs along the actual boundary so the player can judge a jump.
+function currentField(material: THREE.MeshBasicMaterial, arena: Arena): (frame: number) => void {
+  const time = { value: 0 };
+  material.onBeforeCompile = shader => {
+    shader.uniforms.flowTime = time;
+    shader.uniforms.laneSize = { value: new THREE.Vector2(arena.halfWidth, arena.height) };
+    shader.uniforms.isWind = { value: arena.kind === 'wind' };
+    shader.vertexShader = 'varying vec2 lanePoint;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nlanePoint = position.xy;');
+    shader.fragmentShader = `
+      varying vec2 lanePoint;
+      uniform vec2 laneSize;
+      uniform float flowTime;
+      uniform bool isWind;
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec2 p = lanePoint / laneSize;
+      float edge = abs(p.x);
+      float height = smoothstep(0., .09, p.y) * (1. - smoothstep(.83, 1., p.y));
+      float phase = (isWind ? p.y : -p.y) * 1.65 - flowTime + .21 * p.x;
+      float flicker = .5 + .5 * cos(6.283185 * phase);
+      float curtain = smoothstep(.55, 1., edge);
+      float rim = smoothstep(.976, .994, edge);
+      float curl = .64 + .19 * sin(6.283185 * (p.y - .36 * flowTime + .13 * p.x));
+      float ribbon = 1. - smoothstep(.004, .033, abs(edge - curl));
+      float wake = 1. - smoothstep(.01, .084, abs(edge - curl + .09));
+      float light = rim * .72 + (ribbon + .26 * wake) * flicker * flicker;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.88, 1., 1.), min(1., light * 1.55));
+      diffuseColor.a = (.055 + curtain * (.15 + flicker * .13) + light * .66) * height
+        + .37 * (1. - smoothstep(0., .16, p.y));
+    `);
+  };
+  return frame => { time.value = frame / (arena.kind === 'wind' ? 105 : 285); };
+}
+
 function airLane(parent: THREE.Group, arena: Arena, side: Side): Draw {
   const r = arena.halfWidth;
   const h = arena.height;
@@ -87,63 +127,63 @@ function airLane(parent: THREE.Group, arena: Arena, side: Side): Draw {
   const veil = new Art();
   veil.shape([[-r, 0], [-r, h], [r, h], [r, 0]], wind ? 0x068eae : 0x6455d4);
   const fill = veil.mesh(parent, 'air-column', -9);
-  fill.material.opacity = 0.13;
+  const advance = currentField(fill.material, arena);
   const ends = new Art();
   const rails = new Art();
+  const warning = new Art();
   for (const d of SIDES) {
-    const x = d * r;
-    for (const y of [0.32, h - 0.32]) ends.star(x, y, 0.28, GOLD);
-    for (let y = 0.83; y < h - 0.6; y += 0.65) {
-      rails.oval(x, y, 0.074, 0.24, INK);
-      rails.oval(x, y, 0.036, 0.2, PEARL);
+    ends.star(d * r, 0.2, 0.21, GOLD);
+    ends.star(d * r, h - 0.2, 0.15, PEARL);
+    // The gold line grows from the center on the next side for the last second.
+    warning.shape([[0, .06], [d * r, .06], [d * r, .18], [0, .18]], INK);
+    warning.shape([[0, .08], [d * r, .08], [d * r, .16], [0, .16]], GOLD);
+    if (wind) {
+      const x = d * (r - .48);
+      rails.shape([[x, .08], [x - .17, .39], [x, .72], [x + .17, .39]], 0x145770);
+      rails.shape([[x, .16], [x - .115, .39], [x, .63], [x + .115, .39]], JADE);
     }
   }
   const markers = ends.mesh(parent, 'lane-ends', -6);
+  const incoming = warning.mesh(parent, 'incoming', -7);
   if (wind) {
-    // Split tails of a kite point into the two rising streams.
-    for (const d of SIDES) {
-      const x = d * 0.81;
-      rails.shape([[x, 0.1], [x - 0.19, 0.79], [x, 1.13], [x + 0.19, 0.79]], INK);
-      rails.shape([[x, 0.31], [x - 0.12, 0.78], [x, 1], [x + 0.12, 0.78]], JADE);
-    }
-    rails.chevron(0, 0.6, 0.66, PEARL);
-    rails.chevron(0, h - 0.5, 0.66, PEARL);
+    rails.chevron(0, 0.38, 0.47, PEARL);
+    rails.chevron(0, 0.78, 0.35, JADE);
   } else {
-    for (const y of [0.45, h - 0.45]) rails.hoop(y, r - 0.08, 0.36, PEARL);
-    // Crescent in a dark bezel on the upper orbit.
-    rails.oval(0, h - 0.54, 0.53, 0.53, INK);
-    rails.oval(0, h - 0.54, 0.4, 0.4, GOLD);
-    rails.oval(0.16, h - 0.41, 0.33, 0.33, INK);
-    rails.star(0.26, h - 0.31, 0.17, PEARL);
+    rails.hoop(.32, r - .08, .24, PEARL);
+    rails.oval(0, .37, .34, .34, INK);
+    rails.oval(0, .37, .27, .27, GOLD);
+    rails.oval(.105, .455, .22, .22, INK);
+    rails.star(.14, .51, .093, PEARL);
   }
   const bounds = rails.mesh(parent, 'active-rails', -7);
   const current = new Art();
   if (wind) {
-    for (const d of SIDES) {
-      current.chevron(d * 1.13, 0, 0.46, color);
-      current.chevron(d * 1.13, 0.48, 0.35, PEARL);
-    }
+    current.chevron(0, 0, .37, color);
+    current.chevron(0, .33, .29, PEARL);
+    current.star(-.72, .56, .112, PEARL);
+    current.star(.66, -.13, .09, GOLD);
   } else {
-    current.hoop(0, r - 0.11, 0.31, color);
-    current.star(-1.04, 0.3, 0.24, GOLD);
-    current.star(1.62, -0.24, 0.17, PEARL);
+    current.hoop(0, r - .16, .28, color);
+    current.star(-1.04, .26, .16, GOLD);
+    current.star(1.62, -.21, .13, PEARL);
   }
   const streams = [current.mesh(parent, 'current', -8), current.mesh(parent, 'current', -8)];
   return (frame, motion) => {
     const on = sideOn(arena, side, frame);
     const left = arena.period - frame % arena.period;
-    fill.visible = on;
-    bounds.visible = on;
-    // Light the next set of corner stars one second early. Only a lane
-    // that is actually working gets rails, a coloured field and a current.
-    markers.material.opacity = on || left <= 60 ? 1 : 0.28;
+    fill.visible = bounds.visible = on;
+    advance(motion ? frame : 0);
+    incoming.visible = !on && left <= 60;
+    incoming.scale.x = motion ? Math.max(.04, 1 - left / 60) : 1;
+    markers.material.opacity = on || incoming.visible ? 1 : 0.22;
     for (let i = 0; i < streams.length; i++) {
       const stream = streams[i]!;
       stream.visible = on;
-      if (!stream.visible) continue;
-      const t = motion ? ((frame / (wind ? 112 : 240)) + i / 2) % 1 : 0.25 + i / 2;
-      stream.position.y = 0.72 + (h - 1.65) * (wind ? t : 1 - t);
-      stream.material.opacity = 0.82 * Math.min(1, t * 6, (1 - t) * 6);
+      if (!on) continue;
+      const t = motion ? (frame / (wind ? 94 : 240) + i / 2) % 1 : 0.25 + i / 2;
+      stream.position.y = 0.87 + (h - 1.65) * (wind ? t : 1 - t);
+      stream.rotation.z = wind ? 0 : .084 * Math.sin(TAU * t);
+      stream.material.opacity = (wind ? .73 : .48) * Math.min(1, t * 6, (1 - t) * 6);
     }
   };
 }
@@ -152,35 +192,41 @@ function airLane(parent: THREE.Group, arena: Arena, side: Side): Draw {
 function gardenLane(parent: THREE.Group, arena: Arena, side: Side): Draw {
   const r = arena.halfWidth;
   const dial = new Art();
-  dial.shape([[-r, 0], [r, 0], [r, -0.45], [0, -1.37], [-r, -0.45]], INK);
+  const center = -1.08;
+  // Inset the countdown dial into the stone lip. The sweep meets the
+  // gold mark at twelve on the launch tick, including after rollback.
+  dial.shape([[-r, -0.03], [r, -0.03], [r, -0.26], [0, -0.38], [-r, -0.26]], 0x39304f);
   for (const d of SIDES) {
-    dial.oval(d * 0.93, -0.54, 0.64, 0.21, JADE, d * 0.37);
-    dial.oval(d * 0.99, -0.58, 0.49, 0.09, 0x16768d, d * 0.37);
+    dial.oval(d * 0.98, -0.61, 0.64, 0.19, 0xffdc83, d * 0.41, 0x85412f);
+    dial.oval(d * 0.97, -0.61, 0.56, 0.13, 0x75f4bc, d * 0.41, 0x12696f);
   }
-  for (let i = 0; i < 10; i++) {
-    const a = i * TAU / 10;
-    const x = 0.73 * Math.cos(a);
-    const y = -1.02 + 0.73 * Math.sin(a);
-    dial.oval(x, y, 0.4, 0.27, INK, a);
-    dial.oval(x, y, 0.33, 0.21, 0xef477e, a);
-    dial.oval(x, y, 0.24, 0.07, GOLD, a);
+  for (let i = 0; i < 12; i++) {
+    const a = i * TAU / 12;
+    const x = 0.76 * Math.cos(a);
+    const y = center + 0.76 * Math.sin(a);
+    dial.oval(x, y, 0.3, 0.23, 0xffb574, a, 0x6d274d);
+    dial.oval(x, y, 0.25, 0.18, 0xffb2ba, a, 0xbd234f);
   }
-  dial.oval(0, -1.02, 0.73, 0.73, INK);
-  dial.oval(0, -1.02, 0.66, 0.66, GOLD);
-  dial.oval(0, -1.02, 0.56, 0.56, INK);
+  dial.oval(0, center, 0.79, 0.79, 0xfff0a6, 0, 0x9c4f31);
+  dial.oval(0, center, 0.68, 0.68, 0x6d373b, 0, 0xffd258);
+  dial.oval(0, center, 0.59, 0.59, 0x175873, 0, 0x171433);
+  for (let i = 0; i < 12; i++) {
+    const a = i * TAU / 12;
+    dial.oval(0.49 * Math.cos(a), center + 0.49 * Math.sin(a), i % 3 ? 0.045 : 0.09, 0.033, GOLD, a);
+  }
   dial.mesh(parent, 'flower-clock', -9, true);
   const hand = new Art();
   hand.shape([[-0.08, -0.14], [0, 0.56], [0.08, -0.14]], PEARL);
   hand.oval(0, 0, 0.12, 0.12, GOLD);
   const needle = hand.mesh(parent, 'clock-hand', -8, true);
-  needle.position.y = -1.02;
+  needle.position.y = center;
   const meter = new Art();
   meter.shape([[-r, -0.07], [r, -0.07], [r, -0.22], [-r, -0.22]], 0xffffff);
   const bar = meter.mesh(parent, 'spring-charge', -7, true);
   const petals = new Art();
   for (const d of SIDES) {
-    petals.oval(d * (r - 0.22), 0.28, 0.19, 0.4, INK, -d * 0.34);
-    petals.oval(d * (r - 0.22), 0.28, 0.12, 0.31, JADE, -d * 0.34);
+    petals.oval(d * (r - 0.22), 0.28, 0.16, 0.37, 0xfff59b, -d * 0.34, 0xbc5631);
+    petals.oval(d * (r - 0.22), 0.28, 0.11, 0.29, 0x94ffcf, -d * 0.34, 0x128769);
   }
   petals.mesh(parent, 'spring-ends', -6);
   const arrows = new Art();

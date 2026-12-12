@@ -33,8 +33,8 @@ const systemReducedMotion = typeof window !== 'undefined' && typeof window.match
   ? window.matchMedia('(prefers-reduced-motion: reduce)')
   : null;
 
-export function buildStage(def: StageDef, scene: THREE.Scene): BuiltStage {
-  return ARENA_PRESENTATION || def.id === LAUNCHPAD.id ? buildArenaStage(def, scene) : buildClassicStage(def, scene);
+export function buildStage(def: StageDef, scene: THREE.Scene, levelId?: number): BuiltStage {
+  return ARENA_PRESENTATION || def.id === LAUNCHPAD.id ? buildArenaStage(def, scene, levelId) : buildClassicStage(def, scene);
 }
 
 /** Draws the painted platform masses after the backdrop plates and before the fight's effects. */
@@ -50,7 +50,7 @@ const PAINT_RENDER_ORDER = -50;
  * and its painted top covers the walking surface. Otherwise the built
  * platforms are kept for the whole fight: the art never swaps in mid-fight.
  */
-function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
+function buildArenaStage(def: StageDef, scene: THREE.Scene, levelId?: number): BuiltStage {
   const launch = def.id === LAUNCHPAD.id;
   const kit = launch ? launchKit : THEME_KITS[def.theme];
   const group = new THREE.Group();
@@ -122,7 +122,7 @@ function buildArenaStage(def: StageDef, scene: THREE.Scene): BuiltStage {
 
   const motes = new Motes(kit.motes, def.blast);
   group.add(motes.points);
-  const scenery = buildScenery(def.theme, kit, group, launch ? paintLaunchSky : undefined, launch ? 'launch' : def.theme);
+  const scenery = buildScenery(def.theme, kit, group, launch ? paintLaunchSky : undefined, launch ? 'launch' : def.theme, levelId);
   const launchField = launch ? buildLaunchField(group) : undefined;
   const overlay = DEBUG ? colliderOverlay(colliders) : null;
   if (overlay) group.add(overlay);
