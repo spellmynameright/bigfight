@@ -227,6 +227,16 @@ export class AudioEngine implements IAudio {
       else this.playSfx('normal', (sfx) => sfx.bossRoar());
       this.setMood('boss');
     });
+    // One event per phase entry. Give the warning room even under a burst of
+    // hits, and never schedule a follow-up against a predicted strike time.
+    events.on('bossMove', ({ bossId, attackId, phase }) => {
+      if (phase !== 'warn' || this._muted || !this.mix?.volSfx || this.ctx?.state !== 'running') return;
+      if ((bossId === 'galeCrab' && attackId === 'galeCrabSkitter')
+        || (bossId === 'bellBloom' && attackId === 'bellBloomPeal')
+        || (bossId === 'orbitOwl' && attackId === 'orbitOwlEclipse')) {
+        this.sfx?.starfall(attackId);
+      }
+    });
     events.on('music', ({ mood }) => {
       // Each fight opens with battle music. Visiting the map or retrying
       // reuses the same arrival, even if Next skipped the map the first time.

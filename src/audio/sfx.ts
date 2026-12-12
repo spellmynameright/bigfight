@@ -4,6 +4,7 @@ import { clamp } from '../core/math';
 export type LiveUiKind = 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock';
 export const STARFALL_BOSSES = ['Gale Crab', 'Bell Bloom', 'Orbit Owl'] as const;
 export type StarfallCue = typeof STARFALL_BOSSES[number] | 'arrival' | 'finale';
+type StarfallWarning = 'galeCrabSkitter' | 'bellBloomPeal' | 'orbitOwlEclipse';
 type UiKind = LiveUiKind;
 type SourceNode = AudioBufferSourceNode | OscillatorNode;
 
@@ -376,7 +377,7 @@ export class Sfx {
   }
 
   /** Short accents over the existing tunes. Keep all layers on the same audio clock. */
-  starfall(cue: StarfallCue): void {
+  starfall(cue: StarfallCue | StarfallWarning): void {
     const start = this.ctx.currentTime + 0.001;
     const tone = (at: number, hz: number, duration: number, peak: number, end = hz, attack = 0.006): void => {
       this.scheduleTone({
@@ -385,6 +386,22 @@ export class Sfx {
     };
 
     switch (cue) {
+      case 'galeCrabSkitter':
+        // Two quick claw clicks stepping up in pitch.
+        tone(0, 1050, 0.092, 0.145, 730, 0.003);
+        tone(0.072, 1650, 0.105, 0.15, 1300, 0.003);
+        break;
+      case 'bellBloomPeal':
+        // One high tap with the entrance bell's brass overtones.
+        tone(0, 1175, 0.235, 0.115);
+        tone(0, 3196, 0.12, 0.044);
+        tone(0, 4782, 0.08, 0.02);
+        break;
+      case 'orbitOwlEclipse':
+        // A single falling call with a thin rising whistle above it.
+        tone(0, 620, 0.25, 0.15, 494, 0.025);
+        tone(0, 1240, 0.18, 0.055, 1860, 0.025);
+        break;
       case 'arrival':
       case 'finale': {
         // Three points of light, E-A-G. Leave the question open until the

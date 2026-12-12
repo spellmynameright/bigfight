@@ -1,26 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { events } from '../core/events';
+import { TIMESTEP } from '../config';
+import { events, type GameEvents } from '../core/events';
+import { freshSave } from '../core/save';
 import { BOSSES } from '../data/enemies';
 import { LEVELS, WORLD_ONE_END } from '../data/levels';
+import type { SaveSettings } from '../data/types';
+import { bloomScore } from '../entities/bosses/BellBloom';
+import { crabScore } from '../entities/bosses/GaleCrab';
+import { owlScore } from '../entities/bosses/OrbitOwl';
 import { AudioEngine } from './AudioEngine';
-import { Stage } from './scoreRecorder';
+import { hashLines, Stage } from './scoreRecorder';
 
 /** Capture each event's immediate schedule, before the next music scheduler tick. */
-async function fight(run: (capture: (play: () => void) => string[]) => void): Promise<void> {
+type Capture = (play: () => void) => string[];
+
+async function fight(
+  run: (capture: Capture, engine: AudioEngine, settings: SaveSettings, stage: Stage) => void | Promise<void>,
+  music = true,
+): Promise<void> {
   const stage = new Stage();
   stage.install();
   try {
     stage.begin(1, true);
-    new AudioEngine();
+    const { settings } = freshSave();
+    const engine = new AudioEngine(() => settings);
     await stage.fire('pointerdown');
-    events.emit('music', { mood: 'battle' });
+    if (music) events.emit('music', { mood: 'battle' });
     stage.end();
-    run((play) => {
+    await run((play) => {
       stage.begin(2);
       play();
       return stage.end();
-    });
+    }, engine, settings, stage);
   } finally {
     events.setSuppressed(false);
     events.clear();
@@ -47,6 +59,92 @@ function assertEffect(lines: string[]): void {
 
 const arrive = () => events.emit('starfallArrival', { levelsBeaten: WORLD_ONE_END });
 const battle = () => events.emit('music', { mood: 'battle' });
+
+// Baseline schedules from fb9f04c, including timbre, gain, timing and bus routing.
+test('the original five Starfall cues keep their complete schedules', () => fight((capture) => {
+  assert.equal(hashLines(capture(arrive)), '56af07ca404c58fa:2175');
+  for (const [name, hash] of Object.entries({
+    'Gale Crab': '84f8d769cab0f48d:1863',
+    'Bell Bloom': '25252a8bc35fe773:3297',
+    'Orbit Owl': 'ef8ce748d798676e:1781',
+  })) {
+    assert.equal(hashLines(capture(() => events.emit('bossSpawned', { name, title: '' }))), hash, name);
+  }
+  assert.equal(hashLines(capture(() => events.emit('levelCleared', { levelId: 25 }))), 'b110b86eac0cc4f4:4410');
+}));
+
+const warnings = [
+  { bossId: 'galeCrab', score: crabScore, attackId: 'galeCrabSkitter', tones: [1050, 1650] },
+  { bossId: 'bellBloom', score: bloomScore, attackId: 'bellBloomPeal', tones: [1175, 3196, 4782] },
+  { bossId: 'orbitOwl', score: owlScore, attackId: 'orbitOwlEclipse', tones: [620, 1240] },
+] as const;
+
+type Move = GameEvents['bossMove'];
+const move = (bossId: Move['bossId'], attackId: string, phase: Move['phase'], seconds: number) =>
+  events.emit('bossMove', { bossId, attackId, phase, seconds, pos: { x: 0, y: 0 } });
+
+for (const { bossId, score, attackId, tones } of warnings) {
+  test(`${bossId} sounds only the start of ${attackId} in every attack pattern`, () => fight((capture) => {
+    const seen = new Set<string>();
+    for (const tier of [0, 1, 2]) for (const round of [0, 1]) {
+      for (const plan of score(tier, round)) {
+        const beat = plan({ tier, round, x: 0, y: 0, halfW: 1, left: -13, right: 13, floor: 0, targetX: 4, targetY: 0 });
+        const id = beat.attack.id;
+        seen.add(id);
+        const lines = capture(() => move(bossId, id, 'warn', beat.warn * TIMESTEP));
+        if (id === attackId) {
+          assertEffect(lines);
+          assert.deepEqual(notes(lines), tones);
+          assert.ok(lines.some(line => line.endsWith('.start(t0.001)')));
+          for (const line of lines) {
+            const stop = /\.stop\(t([\d.]+)\)/.exec(line);
+            if (stop) assert.ok(Number(stop[1]) < Math.min(0.3, beat.warn * TIMESTEP), line);
+          }
+        } else assert.deepEqual(lines, [], id);
+        assert.deepEqual(capture(() => move(bossId, id, 'strike', beat.live * TIMESTEP)), [], id);
+        assert.deepEqual(capture(() => move(bossId, id, 'recover', beat.rest * TIMESTEP)), [], id);
+      }
+    }
+    assert.ok(seen.has(attackId), attackId);
+    for (const boss of BOSSES) {
+      if (boss.id !== bossId) assert.deepEqual(capture(() => move(boss.id, attackId, 'warn', 1)), [], boss.name);
+    }
+  }));
+}
+
+test('missed warnings stay silent and interrupted attacks never schedule a strike sound', () =>
+  fight(async (capture, engine, settings, stage) => {
+    const volume = settings.volSfx;
+    for (const { bossId, attackId, tones } of warnings) {
+      const warn = () => move(bossId, attackId, 'warn', 1);
+      events.setSuppressed(true);
+      assert.deepEqual(capture(warn), []);
+      events.setSuppressed(false);
+      engine.setMuted(true);
+      assert.deepEqual(capture(warn), []);
+      engine.setMuted(false);
+      settings.volSfx = 0;
+      engine.syncSettings();
+      assert.deepEqual(capture(warn), []);
+      settings.volSfx = volume / 2;
+      settings.monoAudio = true;
+      engine.syncSettings();
+      stage.contexts[0]!.state = 'suspended';
+      assert.deepEqual(capture(warn), []);
+      stage.contexts[0]!.state = 'running';
+      stage.begin(2);
+      await stage.advance(2);
+      assert.deepEqual(stage.end(), []);
+      assert.deepEqual(capture(() => move(bossId, attackId, 'strike', 0.2)), []);
+      for (let i = 0; i < 8; i++) events.emit('loot', { gold: 1 });
+      const next = capture(warn);
+      assertEffect(next);
+      assert.deepEqual(notes(next), tones);
+      stage.begin(2);
+      await stage.advance(2);
+      assert.deepEqual(stage.end(), [], 'interrupted before the strike');
+    }
+  }, false));
 
 test('only the first Starfall arrival plays, even across map redraws, direct Next and retries', () => fight((capture) => {
   for (const { id } of LEVELS) {
