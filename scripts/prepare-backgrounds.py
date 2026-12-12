@@ -1113,6 +1113,7 @@ def write_layouts(layouts: dict) -> None:
     lines = [
         '// Written by scripts/prepare-backgrounds.py from art/backgrounds/<theme>/kit.json. Do not edit by hand.',
         "import type { StageTheme } from '../data/types';",
+        "import { STARFALL_KITS } from './starfallKits';",
         '',
         '/**',
         ' * Where one painting lies in an atlas. Its pixels run `span` long from its',
@@ -1197,6 +1198,7 @@ def write_layouts(layouts: dict) -> None:
         '}',
         '',
         'export const PAINT_KITS: Partial<Record<StageTheme, PaintKit>> = {',
+        '  ...STARFALL_KITS,',
     ]
     for theme, kit in layouts.items():
         lines.append(f'  {theme}: {{')

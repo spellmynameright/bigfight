@@ -17,6 +17,8 @@ export type LivingEffect =
   | { kind: 'glow'; hue: [number, number]; saturation: number; value: number; area?: Area; amount: number; period: number; phase?: number }
   /** A lit part's light moves along it as a soft pattern: lava running down, an aurora rippling. */
   | { kind: 'flow'; hue: [number, number]; saturation: number; value: number; area?: Area; amount: number; scale: [number, number]; velocity: [number, number] }
+  /** Turn the circular dial inside its bezel. The two share a plain border. */
+  | { kind: 'spin'; area: Area; period: number }
   /** One part of the painting rocks or slides a little, and back. */
   | { kind: 'sway'; area: Area; feather: number; offset: [number, number]; period: number }
   /** A soft drifting veil of the given colour over a band: fog rolling, mist over the sea, snow on the wind. */
@@ -32,8 +34,27 @@ export const SLOWEST_BREATH = 5;
 
 const EVERYWHERE: Area = [0, 0, 1, 1];
 
+// Bounding box in the source illustrations' 1600 by 900 coordinates.
+function dial(x: number, y: number, radius: number): Area {
+  return [(x - radius) / 1600, (y - radius) / 900, (x + radius) / 1600, (y + radius) / 900];
+}
+
 /** Each theme's living things, by plate layer name. */
 export const LIVING: Readonly<Record<PlateTheme, Readonly<Record<string, readonly LivingEffect[]>>>> = {
+  kiteport: {
+    far: [
+      { kind: 'sway', area: [0.67, 0.135, 0.9, 0.38], feather: 0.045, offset: [0.002, -0.0044], period: 5.6 },
+      { kind: 'mist', area: [0, 0.58, 1, 0.96], feather: 0.09, colour: 0xfff9f0, amount: 0.24, scale: [6, 16], velocity: [0.025, 0] },
+    ],
+  },
+  clockgarden: {
+    far: [{ kind: 'spin', area: dial(445, 302, 49 * 1.63), period: 24 }],
+    near: [{ kind: 'glow', hue: [158, 195], saturation: 0.24, value: 0.64, amount: 0.19, period: 7, phase: 1.5 }],
+  },
+  moonspire: {
+    far: [{ kind: 'flow', hue: [140, 202], saturation: 0.21, value: 0.5, area: [0, 0, 1, 0.42], amount: 0.28, scale: [16, 2], velocity: [-0.011, 0.006] }],
+    near: [{ kind: 'spin', area: dial(1424, 462, 81 * 1.11), period: 38 }],
+  },
   volcano: {
     // The lava breathes its glow, and its light runs down the streams.
     far: [
@@ -108,7 +129,7 @@ export const LIVING: Readonly<Record<PlateTheme, Readonly<Record<string, readonl
   launch: {},
 };
 
-const KINDS = { glow: 1, flow: 2, sway: 3, mist: 4 } as const;
+const KINDS = { glow: 1, flow: 2, sway: 3, mist: 4, spin: 5 } as const;
 
 /** The uniforms one plate's living things are drawn with. */
 export interface LivingUniforms {
@@ -139,6 +160,7 @@ export function livingUniforms(effects: readonly LivingEffect[]): LivingUniforms
         switch (e.kind) {
           case 'glow': return [e.amount, e.period, e.phase ?? 0, 0];
           case 'flow': return [e.amount, e.scale[0], e.scale[1], 0];
+          case 'spin': return [e.period, 0, 0, 0];
           case 'sway': return [e.offset[0], e.offset[1], e.period, e.feather];
           case 'mist': return [e.amount, e.scale[0], e.scale[1], e.feather];
         }
@@ -186,14 +208,28 @@ float livePick(vec3 linear, vec4 pick) {
 const SAMPLE = /* glsl */ `
 #ifdef USE_MAP
   vec2 liveUv = vMapUv;
+  bool turning = false;
   for (int i = 0; i < ${LIVING_PER_PLATE}; i++) {
     if (uLiveKind[i] == 3.0) {
       vec2 q = vec2(vMapUv.x, 1.0 - vMapUv.y);
       float rock = sin(6.2831853 * uLiveTime / uLiveB[i].z);
       liveUv -= vec2(uLiveB[i].x, -uLiveB[i].y) * rock * liveArea(q, uLiveArea[i], uLiveB[i].w);
+    } else if (uLiveKind[i] == 5.0) {
+      turning = true;
+      vec2 centre = (uLiveArea[i].xy + uLiveArea[i].zw) * 0.5;
+      vec2 radius = (uLiveArea[i].zw - uLiveArea[i].xy) * 0.5;
+      vec2 q = (vec2(vMapUv.x, 1.0 - vMapUv.y) - centre) / radius;
+      if (dot(q, q) < 1.0) {
+        // Rotate the sample backwards in the dial's own square, preserving its aspect.
+        float a = 6.2831853 * uLiveTime / uLiveB[i].x;
+        vec2 p = centre + radius * (mat2(cos(a), -sin(a), sin(a), cos(a)) * q);
+        liveUv = vec2(p.x, 1.0 - p.y);
+      }
     }
   }
-  diffuseColor *= texture2D(map, liveUv);
+  // Across the rim the coordinates jump, but the texel density does not.
+  // Pick the mip from the undistorted plate to avoid a blurry rotating seam.
+  diffuseColor *= turning ? textureGrad(map, liveUv, dFdx(vMapUv), dFdy(vMapUv)) : texture2D(map, liveUv);
   vec2 liveQ = vec2(vMapUv.x, 1.0 - vMapUv.y);
   for (int i = 0; i < ${LIVING_PER_PLATE}; i++) {
     float kind = uLiveKind[i];

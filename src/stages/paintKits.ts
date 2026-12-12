@@ -1,5 +1,6 @@
 // Written by scripts/prepare-backgrounds.py from art/backgrounds/<theme>/kit.json. Do not edit by hand.
 import type { StageTheme } from '../data/types';
+import { STARFALL_KITS } from './starfallKits';
 
 /**
  * Where one painting lies in an atlas. Its pixels run `span` long from its
@@ -84,6 +85,7 @@ export interface PaintKit {
 }
 
 export const PAINT_KITS: Partial<Record<StageTheme, PaintKit>> = {
+  ...STARFALL_KITS,
   cavern: {
     mist: 0x62bcc2, topPeriod: 3,
     pieces: [

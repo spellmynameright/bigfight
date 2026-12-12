@@ -279,6 +279,10 @@ test('each stage\'s backdrop holds two slow living things, none faster than a sl
         things.add('hue' in e ? `${e.kind} ${e.hue}` : `${e.kind} ${e.area}`);
         if (e.kind === 'glow') {
           assert.ok(e.period >= SLOWEST_BREATH && e.amount <= 0.2, `${def.theme}: a glow of ${e.amount} every ${e.period} s`);
+        } else if (e.kind === 'spin') {
+          const [x0, y0, x1, y1] = e.area;
+          assert.ok(e.period >= SLOWEST_BREATH && x0 >= 0 && y0 >= 0 && x1 <= 1 && y1 <= 1 && x1 > x0);
+          assert.ok(Math.abs((x1 - x0) * 16 - (y1 - y0) * 9) < 1e-6, `${def.theme}: the dial is not round`);
         } else if (e.kind === 'sway') {
           assert.ok(e.period >= SLOWEST_BREATH && Math.hypot(...e.offset) <= 0.005, `${def.theme}: a sway of ${e.offset} every ${e.period} s`);
         } else {
@@ -312,7 +316,14 @@ test('living things move with render time, hold still under reduced motion, and 
   for (const theme of Object.keys(PLATE_LAYERS) as (keyof typeof PLATE_LAYERS)[]) {
     const g = new THREE.Group();
     const s = buildScenery(theme === 'launch' ? 'rooftop' : theme, THEME_KITS[theme === 'launch' ? 'rooftop' : theme], g, undefined, theme);
-    for (const mesh of g.getObjectByName('generated-scenery')!.children) keys.add(livingOf(mesh as THREE.Mesh).key);
+    const layers = g.getObjectByName('generated-scenery')!.children;
+    s.update(0.5);
+    s.update(2, true);
+    for (const mesh of layers) {
+      const state = livingOf(mesh as THREE.Mesh);
+      assert.equal(state.time, 0.5, `${theme} ${mesh.name} should advance only with motion enabled`);
+      keys.add(state.key);
+    }
     s.dispose();
   }
   assert.equal(keys.size, 1, 'plates compile different shaders');

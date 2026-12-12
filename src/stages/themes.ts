@@ -54,6 +54,33 @@ export interface ThemeKit {
  * lightest value on screen, and tops sit between the two.
  */
 export const THEME_KITS: Record<StageTheme, ThemeKit> = {
+  kiteport: {
+    sky: [0x347ed1, 0x99ecf6, 0xfaebde], silhouettes: [0x7fc0da, 0x4675a3],
+    topColor: 0x33637c, topLight: 0x588ba1, topPattern: 'planks',
+    lip: 0x9cfff1, lipHeight: 0.14, lipWave: 0,
+    face: 0x356889, faceDark: 0x222853, facePattern: 'hull',
+    under: 0x353562, underside: 'struts',
+    glow: 0x32e5c0, glowDetail: 'portholes',
+    motes: { color: 0xfff6c4, count: 36, velocity: [0.72, 0.15], sway: 0.32, size: 0.085, twinkle: 0.2, opacity: 0.7 },
+  },
+  clockgarden: {
+    sky: [0x863e8c, 0xffb9ad, 0xffdeaa], silhouettes: [0xcd7999, 0x824884],
+    topColor: 0x5e365b, topLight: 0x905173, topPattern: 'moss',
+    lip: 0xffdf87, lipHeight: 0.18, lipWave: 0.035,
+    face: 0x81375e, faceDark: 0x371f49, facePattern: 'soil',
+    under: 0x4e2548, underside: 'roots',
+    glow: 0xff7e9d, glowDetail: 'band',
+    motes: { color: 0xffeca5, count: 46, velocity: [-0.15, -0.19], sway: 0.65, size: 0.09, twinkle: 0.65, opacity: 0.65 },
+  },
+  moonspire: {
+    sky: [0x171843, 0x86a5ef, 0x403781], silhouettes: [0x6968be, 0x353475],
+    topColor: 0x373575, topLight: 0x5a5d9e, topPattern: 'tiles',
+    lip: 0xbceeff, lipHeight: 0.13, lipWave: 0,
+    face: 0x47429a, faceDark: 0x221946, facePattern: 'marble',
+    under: 0x322c7a, underside: 'spire',
+    glow: 0x90eaff, glowDetail: 'crystals',
+    motes: { color: 0xabefff, count: 52, velocity: [-0.04, 0.09], sway: 0.42, size: 0.085, twinkle: 0.85, opacity: 0.7 },
+  },
   rooftop: {
     sky: [0xf8c2a4, 0xe7c8c8, 0xb2d4f8], silhouettes: [0xa9b8ee, 0x8494d8],
     topColor: 0x9ea3d6, topLight: 0xb9bce6, topPattern: 'panels',

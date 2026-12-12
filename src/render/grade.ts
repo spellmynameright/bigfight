@@ -20,6 +20,9 @@ export interface Grade {
 export const NEUTRAL_GRADE: Grade = { tint: [1, 1, 1], saturation: 1, contrast: 1, vignette: 0.16 };
 
 export const THEME_GRADES: Readonly<Record<StageTheme, Grade>> = {
+  kiteport: { tint: [0.98, 1.02, 1.01], saturation: 1.04, contrast: 1.02, vignette: 0.21 },
+  clockgarden: { tint: [1.03, 0.99, 0.99], saturation: 1.02, contrast: 1.03, vignette: 0.23 },
+  moonspire: { tint: [0.97, 1.0, 1.04], saturation: 1.05, contrast: 1.03, vignette: 0.26 },
   rooftop: { tint: [1.0, 0.99, 1.02], saturation: 1.06, contrast: 1.03, vignette: 0.22 },
   cavern: { tint: [0.97, 1.0, 1.04], saturation: 1.04, contrast: 1.05, vignette: 0.26 },
   graveyard: { tint: [0.98, 0.98, 1.04], saturation: 0.97, contrast: 1.05, vignette: 0.26 },

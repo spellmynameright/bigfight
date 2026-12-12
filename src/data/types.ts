@@ -290,7 +290,10 @@ export type StageTheme =
   | 'peak'
   | 'finale'
   | 'volcano'
-  | 'ice';
+  | 'ice'
+  | 'kiteport'
+  | 'clockgarden'
+  | 'moonspire';
 
 export interface PlatformDef {
   /** Center x, top y. */

@@ -250,6 +250,86 @@ export const STAGES: readonly StageDef[] = [
     skyColor: 0xa8d8ff,
     glowColor: 0x7de0ff,
   },
+  {
+    // Climb either side of the pier, then cross the split sail or drop through its middle.
+    id: 'kiteport',
+    name: 'Kite Harbor',
+    theme: 'kiteport',
+    enclosed: false,
+    platforms: [
+      { x: 0, y: 0, w: 26, oneWay: false },
+      { x: -9.25, y: 3, w: 5.5, oneWay: true },
+      { x: -3.4, y: 5.7, w: 4.6, oneWay: true },
+      { x: 9.25, y: 3, w: 5.5, oneWay: true },
+      { x: 3.4, y: 5.7, w: 4.6, oneWay: true },
+    ],
+    blast: { left: -25, right: 25, top: 18, bottom: -10 },
+    playerSpawn: { x: -6, y: 0.5 },
+    versusSpawns: [
+      { x: -6, y: 0.5 }, { x: 6, y: 0.5 },
+      { x: -9, y: 3.5 }, { x: 9, y: 3.5 },
+    ],
+    enemySpawns: [
+      { x: 9.5, y: 0.5 }, { x: 0, y: 0.5 }, { x: -9.5, y: 0.5 },
+      { x: 3.4, y: 6.2 }, { x: -3.4, y: 6.2 },
+    ],
+    respawnPoint: { x: 0, y: 8 },
+    unlockedAtStart: false,
+    skyColor: 0x64cfff,
+    glowColor: 0x32e5c0,
+  },
+  {
+    // A broad canopy over the dial. Both spring beds have clear sky above them.
+    id: 'clockgarden',
+    name: 'Clock Garden',
+    theme: 'clockgarden',
+    enclosed: false,
+    platforms: [
+      { x: 0, y: 0, w: 28, oneWay: false },
+      { x: 0, y: 3.4, w: 10, oneWay: true },
+    ],
+    blast: { left: -26, right: 26, top: 18, bottom: -10 },
+    playerSpawn: { x: -5, y: 0.5 },
+    versusSpawns: [
+      { x: -6, y: 0.5 }, { x: 6, y: 0.5 },
+      { x: -3, y: 3.9 }, { x: 3, y: 3.9 },
+    ],
+    enemySpawns: [
+      { x: 11.5, y: 0.5 }, { x: 0, y: 3.9 }, { x: -11.5, y: 0.5 },
+      { x: 2, y: 0.5 }, { x: -2, y: 0.5 },
+    ],
+    respawnPoint: { x: 0, y: 8 },
+    unlockedAtStart: false,
+    skyColor: 0xffbbbc,
+    glowColor: 0xef477e,
+  },
+  {
+    // From the low bridge, jump straight up at either end or run out to a high lens.
+    id: 'moonspire',
+    name: 'Moonspire',
+    theme: 'moonspire',
+    enclosed: false,
+    platforms: [
+      { x: 0, y: 0, w: 27, oneWay: false },
+      { x: 0, y: 3, w: 9, oneWay: true },
+      { x: -6.8, y: 5.9, w: 6.5, oneWay: true },
+      { x: 6.8, y: 5.9, w: 6.5, oneWay: true },
+    ],
+    blast: { left: -25.5, right: 25.5, top: 18, bottom: -10 },
+    playerSpawn: { x: -7, y: 0.5 },
+    versusSpawns: [
+      { x: -8, y: 0.5 }, { x: 8, y: 0.5 },
+      { x: -2.8, y: 3.5 }, { x: 2.8, y: 3.5 },
+    ],
+    enemySpawns: [
+      { x: 11.5, y: 0.5 }, { x: 0, y: 0.5 }, { x: -11.5, y: 0.5 },
+      { x: 6.8, y: 6.4 }, { x: -6.8, y: 6.4 },
+    ],
+    respawnPoint: { x: 0, y: 8.5 },
+    unlockedAtStart: false,
+    skyColor: 0x434c9c,
+    glowColor: 0x87eaff,
+  },
 ];
 
 /** Look up a stage by id; throws on unknown id. */

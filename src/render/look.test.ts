@@ -9,9 +9,7 @@ import { excludeFromLuminanceBloom } from './presentation';
 import { BLOB_DARKEST, BLOB_GAIN, BLOB_SPREAD, blobShown, blobTightness, fitShadowCamera, receiverBounds, softenBlob } from './shadows';
 import { applyToonRamp, toonRamp } from './toon';
 import { drawWithEverythingShown, warmUp, type WarmupRenderer } from './warmup';
-import type { StageTheme } from '../data/types';
-
-const THEMES: readonly StageTheme[] = ['rooftop', 'cavern', 'graveyard', 'ghostship', 'peak', 'finale', 'volcano', 'ice'];
+import { STAGES } from '../data/stages';
 
 test('toon ramp is a hard-edged lookup table of three or four bands, dark to lit', () => {
   const ramp = toonRamp();
@@ -85,7 +83,7 @@ test('high tier: scene to HDR, bloom on scene-linear light above 1.0, then one t
 });
 
 test('every stage theme has a gentle grade and the vignette reaches 1.0 at the corner', () => {
-  for (const theme of THEMES) {
+  for (const { theme } of STAGES) {
     const grade = gradeFor(theme);
     assert.equal(grade, THEME_GRADES[theme]);
     for (const channel of grade.tint) assert.ok(Math.abs(channel - 1) <= 0.05, `${theme} tint`);

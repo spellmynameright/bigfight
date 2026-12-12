@@ -4,8 +4,9 @@ import { PAINT_KITS } from './paintKits';
 
 export type PlateTheme = StageTheme | 'launch';
 
-/** Painted backdrop layers per theme, far to near. Eagle Peak has three. */
+/** Painted backdrop layers per theme, far to near. */
 export const PLATE_LAYERS: Record<PlateTheme, readonly string[]> = {
+  kiteport: ['far', 'mid', 'near'], clockgarden: ['far', 'mid', 'near'], moonspire: ['far', 'mid', 'near'],
   rooftop: ['far', 'near'], cavern: ['far', 'near'], graveyard: ['far', 'near'],
   ghostship: ['far', 'near'], peak: ['far', 'mid', 'near'], finale: ['far', 'near'],
   volcano: ['far', 'near'], ice: ['far', 'near'], launch: ['far', 'near'],

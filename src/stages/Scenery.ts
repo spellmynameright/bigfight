@@ -243,6 +243,9 @@ function paintFallbackSky(theme: StageTheme, kit: ThemeKit): THREE.CanvasTexture
     low + (high - low) * THREE.MathUtils.smoothstep(Math.abs(t - 0.5), inner, inner + 0.14)
       * (0.9 + 0.1 * Math.sin(t * 31));
   const shapes: Record<StageTheme, [(t: number) => number, (t: number) => number]> = {
+    kiteport: [hills, sides(0.18, 0.95, 0.28)],
+    clockgarden: [(t) => hills(t * 1.4), hills],
+    moonspire: [towers, sides(0.12, 1, 0.25)],
     rooftop: [towers, (t) => towers(t * 0.7 + 0.2)],
     finale: [sides(0.15, 1, 0.22), hills],
     cavern: [arch, (t) => 0.3 + 0.2 * Math.sin(t * 12)],

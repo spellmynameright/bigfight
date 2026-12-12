@@ -310,9 +310,10 @@ test('the ground is joined from different paintings, each once, at least four be
 
 /**
  * World units painted under the middle of each stage's ground when its ground
- * was one painting (commit 63e4b14): every ground stays at least this deep.
+ * was one painting (commit 63e4b14), or at its debut in Starfall. Every ground stays at least this deep.
  */
 const FIRST_DEPTH: Readonly<Record<string, number>> = {
+  kiteport: 5.662, clockgarden: 6.004, moonspire: 5.949,
   rooftop: 5.9, cavern: 4.15, graveyard: 9.88, ghostship: 4.33, peak: 7.41, finale: 8.95, volcano: 7.98, ice: 7.14,
 };
 /** The ship's side when first joined from several paintings (commit c9bc7a0): its hull is twice as deep. */
