@@ -2543,8 +2543,9 @@ body.bf-aiming {
 .bf-starfall .bf-counter-words { color: #bdcfff; }
 .bf-starfall .bf-screen-title {
   position: absolute;
-  left: 50%;
-  translate: -50% 0;
+  inset-inline: 0;
+  width: max-content;
+  margin-inline: auto;
   transform: none;
   text-align: center;
   font-size: clamp(23px, 4.3 * var(--route-unit), 70px);
@@ -2566,15 +2567,17 @@ body.bf-aiming {
   gap: clamp(4px, .75vw, 16px);
 }
 .bf-starfall .bf-world {
-  width: min(100cqw, 359cqh);
+  width: min(100cqw, 314cqh);
   min-width: 536px;
   align-self: center;
   justify-self: center;
 }
 @media (min-height: 501px) {
+  .bf-starfall .bf-world { width: min(100cqw, 295cqh); }
   .bf-starfall .bf-world .bf-island { scale: 1.1; }
-  .bf-starfall .bf-island[data-theme='kiteport'] { transform-origin: 18% center; }
-  .bf-starfall .bf-island[data-theme='moonspire'] { transform-origin: 82% center; }
+  .bf-starfall .bf-island[data-theme='clockgarden'] { transform-origin: center 20%; }
+  .bf-starfall .bf-island[data-theme='kiteport'] { transform-origin: 18% 80%; }
+  .bf-starfall .bf-island[data-theme='moonspire'] { transform-origin: 82% 80%; }
 }
 .bf-starfall .bf-world .bf-node {
   width: max(44px, 7dvh, 15.8cqh);
@@ -2737,6 +2740,11 @@ body.bf-aiming {
   .bf-starfall .bf-route-detail .bf-level-card-name { font-size: 3.45vw; }
   .bf-starfall .bf-level-card .bf-goals { padding-inline: 4%; }
   .bf-starfall .bf-route-prize { gap: .16em; }
+}
+@container (max-height: 171px) {
+  .bf-starfall .bf-world { height: 100cqh; }
+  .bf-starfall .bf-world .bf-island { height: 100%; object-fit: contain; top: 0 !important; }
+  .bf-starfall .bf-world-path { height: auto; top: 50%; transform: translateY(-50%); }
 }
 @media (max-height: 300px) {
   .bf-starfall .bf-world .bf-node-boss { width: 45px; }
