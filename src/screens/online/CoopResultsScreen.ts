@@ -86,7 +86,8 @@ export class CoopResultsScreen implements Screen {
       this.stage!.fighter(player.characterId!, {
         x,
         turn: fighters.length > 1 ? (x < 0 ? -0.25 : x > 0 ? 0.25 : 0) : -0.2,
-        pose: content.won ? 'victory' : 'goodSport',
+        pose: content.won ? 'win' : 'goodSport',
+        danceId: player.danceId ?? 'bounce',
         weaponId: player.weaponId,
         skin: player.skin,
         ring: true,

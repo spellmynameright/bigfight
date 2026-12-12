@@ -486,6 +486,7 @@ export interface SaveData {
   equippedSidekick: string | null;
   /** Highest beaten level, 0 to LEVELS.length. Level N is playable iff N <= levelsBeaten + 1. */
   levelsBeaten: number;
+  equippedDance?: import('../../shared/dances').DanceId;
   settings: SaveSettings;
   /** Keyed by level id as a string ("1" through "16"). */
   medals: Record<string, LevelMedal>;

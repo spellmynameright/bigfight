@@ -1,3 +1,4 @@
+import { equippedDance } from '../../shared/dances';
 import { SAVE_KEY } from '../config';
 import { CHARACTERS } from '../data/characters';
 import { LEVELS } from '../data/levels';
@@ -190,6 +191,10 @@ export function normalizeSave(input: unknown): SaveData {
   };
   // Nothing is worn that this save has not unlocked.
   if (save.title !== null && !isTitleUnlocked(save, save.title)) save.title = null;
+  if (input.equippedDance !== undefined) {
+    const choice = equippedDance({ levelsBeaten: save.levelsBeaten, equippedDance: input.equippedDance });
+    if (choice === input.equippedDance) save.equippedDance = choice;
+  }
   for (const [fighterId, skinId] of Object.entries(save.skins)) {
     if (!isSkinUnlocked(save, fighterId, skinId)) delete save.skins[fighterId];
   }

@@ -70,6 +70,7 @@ export class LabRig {
   }
 
   setPose(pose: Pose, blend: number): void {
+    this.body.weaponSocket.visible = !pose.dance;
     this.body.setPose(pose, blend);
   }
   update(dt: number): void {

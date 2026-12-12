@@ -216,3 +216,14 @@ test('menus: a held direction steps once, then repeats after a pause', () => {
   pad.poll();
   assert.equal(pad.confirmPressed, false, 'A presses a menu button once');
 });
+
+test('the top face button dances once per press without a combat action', () => {
+  const pad = new FakePad(0);
+  const gamepad = new GamepadInput(() => [pad]);
+  for (const [held, pressed] of [[true, true], [true, false], [false, false], [true, true]] as const) {
+    pad.press(PAD.Y, held);
+    gamepad.poll();
+    assert.equal(gamepad.dancePressed, pressed);
+    assert.equal(gamepad.attackHeld || gamepad.jumpHeld || gamepad.weaponHeld || gamepad.pauseHeld, false);
+  }
+});

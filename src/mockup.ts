@@ -1,3 +1,4 @@
+import { DANCE_BOOK, isDanceId } from '../shared/dances';
 /**
  * Character Lab — design-review page (mockup.html). Shows candidate character
  * directions side by side and plays the game's REAL attack animations on
@@ -156,7 +157,6 @@ let t = 0;
 let running = false;
 let spinning = false;
 let viewTurn = 0;
-let dancingUntil = 0;
 let attackQueue: { poseId: string; duration: number }[] = [];
 let attackPhase = 0;
 
@@ -502,7 +502,17 @@ document.getElementById('weaponPrev')!.addEventListener('click', () => cycleLobb
 document.getElementById('weaponNext')!.addEventListener('click', () => cycleLobbyWeapon(1));
 document.getElementById('weaponBackBtn')!.addEventListener('click', showFighterSelect);
 document.getElementById('lockInBtn')!.addEventListener('click', showWaitingRoom);
-document.getElementById('danceBtn')!.addEventListener('click', () => pedestalRoom.playDance(0));
+const danceChoice = document.createElement('select');
+danceChoice.setAttribute('aria-label', 'Preview dance');
+for (const dance of DANCE_BOOK) danceChoice.add(new Option(dance.name, dance.id));
+danceChoice.value = 'bounce';
+const previewDance = () => {
+  if (isDanceId(danceChoice.value)) pedestalRoom.playDance(0, danceChoice.value);
+};
+const danceBtn = document.getElementById('danceBtn')!;
+danceBtn.before(danceChoice);
+danceChoice.addEventListener('change', previewDance);
+danceBtn.addEventListener('click', previewDance);
 waitingReadyBtn.addEventListener('click', () => {
   lobbyReady = !lobbyReady;
   pedestalRoom.setReady(0, lobbyReady);
@@ -622,8 +632,6 @@ function tick(dt: number): void {
         ? poseCometMeteor(attackPhase)
         : poseAttack(current.poseId, attackPhase);
     }
-  } else if (t < dancingUntil) {
-    pose = poseDancePreview(t);
   } else if (running) {
     pose = poseRun(t, 0.9);
   } else {
@@ -688,25 +696,5 @@ function poseCometMeteor(phase: number): Pose {
     legR: { z: 0.3 - 0.44 * dive },
     shinL: { z: -0.45 + 0.53 * dive },
     shinR: { z: -0.45 + 0.53 * dive },
-  };
-}
-
-/** Review-only lobby dance. Approved dances will be ported character by character. */
-function poseDancePreview(time: number): Pose {
-  const beat = Math.sin(time * 9);
-  const side = Math.sin(time * 4.5);
-  return {
-    root: { z: Math.abs(beat) * -0.09 },
-    hips: { x: side * 0.32, z: -beat * 0.08 },
-    torso: { x: -side * 0.26, z: beat * 0.12 },
-    head: { x: side * 0.18, z: -beat * 0.08 },
-    armL: { x: 0.35 + side * 0.4, z: 1.4 + beat * 0.45 },
-    armR: { x: -0.35 + side * 0.4, z: 1.4 - beat * 0.45 },
-    foreArmL: { z: 0.5 },
-    foreArmR: { z: 0.5 },
-    legL: { x: side * 0.15, z: beat * 0.28 },
-    legR: { x: side * 0.15, z: -beat * 0.28 },
-    shinL: { z: -Math.max(0, beat) * 0.35 },
-    shinR: { z: -Math.max(0, -beat) * 0.35 },
   };
 }

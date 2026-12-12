@@ -1,3 +1,5 @@
+import { danceFor, type Dance } from '../rigs/dances';
+import type { DanceId } from '../../shared/dances';
 import * as THREE from 'three';
 import { LAUNCH_THRESHOLD } from '../config';
 import {
@@ -126,6 +128,8 @@ export class Fighter extends Entity {
   attackPhaseTime = 0;
   weaponCooldown = 0;
 
+  // Presentation only. No action state, collision, input frame or snapshot changes.
+  private emote: { dance: Dance; age: number; calm: boolean } | null = null;
   private readonly hurtRect: Rect = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
   private readonly activeRect: Rect = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
   private readonly alreadyHit = new Set<object>();
@@ -354,6 +358,7 @@ export class Fighter extends Entity {
       // A hit lands with its shape: the struck body is half folded on the first
       // frozen frame and all the way a few frames in (view only).
       if (!simPhase.resimulating && (this.state === 'hitstun' || this.state === 'launched')) {
+        this.stopEmote();
         this.rig.setPose(this.selectPose(this.stateTime), HIT_FOLD_BLEND);
         const art = this.modelOverride ?? this.weaponModel;
         if (art) poseHeldArt(this.rig.root, art, undefined, false);
@@ -464,6 +469,7 @@ export class Fighter extends Entity {
     this.state = result.launched ? 'launched' : 'hitstun';
     this.stateTime = -result.hitstun;
     if (!simPhase.resimulating) {
+      this.stopEmote();
       // White through the whole hitstop, then a quick fade.
       this.rig.flashColor(0xffffff, 0.06);
       this.rig.holdFlash?.(framesFrozen(this.hitstopTimer) * TIMESTEP);
@@ -505,7 +511,10 @@ export class Fighter extends Entity {
     if (this.body.vel.y > 1) this.body.vel.y = 1;
     this.state = 'hitstun';
     this.stateTime = -this.freezeTimer;
-    if (!simPhase.resimulating) this.rig.flashColor(0x9df3ff, seconds);
+    if (!simPhase.resimulating) {
+      this.stopEmote();
+      this.rig.flashColor(0x9df3ff, seconds);
+    }
   }
 
   equipWeapon(weapon: WeaponDef, model: THREE.Group): void {
@@ -587,6 +596,7 @@ export class Fighter extends Entity {
   }
 
   beginKo(): void {
+    if (!simPhase.resimulating) this.stopEmote();
     this.alive = false;
     this.group.visible = false;
     this.hurtbox.enabled = false;
@@ -914,11 +924,36 @@ export class Fighter extends Entity {
     if (this.intents.moveX < -0.15) this.facing = -1;
   }
 
+  playEmote(id: DanceId, calm: boolean): boolean {
+    if (!this.canDance() || (this.emote && this.emote.age < 0.35)) return false;
+    this.emote = { dance: danceFor(this.def.id, id), age: 0, calm };
+    return true;
+  }
+
+  private canDance(): boolean {
+    return this.alive && this.state === 'idle' && this.body.grounded && this.hitstopTimer <= 0 && !this.autoSwingMove;
+  }
+
+  stopEmote(): void {
+    if (!this.emote) return;
+    this.emote = null;
+    this.rig.weaponSocket.visible = true;
+    this.syncGroupToBody();
+    this.rig.setFacing(this.facing);
+    this.rig.update(0);
+  }
+
   private updateVisuals(ctx: WorldCtx, dt: number): void {
     // Attacks blend twice as fast — punches must SNAP; smoothing is for
     // locomotion.
     const rate = this.state === 'attack' || this.state === 'weaponAbility' ? POSE_DAMPING * 2.2 : POSE_DAMPING;
-    const pose = this.selectPose(this.stateTime);
+    if (this.emote) {
+      this.emote.age += dt;
+      if (!this.canDance() || this.emote.age >= (this.emote.dance.seconds ?? 4.2)) this.stopEmote();
+    }
+    const emote = this.emote;
+    const time = emote && !emote.calm ? emote.age : 0;
+    const pose = emote ? emote.dance.pose(time) : this.selectPose(this.stateTime);
     if (pose.motion) pose.motion.sideOn = this.staysSideOn(ctx);
     const blend = this.poseBlend(pose, 1 - Math.exp(-rate * dt)); // det-ok: view-only pose blending
     this.syncGroupToBody();
@@ -929,8 +964,18 @@ export class Fighter extends Entity {
     this.rig.setGhostOpacity(1);
     setSafeLook(this.rig.root, this.invulnTimer);
     this.rig.setPose(pose, blend);
-    const clearance = this.updateShadow(ctx);
+    const lift = emote ? (emote.dance.bob?.(time) ?? 0) * 0.5 : 0;
+    const clearance = this.updateShadow(ctx, lift);
     this.rig.update(dt);
+    if (emote) {
+      this.rig.weaponSocket.visible = false;
+      const turn = Math.min(1, emote.age / 0.15);
+      const side = this.facing === 1 ? 0 : -Math.PI;
+      this.group.rotation.y = side + (-Math.PI / 2 - side) * turn + (emote.dance.spin?.(time) ?? 0);
+      this.group.position.x += (emote.dance.sway?.(time) ?? 0) * 0.55;
+      this.group.position.y += lift;
+      return;
+    }
     const art = this.modelOverride ?? this.weaponModel;
     if (art) poseHeldArt(this.rig.root, art, pose.motion, this.currentAttackIsWeapon, clearance);
   }
@@ -956,7 +1001,7 @@ export class Fighter extends Entity {
   }
 
   /** Blob shadow: project down to the highest platform top under our feet. */
-  private updateShadow(ctx: WorldCtx): number {
+  private updateShadow(ctx: WorldCtx, lift = 0): number {
     const x = this.body.pos.x;
     const y = this.body.pos.y;
     let ground = -Infinity;
@@ -975,7 +1020,7 @@ export class Fighter extends Entity {
       return Infinity;
     }
     const airborne = clamp((y - ground) / 6, 0, 1);
-    this.rig.setShadow(ground - y, airborne);
+    this.rig.setShadow(ground - y - lift, airborne);
     return y - ground;
   }
 

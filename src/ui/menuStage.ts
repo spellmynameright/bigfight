@@ -8,6 +8,7 @@ import { buildApprovedRig, type ApprovedRig } from '../rigs/ApprovedRig';
 import { podium } from './podium';
 import { addPresentationEnvironment, addPresentationLights, configurePresentationRenderer } from '../render/presentation';
 import { buildCharacterRig } from '../rigs/characterBuilders';
+import type { DanceId } from '../../shared/dances';
 import { danceFor } from '../rigs/dances';
 import type { Rig } from '../rigs/FighterRig';
 import { poseAttack, poseFightStance, poseIdle, type Pose } from '../rigs/poses';
@@ -41,6 +42,7 @@ export interface StageFighterOptions {
   /** Turn from facing the camera, radians. Positive turns toward screen left. */
   turn?: number;
   pose?: StagePose;
+  danceId?: DanceId;
   weaponId?: string | null;
   skin?: string;
   /** Fighter colour of the plinth's glow ring. */
@@ -115,6 +117,7 @@ interface ReachSample {
   // The animation functions reuse their pose objects. Read each one just before applying it.
   pose: () => Pose;
   lift: number;
+  sway?: number;
   turn: number;
   /** Further lifts and turns of the whole body to measure the same pose at (each 0 if none given). */
   lifts?: number[];
@@ -158,6 +161,7 @@ class StageFighter {
   private readonly fidget: boolean;
   private fidgetIn: number;
   pose: StagePose;
+  danceId: DanceId;
   readonly skin: string | undefined;
   /** Builds this fighter's body as it is drawn: the stage's own, and a twin to measure moves on (see `reachOver`). */
   private readonly buildRig: () => Rig;
@@ -166,6 +170,7 @@ class StageFighter {
   constructor(readonly characterId: string, opts: StageFighterOptions, calm: boolean) {
     const def = characterById(characterId);
     this.t = opts.phase ?? 0;
+    this.danceId = opts.danceId ?? 'signature';
     this.pose = opts.pose ?? 'stance';
     this.skin = opts.skin;
     const palette = opts.skin ? paletteFor(characterId, opts.skin) : def.palette;
@@ -237,6 +242,15 @@ class StageFighter {
     this.act = { kind, age: 0, seconds };
   }
 
+  dance(id: DanceId, loop: boolean): void {
+    this.danceId = id;
+    if (loop) {
+      this.pose = 'win';
+      this.t = 0;
+      this.act = null;
+    } else this.play('dance', danceFor(this.characterId, id).seconds ?? 4.2);
+  }
+
   private buildPlinth(color: number): THREE.Group {
     const group = new THREE.Group();
     const disc = podium(color);
@@ -247,7 +261,7 @@ class StageFighter {
 
   /** The weapon in the fighter's hand, if any. */
   held(): THREE.Object3D | null {
-    return this.weapon;
+    return this.rig.weaponSocket.visible ? this.weapon : null;
   }
 
   /**
@@ -282,13 +296,16 @@ class StageFighter {
    */
   movesReach(): THREE.Vector3[] {
     const pose = this.pose === 'win' ? 'victory' : this.pose;
-    const key = `${this.characterId}|${this.weaponId ?? ''}|${pose}|${this.facing}`;
+    const key = `${this.characterId}|${this.weaponId ?? ''}|${pose}|${this.facing}|${this.danceId}`;
     const known = MOVES_REACH.get(key);
     if (known) return known;
     const samples: ReachSample[] = [];
     const held = (t: number): Pose => (this.pose === 'victory' || this.pose === 'win' ? showVictory(RAISE_TIME + t) : this.pose === 'goodSport' ? showBow(t) : poseFightStance(t));
-    const dance = danceFor(this.characterId);
-    for (let t = 0; t <= 3; t += 0.05) samples.push({ pose: () => dance.pose(t), lift: (dance.bob?.(t) ?? 0) * 0.6, turn: (dance.spin?.(t) ?? 0) * 0.5 });
+    const dance = danceFor(this.characterId, this.danceId);
+    for (let t = 0; t <= (dance.seconds ?? 4.2); t += 0.05) samples.push({
+      pose: () => dance.pose(t), lift: (dance.bob?.(t) ?? 0) * 0.6,
+      turn: dance.spin?.(t) ?? 0, sway: dance.sway?.(t) ?? 0,
+    });
     // A move after a dance starts while the body still turns back from the dance's turn: anywhere between its two ends.
     const turns = [...new Set([0, Math.min(...samples.map((sample) => sample.turn)), Math.max(...samples.map((sample) => sample.turn))])];
     // Finely: a twirl turns the body whole in under a second.
@@ -330,7 +347,7 @@ class StageFighter {
     const boxes = [new THREE.Box3(), new THREE.Box3()];
     const part = new THREE.Box3();
     for (const sample of samples) {
-      rig.root.position.y = sample.lift;
+      rig.root.position.set(sample.sway ?? 0, sample.lift, 0);
       rig.setPose(sample.pose(), 1);
       // Each turn is the body turned and measured again (a box turned after measuring would reach past the body);
       // each lift raises the boxes as measured.
@@ -339,7 +356,7 @@ class StageFighter {
         twin.updateMatrixWorld(true);
         boxes[0]!.makeEmpty();
         boxes[1]!.makeEmpty();
-        if (weapon) boxes[0]!.setFromObject(weapon);
+        if (weapon && sample.sway === undefined) boxes[0]!.setFromObject(weapon);
         for (const mesh of body) {
           if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
           boxes[1]!.union(part.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld));
@@ -402,7 +419,8 @@ class StageFighter {
     };
     let bob = 0;
     let spin = 0;
-    if (this.fidget && !calm && !this.act && this.appear >= 1) {
+    let sway = 0;
+    if (this.fidget && this.pose === 'stance' && !calm && !this.act && this.appear >= 1) {
       this.fidgetIn -= dt;
       if (this.fidgetIn <= 0) {
         this.fidgetIn = FIDGET_EVERY[0] + Math.random() * (FIDGET_EVERY[1] - FIDGET_EVERY[0]);
@@ -428,7 +446,16 @@ class StageFighter {
     }
     // Under a hop, or a cheer while celebrating, the pose the fighter holds carries on.
     const move = act?.kind === 'hop' || peak ? null : act;
-    if (move && move.kind === 'cheer' && !calm) {
+    const dancing = move ? move.kind === 'dance' : this.pose === 'dance' || this.pose === 'win';
+    this.rig.weaponSocket.visible = !dancing;
+    if (dancing) {
+      const dance = danceFor(this.characterId, this.danceId);
+      const time = calm ? 0 : move?.age ?? this.t;
+      aim(dance.pose(time));
+      bob = dance.bob?.(time) ?? 0;
+      spin = dance.spin?.(time) ?? 0;
+      sway = dance.sway?.(time) ?? 0;
+    } else if (move && move.kind === 'cheer' && !calm) {
       // Up over the raise, a beat held, then the stance eases back in.
       aim(showRaise(move.age));
     } else if (move && move.kind === 'hit' && !calm) {
@@ -436,11 +463,6 @@ class StageFighter {
     } else if (move && move.kind === 'victory' && !calm) {
       // Picks up where the fight's own ending left the fighter: arm or weapon already up, facing us.
       aim(showVictory(RAISE_TIME + move.age));
-    } else if (move && move.kind === 'dance' && !calm) {
-      const dance = danceFor(this.characterId);
-      aim(dance.pose(move.age));
-      bob = dance.bob?.(move.age) ?? 0;
-      spin = dance.spin?.(move.age) ?? 0;
     } else if (move && calm) {
       // Calm holds one still frame: the last hit landing, or the victory pose.
       aim(move.kind === 'hit' ? comboPose(this.characterId, comboSeconds(this.characterId) - 0.2) : showVictory(RAISE_TIME));
@@ -450,19 +472,17 @@ class StageFighter {
       aim(showVictory(RAISE_TIME + this.t));
     } else if (this.pose === 'goodSport') {
       aim(showBow(calm ? 1 : this.t));
-    } else if ((this.pose === 'dance' || this.pose === 'win') && !calm) {
-      const dance = danceFor(this.characterId);
-      aim(dance.pose(this.t));
-      bob = dance.bob?.(this.t) ?? 0;
-      spin = dance.spin?.(this.t) ?? 0;
     } else if (this.pose === 'idle') {
       aim(poseIdle(calm ? 0 : this.t));
     } else {
       aim(poseFightStance(calm ? 0.4 : this.t));
     }
+    // The new dances already ease between authored beats. Following as
+    // slowly as an idle would smooth away the quick locks and heel drops.
+    const followDt = dancing && this.danceId !== 'signature' ? dt * 2.35 : dt;
     if (target) {
       this.rig.setPose(target, 1);
-      this.body.follow(PoseFollow.jointsOf(this.rig.root, this.rig.weaponSocket), dt, hard);
+      this.body.follow(PoseFollow.jointsOf(this.rig.root, this.rig.weaponSocket), followDt, hard);
       // The rig then keeps the feet down and the face crisp on the body as drawn. It sets the
       // hand that holds the weapon straight to its pose; it follows like the other joints.
       this.rig.setPose(target, 0);
@@ -475,17 +495,20 @@ class StageFighter {
     const pop = e >= 1 ? 1 : 1 + Math.sin(e * Math.PI) * 0.08 - (1 - e) * (1 - e) * 0.25;
     // A hop is its own smooth curve; a dance's lift and turn are followed like its pose,
     // so a dance that ends mid-turn turns back instead of snapping round.
+    // When a short reward cuts off a spin, take the nearest way back to front.
+    this.drawnSpin += Math.round((spin - this.drawnSpin) / (2 * Math.PI)) * (2 * Math.PI);
     if (snapped) {
       [this.drawnBob, this.bobSpeed, this.drawnSpin, this.spinSpeed] = [bob, 0, spin, 0];
     } else {
       if (hops > 0) {
         this.bobSpeed = dt > 0 ? (bob - this.drawnBob) / dt : this.bobSpeed;
         this.drawnBob = bob;
-      } else [this.drawnBob, this.bobSpeed] = springNumber(this.drawnBob, this.bobSpeed, bob, dt);
-      [this.drawnSpin, this.spinSpeed] = springNumber(this.drawnSpin, this.spinSpeed, spin, dt);
+      } else [this.drawnBob, this.bobSpeed] = springNumber(this.drawnBob, this.bobSpeed, bob, followDt);
+      [this.drawnSpin, this.spinSpeed] = springNumber(this.drawnSpin, this.spinSpeed, spin, followDt);
     }
+    this.rig.root.position.x += (sway - this.rig.root.position.x) * (snapped ? 1 : 1 - Math.exp(-18 * dt));
     this.rig.root.position.y = this.drawnBob * 0.6;
-    this.rig.root.rotation.y = this.facing + this.drawnSpin * 0.5;
+    this.rig.root.rotation.y = this.facing + this.drawnSpin;
     this.holder.scale.setScalar(this.base * pop);
   }
 
@@ -659,6 +682,10 @@ export class MenuStage {
     this.buddy = new StageSidekick(sidekickId, opts.y ?? 1.25, this.calm);
     this.buddy.holder.position.x = opts.x ?? 0.75;
     this.scene.add(this.buddy.holder);
+  }
+
+  dance(id: DanceId, loop = false): void {
+    this.fighters[0]?.dance(id, loop);
   }
 
   setPose(pose: StagePose): void {

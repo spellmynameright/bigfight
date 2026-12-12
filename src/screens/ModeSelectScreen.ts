@@ -1,3 +1,5 @@
+import { DanceMenu, danceMark } from '../ui/danceMenu';
+import { equippedDance } from '../../shared/dances';
 import { events } from '../core/events';
 import { stageById } from '../data/stages';
 import type { SaveData } from '../data/types';
@@ -79,6 +81,7 @@ export function warmHubPictures(save: SaveData): void {
 export class ModeSelectScreen implements Screen {
   private root: HTMLElement | null = null;
   private picked = false;
+  private dances?: DanceMenu;
   private stage: MenuStage | null = null;
 
   constructor(
@@ -161,6 +164,10 @@ export class ModeSelectScreen implements Screen {
       // No wait: the hero is on the plinth in the hub's first frame.
       fidget: true,
     });
+    this.dances = new DanceMenu(game, () => game.screens.top === this, id => {
+      this.stage?.dance(id);
+      badge.replaceChildren(danceMark(id), label);
+    });
     const poke = el('button', 'bf-hub-hero-poke', box);
     poke.type = 'button';
     poke.setAttribute('aria-label', `Make ${fighter.name} dance`);
@@ -168,8 +175,16 @@ export class ModeSelectScreen implements Screen {
       events.emit('ui', { kind: 'launchCheer' });
       const call = namedAnnouncement(fighter.id);
       if (call) events.emit('announce', { id: call });
-      this.stage?.play('dance', 0, 3.2);
+      this.dances?.perform();
     });
+
+    const badge = el('button', 'bf-dance-hub', box);
+    badge.type = 'button';
+    badge.setAttribute('aria-label', 'Choose a victory dance');
+    badge.append(danceMark(equippedDance(game.save)));
+    const label = el('span', '', badge);
+    label.textContent = 'DANCES';
+    badge.addEventListener('click', () => this.dances?.open());
 
     const xp = game.save.mastery[fighter.id] ?? 0;
     const progress = masteryProgress(xp);
@@ -251,6 +266,7 @@ export class ModeSelectScreen implements Screen {
   }
 
   exit(): void {
+    this.dances?.dispose();
     this.stage?.dispose();
     this.stage = null;
     this.root?.remove();

@@ -31,7 +31,7 @@ export interface PoseMotion {
   /** A fighter standing still has a reason to stay side-on: its shot is still flying, or another fighter stands beside it. */
   sideOn?: boolean;
 }
-export type Pose = Partial<Record<JointName, JointRotation>> & { motion?: PoseMotion };
+export type Pose = Partial<Record<JointName, JointRotation>> & { motion?: PoseMotion; dance?: boolean };
 
 type Axis = keyof JointRotation;
 type FullPose = Record<JointName, Required<JointRotation>>;

@@ -1,3 +1,6 @@
+import { calmMotion } from '../ui/menuKit';
+import { DanceMenu, danceMark } from '../ui/danceMenu';
+import { equippedDance, type DanceId } from '../../shared/dances';
 import * as THREE from 'three';
 import { winnerAnnouncement } from '../audio/announcer';
 import {
@@ -133,6 +136,8 @@ export type GameplayScreenOptions = {
   intentSources?: IIntentSource[];
   /** Which slot THIS device controls (camera/HUD/input focus). */
   localSlot?: number;
+  onEmote?: (id: DanceId) => void;
+  emotesActive?: () => boolean;
   onLevelEnd?: (result: LevelEndResult) => void;
   onMatchEnd?: (result: SimVersusEndResult) => void;
   fightMode?: FightMode;
@@ -185,6 +190,8 @@ export class GameplayScreen implements Screen {
   private readonly thinkers: { slot: number; source: ThinkingIntentSource }[] = [];
   /** One view object, refilled for each thinker each step. */
   private simView: SimView | null = null;
+  private dances?: DanceMenu;
+  private danceButton?: HTMLButtonElement;
   private hud: Hud | null = null;
   /** When the key legend folds (performance.now ms); -1 until the player first plays. */
   private legendFoldAt = -1;
@@ -557,6 +564,21 @@ export class GameplayScreen implements Screen {
     // Everything the fight starts with is in the scene: grade, fit shadows, compile under the countdown.
     game.renderer.setStageTheme(stageDef.theme);
     void game.renderer.warmUp(this.matchState.practice !== undefined);
+    if (typeof document !== 'undefined' && !rules?.lesson) {
+      const dance = this.danceButton = document.createElement('button');
+      dance.className = 'bf-dance-now';
+      dance.type = 'button';
+      dance.hidden = true;
+      dance.title = 'Dance (B)';
+      dance.setAttribute('aria-label', 'Dance');
+      dance.append(danceMark(equippedDance(game.save)));
+      if (!game.input.isTouch) dance.append(Object.assign(document.createElement('span'), { textContent: 'B' }));
+      document.body.append(dance);
+      this.dances = new DanceMenu(game, () => this.canEmote(game), id => {
+        if (this.playEmote(this.localSlot, id)) this.opts.onEmote?.(id);
+      });
+      dance.addEventListener('click', () => this.dances?.perform());
+    }
     game.input.setGameplayControlsActive(true);
     game.input.setTouchFightState?.('fighting');
     game.events.emit('music', {
@@ -576,7 +598,20 @@ export class GameplayScreen implements Screen {
     return { x: index % 2 === 0 ? -spread : spread, y: 0.5 };
   }
 
+  private canEmote(game: Game): boolean {
+    return (this.opts.emotesActive?.() ?? game.screens.top === this) &&
+      !this.levelEnding && this.matchState.frame > MATCH_COUNTDOWN_FRAMES &&
+      !!this.localPlayer?.alive && !this.matchState.slots[this.localSlot]?.eliminated;
+  }
+
+  playEmote(slot: number, id: DanceId): boolean {
+    if (this.levelEnding || this.matchState.frame <= MATCH_COUNTDOWN_FRAMES || !this.enterGame) return false;
+    return this.players[slot]?.playEmote(id, calmMotion(this.enterGame)) ?? false;
+  }
+
   exit(game: Game): void {
+    this.dances?.dispose();
+    this.danceButton?.remove();
     this.show?.dispose();
     this.show = null;
     this.opts.onPracticeExit?.();
@@ -883,6 +918,7 @@ export class GameplayScreen implements Screen {
       const player = this.players[slot]!;
       // Co-op never marks a fighter out, so a fighter down with no lives left shows OUT too.
       const out = this.matchState.slots[slot]!.eliminated || (!player.alive && player.stocks <= 0);
+      if (out || this.levelEnding) player.stopEmote();
       this.hud?.setPlayer(slot, player.damage, player.stocks, out);
       if (slot === this.localSlot) localOut = out;
     }
@@ -1010,6 +1046,7 @@ export class GameplayScreen implements Screen {
     this.fps = 1 / dt;
     this.updateAimAnchor(game);
     this.updateLegend(game, now);
+    if (this.danceButton) this.danceButton.hidden = !this.canEmote(game);
   }
 
   /**

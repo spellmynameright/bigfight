@@ -1,3 +1,4 @@
+import { isDanceId, type DanceId } from '../shared/dances';
 import {
   LOOT_PARTS,
   MATCH_START_LEAD_MS,
@@ -173,6 +174,7 @@ export class RoomDirectory {
     claimed?: boolean;
     ready?: boolean;
     dance?: boolean;
+    danceId?: DanceId;
   }): RoomState {
     const room = this.requireRoomForPlayer(playerId);
     const player = requirePlayer(room, playerId);
@@ -205,6 +207,7 @@ export class RoomDirectory {
     if (patch.claimed !== undefined) player.claimed = patch.claimed && player.characterId !== null;
     if (patch.ready !== undefined) player.ready = patch.ready;
     if (player.ready) player.claimed = true; // locking in implies the claim
+    if (isDanceId(patch.danceId)) player.danceId = patch.danceId;
     if (patch.dance === true) player.danceSeq += 1;
     if (room.phase === 'countdown' && (!player.ready || !player.characterId)) this.cancelCountdownRecord(room);
     this.touch(room);

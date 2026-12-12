@@ -1,3 +1,4 @@
+import type { DanceId } from './dances';
 /** Shared browser/server protocol. Keep runtime values and pure data only. */
 
 export const PROTOCOL_VERSION = 6;
@@ -36,6 +37,7 @@ export interface RoomPlayer {
   ready: boolean;
   connected: boolean;
   danceSeq: number;
+  danceId?: DanceId;
 }
 
 export interface VersusResultSummary {
@@ -118,7 +120,8 @@ export type C2S =
   | { t: 'createRoom'; nickname: string; visibility: RoomVisibility; name?: string }
   | { t: 'joinRoom'; nickname: string; roomId?: string; code?: string }
   | { t: 'leaveRoom' }
-  | { t: 'setPlayer'; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean }
+  | { t: 'setPlayer'; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean; danceId?: DanceId }
+  | { t: 'emote'; matchId: string; danceId: DanceId }
   | { t: 'setSettings'; settings: Partial<RoomSettings> }
   | { t: 'startMatch' }
   | { t: 'cancelCountdown' }
@@ -138,6 +141,7 @@ export type S2C =
   | { t: 'protocolMismatch'; expected: number }
   | { t: 'countdown'; endsAt: number }
   | { t: 'matchStart'; match: MatchLaunch }
+  | { t: 'emote'; matchId: string; slot: number; danceId: DanceId }
   | { t: 'matchPaused'; playerId: string; pausedAt: number; reason: 'menu' | 'connection' }
   | { t: 'matchResumed'; pausedAt: number; resumedAt: number }
   | { t: 'signal'; from: string; data: unknown }

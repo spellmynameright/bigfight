@@ -7,6 +7,7 @@ import type { MenuDir } from './menuKeys';
  *
  *   left stick / d-pad  move (menus: walk the buttons)
  *   A (bottom)          jump (menus: press)
+ *   Y (top)             dance
  *   X (left)            attack
  *   B (right), RT       weapon (menus: B goes back)
  *   Start               pause
@@ -69,12 +70,13 @@ interface PadRead {
   attack: boolean;
   weapon: boolean;
   pause: boolean;
+  dance: boolean;
   back: boolean;
   dir: MenuDir | null;
 }
 
 function emptyRead(id: string): PadRead {
-  return { id, moveX: 0, moveY: 0, jump: false, attack: false, weapon: false, pause: false, back: false, dir: null };
+  return { id, moveX: 0, moveY: 0, jump: false, attack: false, weapon: false, pause: false, back: false, dance: false, dir: null };
 }
 
 export class GamepadInput {
@@ -86,6 +88,8 @@ export class GamepadInput {
   weaponHeld = false;
   pauseHeld = false;
   /** True on the step B went down on the driving pad (menus: back). */
+  dancePressed = false;
+  private prevDance = false;
   backPressed = false;
   /** True on the step A went down on the driving pad (menus: press). */
   confirmPressed = false;
@@ -151,6 +155,8 @@ export class GamepadInput {
     this.pauseHeld = read?.pause ?? false;
     const back = read?.back ?? false;
     const confirm = read?.jump ?? false;
+    this.dancePressed = !!read?.dance && !this.prevDance;
+    this.prevDance = !!read?.dance;
     this.backPressed = back && !this.prevBack;
     this.confirmPressed = confirm && !this.prevConfirm;
     this.prevBack = back;
@@ -218,6 +224,7 @@ function readPad(pad: PadLike): PadRead {
   out.attack = down(PAD.X);
   out.weapon = down(PAD.B) || down(PAD.RT);
   out.pause = down(PAD.START);
+  out.dance = down(PAD.Y);
   out.back = down(PAD.B);
   if (dl || dr || du || dd) {
     out.dir = du ? 'up' : dd ? 'down' : dl ? 'left' : 'right';
@@ -234,6 +241,7 @@ function wokeUp(prev: PadRead | null, next: PadRead): boolean {
     (next.jump && !before.jump)
     || (next.attack && !before.attack)
     || (next.weapon && !before.weapon)
+    || (next.dance && !before.dance)
     || (next.pause && !before.pause)
     || (next.dir !== null && next.dir !== before.dir)
   );

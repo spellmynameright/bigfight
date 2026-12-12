@@ -469,6 +469,8 @@ export class ApprovedRig implements Rig {
       }
     }
     // On the body as drawn, after the smoothing: halfway between two poses can dip too.
+    // Dances supply their own lift above the supporting foot.
+    if (pose.dance && !this.legacy && this.persona.hover === 0) this.plant(false);
     if (motion && !this.legacy) {
       if (this.plantMode !== 'none') this.plant(this.plantMode === 'body');
       else if (this.grounded) this.keepFeetDown();

@@ -1,3 +1,4 @@
+import type { DanceId } from '../../../shared/dances';
 import * as THREE from 'three';
 import { characterById } from '../../data/characters';
 import { weaponById } from '../../data/weapons';
@@ -43,6 +44,7 @@ class Pedestal {
     private readonly scene: THREE.Scene,
     readonly slot: number,
     color: number,
+    private readonly calm: boolean,
   ) {
     this.time = slot * 1.3;
     this.group.position.set(SLOT_X[slot]!, PEDESTAL_Y, PEDESTAL_Z);
@@ -130,9 +132,9 @@ class Pedestal {
     this.local = local;
   }
 
-  playDance(): void {
+  playDance(id?: DanceId): void {
     if (!this.characterId) return;
-    this.dance = danceFor(this.characterId);
+    this.dance = danceFor(this.characterId, id);
     this.danceTime = 0.0001;
     this.greetingTime = -1;
   }
@@ -182,14 +184,15 @@ class Pedestal {
     }
 
     if (!this.rig) return;
-    const blend = 1 - Math.exp(-14 * dt);
+    const blend = 1 - Math.exp((this.dance ? -28 : -14) * dt);
+    const time = this.calm ? 0 : this.danceTime;
     if (this.dance && this.danceTime > 0) {
       this.danceTime += dt;
-      if (this.danceTime >= DANCE_DURATION) {
+      if (this.danceTime >= (this.dance.seconds ?? DANCE_DURATION)) {
         this.dance = null;
         this.danceTime = 0;
       } else {
-        this.rig.setPose(this.dance.pose(this.danceTime), blend);
+        this.rig.setPose(this.dance.pose(time), blend);
       }
     } else if (this.greetingTime >= 0) {
       this.greetingTime += dt * 2.4;
@@ -201,12 +204,13 @@ class Pedestal {
 
     this.rig.update(dt);
     const dancing = this.dance !== null && this.danceTime > 0;
+    this.rig.weaponSocket.visible = !dancing;
     this.rig.root.position.set(
-      dancing ? this.dance!.sway?.(this.danceTime) ?? 0 : 0,
-      0.2 + (dancing ? this.dance!.bob?.(this.danceTime) ?? 0 : 0),
+      dancing ? this.dance!.sway?.(time) ?? 0 : 0,
+      0.2 + (dancing ? this.dance!.bob?.(time) ?? 0 : 0),
       0,
     );
-    this.rig.root.rotation.y = -Math.PI / 2 + (dancing ? this.dance!.spin?.(this.danceTime) ?? 0 : 0);
+    this.rig.root.rotation.y = -Math.PI / 2 + (dancing ? this.dance!.spin?.(time) ?? 0 : 0);
   }
 
   dispose(): void {
@@ -251,9 +255,10 @@ export class PedestalStage {
   constructor(
     scene: THREE.Scene,
     slotColors: readonly number[],
+    calm = false,
   ) {
     for (let slot = 0; slot < 4; slot += 1) {
-      this.pedestals.push(new Pedestal(scene, slot, slotColors[slot] ?? 0xffffff));
+      this.pedestals.push(new Pedestal(scene, slot, slotColors[slot] ?? 0xffffff, calm));
     }
   }
 
@@ -273,8 +278,8 @@ export class PedestalStage {
     for (const pedestal of this.pedestals) pedestal.setLocal(pedestal.slot === slot);
   }
 
-  playDance(slot: number): void {
-    this.pedestals[slot]?.playDance();
+  playDance(slot: number, id?: DanceId): void {
+    this.pedestals[slot]?.playDance(id);
   }
 
   setVisible(visible: boolean): void {

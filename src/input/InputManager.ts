@@ -76,6 +76,7 @@ export class InputManager implements IInput {
   update(): void {
     this.touch.update();
     this.pad.poll();
+    if (this.pad.dancePressed && typeof window !== 'undefined') window.dispatchEvent(new Event('bf-dance'));
     const pad = this.pad;
     const taps = this.keyboard.taps;
     const aimedAttackHeld = this.mouse.attackHeld || this.mouse.attackTap;

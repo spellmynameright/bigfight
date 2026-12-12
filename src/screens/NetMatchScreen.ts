@@ -1,3 +1,4 @@
+import type { DanceId } from '../../shared/dances';
 import { addAudioControls } from '../audio/controls';
 import type { InputState } from '../contracts';
 import { events } from '../core/events';
@@ -36,6 +37,7 @@ export interface NetMatchScreenOptions {
   tuning?: NetworkTuning;
   /** Server-synchronized wall clock; LobbySocket.serverNow supplies this. */
   nowMs?: () => number;
+  onEmote?: (id: DanceId) => void;
   onDisconnect?: (slot: number) => void;
   actions?: {
     pauseMatch(): void;
@@ -100,6 +102,8 @@ export class NetMatchScreen implements Screen {
 
     const inner = new GameplayScreen({
       match: this.opts.match,
+      onEmote: this.opts.onEmote,
+      emotesActive: () => game.screens.top === this && !this.reconnectPaused && !this.menuRoot && !this.help && !this.bannerRoot && !this.locallyEnded,
       characterId: this.opts.match.players[this.opts.localSlot]?.characterId ?? 'volt',
       intentSources: sources,
       localSlot: this.opts.localSlot,
@@ -146,6 +150,10 @@ export class NetMatchScreen implements Screen {
     this.session = null;
     this.game = null;
     this.opts.transport.close();
+  }
+
+  playEmote(slot: number, id: DanceId): void {
+    if (slot !== this.opts.localSlot) this.inner?.playEmote(slot, id);
   }
 
   update(game: Game, _dt: number): void {

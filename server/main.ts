@@ -1,3 +1,4 @@
+import { isDanceId } from '../shared/dances';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -26,6 +27,7 @@ const HIDE_FROM_SEARCH = process.env.HIDE_FROM_SEARCH === '1';
 interface Connection {
   socket: WebSocket;
   helloed: boolean;
+  lastEmote?: number;
   playerId: string;
   resumeToken: string;
   releaseId: string;
@@ -210,6 +212,20 @@ function handleControl(connection: Connection, raw: RawData): void {
         const room = rooms.returnToLobby(connection.playerId);
         publishRoom(room);
         publishRoomLists();
+        return;
+      }
+      case 'emote': {
+        // Cosmetic only. A client never names the sender or a destination.
+        const room = rooms.roomForPlayer(connection.playerId);
+        if (!room || room.phase !== 'match' || room.matchId !== message.matchId || !isDanceId(message.danceId)) return;
+        const sender = room.players.find(p => p.playerId === connection.playerId);
+        const now = Date.now();
+        if (!sender || !sender.connected || now - (connection.lastEmote ?? 0) < 350) return;
+        connection.lastEmote = now;
+        for (const player of room.players) {
+          const peer = connectionByPlayer.get(player.playerId);
+          if (peer && peer !== connection) send(peer, { t: 'emote', matchId: message.matchId, slot: sender.slot, danceId: message.danceId });
+        }
         return;
       }
       case 'signal':

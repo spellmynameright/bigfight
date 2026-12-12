@@ -1,3 +1,4 @@
+import { DanceMenu } from '../../ui/danceMenu';
 import type { RoomPlayer, RoomState, RoomVisibility } from '../../../shared/protocol';
 import { events } from '../../core/events';
 import { CHARACTERS, characterById } from '../../data/characters';
@@ -57,6 +58,7 @@ export class OnlineLobbyScreen implements Screen {
   private unsubscribeMatch: (() => void) | null = null;
   private renderedSignature = '';
   private plateEls = new Map<number, HTMLElement>();
+  private dances?: DanceMenu;
   private danceSeqByPlayer = new Map<string, number>();
 
   constructor(
@@ -66,13 +68,16 @@ export class OnlineLobbyScreen implements Screen {
 
   enter(game: Game): void {
     this.game = game;
+    this.dances = new DanceMenu(game,
+      () => game.screens.top === this && this.view === 'waiting' && !!this.state?.room,
+      danceId => this.session.setPlayer({ dance: true, danceId }));
     game.input.setGameplayControlsActive(false);
     // The pedestals stand on their own see-through stage, so the painted
     // backdrop shows all the way down behind them.
     this.stageHost = el('div', 'bf-online-stage');
     this.stageHost.setAttribute('aria-hidden', 'true');
     this.room = new MenuStage(this.stageHost, { calm: calmMotion(game), fov: CAM_FOV, aimedOutside: true });
-    this.stage = new PedestalStage(this.room.scene, PEDESTAL_COLORS);
+    this.stage = new PedestalStage(this.room.scene, PEDESTAL_COLORS, calmMotion(game));
     this.stage.setVisible(false);
     this.root = uiRoot('bf-online-screen');
 
@@ -85,6 +90,7 @@ export class OnlineLobbyScreen implements Screen {
   }
 
   exit(_game: Game): void {
+    this.dances?.dispose();
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = null;
     this.toastEl = null;
@@ -169,6 +175,7 @@ export class OnlineLobbyScreen implements Screen {
     const root = this.root;
     const state = this.state;
     if (!root || !state) return;
+    if (this.view !== 'waiting') this.dances?.close();
     root.replaceChildren();
     this.plateEls.clear();
 
@@ -443,7 +450,8 @@ export class OnlineLobbyScreen implements Screen {
     const loadout = el('div', 'bf-online-loadout', bottom);
     el('span', '', loadout).textContent = 'YOUR LOADOUT';
     el('strong', '', loadout).textContent = `${characterName(this.selectedCharacter)} · ${weaponName(this.selectedWeapon)}`;
-    button('DANCE', () => this.session.setPlayer({ dance: true }), 'bf-online-action bf-online-dance', bottom);
+    button('DANCE', () => this.dances?.perform(), 'bf-online-action bf-online-dance', bottom);
+    button('▾', () => this.dances?.open(), 'bf-dance-choose', bottom).setAttribute('aria-label', 'Choose a victory dance');
     // A stateful check, not an action toggle: the label always describes YOU
     // ("READY?" unchecked / "READY!" checked) — never the opposite action.
     const readyBtn = button('', () => {
@@ -618,7 +626,7 @@ export class OnlineLobbyScreen implements Screen {
   private syncDances(room: RoomState): void {
     for (const player of room.players) {
       const previous = this.danceSeqByPlayer.get(player.playerId);
-      if (previous !== undefined && player.danceSeq > previous) this.stage?.playDance(player.slot);
+      if (previous !== undefined && player.danceSeq > previous) this.stage?.playDance(player.slot, player.danceId);
       this.danceSeqByPlayer.set(player.playerId, player.danceSeq);
     }
     const activeIds = new Set(room.players.map((player) => player.playerId));

@@ -102,7 +102,8 @@ export class OnlineResultsScreen implements Screen {
         this.stage!.fighter(player.characterId, {
           x,
           scale: PLACE_SCALE[place] ?? 0.8,
-          pose: place === 0 ? 'victory' : 'idle',
+          pose: place === 0 ? 'win' : 'idle',
+          danceId: player.danceId ?? 'bounce',
           weaponId: player.weaponId,
           skin: player.skin,
           plinth: PLINTH,

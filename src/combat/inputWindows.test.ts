@@ -77,3 +77,34 @@ test('a jump just before touchdown survives rollback, expires in air and never r
     player.dispose();
   }
 });
+
+test('a dance leaves rollback bytes untouched and gives up the pose immediately on hit', () => {
+  const input = new NetIntentSource();
+  const actor = new Player(CHARACTERS[0]!, input);
+  const room = { ...world, stage: { colliders: { solids: [], oneWays: [] } } } as unknown as WorldCtx;
+  const registry = new SimRegistry();
+  const capture = () => {
+    const io = new StateIO();
+    io.beginWrite();
+    actor.syncState(io, registry);
+    return io;
+  };
+  try {
+    actor.body.grounded = true;
+    const initial = capture();
+    for (let n = 0; n < 26; n++) actor.update(room, TIMESTEP);
+    const idle = capture();
+    initial.beginRead();
+    actor.syncState(initial, registry);
+    assert.ok(actor.playEmote('orbit', false));
+    for (let n = 0; n < 26; n++) actor.update(room, TIMESTEP);
+    const dancing = capture();
+    assert.deepEqual(dancing.buffer.slice(0, dancing.length), idle.buffer.slice(0, idle.length));
+    assert.equal(actor.rig.weaponSocket.visible, false);
+    actor.onHit({ damage: 3, kb: 1, hitstun: 0.2, launched: false, angleRad: 0 });
+    assert.equal(actor.rig.weaponSocket.visible, true);
+    assert.equal(actor.playEmote('wave', false), false);
+  } finally {
+    actor.dispose();
+  }
+});

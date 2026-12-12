@@ -1,7 +1,9 @@
+import type { DanceId } from '../../shared/dances';
 import type { JointName, Pose } from './poses';
 
 /** A looping lobby dance plus optional motion for the rig's root wrapper. */
 export interface Dance {
+  readonly seconds?: number;
   pose(t: number): Pose;
   bob?(t: number): number;
   sway?(t: number): number;
@@ -13,7 +15,7 @@ const JOINTS: readonly JointName[] = [
   'legL', 'legR', 'shinL', 'shinR', 'root',
 ];
 
-const scratch = {} as Record<JointName, { x: number; y: number; z: number }>;
+const scratch = { dance: true } as { dance: true } & Record<JointName, { x: number; y: number; z: number }>;
 for (const joint of JOINTS) scratch[joint] = { x: 0, y: 0, z: 0 };
 
 function reset(): typeof scratch {
@@ -155,7 +157,8 @@ const DANCES: Readonly<Record<string, Dance>> = {
 };
 
 /** Returns the fighter's approved dance at the shared, kid-friendly tempo. */
-export function danceFor(characterId: string): Dance {
+export function danceFor(characterId: string, id: DanceId = 'signature'): Dance {
+  if (id !== 'signature') return routines[id];
   const dance = DANCES[characterId] ?? robot;
   const speed = 0.7;
   const scaled: Dance = { pose: (t) => dance.pose(t * speed) };
@@ -164,3 +167,148 @@ export function danceFor(characterId: string): Dance {
   if (dance.spin) scaled.spin = (t) => dance.spin!(t * speed);
   return scaled;
 }
+
+// Angles in degrees. These are silhouettes, not additive offsets from guard.
+// Each phrase ends on the opposite foot. The answer reverses the lead, with
+// shoulders leading wrists and the head catching up after each weight shift.
+type Arm = readonly [spread: number, forward: number, curl: number, elbow: number];
+type Step = readonly [spread: number, lift: number, knee: number];
+type Key = readonly [
+  beat: number, left: Arm, right: Arm, footL: Step, footR: Step,
+  lean: number, twist: number, turn: number, slide: number, rise?: number,
+];
+const low: Arm = [19, -18, 28, 0], swing: Arm = [34, 29, 55, 8];
+const upHigh: Arm = [143, 12, 9, 6], reach: Arm = [92, 3, 7, 0];
+const hook: Arm = [77, 8, 20, 78], tuck: Arm = [11, 54, 66, -25];
+const point: Arm = [116, 8, 4, 0], sweep: Arm = [57, -17, 17, -8];
+const drop: Arm = [79, 7, 12, -72], push: Arm = [27, 81, 6, 0];
+const stand: Step = [7, 6, 10], soft: Step = [11, 18, 34], squat: Step = [19, 37, 70];
+const knee: Step = [18, 73, 92], flick: Step = [17, 1, 69], heel: Step = [21, 46, 8];
+const skate: Step = [32, -13, 13], cross: Step = [-12, 32, 43];
+const rad = Math.PI / 180;
+
+function phrase(bpm: number, keys: readonly Key[], snap = 0): Dance {
+  const seconds = 480 / bpm;
+  const at = (t: number, offset: number, out: (a: Key, b: Key, f: number, sign: number) => number) => {
+    const count = ((t % seconds) / seconds * 8 + 8 - offset) % 8;
+    const beat = count % 4;
+    let i = 1;
+    while (keys[i]![0] < beat) i++;
+    const a = keys[i - 1]!, b = keys[i]!;
+    const u = Math.min(1, (beat - a[0]) / (b[0] - a[0]) / (1 - snap));
+    return out(a, b, u * u * (3 - 2 * u), count >= 4 ? -1 : 1);
+  };
+  const mix = (x: number, y: number, f: number) => x + (y - x) * f;
+  const body = (a: Key, b: Key, f: number, side: number) => {
+    const p = scratch;
+    const lean = mix(a[5], b[5], f) * rad * side;
+    const twist = mix(a[6], b[6], f) * rad * side;
+    p.hips.x = -lean * 0.38;
+    p.hips.y = -twist * 0.24;
+    p.torso.x = lean;
+    p.torso.y = twist;
+    p.torso.z = (mix(a[3][2] + a[4][2], b[3][2] + b[4][2], f) - 40) * 0.002;
+    for (const lead of [true, false]) {
+      const left = lead === (side > 0);
+      const dir = left ? -1 : 1;
+      const arm = left ? p.armL : p.armR, leg = left ? p.legL : p.legR;
+      const shin = left ? p.shinL : p.shinR;
+      const j = lead ? 1 : 2, k = lead ? 3 : 4;
+      arm.x = dir * mix(a[j][0], b[j][0], f) * rad;
+      arm.z = mix(a[j][1], b[j][1], f) * rad;
+      leg.x = dir * mix(a[k][0], b[k][0], f) * rad;
+      leg.z = mix(a[k][1], b[k][1], f) * rad;
+      shin.z = -mix(a[k][2], b[k][2], f) * rad;
+      shin.x = -leg.x * 0.32;
+    }
+    return 0;
+  };
+  const follow = (a: Key, b: Key, f: number, side: number) => {
+    const p = scratch;
+    p.head.x = -mix(a[5], b[5], f) * side * rad * 0.54;
+    p.head.y = -mix(a[6], b[6], f) * side * rad * 0.58;
+    p.head.z = 0.08 - p.torso.z * 0.5;
+    const l = side > 0 ? 1 : 2, r = side > 0 ? 2 : 1;
+    p.foreArmL.z = mix(a[l][2], b[l][2], f) * rad;
+    p.foreArmR.z = mix(a[r][2], b[r][2], f) * rad;
+    p.foreArmL.x = -mix(a[l][3], b[l][3], f) * rad;
+    p.foreArmR.x = mix(a[r][3], b[r][3], f) * rad;
+    return 0;
+  };
+  return {
+    seconds,
+    pose(t) {
+      reset();
+      at(t, 0, body);
+      at(t, 0.085, follow);
+      return scratch;
+    },
+    spin: t => at(t, 0, (a, b, f, s) => (s * mix(a[7], b[7], f) + (s < 0 && keys[keys.length - 1]![7] < -180 ? -360 : 0)) * rad),
+    sway: t => at(t, 0, (a, b, f, s) => s * mix(a[8], b[8], f)),
+    bob: t => at(t, 0, (a, b, f) => mix(a[9] ?? 0, b[9] ?? 0, f)),
+  };
+}
+
+const routines: Record<Exclude<DanceId, 'signature'>, Dance> = {
+  // Two quick heel drops, a knee drive, a suspended star and a low catch.
+  bounce: phrase(126, [
+    [0, point, low, heel, soft, -15, 19, 15, -0.09],
+    [0.45, tuck, swing, soft, squat, 6, -7, -4, 0],
+    [0.82, hook, reach, flick, stand, 13, -22, -19, 0.09, 0.09],
+    [1.15, swing, tuck, soft, soft, 0, 0, 0, 0.05],
+    [1.6, sweep, upHigh, knee, stand, -17, 26, 21, -0.06],
+    [2, low, low, squat, squat, -4, 4, 8, 0],
+    [2.53, upHigh, point, flick, heel, 12, -20, -16, 0.06, 0.32],
+    [3, swing, swing, squat, squat, 6, -10, -13, 0.1],
+    [3.42, push, hook, stand, knee, 18, -30, -34, 0.13],
+    [4, low, point, soft, heel, 15, -19, -15, 0.09],
+  ]),
+  // The trailing heel folds under on the glide, then steps across to brake.
+  slide: phrase(112, [
+    [0, reach, tuck, skate, soft, -21, 12, -19, -0.21],
+    [0.64, sweep, swing, flick, stand, -12, 26, -40, -0.12],
+    [1, low, push, cross, soft, 11, 12, -23, 0],
+    [1.48, tuck, sweep, soft, skate, 24, -20, 18, 0.22],
+    [2, hook, low, stand, flick, 14, -30, 37, 0.17],
+    [2.5, push, swing, heel, soft, -8, 22, 46, 0],
+    [2.8, tuck, tuck, soft, cross, 4, 6, 13, -0.04],
+    [3.25, low, point, soft, knee, 19, -28, -12, 0.07],
+    [4, tuck, reach, soft, skate, 21, -12, 19, 0.21],
+  ]),
+  lock: phrase(119, [
+    [0, hook, drop, soft, stand, 13, -9, -8, 0.05],
+    [0.5, hook, reach, squat, soft, 0, 16, 0, 0.02],
+    [1, drop, hook, stand, knee, -16, 22, 28, -0.08],
+    [1.5, drop, drop, soft, soft, 0, 0, 0, 0],
+    [1.83, push, drop, stand, soft, 12, -18, -21, 0.05],
+    [2.16, push, push, soft, stand, -12, 18, 21, -0.05],
+    [2.5, hook, hook, stand, heel, -7, 0, 0, 0, 0.07],
+    [3, tuck, tuck, squat, squat, 0, 0, 0, 0],
+    [3.5, reach, hook, cross, soft, -12, 13, 28, -0.09],
+    [4, drop, hook, stand, soft, -13, 9, 8, -0.05],
+  ], 0.33),
+  wave: phrase(106, [
+    [0, upHigh, sweep, stand, skate, -22, 12, 8, -0.18],
+    [0.48, hook, low, soft, flick, -15, 28, 25, -0.11],
+    [0.93, drop, hook, squat, soft, 5, 0, 0, 0],
+    [1.38, low, upHigh, knee, stand, 23, -26, -24, 0.14],
+    [1.93, reach, point, heel, soft, 17, -9, -5, 0.19],
+    [2.42, point, reach, soft, cross, -16, 17, 15, -0.03],
+    [2.9, sweep, low, squat, soft, -25, 31, 46, -0.16],
+    [3.36, swing, push, stand, flick, 7, -8, 25, 0],
+    [4, sweep, upHigh, skate, stand, 22, -12, -8, 0.18],
+  ]),
+  // A wind-up against the spin, tuck through the turn, then open on the downbeat.
+  orbit: phrase(123, [
+    [0, point, sweep, stand, skate, -14, 15, 4, -0.1],
+    [0.57, sweep, push, squat, soft, -19, 31, 48, -0.13],
+    [1, reach, reach, stand, knee, 6, -23, -16, 0, 0.06],
+    [1.4, tuck, tuck, cross, flick, 0, -6, -118, 0.03, 0.2],
+    [1.79, hook, tuck, soft, flick, 2, 8, -244, 0.04, 0.18],
+    [2.2, upHigh, reach, soft, heel, 18, -14, -354, 0.07],
+    [2.65, low, low, squat, squat, 0, 0, -360, 0],
+    [3.22, point, upHigh, heel, flick, -14, 21, -339, 0, 0.38],
+    [3.71, tuck, hook, soft, soft, 12, -14, -359, 0.09],
+    [4, sweep, point, skate, stand, 14, -15, -364, 0.1],
+  ]),
+};

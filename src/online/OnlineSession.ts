@@ -1,3 +1,4 @@
+import type { DanceId } from '../../shared/dances';
 import {
   type C2S,
   type MatchLaunch,
@@ -32,6 +33,7 @@ export interface OnlineMatchReady {
 }
 
 export type OnlineMatchEvent =
+  | { type: 'emote'; matchId: string; slot: number; danceId: DanceId }
   | { type: 'ready'; match: OnlineMatchReady }
   | { type: 'paused'; playerId: string; pausedAt: number; reason: 'menu' | 'connection' }
   | { type: 'resumed'; pausedAt: number; resumedAt: number };
@@ -108,6 +110,10 @@ export class OnlineSession {
     this.emitState();
   }
 
+  emote(matchId: string, danceId: DanceId): void {
+    this.send({ t: 'emote', matchId, danceId });
+  }
+
   setPlayer(patch: SetPlayerPatch): void {
     this.send({ t: 'setPlayer', ...patch });
   }
@@ -179,6 +185,9 @@ export class OnlineSession {
         break;
       case 'matchStart':
         this.beginMatch(message.match);
+        break;
+      case 'emote':
+        this.emitMatch({ type: 'emote', matchId: message.matchId, slot: message.slot, danceId: message.danceId });
         break;
       case 'matchPaused':
         this.emitMatch({

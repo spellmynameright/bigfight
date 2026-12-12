@@ -1,3 +1,4 @@
+import { equippedDance } from '../shared/dances';
 import type { CompletedCoop, CoopResultSummary, MatchResultSummary, VersusResultSummary } from '../shared/protocol';
 import { bankCoopFight } from './core/save';
 import type { Game } from './Game';
@@ -94,6 +95,7 @@ class OnlineFlow {
       startEpochMs: match.launch.startAt,
       tuning: match.tuning,
       nowMs: match.nowMs,
+      onEmote: id => this.session.emote(match.launch.matchId, id),
       onMatchEnd: (result) => {
         this.localVersusResult = result;
         this.handleMatchEnd({ placements: result.placements, kosBySlot: result.kosBySlot });
@@ -112,6 +114,9 @@ class OnlineFlow {
   private handleMatchEvent(event: OnlineMatchEvent): void {
     const screen = this.activeMatchScreen;
     if (!screen) return;
+    if (event.type === 'emote' && event.matchId === this.activeMatch?.launch.matchId) {
+      screen.playEmote(event.slot, event.danceId);
+    }
     if (event.type === 'paused') {
       const nickname = this.activeMatch?.launch.players
         .find((player) => player.playerId === event.playerId)?.nickname ?? 'A PLAYER';
@@ -306,7 +311,11 @@ class SaveLoadoutSession extends OnlineSession {
 
   override setPlayer(patch: Parameters<OnlineSession['setPlayer']>[0]): void {
     const character = patch.characterId;
-    super.setPlayer(character ? { ...patch, skin: this.game.save.skins[character] ?? '' } : patch);
+    super.setPlayer({
+      danceId: equippedDance(this.game.save),
+      ...patch,
+      ...(character ? { skin: this.game.save.skins[character] ?? '' } : {}),
+    });
   }
 }
 

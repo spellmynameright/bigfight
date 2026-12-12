@@ -1,3 +1,5 @@
+import { danceFor, type Dance } from '../rigs/dances';
+import type { DanceId } from '../../shared/dances';
 import * as THREE from 'three';
 import { weaponById } from '../data/weapons';
 import { makeToonMaterial } from '../render/toon';
@@ -34,6 +36,7 @@ class Pedestal {
   private ready = false;
   private local = false;
   private dancingT = 0;
+  private dance: Dance | null = null;
 
   constructor(scene: THREE.Scene, readonly slot: number, color: number) {
     this.t = slot * 1.3;
@@ -115,8 +118,9 @@ class Pedestal {
     this.local = local;
   }
 
-  playDance(): void {
-    if (!this.rig) return;
+  playDance(id: DanceId): void {
+    if (!this.rig || !this.characterId) return;
+    this.dance = danceFor(this.characterId, id);
     this.dancingT = 0.0001;
     this.punchT = -1;
   }
@@ -155,10 +159,10 @@ class Pedestal {
     if (!this.rig) return;
     const blend = 1 - Math.exp(-14 * dt);
     let pose: Pose;
-    if (this.dancingT > 0) {
+    if (this.dance && this.dancingT > 0) {
       this.dancingT += dt;
-      if (this.dancingT >= DANCE_DURATION) this.dancingT = 0;
-      pose = dancePose(this.dancingT || this.t);
+      if (this.dancingT >= (this.dance.seconds ?? DANCE_DURATION)) this.dancingT = 0;
+      pose = this.dance.pose(this.dancingT);
     } else if (this.punchT >= 0) {
       this.punchT += dt * 2.4;
       if (this.punchT >= 1) this.punchT = -1;
@@ -168,7 +172,9 @@ class Pedestal {
     }
     this.rig.setPose(pose, blend);
     this.rig.update(dt);
-    this.rig.root.rotation.y = -0.68;
+    const move = this.dancingT > 0 ? this.dance : null;
+    this.rig.root.position.set(move?.sway?.(this.dancingT) ?? 0, 0.2 + (move?.bob?.(this.dancingT) ?? 0), 0);
+    this.rig.root.rotation.y = move ? -Math.PI / 2 + (move.spin?.(this.dancingT) ?? 0) : -0.68;
   }
 }
 
@@ -201,8 +207,8 @@ export class PedestalRoom {
     for (const pedestal of this.pedestals) pedestal.setLocal(pedestal.slot === slot);
   }
 
-  playDance(slot: number): void {
-    this.pedestals[slot]?.playDance();
+  playDance(slot: number, id: DanceId): void {
+    this.pedestals[slot]?.playDance(id);
   }
 
   setVisible(visible: boolean): void {
@@ -235,23 +241,6 @@ export class PedestalRoom {
     const point = new THREE.Vector3(SLOT_X[slot] ?? 0, HEAD_Y, PEDESTAL_Z).project(camera);
     return { x: (point.x + 1) / 2, y: (1 - point.y) / 2 };
   }
-}
-
-function dancePose(time: number): Pose {
-  const beat = Math.sin(time * 6.3);
-  const side = Math.sin(time * 3.15);
-  return {
-    root: { z: Math.abs(beat) * -0.08 },
-    hips: { x: side * 0.3, z: -beat * 0.08 },
-    torso: { x: -side * 0.25, z: beat * 0.12 },
-    head: { x: side * 0.18, z: -beat * 0.08 },
-    armL: { x: 0.35 + side * 0.4, z: 1.4 + beat * 0.42 },
-    armR: { x: -0.35 + side * 0.4, z: 1.4 - beat * 0.42 },
-    foreArmL: { z: 0.5 },
-    foreArmR: { z: 0.5 },
-    legL: { x: side * 0.15, z: beat * 0.25 },
-    legR: { x: side * 0.15, z: -beat * 0.25 },
-  };
 }
 
 function lerp(a: number, b: number, t: number): number {

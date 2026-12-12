@@ -110,7 +110,7 @@ test('real websocket clients can discover, join, and resume the same room', asyn
 
   // The old socket closes after the replacement is installed. A stale close
   // handler used to flip this player back to disconnected.
-  resumed.client.send({ t: 'setPlayer', dance: true });
+  resumed.client.send({ t: 'setPlayer', dance: true, danceId: 'orbit' });
   const danced = await resumed.client.waitFor((message): message is RoomMessage => message.t === 'room' && message.room.players.some((player) => player.playerId === host.playerId && player.danceSeq === 1));
   assert.equal(danced.room.players.find((player) => player.playerId === host.playerId)?.connected, true);
 
@@ -118,7 +118,14 @@ test('real websocket clients can discover, join, and resume the same room', asyn
   guest.client.send({ t: 'setPlayer', characterId: 'kaze', ready: true });
   await resumed.client.waitFor((message): message is RoomMessage => message.t === 'room' && message.room.players.every((player) => player.ready));
   resumed.client.send({ t: 'startMatch' });
-  await resumed.client.waitFor((message) => message.t === 'matchStart', 2_000);
+  const start = await resumed.client.waitFor((message) => message.t === 'matchStart', 2_000);
+  assert.equal(start.t, 'matchStart');
+  const { matchId, players } = start.match;
+  assert.equal(players[0]?.danceId, 'orbit');
+  resumed.client.send({ t: 'emote', matchId: 'stale', danceId: 'slide' });
+  resumed.client.socket.send(JSON.stringify({ t: 'emote', matchId, danceId: 'fake', slot: 1 }));
+  resumed.client.socket.send(JSON.stringify({ t: 'emote', matchId, danceId: 'wave', slot: 1 }));
+  assert.deepEqual(await guest.client.waitFor(m => m.t === 'emote'), { t: 'emote', slot: 0, matchId, danceId: 'wave' });
 
   const relayFrame = encodeRelayFrame(1, RELAY_CHANNEL_GAME, new Uint8Array([9, 7, 5]));
   resumed.client.socket.send(relayFrame.slice().buffer as ArrayBuffer);

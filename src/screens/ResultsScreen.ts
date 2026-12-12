@@ -1,3 +1,4 @@
+import { DANCE_BOOK, equippedDance } from '../../shared/dances';
 import { events } from '../core/events';
 import { characterById } from '../data/characters';
 import { LEVELS, levelById } from '../data/levels';
@@ -226,7 +227,7 @@ export class ResultsScreen implements Screen {
     this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fov: 12, fitStand: true, drawsPast: true, movesInside: true, headRoom: (weaponId ? 0.88 : 0.84) * tall });
     this.wearing = game.save.skins[fighter.id];
     this.fighterOpts = top.celebrate
-      ? { pose: 'victory', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
+      ? { pose: 'victory', danceId: equippedDance(game.save), skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
       : { pose: 'goodSport', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: 1 };
     this.stage.fighter(fighter.id, this.fighterOpts);
 
@@ -573,8 +574,12 @@ export class ResultsScreen implements Screen {
     this.dress(this.game?.save.skins[this.fighterId]);
     if (this.top?.celebrate) {
       this.showNextLevel();
-      this.stage?.setPose('win');
-      this.stage?.play('dance', 0, 2.4);
+      this.stage?.dance(this.fighterOpts.danceId!, true);
+      const unlock = DANCE_BOOK.find(dance => this.options.payouts.some(p => p.kind === 'clear' && p.levelId === dance.level));
+      if (unlock && this.root) {
+        const badge = el('div', 'bf-dance-earned', this.root.querySelector<HTMLElement>('.bf-rs-fighter')!);
+        badge.textContent = `New dance · ${unlock.name}`;
+      }
     }
     // The hint has nothing left to skip: it sinks away over 12 frames.
     const hint = this.skipHint;
