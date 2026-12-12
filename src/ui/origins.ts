@@ -41,8 +41,8 @@ const lit = (shape: string) => `<g class="bf-lit">${shape}</g>`;
 export const origins: Readonly<Record<string, Origin>> = {
   volt: {
     place: 'Neon Rooftop',
-    before: 'Volt spent his last charge lighting up the city.',
-    after: 'Every family sent him one spark in return.',
+    before: 'The power went out.',
+    after: 'Volt lit up the whole city.',
     paint: on => row(8, i => {
       const h = [170, 218, 147, 266, 312, 161, 195, 136][i]!;
       return at(i*55, 392-h, 1, `<path d="M-31 0H-15V-16H-3V-44H2V-16H14V0H31V330H-31Z"/>
