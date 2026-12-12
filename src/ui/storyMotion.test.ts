@@ -52,3 +52,13 @@ test('Shade crosses the bridge and disappears before the pair climb to the shrin
   assert.doesNotMatch(origins.shade!.paint(false), /bf-hikers/);
   assert.match(origins.shade!.paint(true), /bf-hikers/);
 });
+
+test('Shade takes opposing strides before the exit jump', () => {
+  const strides = frames.filter(t => t >= 5.38 && t < 5.8).map(t => {
+    const { legL, legR, motion } = storyPose('shade', t);
+    // The approved rig uses its hover cycle instead of leg angles when motion is set.
+    assert.equal(motion, undefined);
+    return (legL?.z ?? 0) - (legR?.z ?? 0);
+  });
+  assert.ok(Math.max(...strides) > 1.5 && Math.min(...strides) < -1.5, 'missing push-off');
+});

@@ -236,6 +236,25 @@ const acting: Partial<Record<Gesture, Acting>> = {
 export function storyPose(id: string, t: number): Pose {
   const { a, b, p } = segment(tracks[id]!.keys, t);
   const elapsed = t - a[0];
+  // Shade normally levitates. Here the planted stride has to carry the
+  // distance across the bridge, then load the last leg for the escape.
+  if (id === 'shade' && a[1] === 'run') {
+    const stride = Math.sin(2 * Math.PI * (elapsed / (t < 5 ? .5 : .39) - .14));
+    return {
+      dance: true, torso: { z: -.56, y: .21 * stride }, head: { z: .45, y: -.21 * stride },
+      armL: { z: -.26 - 1.17 * stride, x: -.36 }, foreArmL: { z: .64 - .38 * stride },
+      armR: { z: -.26 + 1.17 * stride, x: .36 }, foreArmR: { z: .64 + .38 * stride },
+      legL: { z: .29 + stride * 1.02 }, shinL: { z: -.72 - .37 * stride },
+      legR: { z: .29 - stride * 1.02 }, shinR: { z: -.72 + .37 * stride },
+    };
+  }
+  if (id === 'shade' && a[1] === 'leap' && t > 5) {
+    return {
+      dance: true, torso: { z: -.76 }, head: { z: .73 },
+      armL: { z: -1.05, x: -.23 }, armR: { z: 2.1, x: .34 },
+      legL: { z: 1.64 }, shinL: { z: -1.82 }, legR: { z: -.63 }, shinR: { z: -.68 },
+    };
+  }
   if (a[1] === 'run') return poseRun(elapsed, 1.12);
   if (a[1] === 'leap') return poseJump(elapsed);
   if (a[1] === 'fall') return poseFall(elapsed);

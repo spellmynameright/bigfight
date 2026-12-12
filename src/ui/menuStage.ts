@@ -495,7 +495,10 @@ class StageFighter {
     }
     // The new dances already ease between authored beats. Following as
     // slowly as an idle would smooth away the quick locks and heel drops.
-    const followDt = dancing && this.danceId !== 'signature' ? dt * 2.35 : dt;
+    // Acted story gestures use the same joint keys. Slow following would
+    // erase a whole step during Shade's sprint.
+    const keyed = entrance?.pose.dance || (dancing && this.danceId !== 'signature');
+    const followDt = keyed ? dt * 2.35 : dt;
     if (target) {
       this.rig.setPose(target, 1);
       this.body.follow(PoseFollow.jointsOf(this.rig.root, this.rig.weaponSocket), followDt, hard);
