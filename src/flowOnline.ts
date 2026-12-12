@@ -1,6 +1,7 @@
 import { equippedDance } from '../shared/dances';
 import type { CompletedCoop, CoopResultSummary, MatchResultSummary, VersusResultSummary } from '../shared/protocol';
-import { coopPayouts } from './core/save';
+import { choiceOpenForProgress } from '../shared/campaign';
+import { coopPayouts, refreshOnlineSave } from './core/save';
 import type { Game } from './Game';
 import { LEVELS, WORLD_ONE_END } from './data/levels';
 import { stageById } from './data/stages';
@@ -193,7 +194,10 @@ class OnlineFlow {
       winnerTeam: local?.winnerTeam,
       foughtToEnd: local !== null,
     }));
-    if (!this.rewardedMatches.has(active.launch.matchId)) {
+    refreshOnlineSave(this.game.save);
+    if (!choiceOpenForProgress(active.launch.settings, this.game.save.levelsBeaten)) {
+      result.goldBySlot[active.localSlot] = 0;
+    } else if (!this.rewardedMatches.has(active.launch.matchId)) {
       this.rewardedMatches.add(active.launch.matchId);
       const player = active.config.players.find((entry) => entry.slot === active.localSlot);
       applyFight(this.game.save, {
@@ -239,11 +243,13 @@ class OnlineFlow {
         materials: summary.parts,
         stats: { frames: summary.frames, bossKos: summary.bossDefeated ? 1 : 0, ...summary.slots[player.slot] },
       }) : null;
+      const locked = !choiceOpenForProgress(match.settings, save.levelsBeaten);
       const counts = summary?.won === true && level.id <= save.levelsBeaten;
       const finale = counts && level.id === LEVELS.length;
       const openStage = counts && level.id > WORLD_ONE_END && level.unlocks?.stageId;
       let note = 'You keep your loot.';
-      if (stopped) note = 'The fight ended early. You keep your loot.';
+      if (locked) note = 'Open this level on your map to earn rewards here.';
+      else if (stopped) note = 'The fight ended early. You keep your loot.';
       else if (summary?.won && !counts) note = 'Beat the earlier levels to open this one on your map.';
       else if (finale) note = 'You brought the stars back to Starfall Isles!';
       else if (counts && level.id === WORLD_ONE_END) note = 'World 2 is open! Head to Starfall Isles.';
@@ -252,8 +258,8 @@ class OnlineFlow {
       const current = this.state?.room;
       if (this.closed || current?.phase !== 'results' || current.matchId !== match.matchId) return;
       this.openResults(new CoopResultsScreen({
-        title: stopped ? 'FIGHT STOPPED' : finale ? 'YOU DID IT!' : summary?.won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
-        won: summary?.won === true,
+        title: locked ? 'LEVEL LOCKED' : stopped ? 'FIGHT STOPPED' : finale ? 'YOU DID IT!' : summary?.won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
+        won: !locked && summary?.won === true,
         levelName: level.name,
         theme: stageById(level.stageId).theme,
         players: match.players,
@@ -311,7 +317,10 @@ class OnlineFlow {
 /** The room records the look along with the fighter pick, including a reset to the plain look. */
 class SaveLoadoutSession extends OnlineSession {
   constructor(private readonly game: Game) {
-    super();
+    super({ levelsBeaten: (checkStorage) => {
+      if (checkStorage) refreshOnlineSave(game.save);
+      return game.save.levelsBeaten;
+    } });
   }
 
   override setPlayer(patch: Parameters<OnlineSession['setPlayer']>[0]): void {

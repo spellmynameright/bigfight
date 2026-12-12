@@ -421,3 +421,32 @@ test('an eligible join preserves the chosen island and a boss win needs a defeat
   const end = rooms.finishMatch('a', launch.matchId, { ...win, bossDefeated: true });
   assert.equal(end.completedCoop?.match.settings.levelId, 19);
 });
+
+test('a launch rejection only cancels the matching locked fight, even during a connection pause', () => {
+  const { rooms, tick } = directory();
+  const room = rooms.create({ playerId: 'a', releaseId: 'release-1', nickname: 'A', visibility: 'private' });
+  rooms.join({ playerId: 'b', roomId: room.id, releaseId: 'release-1', nickname: 'B', levelsBeaten: 25 });
+  rooms.setPlayer('a', { characterId: 'volt', ready: true, levelsBeaten: 25 });
+  ready(rooms, 'b', 'kaze');
+  rooms.setSettings('a', { mode: 'coop', levelId: 25 });
+  rooms.startCountdown('a');
+  tick(3000);
+  const launch = rooms.beginMatch(room.id);
+  const before = rooms.setConnected('a', false);
+  const rejection = { matchId: launch.matchId, levelsBeaten: 0 };
+  for (const patch of [{ levelsBeaten: 0 }, { ...rejection, matchId: 'old' }, { ...rejection, levelsBeaten: 24 }]) {
+    assert.throws(() => rooms.setPlayer('b', patch), { code: 'invalidPhase' });
+    assert.deepEqual(rooms.get(room.id), before);
+  }
+  const lobby = rooms.setPlayer('b', rejection);
+  assert.equal(lobby.phase, 'lobby');
+  assert.equal(lobby.pauseStartedAt, null);
+  assert.equal(lobby.settings.levelId, 1);
+  assert.equal(lobby.players[1]?.levelsBeaten, 0);
+  assert.equal(rooms.setConnected('a', true).phase, 'lobby');
+  assert.throws(() => rooms.setPlayer('b', rejection), { code: 'invalidPhase' });
+  assert.throws(() => rooms.finishMatch('a', launch.matchId, {
+    ...coopResult, won: true, levelId: 25, bossDefeated: true, gold: 550,
+  }), { code: 'invalidPhase' });
+  assert.equal(rooms.get(room.id)?.completedCoop, undefined);
+});

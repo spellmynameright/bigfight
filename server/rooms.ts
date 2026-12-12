@@ -12,7 +12,7 @@ import {
   type RoomVisibility,
   type Team,
 } from '../shared/protocol';
-import { partyProgress, roomChoiceOpen, roomLevelOpen, roomProgress, roomStageGate } from '../shared/campaign';
+import { choiceOpenForProgress, partyProgress, roomChoiceOpen, roomLevelOpen, roomProgress, roomStageGate } from '../shared/campaign';
 import { levelById } from '../src/data/levels';
 
 const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -172,6 +172,7 @@ export class RoomDirectory {
 
   setPlayer(playerId: string, patch: {
     levelsBeaten?: number;
+    matchId?: string;
     nickname?: string;
     characterId?: string | null;
     weaponId?: string;
@@ -184,6 +185,16 @@ export class RoomDirectory {
   }): RoomState {
     const room = this.requireRoomForPlayer(playerId);
     const player = requirePlayer(room, playerId);
+    if (patch.matchId !== undefined) {
+      // A restore can race the last countdown tick. Only the affected player
+      // can reject this launch. Never turn it into a forfeit or a paid result.
+      if ((room.phase !== 'match' && room.phase !== 'paused') || patch.matchId !== room.matchId
+        || patch.levelsBeaten === undefined || roomProgress(patch.levelsBeaten) !== patch.levelsBeaten
+        || choiceOpenForProgress(room.settings, patch.levelsBeaten)) throw new RoomError('invalidPhase');
+      player.levelsBeaten = patch.levelsBeaten;
+      resetLockedChoices(room);
+      return this.reopenLobby(room);
+    }
     if (room.phase !== 'lobby' && room.phase !== 'countdown') throw new RoomError('invalidPhase');
     const nextCharacterId = patch.characterId !== undefined ? cleanId(patch.characterId) : player.characterId;
     // A CLAIMED fighter (its player advanced past the roster, or is locked
@@ -350,6 +361,10 @@ export class RoomDirectory {
     const room = this.requireRoomForPlayer(playerId);
     this.assertHost(room, playerId);
     if (room.phase !== 'results' && room.phase !== 'paused') throw new RoomError('invalidPhase');
+    return this.reopenLobby(room);
+  }
+
+  private reopenLobby(room: RoomRecord): RoomState {
     room.phase = 'lobby';
     room.matchId = null;
     room.result = null;

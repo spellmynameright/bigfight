@@ -1,5 +1,6 @@
 import { equippedDance } from '../../shared/dances';
 import { SAVE_KEY } from '../config';
+import { roomLevelOpen, roomProgress } from '../../shared/campaign';
 import { CHARACTERS } from '../data/characters';
 import { LEVELS, WORLD_ONE_END } from '../data/levels';
 import { isValidSkinForCharacter, isValidTitleId } from '../data/skins';
@@ -365,17 +366,23 @@ function cleanCoopReceipts(value: unknown): CoopReceipt[] {
     .slice(-COOP_RECEIPT_LIMIT);
 }
 
+/** A launch or result can arrive before another tab's storage event. */
+export function refreshOnlineSave(save: SaveData): void {
+  const stored = readRaw();
+  if (!writePending && stored !== null && stored !== lastSeen && isReadable(stored)) {
+    adoptStoredSave(save, stored);
+  }
+}
+
 /** Called under the co-op save lock so open tabs cannot bank one match twice. */
 export function bankCoopFight(save: SaveData, receipt: CoopReceipt, report: FightReport): boolean {
   return coopPayouts(save, receipt, report) !== null;
 }
 
-/** Return only what this tab banked, under the same lock and receipt check as the save. */
+/** Return only rewards this tab banked, under the same lock and receipt check as the save. */
 export function coopPayouts(save: SaveData, receipt: CoopReceipt, report: FightReport): Payout[] | null {
-  const stored = readRaw();
-  if (!writePending && stored !== null && stored !== lastSeen && isReadable(stored)) {
-    adoptStoredSave(save, stored);
-  }
+  refreshOnlineSave(save);
+  if (!roomLevelOpen(report.levelId ?? 0, roomProgress(save.levelsBeaten))) return null;
   if (save.coopReceipts?.some(({ matchId }) => matchId === receipt.matchId)) {
     if (writePending) writeSave(save);
     return null;

@@ -139,3 +139,43 @@ test('co-op takes a returning team through both endings, once per match even aft
     assert.equal(save.gold, gold);
   }
 });
+
+test('a Starfall result cannot pay a restored save while the storage event is still pending', () => {
+  for (const won of [true, false]) {
+    const current = resetSave();
+    current.levelsBeaten = 25;
+    writeSave(current);
+    const restored = { ...freshSave(), levelsBeaten: 15, gold: 71 };
+    storage.set(SAVE_KEY, JSON.stringify({ ...restored, coopReceipts: [] }));
+    assert.equal(bankCoopFight(current, receipt, { ...report, levelId: 25, won, gold: 550 }), false);
+    assert.deepEqual(current, restored);
+    assert.deepEqual(loadSave(), restored);
+  }
+});
+
+test('an earlier Starfall save can only bank open levels, including drops on a loss', () => {
+  for (let levelId = 17; levelId <= 25; levelId++) {
+    const save = resetSave();
+    save.levelsBeaten = levelId - 2;
+    const loss = { ...report, levelId, won: false };
+    assert.equal(bankCoopFight(save, receipt, loss), false);
+    assert.equal(save.gold, 0);
+    assert.equal(save.coopReceipts, undefined);
+    save.levelsBeaten++;
+    assert.equal(bankCoopFight(save, receipt, loss), true);
+    assert.equal(save.gold, 25);
+    assert.equal(save.materials.boneShard, 2);
+    assert.equal(save.levelsBeaten, levelId - 1);
+    assert.equal(bankCoopFight(loadSave(), receipt, loss), false);
+  }
+});
+
+test('a World 1 helper keeps the loot without skipping ahead', () => {
+  const save = resetSave();
+  save.levelsBeaten = 14;
+  assert.equal(bankCoopFight(save, receipt, { ...report, levelId: 16 }), true);
+  assert.equal(save.gold, 25);
+  assert.equal(save.materials.boneShard, 2);
+  assert.equal(save.levelsBeaten, 14);
+  assert.equal(save.medals[16], undefined);
+});

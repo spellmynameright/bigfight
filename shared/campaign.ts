@@ -23,6 +23,10 @@ export function roomStageGate(stageId: string): number {
 }
 
 export function roomChoiceOpen(settings: RoomSettings, players: readonly RoomPlayer[]): boolean {
-  const cleared = partyProgress(players);
+  return choiceOpenForProgress(settings, partyProgress(players));
+}
+
+export function choiceOpenForProgress(settings: RoomSettings, levelsBeaten: number): boolean {
+  const cleared = roomProgress(levelsBeaten);
   return settings.mode === 'coop' ? roomLevelOpen(settings.levelId, cleared) : roomStageGate(settings.stageId) <= cleared;
 }

@@ -9,7 +9,7 @@ import {
   type RoomVisibility,
   type S2C,
 } from '../../shared/protocol';
-import { roomChoiceOpen } from '../../shared/campaign';
+import { choiceOpenForProgress, roomChoiceOpen, roomProgress } from '../../shared/campaign';
 import { ALL_POWERUP_IDS, assertMatchConfig, type MatchConfig } from '../match/MatchConfig';
 import { HybridMeshTransport } from '../net/hybrid';
 import { LobbySocket, type LobbyConnectionState, type LobbySocketOptions } from '../net/LobbySocket';
@@ -52,12 +52,20 @@ export class OnlineSession {
   private error: string | null = null;
   private transport: HybridMeshTransport | null = null;
   private transportSignature = '';
+  private readonly levelsBeaten: (checkStorage: boolean) => number;
+  private pendingProgress: number | null = null;
+  private rejectedMatch: string | null = null;
 
-  constructor(options: LobbySocketOptions = {}) {
+  constructor(options: LobbySocketOptions & { levelsBeaten?: (checkStorage: boolean) => number } = {}) {
+    this.levelsBeaten = options.levelsBeaten ?? (() => 0);
     this.socket = new LobbySocket(options);
     this.socket.subscribe((message) => this.handleMessage(message));
     this.socket.onStatus((state) => {
       this.connection = state;
+      if (state !== 'connected') {
+        this.pendingProgress = null;
+        this.rejectedMatch = null;
+      }
       if (state === 'reconnecting' && (this.currentRoom?.phase === 'match' || this.currentRoom?.phase === 'paused')) {
         this.emitMatch({
           type: 'paused',
@@ -119,6 +127,22 @@ export class OnlineSession {
     this.send({ t: 'setPlayer', ...patch });
   }
 
+  /** Compare against the last write in flight, even when a restore happens
+   * to match the room snapshot from before that write. */
+  syncProgress(fromRoom = false): void {
+    const room = this.currentRoom;
+    if (this.connection !== 'connected' || this.rejectedMatch || !room) return;
+    if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+    const local = room.players.find((player) => player.playerId === this.socket.playerId);
+    if (!local) return;
+    const confirmed = roomProgress(local.levelsBeaten);
+    if (fromRoom && confirmed === this.pendingProgress) this.pendingProgress = null;
+    const progress = roomProgress(this.levelsBeaten(false));
+    if ((this.pendingProgress ?? confirmed) === progress) return;
+    this.pendingProgress = progress;
+    this.setPlayer({ levelsBeaten: progress });
+  }
+
   setSettings(settings: Partial<RoomSettings>): void {
     this.send({ t: 'setSettings', settings });
   }
@@ -170,11 +194,21 @@ export class OnlineSession {
       case 'roomList':
         this.roomList = [...message.rooms];
         break;
-      case 'room':
-        this.currentRoom = message.room;
-        this.socket.setMatchPlayers(message.room.players);
-        if (message.room.phase === 'lobby' && message.room.matchId === null) this.closeTransport();
+      case 'room': {
+        const { room } = message;
+        if (this.currentRoom?.id !== room.id || room.matchId !== null) this.pendingProgress = null;
+        this.currentRoom = room;
+        this.socket.setMatchPlayers(room.players);
+        if (room.phase === 'lobby' && room.matchId === null) this.closeTransport();
+        if (room.matchId && (room.phase === 'match' || room.phase === 'paused')) {
+          // A rejoining socket gets a room snapshot without a new matchStart.
+          this.rejectLockedMatch(room.matchId, room.settings);
+        } else {
+          this.rejectedMatch = null;
+          this.syncProgress(true);
+        }
         break;
+      }
       case 'joinFailed':
         this.error = joinFailureCopy(message.reason);
         break;
@@ -199,6 +233,7 @@ export class OnlineSession {
         });
         break;
       case 'matchResumed':
+        if (this.rejectedMatch) break;
         this.emitMatch({ type: 'resumed', pausedAt: message.pausedAt, resumedAt: message.resumedAt });
         break;
       case 'signal':
@@ -229,7 +264,17 @@ export class OnlineSession {
     return this.transport;
   }
 
+  private rejectLockedMatch(matchId: string, settings: RoomSettings): boolean {
+    if (this.rejectedMatch === matchId) return true;
+    const levelsBeaten = roomProgress(this.levelsBeaten(true));
+    if (choiceOpenForProgress(settings, levelsBeaten)) return false;
+    this.rejectedMatch = matchId;
+    this.setPlayer({ matchId, levelsBeaten });
+    return true;
+  }
+
   private beginMatch(launch: MatchLaunch): void {
+    if (this.rejectLockedMatch(launch.matchId, launch.settings)) return;
     const transport = this.prepareTransport();
     const local = launch.players.find((player) => player.playerId === this.socket.playerId);
     if (!transport || !local || !isPeerSlot(local.slot)) {

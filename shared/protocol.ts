@@ -122,7 +122,8 @@ export type C2S =
   | { t: 'createRoom'; nickname: string; visibility: RoomVisibility; name?: string }
   | { t: 'joinRoom'; nickname: string; levelsBeaten?: number; roomId?: string; code?: string }
   | { t: 'leaveRoom' }
-  | { t: 'setPlayer'; levelsBeaten?: number; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean; danceId?: DanceId }
+  /** A match id ties a late progress correction to the launch it rejects. */
+  | { t: 'setPlayer'; levelsBeaten?: number; matchId?: string; nickname?: string; characterId?: string | null; weaponId?: string; skin?: string; team?: Team; claimed?: boolean; ready?: boolean; dance?: boolean; danceId?: DanceId }
   | { t: 'emote'; matchId: string; danceId: DanceId }
   | { t: 'setSettings'; settings: Partial<RoomSettings> }
   | { t: 'startMatch' }

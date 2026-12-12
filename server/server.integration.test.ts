@@ -166,6 +166,22 @@ test('Starfall stays selected across an eligible join and closes on a save reset
   assert.equal(reset.room.settings.levelId, 1);
   host.client.send({ t: 'setSettings', settings: { levelId: 17 } });
   await guest.client.waitFor((m) => m.t === 'room' && m.room.settings.levelId === 17);
+  host.client.send({ t: 'setPlayer', characterId: 'volt', ready: true });
+  guest.client.send({ t: 'setPlayer', characterId: 'kaze', ready: true });
+  await host.client.waitFor((m) => m.t === 'room' && m.room.players.length === 2 && m.room.players.every((p) => p.ready));
+  host.client.send({ t: 'startMatch' });
+  const start = await guest.client.waitFor((m): m is Extract<S2C, { t: 'matchStart' }> => m.t === 'matchStart');
+  const restore = { t: 'setPlayer' as const, matchId: start.match.matchId, levelsBeaten: 0 };
+  guest.client.send(restore);
+  for (const { client } of [host, guest]) {
+    await client.waitFor((m) => m.t === 'room' && m.room.phase === 'match');
+    const returned = await client.waitFor((m): m is RoomMessage =>
+      m.t === 'room' && m.room.phase === 'lobby' && m.room.players[1]?.levelsBeaten === 0);
+    assert.equal(returned.room.id, selected.room.id);
+    assert.equal(returned.room.settings.levelId, 1);
+    assert.equal(returned.room.result, null);
+    assert.equal(returned.room.completedCoop, undefined);
+  }
 });
 
 test('a test copy of the site asks search engines to leave it out, the real one does not', async (t) => {

@@ -59,7 +59,6 @@ export class OnlineLobbyScreen implements Screen {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeMatch: (() => void) | null = null;
-  private reportedProgress: number | null = null;
   private renderedSignature = '';
   private dances?: DanceMenu;
   private danceSeqByPlayer = new Map<string, number>();
@@ -111,17 +110,10 @@ export class OnlineLobbyScreen implements Screen {
     this.game = null;
   }
 
-  update(game: Game, dt: number): void {
+  update(_game: Game, dt: number): void {
     // A returning co-op result may bank after the host has reopened the room.
     // Also refresh a changed save from another tab before the countdown ends.
-    const state = this.state;
-    if (state?.connection === 'connected' && (state.room?.phase === 'lobby' || state.room?.phase === 'countdown')) {
-      const progress = roomProgress(game.save.levelsBeaten);
-      if (this.reportedProgress !== progress) {
-        this.reportedProgress = progress;
-        if ((localPlayer(state)?.levelsBeaten ?? 0) !== progress) this.session.setPlayer({ levelsBeaten: progress });
-      }
-    } else this.reportedProgress = null;
+    this.session.syncProgress();
     const camera = this.room?.camera;
     if (!camera || this.view !== 'waiting' || !this.stage) return;
     this.room?.measure();
@@ -136,7 +128,6 @@ export class OnlineLobbyScreen implements Screen {
     const previousRoomId = this.roomId;
     this.state = state;
     this.roomId = state.room?.id ?? null;
-    if (this.roomId !== previousRoomId) this.reportedProgress = null;
 
     if (!state.room) {
       this.view = 'browser';
