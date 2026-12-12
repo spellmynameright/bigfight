@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { CHARACTERS } from '../data/characters';
-import { BOSSES, ENEMIES } from '../data/enemies';
+import { BOSSES, ENEMIES, WORLD_ONE_BOSSES } from '../data/enemies';
 import { paletteFor, skinsForCharacter } from '../data/skins';
 import { WEAPONS } from '../data/weapons';
 import { SUBJECTS, subjectById } from '../mockup/styles/catalog';
 import type { ConceptSubject } from '../mockup/styles/types';
 import { ApprovedRig, buildApprovedRig } from '../rigs/ApprovedRig';
+import { buildBossRig } from '../rigs/bossBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { BLOOM_HIGH_PASS, BLOOM_LUMINANCE, Bloom, GLOW_ADD, GLOW_SOURCE, LATE_LAYER, type ChainRenderer } from './Bloom';
 import { addOverlay, OVERLAY_LAYER, removeOverlay } from './overlay';
@@ -26,8 +27,8 @@ type CastMaterial = THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
 const fakeContext: object = new Proxy({}, { get: () => () => fakeContext, set: () => true });
 (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => fakeContext }) };
 
-/** Every fighter in every look, every enemy, boss and sidekick, as the game builds them. */
-function castSubjects(): { name: string; subject: ConceptSubject; height: number }[] {
+/** The Character Lab cast, including every fighter look. */
+function labSubjects(): { name: string; subject: ConceptSubject; height: number }[] {
   const list: { name: string; subject: ConceptSubject; height: number }[] = [];
   for (const character of CHARACTERS) {
     list.push({ name: character.id, subject: subjectById(character.id), height: 1.8 });
@@ -40,7 +41,7 @@ function castSubjects(): { name: string; subject: ConceptSubject; height: number
     }
   }
   for (const enemy of ENEMIES) list.push({ name: enemy.id, subject: subjectById(enemy.id), height: 1.8 });
-  for (const boss of BOSSES) list.push({ name: boss.id, subject: subjectById(boss.id), height: 1.8 * boss.scale });
+  for (const boss of WORLD_ONE_BOSSES) list.push({ name: boss.id, subject: subjectById(boss.id), height: 1.8 * boss.scale });
   for (const subject of SUBJECTS.filter((s) => s.family === 'companion')) list.push({ name: subject.id, subject, height: 1.2 });
   return list;
 }
@@ -62,10 +63,10 @@ function paint(root: THREE.Object3D): { material: CastMaterial; text: string }[]
   return parts;
 }
 
-/** Every cast material in the game: the rigs above, every weapon, and the pick-ups' gems and coin. */
-function castMaterials(): { name: string; material: CastMaterial }[] {
+/** The cast and equipment that existed when the pre-finish reference was photographed. */
+function referenceMaterials(): { name: string; material: CastMaterial }[] {
   const all: { name: string; material: CastMaterial }[] = [];
-  for (const { name, subject, height } of castSubjects()) {
+  for (const { name, subject, height } of labSubjects()) {
     for (const part of paint(buildApprovedRig(subject, height).root)) all.push({ name, material: part.material });
   }
   for (const weapon of WEAPONS) {
@@ -79,6 +80,17 @@ function castMaterials(): { name: string; material: CastMaterial }[] {
   return all;
 }
 
+/** The three independent Starfall rigs get the same shader, lighting and colour checks. */
+function castMaterials() {
+  const all = referenceMaterials();
+  for (const def of BOSSES) {
+    if (WORLD_ONE_BOSSES.includes(def)) continue;
+    const rig = buildBossRig(def.id, def);
+    for (const part of paint(rig.root)) all.push({ name: def.id, material: part.material });
+  }
+  return all;
+}
+
 function compile(material: CastMaterial): { fragmentShader: string; uniforms: Record<string, THREE.IUniform> } {
   const lib = (material instanceof THREE.MeshToonMaterial ? THREE.ShaderLib.toon : THREE.ShaderLib.physical)!;
   const shader = { fragmentShader: lib.fragmentShader, vertexShader: lib.vertexShader, uniforms: {} as Record<string, THREE.IUniform> };
@@ -86,8 +98,8 @@ function compile(material: CastMaterial): { fragmentShader: string; uniforms: Re
   return shader;
 }
 
-test('every fighter in every look, enemy, boss and sidekick keeps its builder colours under the finish', () => {
-  const subjects = castSubjects();
+test('every Lab character and fighter look keeps its builder colours under the finish', () => {
+  const subjects = labSubjects();
   const looks = subjects.filter((entry) => CHARACTERS.some((character) => entry.name.split('~')[0] === character.id));
   assert.equal(looks.length, CHARACTERS.length * 5, 'every fighter in all five looks');
   for (const { name, subject, height } of subjects) {
@@ -129,7 +141,7 @@ test('the lit band is the colour the family knows: every part within the bounds 
   const seen = new Set<string>();
   const faults: string[] = [];
   // The pick-ups' gem and coin are not part of anyone's look; every rig and weapon is.
-  for (const { name, material } of castMaterials().filter((entry) => entry.name !== 'gem' && entry.name !== 'coin')) {
+  for (const { name, material } of referenceMaterials().filter((entry) => entry.name !== 'gem' && entry.name !== 'coin')) {
     const key = partKey(material);
     const reference = byPart.get(key);
     // A part bright enough in its own light to glow draws as a lamp, not paint: it has no lit band to keep.

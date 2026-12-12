@@ -30,7 +30,7 @@ import { castLook } from './styles/cast';
 import { SIDEKICKS } from '../data/sidekicks';
 import { poseIdle, poseRun, poseHit } from '../rigs/poses';
 import { CHARACTERS } from '../data/characters';
-import { BOSSES, ENEMIES } from '../data/enemies';
+import { WORLD_ONE_BOSSES, ENEMIES } from '../data/enemies';
 import { ARENA_PRESENTATION, KEY_LIGHT_NAME, releaseLuminanceExclusion, addPresentationEnvironment, addPresentationLights, applyPresentation, configurePresentationRenderer } from '../render/presentation';
 import { toonRamp } from '../render/toon';
 import { buildApprovedRig, ApprovedRig } from '../rigs/ApprovedRig';
@@ -85,7 +85,7 @@ const SUBJECTS: readonly Subject[] = [
     palette: def.palette, moves: MOVES, stretches: move => moveStretches(def, move as MoveId) })),
   ...ENEMIES.map((def): Subject => ({ id: def.id, name: def.name, group: 'Enemies', height: def.proportions.height,
     moves: ENEMY_MOVES, stretches: move => enemyStretches(def, move) })),
-  ...BOSSES.map((def): Subject => ({ id: def.id, name: def.name, group: 'Bosses', height: 1.8 * def.scale,
+  ...WORLD_ONE_BOSSES.map((def): Subject => ({ id: def.id, name: def.name, group: 'Bosses', height: 1.8 * def.scale,
     moves: BOSS_MOVES[def.id] ?? [], stretches: move => bossStretches(def.id, move) })),
 ];
 

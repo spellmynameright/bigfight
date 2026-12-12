@@ -1,5 +1,5 @@
 import { CHARACTERS } from '../../data/characters';
-import { BOSSES, ENEMIES } from '../../data/enemies';
+import { WORLD_ONE_BOSSES, ENEMIES } from '../../data/enemies';
 import { SIDEKICKS } from '../../data/sidekicks';
 import type { ConceptFamily, ConceptStyle, ConceptSubject } from './types';
 
@@ -24,7 +24,7 @@ export const FAMILIES: Record<ConceptFamily, string> = {
 export const SUBJECTS: readonly ConceptSubject[] = [
   ...CHARACTERS.map((def): ConceptSubject => ({ ...def, family: 'fighter', description: def.tagline })),
   ...ENEMIES.map((def): ConceptSubject => ({ ...def, family: 'enemy', archetype: def.builder, description: `${def.name} enemy concept` })),
-  ...BOSSES.map((def): ConceptSubject => ({ ...def, family: 'boss', archetype: def.id, description: def.title })),
+  ...WORLD_ONE_BOSSES.map((def): ConceptSubject => ({ ...def, family: 'boss', archetype: def.id, description: def.title })),
   ...SIDEKICKS.map((def): ConceptSubject => ({ ...def, family: 'companion', archetype: def.builder, description: def.tagline })),
 ];
 

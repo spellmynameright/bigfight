@@ -17,6 +17,8 @@ export abstract class StarfallBoss extends Boss {
   protected constructor(id: BossId, score: Score, ...callbacks: BossCallbacks) {
     super(id, ...callbacks);
     this.encounter = new Encounter(score);
+    // The renderer reads the locked beat, including after a restore. Toll and Peal share a pose.
+    this.bossRig.trackEncounter?.(this.encounter);
   }
 
   protected override pattern(ctx: WorldCtx): void {

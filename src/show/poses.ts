@@ -71,6 +71,9 @@ export const BOSS_ARRIVALS: Readonly<Record<string, ArrivalStyle>> = {
   giantGhost: 'roar',
   giantEagle: 'roar',
   lavaGolem: 'stomp',
+  galeCrab: 'stomp',
+  bellBloom: 'rise',
+  orbitOwl: 'roar',
 };
 
 /** Bosses that never stand on the ground: their arrival counts from the moment they appear. */

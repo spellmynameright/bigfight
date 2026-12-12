@@ -127,6 +127,10 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
   giantGhost: { ...boss(0.8, 0.82), breath: 0.22, hover: 0.18, fidget: 'float', every: 4.5, attack: 1.25, life: 'drift', defeat: 'fade', charge: true },
   giantEagle: { ...boss(0.75, 0.19), breath: 0.3, stance: 0.08, fidget: 'none', every: 3.2, attack: 1.25, life: 'ruffle', defeat: 'flop' },
   lavaGolem: { ...boss(1, 0.57), breath: 0.2, stance: 0.05, fidget: 'none', every: 4.2, attack: 1.3, win: 'roar', life: 'heave', defeat: 'crumble' },
+  // The director uses these defeat timings to land the name card.
+  galeCrab: { ...boss(0.8, 0.42), defeat: 'sit' },
+  bellBloom: { ...boss(0.7, 0.17), defeat: 'collapse' },
+  orbitOwl: { ...boss(0.9, 0.76), defeat: 'flop' },
 };
 
 export function personaFor(id: string, weight = 0.4): Persona {

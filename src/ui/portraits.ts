@@ -172,7 +172,9 @@ export function bossPortrait(bossId: BossId): string {
     rig.setShadow(null, 0);
     rig.setPose(poseIdle(0), 1);
     rig.root.rotation.y = -Math.PI / 2;
-    const url = photograph(rig.root, 'upper', TILE_SIZE);
+    const url = rig.portraitHead
+      ? photograph(rig.root, 'face', TILE_SIZE, rig.portraitHead)
+      : photograph(rig.root, 'upper', TILE_SIZE);
     rig.dispose();
     return url;
   });

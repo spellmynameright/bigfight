@@ -13,7 +13,7 @@ const { CHARACTERS } = await import('../data/characters');
 const { WEAPONS } = await import('../data/weapons');
 const { buildWeaponModel } = await import('./weaponBuilders');
 const { buildApprovedRig } = await import('./ApprovedRig');
-const { ENEMIES, BOSSES } = await import('../data/enemies');
+const { ENEMIES, WORLD_ONE_BOSSES } = await import('../data/enemies');
 const { poseAttack, poseIdle, withBody } = await import('./poses');
 const { computeOverlay, defeatSeconds, emptyInput, emptyOverlay, personaFor } = await import('./motionLayer');
 const { BLEND, FRAME, SWING_BLEND, bossScript, bossStretches, enemyScript, enemyStretches, fightScript } = await import('./motionScript');
@@ -230,7 +230,7 @@ type Subject = { id: string; build: () => Rig; height: number; script: Stretch[]
 function everySubject(): Subject[] {
   return [
     ...CHARACTERS.map(def => ({ id: def.id, build: () => fighterRig(def), height: def.proportions.height, script: fightScript(def), family: 'fighter' as const })),
-    ...BOSSES.map(def => ({ id: def.id, build: () => fightRig(subjectById(def.id), 1.8 * def.scale), height: 1.8 * def.scale,
+    ...WORLD_ONE_BOSSES.map(def => ({ id: def.id, build: () => fightRig(subjectById(def.id), 1.8 * def.scale), height: 1.8 * def.scale,
       script: bossScript(def.id), family: 'boss' as const })),
     ...ENEMIES.filter(def => def.id !== 'trainingBag').map(def => ({ id: def.id, build: () => fightRig(subjectById(def.id), def.proportions.height),
       height: def.proportions.height, script: enemyScript(def), family: 'enemy' as const })),
@@ -426,7 +426,7 @@ test('a boss\'s striking part is inside its hitbox on the first active frame', (
     { boss: 'skeletonKing', move: 'combo', stretch: 'landing', reach: null, lift: 0.22, w: 3.4, h: 1.8, parts: ['shinL', 'shinR'] },
   ] as const;
   for (const c of cases) {
-    const def = BOSSES.find(b => b.id === c.boss)!;
+    const def = WORLD_ONE_BOSSES.find(b => b.id === c.boss)!;
     const height = 1.8 * def.scale;
     const halfW = 0.42 * bulk[c.boss]!;
     const rig = fightRig(subjectById(c.boss), height);

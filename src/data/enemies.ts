@@ -324,7 +324,7 @@ export const ENEMIES: readonly EnemyDef[] = [
   },
 ];
 
-export const BOSSES: readonly BossDef[] = [
+export const WORLD_ONE_BOSSES: readonly BossDef[] = [
   {
     id: 'skeletonKing',
     name: 'Skeleton King',
@@ -370,6 +370,10 @@ export const BOSSES: readonly BossDef[] = [
     gold: 500,
     drops: { energyCore: 5, slimeGoo: 6, boneShard: 4 },
   },
+];
+
+export const BOSSES: readonly BossDef[] = [
+  ...WORLD_ONE_BOSSES,
   {
     id: 'galeCrab',
     name: 'Gale Crab',

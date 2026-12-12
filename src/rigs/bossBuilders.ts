@@ -5,10 +5,16 @@ import { makeToonMaterial } from '../render/toon';
 import { ARENA_PRESENTATION, applyPresentation } from '../render/presentation';
 import { buildApprovedRig } from './ApprovedRig';
 import { subjectById } from '../mockup/styles/catalog';
+import type { Encounter } from '../entities/bosses/Encounter';
+import { StarfallRig } from './starfall/StarfallRig';
 import type { MobRig } from './enemyBuilders';
 import type { JointName, Pose } from './poses';
 
+export type RigEncounter = Readonly<Pick<Encounter, 'beat' | 'age' | 'tier' | 'phase' | 'progress'>>;
+
 export type BossRig = MobRig & {
+  readonly portraitHead?: THREE.Object3D;
+  trackEncounter?: (encounter: RigEncounter) => void;
   setAngry?: (on: boolean) => void;
 };
 
@@ -46,7 +52,8 @@ const EAGLE_BROWN = 0x8b4a24;
 const EAGLE_CREAM = 0xfff0bf;
 const ANGRY_RED = 0xff3048;
 
-export function buildBossRig(id: BossId, def: BossDef): MobRig {
+export function buildBossRig(id: BossId, def: BossDef): BossRig {
+  if (id === 'galeCrab' || id === 'bellBloom' || id === 'orbitOwl') return new StarfallRig(id, def);
   if (ARENA_PRESENTATION) return buildApprovedRig(subjectById(id), 1.8 * def.scale);
   let rig: MobRig;
   switch (id) {
