@@ -111,9 +111,10 @@ export class OnlineLobbyScreen implements Screen {
 
   update(_game: Game, dt: number): void {
     const camera = this.room?.camera;
-    if (!camera) return;
-    this.stage?.update(camera, dt);
-    if (this.view !== 'waiting' || !this.stage) return;
+    if (!camera || this.view !== 'waiting' || !this.stage) return;
+    this.room?.measure();
+    this.stage.update(camera, dt);
+    camera.updateMatrixWorld();
     for (let slot = 0; slot < 4; slot += 1) {
       const plate = this.plateEls.get(slot);
       if (!plate) continue;

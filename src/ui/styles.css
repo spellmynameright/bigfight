@@ -2836,11 +2836,20 @@ body.bf-aiming {
 #ui .bf-online-loadout span { color: var(--ink-soft); font: 800 var(--fs-small) / 1.15 var(--text-font); letter-spacing: 0.06em; }
 #ui .bf-online-loadout strong { max-width: calc(var(--u) * 22); font: italic 900 var(--fs-body) / 1.1 var(--display); }
 #ui .bf-online-dance { background: var(--grape-d); }
+@media (max-width: 960px), (max-aspect-ratio: 3/2) {
+  /* The fighter and equipment are already named on each pedestal. */
+  #ui .bf-online-waiting-controls:has(.bf-online-settings) .bf-online-loadout { display: none; }
+  #ui .bf-online-waiting-controls .bf-online-action { padding-inline: .55em; }
+}
+@media (max-width: 610px) {
+  #ui .bf-online-waiting-controls .bf-online-action { font-size: 12px; padding-inline: .35em; }
+  #ui .bf-online-waiting-controls .bf-online-setting select { font-size: 10px; padding: 0; }
+}
 #ui .bf-online-ready-on { background: #117a36; }
 #ui .bf-online-ready-toggle { gap: 0.4em; }
 #ui .bf-ready-check { width: 1.1em; height: 1.1em; border: calc(var(--bw) * 0.8) solid #ffffff; border-radius: 0.25em; font-size: 0.9em; }
 #ui .bf-online-ready-on .bf-ready-check { color: #117a36; }
-#ui .bf-online-settings { min-width: 0; gap: calc(var(--gap) * 0.6); }
+#ui .bf-online-settings { grid-template-columns: minmax(0, 1fr) minmax(50px, .58fr) minmax(0, 1fr); min-width: 0; gap: calc(var(--gap) * 0.6); }
 #ui .bf-online-setting { gap: 0.15em; color: var(--ink-soft); font: 800 var(--fs-small) / 1.1 var(--text-font); letter-spacing: 0.04em; }
 #ui .bf-online-setting select {
   min-height: max(44px, calc(var(--btn-h) * 0.7));

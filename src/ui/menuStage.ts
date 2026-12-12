@@ -779,7 +779,9 @@ export class MenuStage {
     if (renderer.domElement.parentElement !== this.host) return;
     if (renderer.getContext().isContextLost()) return;
     this.measure();
-    if (!this.moved) return;
+    // A lobby owns its camera and pedestals. They can animate on every
+    // frame without changing one of this stage's own fighters.
+    if (!this.moved && !this.aimedOutside) return;
     this.moved = false;
     renderer.render(this.scene, this.camera);
   }
