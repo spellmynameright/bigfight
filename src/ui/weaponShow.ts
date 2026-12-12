@@ -1,3 +1,4 @@
+import { clearIntroArms } from './introClearance';
 import { IntroActing } from './introActing';
 import * as THREE from 'three';
 import { HitResolver } from '../combat/HitResolver';
@@ -221,6 +222,7 @@ export class WeaponShow {
   draw(render: () => void): void {
     this.tween.blend(this.bank / TIMESTEP);
     try {
+      if (!this.acting) clearIntroArms(this.take.star, this.hero.rig);
       this.frameCamera();
       if (this.acting) this.acting.draw(this.elapsed, render, true);
       else render();

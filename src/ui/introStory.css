@@ -70,7 +70,6 @@
 [data-intro="nova"] .bf-origin-halo::before, [data-intro="comet"] .bf-origin-halo::before,
 [data-intro="ghostBuddy"] .bf-origin-halo::before { opacity: .07; }
 [data-intro="nova"] .bf-origin-halo { opacity: .42; }
-[data-intro="kaze"] .bf-origin > svg { rotate: -3deg; }
 .bf-market-intro[data-chapter] .bf-intro-art {
   position: absolute;
   width: min(52vw, 80dvh);
@@ -208,7 +207,7 @@
 @keyframes bf-train { from { translate: 88px 0; } to { translate: -35px 0; } }
 @keyframes bf-brakes { from { translate: 62px 0; } 31% { translate: -13px 0; } 48% { translate: 4px 0; } }
 [data-chapter="turn"] .bf-gate { animation: bf-lift 1.5s cubic-bezier(.28,.08,.22,1) both; }
-@keyframes bf-lift { from { translate: 0 193px; } }
+@keyframes bf-lift { from { translate: 0 116px; } }
 [data-chapter="turn"] .bf-song { animation: bf-song 1.6s ease-in-out infinite alternate; }
 @keyframes bf-song { to { translate: 0 -17px; } }
 .bf-drifter { animation: bf-loose 5s ease-in-out both; }
@@ -416,6 +415,7 @@
   animation: bf-location 5s ease-out both;
 }
 .bf-market-intro:is([data-shelf="fighters"],[data-shelf="sidekicks"]) .bf-origin-halo::before { display: none; }
+.bf-market-intro[data-intro="kaze"][data-chapter] .bf-origin > svg,
 .bf-market-intro[data-intro="comet"][data-chapter="turn"] .bf-origin > svg { animation: none; }
 .bf-delivery { animation: bf-deliver .64s ease-out 3.23s backwards; }
 @keyframes bf-deliver {
@@ -472,6 +472,25 @@
   0% { translate: 156px 0; } 20% { translate: 122px -31px; } 40% { translate: 89px 0; }
   60% { translate: 59px -28px; } 80% { translate: 26px 0; } 90% { translate: 13px -11px; }
 }
+[data-chapter="turn"] .bf-homeward { animation: bf-homeward 2.15s 2.52s ease-in-out backwards; }
+@keyframes bf-homeward {
+  from { translate: -180px 0; }
+  30% { translate: -148px -9px; }
+  65% { translate: -63px 6px; }
+}
+.bf-share-spark { animation: bf-share-spark .68s .83s both; }
+@keyframes bf-share-spark {
+  0%, 44%, 68%, 100% { opacity: 0; }
+  21%, 52%, 79% { opacity: 1; }
+}
+[data-chapter="turn"] .bf-flat-bot { animation: bf-wake .55s 1.14s backwards; }
+@keyframes bf-wake {
+  from { rotate: 32deg; filter: brightness(.54); }
+  66% { translate: 0 -23px; rotate: -12deg; }
+}
+.bf-thanks { animation: bf-thanks .57s backwards; }
+@keyframes bf-thanks { from { opacity: 0; translate: 0 46px; } }
+[data-intro="kaze"] .bf-story-burst i { width: 1.1dvh; height: calc(var(--reach) * .54); }
 .bf-radio { animation: bf-radio 1.44s linear infinite both; }
 @keyframes bf-radio { 0%, 70%, 100% { opacity: .09; } 25% { opacity: 1; } }
 .bf-echo { stroke-dasharray: 37 820; animation: bf-echo 1.81s linear infinite; }

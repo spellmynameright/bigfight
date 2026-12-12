@@ -1,3 +1,4 @@
+import { directRescue } from './cloudPeak';
 import { landings } from './introLandmarks';
 import { directFlight } from './kiteport';
 import { events } from '../core/events';
@@ -25,6 +26,7 @@ export class IntroStory {
   private readonly plate: SVGSVGElement;
   private readonly origin;
   private rocket?: SVGGraphicsElement | null;
+  private rescue?: ReturnType<typeof directRescue>;
   private flight?: ReturnType<typeof directFlight>;
 
   constructor(private root: HTMLElement, private id: string, private calm: boolean,
@@ -118,6 +120,7 @@ export class IntroStory {
     this.closeup.style.opacity = String(cutIn);
     this.shadow.style.transform = `translateX(${x}vw) scale(${size})`;
     this.shadow.style.opacity = String(alpha * Math.max(0, Math.min(1, (y + size * 30 - 52) / 21)));
+    this.rescue?.(t);
     if (this.rocket) {
       // Comet lands on the mail rocket. Keep the deck under the rider as
       // the camera pulls back, in the post office's local drawing coordinates.
@@ -131,7 +134,9 @@ export class IntroStory {
     const p = (t - accent) / .72;
     if (p >= 0 && p < 1) {
       const hit = storyFrame(this.id, accent);
-      this.burst.style.transform = `translate(${hit.x}vw, ${this.id === 'grim' ? 74 : hit.y}dvh) scale(${.18 + 1 - (1-p)**3})`;
+      const originX = this.id === 'kaze' ? 59 : hit.x;
+      const originY = this.id === 'grim' ? 74 : this.id === 'kaze' ? 39 : hit.y;
+      this.burst.style.transform = `translate(${originX}vw, ${originY}dvh) scale(${.18 + 1 - (1-p)**3})`;
       this.burst.style.opacity = String((1-p)**2);
     } else this.burst.style.opacity = '0';
   }
@@ -140,6 +145,10 @@ export class IntroStory {
     this.root.dataset.chapter = after ? 'turn' : 'origin';
     this.caption.textContent = after ? this.origin.after : this.origin.before;
     this.plate.innerHTML = stageOrigin(this.id, this.origin.paint(after), after);
+    if (this.id === 'kaze') {
+      this.rescue = directRescue(this.plate);
+      if (this.calm) this.rescue(after ? 9.8 : 2.4);
+    }
     if (this.id === 'comet') {
       this.rocket = this.plate.querySelector('.bf-mail-rocket');
       if (this.calm) this.rocket?.setAttribute('transform', 'translate(148 226) rotate(56) scale(1.36)');

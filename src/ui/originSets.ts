@@ -41,9 +41,9 @@ const panels: Record<string, (art: string, on: boolean) => string> = {
   volt: (art,on) => skyline(on) + group(831,94,1.49,art) + (on ?
     `<g class="bf-return"><path d="M481 525L870 351L793 409L1191 152L1041 353L1316 304L794 508L875 446Z" fill="#46dfff"/>
       <path d="M539 510L986 348L931 406L1167 351L809 477L928 382Z" fill="#fff"/></g>` : ''),
-  kaze: art => `<g class="bf-cloudbank">${clouds}</g>${group(829,110,1.61,art)}
+  kaze: art => `<g class="bf-cloudbank">${clouds}</g>
     <path fill="#152742" d="M0 473L274 271L430 444L572 373L1023 703H0Z"/>
-    <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>`,
+    <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>${art}`,
   grim: (art,on) => group(724,45,1.89,art) + frame + (on ? fragments : ''),
   ace: (art,on) => `<circle cx="1180" cy="362" r="224" fill="#ffcf88"/>
     <path d="M0 528L203 433L224 252H381L447 492L676 571L1479 336L1600 452V711H0Z" fill="#873557"/>

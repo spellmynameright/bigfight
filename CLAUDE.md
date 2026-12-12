@@ -45,6 +45,13 @@ Visual redesigns go mockup-first: build options in the Character Lab (`/mockup.h
 `window.lab` = step/pick/attack), let Ryder & Jacob click through the animations, iterate on
 their picks, THEN port to the game. Don't restyle live game code on taste-guesses.
 
+## Origins
+- Every backstory shows someone giving or receiving kindness. Show who needs help,
+  what the character does and how it turns out, as in Shade and Mini Dragon.
+- Hands and cuffs must stay clear of faces and bodies throughout intros. Check the
+  blended pose through recovery from the player view and a second angle. Add each
+  new articulated rig to the clearance checks in src/ui/introClearance.test.ts.
+
 ## Design decisions that aren't obvious from code
 - Menu design language (2026-07-10, Jacob-approved): logo-style outlined titles everywhere;
   selects are full-screen Smash-style 20-slot roster boards (`src/ui/rosterGrid.ts`); tile

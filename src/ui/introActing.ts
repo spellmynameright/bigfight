@@ -1,3 +1,4 @@
+import { clearIntroArms } from './introClearance';
 import * as THREE from 'three';
 import type { Rig } from '../rigs/FighterRig';
 
@@ -143,6 +144,7 @@ export class IntroActing {
   private readonly mouth?: THREE.Object3D;
   private readonly boots: { node: THREE.Object3D; bounds: THREE.Box3; sole: THREE.Vector3 }[] = [];
   private readonly parts;
+  private readonly sword?: THREE.Object3D;
 
   constructor(private readonly id: string, private readonly rig: Rig, private readonly comboEnd = 0,
     private readonly landing?: { camera: THREE.Camera; host: HTMLElement }) {
@@ -169,7 +171,9 @@ export class IntroActing {
     this.mouth = rig.root.getObjectByName('wisp-smile') ?? rig.root.getObjectByName('mouth-0') ?? rig.root.getObjectByName('mouth');
     if (id === 'miniDragon') this.smile = new Smile(head, true);
     if (id === 'ghostBuddy') this.smile = new Smile(torso, false);
+    this.sword = rig.root.getObjectByName('relic-kaze-sword');
     const nodes = [rig.joints.hips, rig.joints.legL, rig.joints.legR, head, torso, armL, armR, foreArmL, foreArmR, ...this.eyes, ...this.brows];
+    if (this.sword) nodes.push(this.sword);
     if (this.boots.length) nodes.push(rig.root);
     if (this.mouth) nodes.push(this.mouth);
     this.parts = nodes.map(node => ({
@@ -299,6 +303,9 @@ export class IntroActing {
         if (this.smile) this.mouth.visible = false;
         else this.mouth.scale.x *= 1 + .26 * flourish - .27 * wide;
       }
+      // Turn Kaze's wrist out to carry the blade clear of his hat.
+      this.sword?.rotateY(1.18);
+      clearIntroArms(id, this.rig);
       render();
     } finally {
       for (const { node, scale, position, turn } of this.parts) {

@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import * as THREE from 'three';
+import { CHARACTERS } from '../data/characters';
+import { WEAPONS } from '../data/weapons';
+import { DEFAULT_FX_SETTINGS } from '../render/fx/viewSettings';
+import { SIDEKICKS } from '../data/sidekicks';
+import { castLook } from '../mockup/styles/cast';
+import { subjectById } from '../mockup/styles/catalog';
+import { setVoltModelled, VOLT_MODELLED_URL } from '../mockup/styles/voltModelled';
+import { buildApprovedRig, setPlaytestLook } from '../rigs/ApprovedRig';
+import type { Rig } from '../rigs/FighterRig';
+import { poseAttack, poseFightStance } from '../rigs/poses';
+import { IntroActing } from './introActing';
+import { introThemes } from './introThemes';
+import { dragonFlight } from './kiteport';
+import { PoseFollow } from './poseFollow';
+import { storyPose } from './storyMotion';
+
+// Independent solids inside the sculpt, in head and spine space. Test visible
+// vertices of the whole gauntlet, including the cuff, thumb and fingertips.
+type Solid = [y: number, z: number, width: number, height: number, depth: number];
+const face: Record<string, Solid> = {
+  volt: [.11,.04,.42,.36,.38], kaze: [.02,.01,.33,.33,.31], grim: [-.07,.1,.71,.62,.57],
+  ace: [.02,.01,.31,.32,.27], blaze: [.01,.04,.34,.33,.33], nova: [.02,0,.34,.32,.29],
+  shade: [.045,0,.37,.35,.31], titan: [.06,.01,.35,.34,.28], comet: [0,.05,.63,.57,.52],
+  rex: [0,.14,.36,.32,.49], frost: [0,.035,.7,.62,.55], miniDragon: [0,.13,.65,.55,.63],
+};
+const chest: Record<string, Solid> = {
+  volt: [.66,0,.55,.55,.33], kaze: [.56,0,.34,.48,.19], grim: [1.32,0,.9,.83,.67],
+  ace: [.46,0,.4,.44,.27], blaze: [.49,0,.49,.48,.28], nova: [.44,0,.41,.44,.27],
+  shade: [.44,0,.45,.44,.27], titan: [.78,0,.68,.71,.39], comet: [1.32,0,.53,.69,.39],
+  rex: [.41,0,.53,.41,.27], frost: [1.32,0,.86,.77,.64], miniDragon: [1.08,0,.59,.66,.5],
+};
+
+function inspectArms(id: string, rig: Rig) {
+  const j = rig.joints;
+  const meshes: THREE.Mesh[] = [];
+  for (const arm of [j.foreArmL, j.foreArmR]) {
+    arm.traverseVisible(n => {
+      if (n instanceof THREE.Mesh && !n.userData.outline && !rig.weaponSocket.getObjectById(n.id)) meshes.push(n);
+    });
+  }
+  assert.ok(meshes.length && face[id] && chest[id], id);
+  const inverse = new THREE.Matrix4(), local = new THREE.Matrix4();
+  const point = new THREE.Vector3();
+  return () => {
+    rig.root.updateWorldMatrix(true, true);
+    for (const [node, solid] of [[j.head, face[id]!], [j.torso, chest[id]!]] as const) {
+      const [y,z,w,h,d] = solid;
+      inverse.copy(node.matrixWorld).invert();
+      for (const mesh of meshes) {
+        local.multiplyMatrices(inverse, mesh.matrixWorld);
+        const pos = mesh.geometry.attributes.position!;
+        for (let i = 0; i < pos.count; i++) {
+          point.fromBufferAttribute(pos, i).applyMatrix4(local);
+          if ((point.x/w)**2 + ((point.y-y)/h)**2 + ((point.z-z)/d)**2 < 1) return node === j.head ? 'face' : 'chest';
+        }
+      }
+    }
+  };
+}
+
+test.before(async () => {
+  const bytes = readFileSync(new URL(VOLT_MODELLED_URL));
+  await setVoltModelled(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+});
+
+for (const fps of [30, 60, 120]) test('gloves clear the face and chest through story, combo and recovery at ' + fps + ' fps', () => {
+  const failures: string[] = [];
+  for (const { id } of [...CHARACTERS,...SIDEKICKS]) {
+    const rig = buildApprovedRig(subjectById(id), 1.8, { look: castLook(id) });
+    const def = CHARACTERS.find(c => c.id === id);
+    const theme = introThemes[id]!;
+    const entrance = 1.15 + theme.seconds;
+    const hits = def?.combo ?? [];
+    const end = entrance + hits.reduce((n,hit) => n + hit.windup + hit.active + hit.recover, 0);
+    const acting = new IntroActing(id, rig, end);
+    const follow = new PoseFollow();
+    try {
+      if (!def && id !== 'miniDragon') {
+        // The drone and wisp have no articulated hands.
+        assert.match(rig.joints.foreArmL.name, /unused/);
+        assert.match(rig.joints.foreArmR.name, /unused/);
+        continue;
+      }
+      const inspect = inspectArms(id, rig);
+      const dragon = !def && dragonFlight(rig.root, new THREE.PerspectiveCamera());
+      const joints = PoseFollow.jointsOf(rig.root, rig.weaponSocket);
+      let last: string | undefined;
+      const lastHit = hits[hits.length - 1];
+      const finish = end - (lastHit ? lastHit.active + lastHit.recover : 0);
+      let t = 0;
+      for (let frame = 0; t < end + 13; frame++) {
+        const dt = (t >= 10 + entrance && t < 10 + finish + .4 && def ? .66 : 1) / fps;
+        const pose = () => {
+          if (!def) return { motion: { kind: 'ready' as const, time: t } };
+          if (t < 10) return storyPose(id,t);
+          if (t < 10 + entrance) return theme.arrive!((t-10)/entrance).pose;
+          let age = t - 10 - entrance;
+          for (const hit of hits) {
+            const length = hit.windup + hit.active + hit.recover;
+            if (age < length) return poseAttack(hit.poseId, age/length, hit);
+            age -= length;
+          }
+          return poseFightStance(t);
+        };
+        const target = pose();
+        rig.setPose(target, 1);
+        if (def) follow.follow(joints, (target.dance ? 2.35 : 1) * dt, frame === 0 || frame === 10 * fps);
+        if (def) rig.setPose(target, 0);
+        rig.update(dt);
+        if (dragon) dragon.pose(t);
+        acting.draw(t, () => {
+          const fault = inspect();
+          if (fault && fault !== last) failures.push(id + ' ' + fault + ' at frame ' + frame);
+          last = fault;
+        });
+        t = frame < 10 * fps ? (frame + 1) / fps : t + dt;
+      }
+    } finally { acting.dispose(); rig.dispose(); }
+  }
+  assert.equal(failures.length, 0, failures.join(', '));
+});
+
+test('action scenes keep the demonstrator’s hands clear throughout the shot', async () => {
+  const gradient = () => ({ addColorStop() {} });
+  const paint = new Proxy({ createRadialGradient: gradient, createLinearGradient: gradient },
+    { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) });
+  const browser = globalThis as { document?: unknown };
+  const previous = browser.document;
+  browser.document = { createElement: () => ({ getContext: () => paint }) };
+  setPlaytestLook(castLook);
+  try {
+    const { ACTION_SECONDS, WeaponShow, takes } = await import('./weaponShow');
+    const failures = [];
+    for (const item of [...WEAPONS, 'shade' as const]) {
+      const show = new WeaponShow(item, new THREE.PerspectiveCamera(26, 2, .1, 100), DEFAULT_FX_SETTINGS, false);
+      try {
+        const hero = show['hero'];
+        const inspect = inspectArms(hero.def.id, hero.rig);
+        const duration = item === 'shade' ? 5 : takes[item.id]!.seconds ?? ACTION_SECONDS;
+        for (let n = 0; n < duration * 60; n++) {
+          show.update(1/60);
+          let fault;
+          show.draw(() => { fault = inspect(); });
+          if (fault) {
+            failures.push([hero.def.id, item === 'shade' ? 'duel' : item.id, n, fault]);
+            break;
+          }
+        }
+      } finally { show.dispose(); }
+    }
+    assert.deepEqual(failures, []);
+  } finally {
+    setPlaytestLook(undefined);
+    if (previous === undefined) delete browser.document;
+    else browser.document = previous;
+  }
+});

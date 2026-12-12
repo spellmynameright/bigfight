@@ -3,6 +3,7 @@ import test from 'node:test';
 import { CHARACTERS } from '../data/characters';
 import { SIDEKICKS } from '../data/sidekicks';
 import { WEAPONS } from '../data/weapons';
+import { rescueFrame } from './cloudPeak';
 import { storyFrame, storyPose } from './storyMotion';
 import { origins } from './origins';
 import { stageOrigin } from './originSets';
@@ -95,4 +96,20 @@ test('Comet stays in view from launch through the Moon delivery', () => {
     const { x, y, size } = storyFrame('comet', t);
     assert.ok(x >= 12 && x <= 86 && y - size * 32 > 2, 'Comet leaves the shot at ' + t);
   }
+});
+
+test('Kaze reaches the falling chick before the updraft carries it home', () => {
+  const nest = rescueFrame(0);
+  const gust = rescueFrame(2.1);
+  assert.ok(gust.x < nest.x - 300 && gust.y < nest.y);
+  assert.ok(rescueFrame(4.9).y > gust.y + 300);
+  const contact = rescueFrame(7.92);
+  const runner = storyFrame('kaze', 7.92);
+  assert.ok(contact.x - runner.x * 16 > 80 && contact.x - runner.x * 16 < 165);
+  assert.ok(Math.abs(contact.y - runner.y * 9) < 40);
+  assert.ok(contact.y > rescueFrame(7.55).y && contact.y > rescueFrame(8.35).y);
+  const home = rescueFrame(9.73);
+  assert.ok(Math.abs(nest.x - home.x) < 60 && Math.abs(nest.y - home.y) < 15);
+  assert.equal(home.hug, 1);
+  assert.equal(home.flutter, 0);
 });
