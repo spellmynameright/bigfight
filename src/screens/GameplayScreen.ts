@@ -44,7 +44,7 @@ import { HitResolver } from '../combat/HitResolver';
 import { resolveAngleDeg } from '../combat/knockback';
 import { characterById } from '../data/characters';
 import { bossById } from '../data/enemies';
-import { levelById } from '../data/levels';
+import { levelById, WORLD_ONE_END } from '../data/levels';
 import { sidekickById } from '../data/sidekicks';
 import { LAUNCHPAD, stageById } from '../data/stages';
 import type { BlastZone, BossDef, LevelDef, MaterialId, Vec2 } from '../data/types';
@@ -578,6 +578,10 @@ export class GameplayScreen implements Screen {
     }
     game.input.setGameplayControlsActive(true);
     game.input.setTouchFightState?.('fighting');
+    // Next from the World 1 victory and online co-op can skip the map.
+    if (this.level?.id === WORLD_ONE_END + 1) {
+      game.events.emit('starfallArrival', { levelsBeaten: game.save.levelsBeaten });
+    }
     game.events.emit('music', {
       mood: 'battle',
       theme: stageDef.theme,

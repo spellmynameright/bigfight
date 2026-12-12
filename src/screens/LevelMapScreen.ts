@@ -156,6 +156,7 @@ export class LevelMapScreen implements Screen {
     scene?.insertBefore(sky, scene.querySelector('.bf-scene-motes'));
     this.drawWorld(game, view);
     this.select(game, levelId);
+    if (starfall) events.emit('starfallArrival', { levelsBeaten: game.save.levelsBeaten });
   }
 
   /** The islands, the path and a node for every level, in the world that suits the screen. */
