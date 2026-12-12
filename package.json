@@ -15,7 +15,8 @@
     "net:test": "node scripts/webrtc-ci.mjs",
     "net:lobby-test": "node scripts/lobby-client-ci.mjs",
     "net:ui-test": "node scripts/online-ui-ci.mjs",
-    "trailer:test": "node scripts/trailer-ci.mjs"
+    "trailer:test": "node scripts/trailer-ci.mjs",
+    "starfall:test": "node --import tsx scripts/starfall-ci.mjs"
   },
   "dependencies": {
     "three": "^0.185.1",
