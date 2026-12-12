@@ -17,7 +17,7 @@ import { IntroActing } from './introActing';
 import { introThemes } from './introThemes';
 import { dragonFlight } from './kiteport';
 import { PoseFollow } from './poseFollow';
-import { storyPose } from './storyMotion';
+import { storyFrame, storyPose } from './storyMotion';
 
 // Independent solids inside the sculpt, in head and spine space. Test visible
 // vertices of the whole gauntlet, including the cuff, thumb and fingertips.
@@ -125,7 +125,7 @@ for (const fps of [30, 60, 120]) test('gloves clear the face and chest through s
   assert.equal(failures.length, 0, failures.join(', '));
 });
 
-test('action scenes keep the demonstrator’s hands clear throughout the shot', async () => {
+test('action scenes keep hands clear and preserve rooftop spacing through the camera change', async () => {
   const gradient = () => ({ addColorStop() {} });
   const paint = new Proxy({ createRadialGradient: gradient, createLinearGradient: gradient },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) });
@@ -137,19 +137,39 @@ test('action scenes keep the demonstrator’s hands clear throughout the shot', 
     const { ACTION_SECONDS, WeaponShow, takes } = await import('./weaponShow');
     const failures = [];
     for (const item of [...WEAPONS, ...Object.keys(duels)]) {
-      const show = new WeaponShow(item, new THREE.PerspectiveCamera(26, 2, .1, 100), DEFAULT_FX_SETTINGS, false);
+      const camera = new THREE.PerspectiveCamera(26, 2, .1, 100);
+      const show = new WeaponShow(item, camera, DEFAULT_FX_SETTINGS, false);
       try {
         const hero = show['hero'];
         const inspect = inspectArms(hero.def.id, hero.rig);
         const duration = typeof item === 'string' ? 5 : takes[item.id]!.seconds ?? ACTION_SECONDS;
+        let approach = Infinity, exitX = 0;
         for (let n = 0; n < duration * 60; n++) {
           show.update(1/60);
           let fault;
-          show.draw(() => { fault = inspect(); });
+          show.draw(() => {
+            fault = inspect();
+            if (item !== 'volt') return;
+            // Keep the ice crown clear of the visor during the rush into the jab.
+            if (n >= 115 && n < 135) {
+              const head = hero.rig.joints.head.getWorldPosition(new THREE.Vector3());
+              const ice = show['cast'][2]!.rig.joints.head.getWorldPosition(new THREE.Vector3());
+              approach = Math.min(approach, head.x - ice.x);
+            }
+            if (n === duration * 60 - 1) {
+              camera.updateMatrixWorld();
+              exitX = 50 * (1 + hero.group.getWorldPosition(new THREE.Vector3()).project(camera).x);
+            }
+          });
           if (fault) {
             failures.push([hero.def.id, typeof item === 'string' ? 'duel' : item.id, n, fault]);
             break;
           }
+        }
+        if (item === 'volt') {
+          if (approach < 1.12) failures.push(['Volt crowds the ice ghost', approach]);
+          const next = storyFrame(item, 3.75);
+          if (Math.abs(exitX - next.x) > 1) failures.push(['Volt jumps across the rooftop', exitX, next.x]);
         }
       } finally { show.dispose(); }
     }

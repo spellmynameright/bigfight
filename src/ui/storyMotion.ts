@@ -33,9 +33,9 @@ const tracks: Record<string, Track> = {
   volt: {
     accent: 5, color: '#5eefff',
     keys: [
-      [0,'fall',28,-16,.85,1], [.84,'fall',28,-16,.85,1], [1.39,'land',28,75,.85,1], [1.63,'look',28,75,.85,.61],
-      [1.82,'gather',28,75,.85,.16], [2.5,'gather',49,116,1.68,-.26,true], [3.67,'look',49,117,1.7,-.43],
-      [3.75,'run',46,75,.94,-.82,true], [4.07,'gather',34,75,.93,-.4],
+      [0,'fall',27,-16,.81,1], [.84,'fall',27,-16,.81,1], [1.39,'land',27,75,.81,1], [1.65,'run',27,75,.81,1.1],
+      [2.13,'look',46,75,.81,1.1], [2.37,'gather',46,75,.85,.16], [2.5,'gather',49,116,1.68,-.26,true], [3.67,'look',49,117,1.7,-.43],
+      [3.75,'gather',34,73.4,.79,-.82,true], [4.02,'gather',34,75,.89,-.27],
       [4.16,'coil',34,75,.93,.83], [4.53,'spark',34,75,.93,1.12], [5.48,'spark',34,75,.93,1.12], [5.89,'bow',34,75,.93,.7],
       [6.2,'look',34,75,.93,.82], [6.94,'bow',33,75,.93,.76], [7.76,'wave',32,75,.93,.41],
       [9.04,'wave',32,75,.93,.35], [9.75,'look',32,75,.93,.24],
@@ -247,6 +247,18 @@ const acting: Partial<Record<Gesture, Acting>> = {
 export function storyPose(id: string, t: number): Pose {
   const { a, b, p } = segment(tracks[id]!.keys, t);
   const elapsed = t - a[0];
+  if (id === 'volt' && a[1] === 'run') {
+    // Two short powered steps, with the trailing knee folding under the heavy boot.
+    const stride = Math.sin(2 * Math.PI * p);
+    const lift = Math.cos(2 * Math.PI * p);
+    return {
+      dance: true, torso: { z: -.36, y: .16 * stride }, head: { z: .29, y: -.16 * stride },
+      armL: { z: -.22 - .79 * stride, x: -.45 }, foreArmL: { z: .88 - .3 * stride },
+      armR: { z: -.22 + .79 * stride, x: .45 }, foreArmR: { z: .88 + .3 * stride },
+      legL: { z: .31 + .77 * stride }, shinL: { z: -.46 - .45 * lift },
+      legR: { z: .31 - .77 * stride }, shinR: { z: -.46 + .45 * lift },
+    };
+  }
   // Shade normally levitates. Here the planted stride has to carry the
   // distance across the bridge, then load the last leg for the escape.
   if (id === 'shade' && a[1] === 'run') {

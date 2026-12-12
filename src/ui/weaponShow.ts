@@ -24,8 +24,13 @@ import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 import { duels, fightInputs, fightTick } from './originDuels';
+import { storyFrame, storyPose } from './storyMotion';
 import { PoseFollow } from './poseFollow';
 import { weaponEffects } from './weaponEffects';
+
+// The portrait shot resumes here when the last ghost clears the rooftop.
+const rooftopExit = storyFrame('volt', 3.75);
+const rooftopStance = storyPose('volt', 3.75);
 
 interface Take {
   star: string;
@@ -112,7 +117,7 @@ export class WeaponShow {
           // Volt's opening taps keep the ghosts within reach of the next blow.
           return weapon === 'volt' ? { knockback: kb * .64, showcase: false } : undefined;
         }
-        const angle = weapon === 'shade' ? 31 : weapon === 'volt' ? 36 : Math.min(78, Math.max(19, box.def.angleDeg));
+        const angle = weapon === 'shade' ? 31 : weapon === 'volt' ? 23 : Math.min(78, Math.max(19, box.def.angleDeg));
         return { knockback: kb * 2.15, angle, showcase: false };
       };
     }
@@ -213,6 +218,10 @@ export class WeaponShow {
     this.accents.flight(flight, this.frame);
     this.motion.update(cast, flight, TIMESTEP);
     this.fx.update(TIMESTEP);
+    // Blend the live recovery into the next shot's planted stance on simulation ticks.
+    if (this.weapon === 'volt' && this.frame > 106) {
+      hero.rig.setPose(rooftopStance, THREE.MathUtils.smoothstep(this.frame, 106, 123));
+    }
     this.frame++;
   }
 
@@ -272,13 +281,17 @@ export class WeaponShow {
       const wide = flank ? 1 - THREE.MathUtils.smoothstep(elapsed, .18, 1.24) : 0;
       const x = (this.hero.group.position.x + side * (.7 + open * .55 - settle * .58)) * (1 - wide);
       // Move around the planted fighter as they turn back to the rescue.
-      const orbit = side * (.28 * open + .86 * settle);
+      const rooftop = this.weapon === 'volt';
+      const orbit = side * (.28 * open + (rooftop ? 1.27 : .86) * settle);
       const focus = this.hero.group.position.x;
       const height = Math.max(5.5 / camera.aspect, this.hero.body.height * 1.67, 3.5)
         + open * .52 - strike * .34 - settle * .37;
       const span = Math.max(height, wide * 9.3 / camera.aspect);
       const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-      const offset = x - focus;
+      // Hold the same screen position through the change from the wide camera
+      // to the square portrait lens, including on wider phone screens.
+      const offset = rooftop ? THREE.MathUtils.lerp(x - focus,
+        (.5 - rooftopExit.x / 100) * span * camera.aspect, settle) : x - focus;
       camera.position.set(focus + Math.cos(orbit) * offset + Math.sin(orbit) * distance,
         span * .245 + .49, Math.cos(orbit) * distance - Math.sin(orbit) * offset);
       camera.lookAt(focus + Math.cos(orbit) * offset, span * .245, -Math.sin(orbit) * offset);

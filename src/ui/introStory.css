@@ -559,8 +559,8 @@
 [data-intro="miniDragon"] .bf-origin > :not(svg) { display: none; }
 .bf-market-intro[data-intro="miniDragon"] .bf-intro-hero { animation: none; }
 
-[data-chapter="duel"]:not([data-intro="shade"]) .bf-origin-near { opacity: .25; }
-[data-chapter="duel"]:not([data-intro="shade"]) .bf-origin::after {
+[data-chapter="duel"]:not([data-intro="shade"], [data-intro="volt"]) .bf-origin-near { opacity: .25; }
+[data-chapter="duel"]:not([data-intro="shade"], [data-intro="volt"]) .bf-origin::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -584,7 +584,6 @@
   top: 74%;
   background: radial-gradient(closest-side, #020518 39%, #03051ba6 68%, transparent);
 }
-[data-intro="volt"][data-chapter="duel"] .bf-origin-place { opacity: 0; }
 [data-intro="volt"][data-chapter="duel"] .bf-intro-hero { mask-image: linear-gradient(black 74%, transparent 81%); }
 .bf-failure { animation: bf-blackout .75s ease-in both; }
 @keyframes bf-blackout {

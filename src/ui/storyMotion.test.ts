@@ -40,7 +40,15 @@ test('fighters act with their joints and change their footing before the reward'
       else gestures.add(JSON.stringify([pose.head, pose.armL, pose.armR, pose.legL]));
     }
     assert.ok(gestures.size > 20, id + ' has no acted gestures');
-    assert.ok(motion.has('run') || motion.has('jump'), id + ' never leaves its mark');
+    if (id === 'volt') {
+      // This sprint uses keyed joints so both steps finish before the camera cuts.
+      const steps = frames.filter(t => t >= 1.65 && t < 2.13).map(t => {
+        const { legL, legR } = storyPose(id, t);
+        return legL!.z! - legR!.z!;
+      });
+      assert.ok(Math.min(...steps) < -1.5 && Math.max(...steps) > 1.5);
+      assert.ok(storyFrame(id, 2.13).x - storyFrame(id, 1.65).x > 18);
+    } else assert.ok(motion.has('run') || motion.has('jump'), id + ' never leaves its mark');
   }
 });
 
