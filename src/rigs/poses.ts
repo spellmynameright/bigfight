@@ -1,4 +1,5 @@
 import { clamp, lerp, smoothstep } from '../core/math';
+import { COMBO_KEYS } from './comboStyles';
 import type { AttackDef } from '../data/types';
 
 // Profile rig faces +X; z = sagittal swing (visible from camera), x = lateral/roll (depth), y = yaw. Author all new poses in this convention.
@@ -23,6 +24,8 @@ export interface PoseMotion {
   phase?: number;
   speed?: number;
   poseId?: string;
+  /** Authored fighter move, separate from the gameplay action. */
+  comboId?: string;
   /** Body velocity in units per second: forward along the facing, and up. */
   vx?: number;
   vy?: number;
@@ -311,7 +314,7 @@ export function withBody(pose: Pose, vx: number, vy: number, airJump = false): P
   return pose;
 }
 
-export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'>): Pose {
+export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDef, 'windup' | 'active' | 'recover'> & { id?: string }): Pose {
   const frames = attackFrames[poseId] ?? attackFrames.finisher!;
   let visualPhase = clamp(phase, 0, 1);
   if (timing && visualPhase < 1) {
@@ -321,6 +324,17 @@ export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDe
       : elapsed < timing.windup + timing.active
         ? 0.3 + 0.35 * (elapsed - timing.windup) / Math.max(0.0001, timing.active)
         : 0.65 + 0.35 * (elapsed - timing.windup - timing.active) / Math.max(0.0001, timing.recover);
+  }
+  const id = timing?.id;
+  if (id && Object.prototype.hasOwnProperty.call(COMBO_KEYS, id)) {
+    const pose = blendFrames(COMBO_KEYS[id]!, visualPhase);
+    if (poseId === 'spin') {
+      const arc = smoothstep((visualPhase - .22) / .60) * 2 * Math.PI;
+      if (id === 'rexFinisher') pose.hips!.y = arc;
+      else pose.hips!.z = id === 'shadeFinisher' ? -arc : arc;
+    }
+    pose.motion = { kind: 'attack', phase: visualPhase, poseId, comboId: id };
+    return pose;
   }
   let jointPhase = phase;
   if (timing) {

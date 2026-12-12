@@ -26,6 +26,23 @@ import { DEFAULT_FX_SETTINGS, motionReduced, setFxSettingsSource, type FxSetting
  * top of the head, so its lower edge is just inside the crown and the face stays clear.
  */
 const NUMBER_REST = 0.4;
+
+// Strokes follow each move's direction and height. Short piston strokes
+// break into a flash, while spins leave a longer curl through the hop.
+type Stroke = [radius: number, start: number, sweep: number, height: number];
+const STROKES: Record<string, [Stroke, Stroke, Stroke]> = {
+  volt: [[1.05,.44,-.81,.14],[1,-.49,.97,-.1],[1.32,.75,-1.4,.05]],
+  kaze: [[1.18,.66,-1.24,-.1],[1.35,-.94,1.82,-.16],[1.42,2.5,-4.65,.24]],
+  grim: [[1.17,1.24,-2.23,0],[1.26,-1.27,2.42,-.05],[1.42,1.66,-2.47,-.18]],
+  ace: [[1,-.65,1.26,.09],[1.16,1.18,-2.15,.14],[1.35,1.48,-2.3,0]],
+  blaze: [[1.09,1.15,-2.03,.06],[1.22,-.94,1.75,-.18],[1.49,1.02,-2.17,.09]],
+  nova: [[1.08,-.55,1.4,.19],[1.22,-1.09,1.91,.18],[1.43,-1.25,3.07,.24]],
+  shade: [[1.1,-.91,1.72,0],[1.31,.64,-1.44,-.38],[1.32,-2.5,4.85,.3]],
+  titan: [[1.25,.58,-1,.23],[1.32,.68,-1.42,-.23],[1.51,1.9,-2.67,-.12]],
+  comet: [[1.03,-.7,1.52,.09],[1.16,.55,-1.2,.06],[1.53,-.49,1.54,.2]],
+  rex: [[1.16,.71,-1.32,.12],[1.25,.73,-1.66,-.29],[1.48,2.8,-5.1,.14]],
+  frost: [[1.18,-1.04,2.15,-.1],[1.29,-.84,2,.08],[1.51,1.58,-2.65,-.12]],
+};
 /** Half a standard fighter's height, for a hit that does not say how tall its victim is. */
 const STANDARD_HALF_HEIGHT = 0.9;
 
@@ -722,12 +739,12 @@ export class FxDirector {
     const now = fxTime();
     const s = this.spec;
     const step = clamp(a.combo, 0, 2);
-    const radius = [1.1, 1.3, 1.7][step]!;
-    // Start angle, sweep and direction per step: a down-slash, an up-slash, a big overhead.
-    const start = [1.2, -0.85, 1.9][step]!;
-    const sweep = [1.9, 2.1, 2.8][step]!;
-    const down = step !== 1;
-    reset(s, Shape.Arc, a.pos.x + a.facing * 0.15, a.pos.y);
+    const stroke = !a.weapon && a.fighterId ? STROKES[a.fighterId]?.[step] : undefined;
+    const radius = stroke?.[0] ?? [1.1, 1.3, 1.7][step]!;
+    const start = stroke?.[1] ?? [1.2, -0.85, 1.9][step]!;
+    const sweep = stroke?.[2] ?? [-1.9, 2.1, -2.8][step]!;
+    const down = sweep < 0;
+    reset(s, Shape.Arc, a.pos.x + a.facing * 0.15, a.pos.y + (stroke?.[3] ?? 0));
     // Facing left mirrors the arc: a negative width flips it and the start angle turns over.
     s.rot = a.facing === 1 ? start : -start;
     const w = radius * 2 * a.facing;
@@ -735,8 +752,8 @@ export class FxDirector {
     s.w0 = s.w1 = w;
     s.h0 = s.h1 = h;
     s.extra = 0.62;
-    s.param = sweep;
-    s.life = 0.2;
+    s.param = Math.abs(sweep);
+    s.life = stroke ? 0.10 + .023 * s.param : 0.2;
     s.color = vivid(a.color);
     s.color2 = darken(s.color, 0.5);
     s.white = 0.5;

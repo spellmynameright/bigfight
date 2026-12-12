@@ -5,7 +5,8 @@ import { DANCE_BOOK, isDanceId } from '../shared/dances';
  * them. Not linked from the game; exists for design sign-off.
  */
 import * as THREE from 'three';
-import { CHARACTERS } from './data/characters';
+import type { AttackDef } from './data/types';
+import { CHARACTERS, characterById } from './data/characters';
 import { WEAPONS } from './data/weapons';
 import { toonRamp } from './render/toon';
 import { poseAttack, poseFightStance, poseRun, type Pose } from './rigs/poses';
@@ -157,7 +158,7 @@ let t = 0;
 let running = false;
 let spinning = false;
 let viewTurn = 0;
-let attackQueue: { poseId: string; duration: number }[] = [];
+let attackQueue: { poseId: string; duration: number; attack?: AttackDef }[] = [];
 let attackPhase = 0;
 
 const label = document.getElementById('label')!;
@@ -540,29 +541,15 @@ document.getElementById('sameRoom')!.addEventListener('click', () => {
   syncLobbyLoadout();
 });
 
-// Each character's REAL game combo (kaze/blaze/shade/rex kick on hit 2;
-// kaze/shade spin finishers, grim/titan/frost slams, rex tail-spin, nova uppercut).
-const HIT2: Record<CharId, string> = {
-  volt: 'jab2', kaze: 'kick', grim: 'jab2', ace: 'jab2',
-  blaze: 'kick', nova: 'jab2', shade: 'kick', titan: 'jab2', comet: 'jab2',
-  rex: 'kick', frost: 'jab2',
-};
-const FINISHERS: Record<CharId, string> = {
-  volt: 'finisher', kaze: 'spin', grim: 'slam', ace: 'finisher',
-  blaze: 'finisher', nova: 'uppercut', shade: 'spin', titan: 'slam', comet: 'finisher',
-  rex: 'spin', frost: 'slam',
-};
 const SIGNATURES: Record<CharId, string> = {
   volt: 'uppercut', kaze: 'shoot', grim: 'slam', ace: 'shoot',
   blaze: 'uppercut', nova: 'uppercut', shade: 'spin', titan: 'slam', comet: 'cometMeteor',
   rex: 'spin', frost: 'slam',
 };
 document.getElementById('jab')!.addEventListener('click', () => {
-  attackQueue = [
-    { poseId: 'jab1', duration: 0.3 },
-    { poseId: HIT2[chr], duration: HIT2[chr] === 'kick' ? 0.4 : 0.3 },
-    { poseId: FINISHERS[chr], duration: FINISHERS[chr] === 'spin' ? 0.55 : 0.45 },
-  ];
+  attackQueue = characterById(chr).combo.map(attack => ({
+    poseId: attack.poseId, attack, duration: attack.windup + attack.active + attack.recover,
+  }));
   attackPhase = 0;
 });
 document.getElementById('weapon')!.addEventListener('click', () => {
@@ -621,16 +608,15 @@ function tick(dt: number): void {
 
   let pose: Pose;
   if (attackQueue.length > 0) {
-    const current = attackQueue[0]!;
-    attackPhase += dt / current.duration;
-    if (attackPhase >= 1) {
-      attackQueue.shift();
-      attackPhase = 0;
-      pose = poseFightStance(t);
-    } else {
+    let elapsed = attackPhase * attackQueue[0]!.duration + dt;
+    while (attackQueue.length && elapsed >= attackQueue[0]!.duration) elapsed -= attackQueue.shift()!.duration;
+    const current = attackQueue[0];
+    attackPhase = current ? elapsed / current.duration : 0;
+    if (!current) pose = poseFightStance(t);
+    else {
       pose = current.poseId === 'cometMeteor'
         ? poseCometMeteor(attackPhase)
-        : poseAttack(current.poseId, attackPhase);
+        : poseAttack(current.poseId, attackPhase, current.attack);
     }
   } else if (running) {
     pose = poseRun(t, 0.9);

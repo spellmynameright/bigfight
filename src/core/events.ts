@@ -21,6 +21,7 @@ export interface GameEvents {
     pos: Vec2;
     facing: -1 | 1;
     combo: number;
+    fighterId?: string;
     weapon: boolean;
     weaponId?: string;
     /** The equipped model draws this stroke on its own attack clock. */

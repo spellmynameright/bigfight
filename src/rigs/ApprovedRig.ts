@@ -562,13 +562,25 @@ export class ApprovedRig implements Rig {
     if (study === 'attack') phase = approvedAttackPhase(phase ?? 0);
     const studyTime = phase === null ? drive.time : clamp(phase, 0, END_PHASE) * motionDuration(study, this.subject);
     input.stride = study === 'run' ? motionPhase(studyTime, motionDuration('run', this.subject)) : 0;
-    this.concept.animate(studyTime, study);
+    // A combo owns its entire body arc. Starting from the attack study here
+    // would add its lunge and shoulder twist a second time.
+    if (motion.comboId) this.concept.animate(0, 'ready');
+    else this.concept.animate(studyTime, study);
     if (study === 'jump') this.groundJumpStudy(studyTime);
     if (kind === 'attack') this.applyAttackVariant(motion.poseId, pose, phase!);
-    this.applyOverlay(computeOverlay(this.overlay, this.persona, input));
+    const overlay = computeOverlay(this.overlay, this.persona, input);
+    if (motion.comboId) {
+      overlay.boost = 1;
+      overlay.lean *= .35;
+      overlay.torso.yaw *= .3;
+      for (const arm of overlay.arms) arm.swing = arm.bend = 0;
+      for (const leg of overlay.legs) leg.lift = leg.bend = 0;
+    }
+    this.applyOverlay(overlay);
     // A swing on the ground (no climb or fall) keeps its feet down too.
     this.grounded = GROUND_KINDS.has(kind) || (kind === 'attack' && input.vy === 0);
-    this.plantMode = kind === 'ko' ? (defeatOnFloor(this.persona) ? 'body' : 'none')
+    this.plantMode = motion.comboId && this.grounded && this.persona.hover === 0 ? 'feet'
+      : kind === 'ko' ? (defeatOnFloor(this.persona) ? 'body' : 'none')
       : KNEEL_KINDS.has(kind) && this.persona.hover === 0 ? 'feet' : 'none';
   }
 
@@ -615,7 +627,7 @@ export class ApprovedRig implements Rig {
     const eye = Math.max(0.05, o.eye);
     for (let i = 0; i < this.eyes.length; i += 1) this.eyes[i]!.scale.y = this.eyeRest[i]! * eye;
     if (!this.faceless) this.drawFace(o.face);
-    this.hipsControl.rotation.y = o.twirl;
+    this.hipsControl.rotation.y += o.twirl;
     // Lean pivots on the feet, a spin on the middle of the body (forward = the top goes forward).
     const lean = -o.lean;
     const spin = -o.spin;
@@ -1008,6 +1020,33 @@ export class ApprovedRig implements Rig {
       return;
     }
     if (this.subject.family !== 'fighter') return;
+    if (pose.motion?.comboId) {
+      // Preserve each sculpture's face and secondary animation. The authored
+      // limbs and waist replace the study's repeated attack, before the overlay.
+      for (const name of ['armL','armR','foreArmL','foreArmR','legL','legR','shinL','shinR','head'] as const) {
+        const joint = this.joints[name];
+        nativeRotation(pose[name], this.scratchQuaternion, this.scratchEuler);
+        joint.quaternion.copy(this.jointRest.get(joint)!).multiply(this.scratchQuaternion);
+      }
+      // Bring the striking shoulder around the ribcage. Carry the smaller
+      // figures' gloves past the silhouette of their oversized heads.
+      const v = pose.motion.phase ?? 0;
+      const drive = ease((v - .10) / .18) * (1 - ease((v - .58) / .26));
+      const lead = poseId === 'jab1' ? -1 : poseId === 'jab2' ? 1 : 0;
+      if (!this.legacy && poseId !== 'kick' && poseId !== 'spin') {
+        const reach = drive * (this.subject.id === 'titan' ? .10 : this.style === 'wildform' ? .37 : .29);
+        if (lead <= 0) this.joints.armR.scale.y *= 1 + reach;
+        if (lead >= 0) this.joints.armL.scale.y *= 1 + reach;
+      }
+      const pitch = -(pose.torso?.z ?? 0);
+      const yaw = (pose.torso?.y ?? 0) + lead * .33 * drive;
+      this.joints.head.rotateY(-lead * .27 * drive);
+      if (this.legsOnTorso.length) this.bendAtWaist(pitch, yaw, 0);
+      else turn(this.joints.torso, pitch, yaw, 0);
+      this.hipsControl.rotation.x = -(pose.hips?.z ?? 0);
+      this.hipsControl.rotation.y = pose.hips?.y ?? 0;
+      return;
+    }
     // Keep the approved full-body study and distinguish gameplay's attack chains.
     const profile = motionProfile(this.subject);
     const sample = sampleMotion(phase * motionDuration('attack', this.subject), 'attack', this.subject);

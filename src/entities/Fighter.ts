@@ -878,6 +878,7 @@ export class Fighter extends Entity {
       pos: { x: this.body.pos.x, y: this.body.pos.y + this.body.height * 0.55 },
       facing: this.facing,
       combo,
+      fighterId: this.def.id,
       weapon,
       projectile: !!this.currentAttack?.projectile,
       weaponId: weapon ? this.equippedWeapon?.id : undefined,
@@ -964,6 +965,9 @@ export class Fighter extends Entity {
     this.rig.setGhostOpacity(1);
     setSafeLook(this.rig.root, this.invulnTimer);
     this.rig.setPose(pose, blend);
+    // Free the hand for a bare combo. The equipped item returns on release,
+    // interruption or a special, including after a rollback.
+    this.rig.weaponSocket.visible = !pose.motion?.comboId || !this.equippedWeapon?.ability.projectile || !!this.modelOverride;
     const lift = emote ? (emote.dance.bob?.(time) ?? 0) * 0.5 : 0;
     const clearance = this.updateShadow(ctx, lift);
     this.rig.update(dt);
