@@ -89,3 +89,10 @@ test('Mini Dragon tumbles on his first dive, then rolls under control after the 
     assert.ok(turns.every((n, i) => !i || Math.abs(n - turns[i-1]!) < .35));
   }
 });
+
+test('Comet stays in view from launch through the Moon delivery', () => {
+  for (const t of frames.filter(t => t >= 5 && t <= 9.1)) {
+    const { x, y, size } = storyFrame('comet', t);
+    assert.ok(x >= 12 && x <= 86 && y - size * 32 > 2, 'Comet leaves the shot at ' + t);
+  }
+});

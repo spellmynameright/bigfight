@@ -1,0 +1,138 @@
+.bf-menu.bf-cinema {
+  gap: 2.6dvh;
+  padding: calc(var(--safe-t) + 2.5dvh) calc(var(--safe-r) + 3vw) calc(var(--safe-b) + 3dvh) calc(var(--safe-l) + 3vw);
+  color: white;
+  background: #100c2b;
+}
+.bf-cinema .bf-scene { opacity: .32; }
+.bf-cinema-bar, .bf-cinema-nav { display: flex; align-items: center; gap: 1vw; }
+.bf-cinema-bar h1 {
+  margin: 0 auto 0 0;
+  font: italic 900 min(6vw, 10dvh)/1 var(--display);
+  text-transform: uppercase;
+  color: white;
+  letter-spacing: .02em;
+  text-shadow: 0 .07em #7744c4, 0 .12em #120c2d;
+}
+.bf-cinema-bar button, .bf-cinema-nav button {
+  color: white;
+  min-height: max(44px, 8dvh);
+  font: italic 900 clamp(15px, min(2.45vw, 4.7dvh), 44px)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: .03em;
+  padding: .3em .63em;
+  border-radius: .42em;
+  cursor: pointer;
+}
+.bf-cinema-bar .bf-cinema-play { margin-left: 2vw; color: #201234; }
+.bf-cinema-tab { border: 2px solid transparent; background: #130b32a8; }
+.bf-cinema-tab[aria-pressed=true] { color: #fff; background: #6331ba; border-color: #c49eff; }
+.bf-cinema-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: repeat(3, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
+  gap: 1.6dvh 1vw;
+}
+.bf-cinema-grid[data-section=weapons] { grid-template-columns: repeat(5, minmax(0,1fr)); }
+.bf-cinema-grid[data-section=sidekicks] { grid-template: 1fr / repeat(3, minmax(0,1fr)); }
+.bf-cinema-grid:not([data-section=sidekicks]) .bf-cinema-poster:first-child { grid-column: span 2; }
+.bf-cinema-grid .bf-cinema-poster {
+  position: relative;
+  background: linear-gradient(120deg, transparent 7%, var(--deep) 74%), radial-gradient(ellipse at 20% 60%, var(--hue), transparent 68%), var(--sky) center / cover;
+  box-shadow: 0 .65dvh #100720, inset 0 0 0 1px #ffffff36;
+  border: max(2px, .45dvh) solid #150c2c;
+  border-radius: 2dvh;
+  cursor: pointer;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  text-align: right;
+  padding: 0 1vw .5dvh 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: end;
+  gap: .45dvh;
+}
+.bf-cinema-poster::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(158deg, transparent 45%, #110b2c70 64%, #100923 96%);
+  z-index: -1;
+}
+.bf-cinema-poster img {
+  position: absolute;
+  left: 0;
+  bottom: -11%;
+  width: 67%;
+  height: 115%;
+  object-position: left bottom;
+  object-fit: contain;
+  transform-origin: 32% 60%;
+  transition: scale .18s ease-out;
+  z-index: -2;
+}
+[data-section=fighters] .bf-cinema-poster img {
+  width: auto;
+  max-width: 78%;
+  mask-image: linear-gradient(105deg, #000 68%, transparent);
+}
+[data-section=fighters] .bf-cinema-poster:first-child img {
+  height: 147%;
+  bottom: -30%;
+  left: 0;
+}
+[data-section=fighters] .bf-cinema-poster:first-child strong { font-size: min(6vw, 10dvh); }
+.bf-cinema-poster strong {
+  font: italic 900 min(3.65vw, 6.8dvh)/1 var(--display);
+  text-transform: uppercase;
+  -webkit-text-stroke: .096em #160c31;
+  paint-order: stroke fill;
+  text-shadow: 0 .08em #100824;
+}
+.bf-cinema-poster span {
+  font: 900 min(1.54vw, 3.4dvh)/1.35 var(--text-font);
+  color: color-mix(in srgb, white 42%, var(--hue));
+  text-shadow: 0 1px 3px #080423;
+}
+[data-section=weapons] .bf-cinema-poster strong { font-size: min(2.45vw, 4.6dvh); }
+[data-section=weapons] .bf-cinema-poster span { font-size: min(1.18vw, 2.7dvh); }
+[data-section=weapons] .bf-cinema-poster img { height: 81%; top: 0; width: 85%; left: 6%; object-position: center; }
+[data-section=sidekicks] .bf-cinema-poster { padding-bottom: 5dvh; align-items: center; padding-right: 0; }
+[data-section=sidekicks] .bf-cinema-poster img { width: 100%; height: 72%; object-position: center; top: 0; }
+.bf-cinema-poster[data-seen]::after {
+  content: '✓';
+  position: absolute;
+  top: 3%; right: 3%;
+  background: #221940;
+  color: #7cffdb;
+  font-size: 3.4dvh;
+  border-radius: 50%;
+  width: 1.45em;
+  line-height: 1.45;
+  text-align: center;
+}
+.bf-cinema-poster:is(:hover,:focus-visible) { border-color: #ffe271; }
+.bf-cinema-poster:is(:hover,:focus-visible) img { scale: 1.06; }
+.bf-market-intro .bf-cinema-nav {
+  position: absolute;
+  right: calc(var(--safe-r) + 2vw);
+  top: calc(var(--safe-t) + 1.5dvh);
+  z-index: 4;
+  gap: .45vw;
+  background: #100928b3;
+  border-radius: 2dvh;
+  padding-inline: .4vw;
+  font-size: clamp(14px, 2.7dvh, 27px);
+  font-weight: 900;
+}
+[data-chapter] .bf-cinema-nav { display: none; }
+.bf-cinema-nav button { border: none; background: transparent; min-width: 44px; font-size: clamp(15px, 3.25dvh, 32px); }
+.bf-cinema-nav button:hover { color: #ffe37c; }
+@media (max-height: 420px) {
+  .bf-cinema-bar button { padding-inline: .42em; }
+  .bf-cinema-bar .bf-cinema-play { margin-left: .25vw; }
+  .bf-cinema-grid .bf-cinema-poster { gap: 0; }
+}

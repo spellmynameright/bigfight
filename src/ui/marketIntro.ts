@@ -1,3 +1,4 @@
+import { landings } from './introLandmarks';
 import { IntroActing } from './introActing';
 import { dragonFlight } from './kiteport';
 import * as THREE from 'three';
@@ -48,8 +49,8 @@ function centre(subject: THREE.Object3D, span: number): THREE.Group {
 }
 
 /** A replay only runs the presentation. It has no access to the save or the purchase. */
-class MarketIntro {
-  private readonly root = uiRoot('bf-menu bf-market-intro');
+export class MarketIntro {
+  readonly root = uiRoot('bf-menu bf-market-intro');
   private readonly stage: MenuStage;
   private readonly pivot?: THREE.Group;
   private readonly flap?: (time: number, dt: number) => void;
@@ -83,16 +84,11 @@ class MarketIntro {
     root.style.setProperty('--arrival', this.enterAt + 's');
     root.style.setProperty('--near', `url("${plateUrl(theme.world, 'near', theme.level)}")`);
     root.style.setProperty('--sky', `url("${plateUrl(theme.world, 'far', theme.level)}")`);
-    if (theme.scenery) {
-      const scene = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      scene.setAttribute('viewBox', '0 0 600 600');
-      scene.classList.add('bf-intro-scene');
-      scene.innerHTML = theme.scenery();
-      el('div', 'bf-intro-scenery', art).append(scene);
-    } else {
-      el('div', 'bf-intro-rays', art);
-      el('div', 'bf-intro-burst', art);
-    }
+    const scene = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    scene.setAttribute('viewBox', '0 0 600 600');
+    scene.classList.add('bf-intro-scene');
+    scene.innerHTML = theme.scenery() + (landings[item.id] ?? '');
+    el('div', 'bf-intro-scenery', art).append(scene);
     const host = el('div', 'bf-intro-hero', art);
     this.stage = new MenuStage(host, { calm, aimedOutside: shelf !== 'fighters' });
     if (shelf === 'fighters') {

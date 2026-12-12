@@ -29,10 +29,10 @@ test('each fighter, buddy and item tells a distinct two-part story with its own 
   }
 });
 
-test('every fighter and buddy has an individual entrance and scene', () => {
+test('every unlock has an individual entrance and scene', () => {
   const art = new Set<string>();
   const entrances = new Set<string>();
-  for (const def of [...CHARACTERS, ...SIDEKICKS]) {
+  for (const def of [...CHARACTERS, ...SIDEKICKS, ...WEAPONS]) {
     const theme = introThemes[def.id];
     assert.ok(theme, def.name + ' needs an intro');
     assert.ok(theme.scenery);

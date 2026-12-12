@@ -48,7 +48,7 @@
   box-shadow: 0 -1.5vmin 7vmin color-mix(in srgb, var(--light) 75%, transparent);
   opacity: .8;
 }
-.bf-origin svg {
+.bf-origin > svg {
   position: absolute;
   width: min(39vw, 69dvh);
   left: 69%;
@@ -66,11 +66,11 @@
   transform-box: fill-box;
 }
 [data-chapter="turn"] .bf-origin-halo { animation: bf-dawn 5s ease-out both; }
-[data-chapter="turn"] .bf-origin svg { animation-name: bf-origin-push; }
+[data-chapter="turn"] .bf-origin > svg { animation-name: bf-origin-push; }
 [data-intro="nova"] .bf-origin-halo::before, [data-intro="comet"] .bf-origin-halo::before,
 [data-intro="ghostBuddy"] .bf-origin-halo::before { opacity: .07; }
 [data-intro="nova"] .bf-origin-halo { opacity: .42; }
-[data-intro="kaze"] .bf-origin svg { rotate: -3deg; }
+[data-intro="kaze"] .bf-origin > svg { rotate: -3deg; }
 .bf-market-intro[data-chapter] .bf-intro-art {
   position: absolute;
   width: min(52vw, 80dvh);
@@ -157,7 +157,7 @@
 @keyframes bf-lantern { to { transform: translateY(-5px) rotate(3deg); } }
 @media (max-aspect-ratio: 1/1) {
   .bf-market-intro[data-chapter] .bf-intro-art { top: 53%; width: 69vw; }
-  .bf-origin svg { width: 58vw; top: 35%; }
+  .bf-origin > svg { width: 58vw; top: 35%; }
   .bf-origin-halo::before { width: 48vw; top: 34%; }
   .bf-origin-caption { font-size: 5vw; bottom: 10dvh; }
   .bf-origin-place { font-size: 5vw; }
@@ -177,6 +177,14 @@
   background: var(--night);
   clip-path: polygon(0 25%, 18% 13%, 28% 10%, 38% 11%, 41% 24%, 46% 26%, 50% 45%, 100% 60%, 100% 100%, 0 100%);
 }
+.bf-origin-ground > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(black 22%, transparent 62%);
+}
+.bf-origin-ground:has(svg) { clip-path: none; }
 .bf-origin-specks {
   position: absolute;
   inset: 28% auto auto 4%;
@@ -229,7 +237,7 @@
   animation: none;
   filter: none;
 }
-[data-chapter="action"] .bf-origin svg,
+[data-chapter="action"] .bf-origin > svg,
 [data-chapter="action"] .bf-origin-halo::before { display: none; }
 [data-chapter="action"] .bf-origin-halo {
   background: radial-gradient(ellipse at 44% 68%, var(--light), transparent 64%);
@@ -338,7 +346,7 @@
   transform: rotate(var(--angle)) translateY(8dvh);
 }
 [data-intro="shade"] .bf-origin > :not(svg, .bf-story-cut, .bf-story-shadow) { display: none; }
-[data-intro="shade"][data-chapter] .bf-origin svg {
+[data-intro="shade"][data-chapter] .bf-origin > svg {
   left: 0;
   top: 0;
   width: 100%;
@@ -348,7 +356,7 @@
   animation: bf-cross-bridge 5s linear both;
   transform-origin: 50% 74%;
 }
-[data-intro="shade"][data-chapter="turn"] .bf-origin svg { animation-name: bf-mountain; }
+[data-intro="shade"][data-chapter="turn"] .bf-origin > svg { animation-name: bf-mountain; }
 @keyframes bf-cross-bridge { from { transform: scale(1.08) translateX(3%); } to { transform: scale(1.08) translateX(-3%); } }
 @keyframes bf-mountain { to { transform: scale(1.14); } }
 [data-intro="shade"] .bf-story-cut {
@@ -396,7 +404,7 @@
 .bf-calm .bf-petals i { display: none; }
 
 .bf-market-intro[data-chapter] .bf-intro-hero.bf-tight { inset: -30%; }
-.bf-market-intro:is([data-shelf="fighters"],[data-shelf="sidekicks"]):not([data-intro="shade"]) .bf-origin svg {
+.bf-market-intro:is([data-shelf="fighters"],[data-shelf="sidekicks"]):not([data-intro="shade"]) .bf-origin > svg {
   left: 0;
   top: 0;
   width: 100%;
@@ -408,6 +416,12 @@
   animation: bf-location 5s ease-out both;
 }
 .bf-market-intro:is([data-shelf="fighters"],[data-shelf="sidekicks"]) .bf-origin-halo::before { display: none; }
+.bf-market-intro[data-intro="comet"][data-chapter="turn"] .bf-origin > svg { animation: none; }
+.bf-delivery { animation: bf-deliver .64s ease-out 3.23s backwards; }
+@keyframes bf-deliver {
+  from { opacity: 0; translate: -46px 38px; }
+  65% { opacity: 1; translate: 3px -12px; }
+}
 @keyframes bf-location { from { transform: scale(1.09); } }
 .bf-market-intro:not([data-intro="shade"]) .bf-origin-near { opacity: .58; }
 [data-chapter="turn"] .bf-power, [data-chapter="turn"] .bf-hearth { animation: bf-lamp-on .38s ease-out backwards; }
@@ -471,7 +485,7 @@
 }
 .bf-calm .bf-vanish { display: none; }
 
-.bf-market-intro[data-intro="miniDragon"][data-shelf][data-chapter] .bf-origin svg {
+.bf-market-intro[data-intro="miniDragon"][data-shelf][data-chapter] .bf-origin > svg {
   animation: none;
   transform: none;
 }

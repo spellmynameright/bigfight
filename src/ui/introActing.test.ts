@@ -70,3 +70,29 @@ test('the hatchling smiles after the rescue and clears the snout for the flame',
     rig.dispose();
   }
 });
+
+test('every grounded fighter has a supporting foot during the card hold and restores its root', async () => {
+  const { poseFightStance } = await import('../rigs/poses');
+  for (const { id } of CHARACTERS) {
+    if (id === 'nova') continue;
+    const rig = buildApprovedRig(subjectById(id), 1.8, { look: castLook(id) });
+    const feet: THREE.Object3D[] = [];
+    rig.root.traverse(node => { if (/ankle/i.test(node.name) && !(node instanceof THREE.Mesh)) feet.push(node); });
+    const acting = new IntroActing(id, rig);
+    const box = new THREE.Box3();
+    try {
+      assert.equal(feet.length, 2, id);
+      const root = rig.root.position.clone();
+      for (let n = 0; n < 120; n++) {
+        rig.setPose(poseFightStance(n / 20), 1);
+        rig.update(.05);
+        acting.draw(16 + n / 20, () => {
+          rig.root.updateMatrixWorld(true);
+          const low = Math.min(...feet.map(f => box.setFromObject(f, true).min.y));
+          assert.ok(Math.abs(low) < .0001, id + ' at ' + n + ' rose ' + low);
+        });
+        assert.deepEqual(rig.root.position, root, id);
+      }
+    } finally { acting.dispose(); rig.dispose(); }
+  }
+});

@@ -37,20 +37,7 @@
   container-type: inline-size;
   animation: none;
 }
-.bf-intro-rays, .bf-intro-burst, .bf-intro-hero, .bf-intro-shard, .bf-intro-star { position: absolute; }
-.bf-intro-rays {
-  inset: -50%;
-  background: repeating-conic-gradient(from 4deg, #fff4 0deg 3deg, transparent 3deg 13deg, #fff2 13deg 21deg, transparent 21deg 39deg);
-  mask-image: radial-gradient(closest-side, black 8%, transparent 86%);
-  animation: bf-intro-turn 64s linear infinite;
-}
-.bf-intro-burst {
-  inset: 0;
-  background: radial-gradient(closest-side, white 24%, var(--light) 66%, transparent);
-  clip-path: polygon(1% 19%, 31% 31%, 26% 11%, 44% 28%, 53% 0, 60% 26%, 83% 5%, 73% 34%, 98% 27%, 78% 48%,
-    98% 58%, 72% 63%, 89% 88%, 64% 74%, 55% 99%, 46% 74%, 21% 94%, 29% 69%, 0 78%, 21% 55%, 5% 46%, 28% 42%);
-  animation: bf-intro-burst 680ms var(--m-out) 180ms backwards;
-}
+.bf-intro-hero, .bf-intro-shard, .bf-intro-star { position: absolute; }
 .bf-intro-art::before {
   content: '';
   position: absolute;
@@ -154,7 +141,7 @@
 }
 .bf-intro-reset * { animation: none !important; }
 [data-shelf='weapons'] .bf-intro-hero { animation-delay: 190ms; }
-[data-shelf='weapons'] .bf-intro-shard, [data-shelf='weapons'] .bf-intro-burst { animation-delay: 340ms; }
+[data-shelf='weapons'] .bf-intro-shard { animation-delay: 340ms; }
 @keyframes bf-intro-part {
   from { translate: var(--x) var(--y); rotate: -24deg; }
   35% { translate: calc(var(--x) * .92) calc(var(--y) * .92); }
@@ -165,8 +152,6 @@
 .bf-intro-buttons .bf-intro-done { min-width: 6.4em; }
 .bf-intro-buttons .bf-intro-replay { width: max(46px, min(6vw, 12dvh)); }
 .bf-intro-buttons .bf-intro-replay .bf-btn-icon { width: 72%; height: auto; aspect-ratio: 1; }
-@keyframes bf-intro-turn { to { rotate: 1turn; } }
-@keyframes bf-intro-burst { from { scale: .1; opacity: 0; } 36% { scale: 1.22; opacity: 1; } }
 @keyframes bf-intro-ring { from { scale: .24; rotate: -150deg; } }
 @keyframes bf-intro-spark {
   from { opacity: 1; transform: rotate(var(--angle)) translateY(2cqw); }
@@ -218,8 +203,8 @@
 [data-shelf="fighters"]:not([data-intro="nova"]) .bf-intro-art::after {
   inset: 79% 21% 12%;
 }
-[data-shelf="fighters"][data-intro="shade"] .bf-intro-art::after { display: none; }
-[data-intro="shade"]:not([data-chapter]) .bf-intro-hero::before {
+.bf-market-intro[data-shelf] .bf-intro-art:has([data-planted])::after { display: none; }
+[data-intro]:not([data-chapter]) .bf-intro-hero[data-planted]::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -229,8 +214,13 @@
     radial-gradient(ellipse 26% 4.6% at 51% 83.5%, #110626de 15%, transparent);
   animation: bf-touchdown var(--arrival) ease-out backwards;
 }
+[data-intro="ace"] .bf-intro-hero[data-planted]::before { animation: none; }
+[data-intro="titan"] .bf-intro-hero[data-planted]::before {
+  animation-name: bf-heavy-landing;
+}
+@keyframes bf-heavy-landing { 0%, 54% { opacity: 0; } 60% { opacity: 1; } }
 @keyframes bf-touchdown { 0%, 42% { opacity: 0; } 66% { opacity: 1; } }
-[data-intro="shade"]:not([data-chapter]) .bf-intro-hero { filter: none; }
+[data-intro]:not([data-chapter]) .bf-intro-hero[data-planted] { filter: none; }
 .bf-intro-scenery {
   position: absolute;
   inset: -25%;
@@ -251,7 +241,7 @@
 [data-intro="titan"] .bf-press { transform-origin: 0 300px; }
 [data-intro] .bf-intro-hero {
   z-index: 1;
-  transform-origin: 50% 86%;
+  transform-origin: 50% 83%;
   animation: var(--entry) var(--arrival) ease-out backwards;
   filter: drop-shadow(0 .9cqw 0 #0c052b88) drop-shadow(0 0 1.4cqw #fffc);
 }
@@ -409,3 +399,26 @@
 @keyframes bf-second { from { scale: .82; } 32% { scale: 1.12; } }
 @keyframes bf-scars { from { translate: -35% 30%; opacity: 0; } 32% { translate: 10% -8%; } }
 @keyframes bf-second-cut { from { scale: .14; rotate: 60deg; } 41% { scale: 1.06; } }
+
+.bf-intro-scene .bf-runlight { animation: bf-runlight 2.2s infinite; }
+.bf-intro-scene .bf-pulse-light { animation: bf-pulse-light 1.9s ease-in-out infinite alternate; }
+.bf-intro-scene .bf-letter { animation: bf-letter 3s ease-in-out infinite alternate; }
+.bf-intro-scene .bf-clock-hand, .bf-intro-scene .bf-crystal-turn, .bf-intro-scene .bf-spiral, .bf-intro-scene .bf-twin {
+  transform-origin: 300px 300px;
+  animation: bf-turn 18s linear infinite;
+}
+.bf-intro-scene .bf-clock-hand { animation-timing-function: steps(60); animation-duration: 60s; }
+.bf-intro-scene .bf-spiral { animation-duration: 8s; }
+.bf-intro-scene .bf-twin { animation: bf-orbit 4.7s ease-in-out infinite alternate; }
+.bf-intro-scene .bf-unseal { animation: bf-unfold 1.2s var(--m-out) both; }
+.bf-intro-scene .bf-comet-fall { animation: bf-comet-fall 3.2s ease-in infinite; }
+.bf-intro-scene .bf-curtain { animation: bf-curtain 3s ease-in-out infinite alternate; }
+.bf-intro-scene .bf-tide { animation: bf-tide 3.7s ease-in-out infinite alternate; }
+.bf-intro-scene .bf-cinder { animation: bf-cinder 2.8s ease-out infinite; }
+@keyframes bf-letter { from { translate: 14px 9px; rotate: 9deg; } to { translate: -16px -54px; rotate: -31deg; } }
+@keyframes bf-cinder { from { translate: -16px 110px; opacity: 0; } 28% { opacity: 1; } to { translate: 47px -258px; opacity: 0; } }
+@keyframes bf-runlight { 0%, 50%, 100% { opacity: .44; } 24% { opacity: 1; } }
+@keyframes bf-pulse-light { from { opacity: .4; } to { opacity: 1; } }
+@keyframes bf-curtain { from { translate: 0 -44px; opacity: .19; } to { translate: 0 67px; opacity: .7; } }
+@keyframes bf-tide { from { translate: -51px 9px; } to { translate: 57px -29px; } }
+@keyframes bf-comet-fall { from { translate: 0 -405px; opacity: 0; } 33%, 75% { opacity: 1; } to { translate: 0 555px; opacity: 0; } }

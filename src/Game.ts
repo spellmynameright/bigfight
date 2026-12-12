@@ -7,6 +7,7 @@ import { adoptStoredSave, loadSave, writeSave } from './core/save';
 import type { SaveData } from './data/types';
 import { InputManager } from './input/InputManager';
 import { Renderer } from './render/Renderer';
+import { OriginGallery } from './screens/OriginGallery';
 import { goReplayLab, goTitle } from './flow';
 import { NetMatchScreen } from './screens/NetMatchScreen';
 import { ScreenManager } from './screens/ScreenManager';
@@ -55,7 +56,9 @@ export class Game {
     });
 
     if (location.search.includes('replaylab')) goReplayLab(this);
-    else goTitle(this);
+    else if (import.meta.env.VITE_ARENA_PREVIEW === '1' && new URLSearchParams(location.search).get('intro') === 'all') {
+      this.screens.replace(new OriginGallery());
+    } else goTitle(this);
     this.stopLoop = startLoop(
       (dt) => {
         // No picture, no play: the game waits behind the renderer's card. An

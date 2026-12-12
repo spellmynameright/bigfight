@@ -1,3 +1,4 @@
+import { landings } from './introLandmarks';
 import { directFlight } from './kiteport';
 import { events } from '../core/events';
 import { HELD_PRESS } from '../input/menuKeys';
@@ -23,6 +24,7 @@ export class IntroStory {
   private readonly label: HTMLElement;
   private readonly plate: SVGSVGElement;
   private readonly origin;
+  private rocket?: SVGGraphicsElement | null;
   private flight?: ReturnType<typeof directFlight>;
 
   constructor(private root: HTMLElement, private id: string, private calm: boolean,
@@ -43,7 +45,16 @@ export class IntroStory {
     if (wide) this.plate.setAttribute('preserveAspectRatio', 'none');
     world.append(this.plate);
     el('div', 'bf-origin-near', world);
-    el('div', 'bf-origin-ground', world);
+    const ground = el('div', 'bf-origin-ground', world);
+    const floor = landings[id];
+    if (floor && root.dataset.shelf === 'fighters' && id !== 'nova') {
+      // Use the same strip of stage under the action and the final pose.
+      const strip = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      strip.setAttribute('viewBox', '0 471 600 232');
+      strip.setAttribute('preserveAspectRatio', 'none');
+      strip.innerHTML = floor;
+      ground.append(strip);
+    }
     el('div', 'bf-origin-specks', world);
     this.shadow = el('div', 'bf-story-shadow', world);
     this.closeup = el('div', 'bf-story-cut', world);
@@ -107,6 +118,16 @@ export class IntroStory {
     this.closeup.style.opacity = String(cutIn);
     this.shadow.style.transform = `translateX(${x}vw) scale(${size})`;
     this.shadow.style.opacity = String(alpha * Math.max(0, Math.min(1, (y + size * 30 - 52) / 21)));
+    if (this.rocket) {
+      // Comet lands on the mail rocket. Keep the deck under the rider as
+      // the camera pulls back, in the post office's local drawing coordinates.
+      const riding = t >= 5.8;
+      const scale = riding ? size : .54;
+      const deck = riding ? y + 32 * size : 58;
+      const cx = ((riding ? x : 46) * 16 - 792) / 1.59;
+      const cy = ((deck + 10 * scale) * 9 - 56) / 1.59;
+      this.rocket.setAttribute('transform', `translate(${cx} ${cy}) rotate(78) scale(${scale * 2.65})`);
+    }
     const p = (t - accent) / .72;
     if (p >= 0 && p < 1) {
       const hit = storyFrame(this.id, accent);
@@ -119,6 +140,10 @@ export class IntroStory {
     this.root.dataset.chapter = after ? 'turn' : 'origin';
     this.caption.textContent = after ? this.origin.after : this.origin.before;
     this.plate.innerHTML = stageOrigin(this.id, this.origin.paint(after), after);
+    if (this.id === 'comet') {
+      this.rocket = this.plate.querySelector('.bf-mail-rocket');
+      if (this.calm) this.rocket?.setAttribute('transform', 'translate(148 226) rotate(56) scale(1.36)');
+    }
     if (this.dragon) {
       this.flight = directFlight(this.plate);
       if (this.calm) {

@@ -151,11 +151,16 @@ export class IntroActing {
       if (/^eye-(left|right|\d+)$/.test(node.name) || node.userData.eye) this.eyes.push(node);
       if (/^brow[LR](-\d+)?$/.test(node.name)) this.brows.push(node);
     });
-    if (id === 'shade') {
-      for (const side of ['left', 'right']) {
-        const node = rig.root.getObjectByName('ankle-' + side);
+    if (signatures[id] && id !== 'nova') {
+      for (const [long, short] of [['left', 'L'], ['right', 'R']] as const) {
+        const node = rig.root.getObjectByName('ankle-' + long)
+          ?? rig.root.getObjectByName('ankle' + short)
+          ?? rig.root.getObjectByName('relic.ankle.' + short + '.0');
         if (node) this.boots.push({ node, bounds: new THREE.Box3(), sole: new THREE.Vector3() });
       }
+      if (this.boots.length === 2 && landing) landing.host.dataset.planted = '';
+    }
+    if (id === 'shade') {
       this.light = new THREE.MeshBasicMaterial();
       for (const eye of this.eyes) for (const part of eye.children) {
         if (part instanceof THREE.Mesh && part.userData.noOutline) this.lamps.push({ mesh: part, material: part.material });
@@ -172,8 +177,8 @@ export class IntroActing {
     }));
   }
 
-  // Shade's ready motion deliberately levitates. On the shrine step only,
-  // take out the lift of the supporting boot after all pose blending. Keep
+  // On the reward card, the entrance track supplies any jump height.
+  // Take out the lift of the supporting boot after all pose blending. Keep
   // the other foot free to step, and restore the root with the acting pose.
   private plantBoots() {
     const { root } = this.rig;
@@ -223,9 +228,9 @@ export class IntroActing {
       head.rotateY(yaw);
       head.rotateX(pitch);
       head.rotateZ(tilt);
+      if (this.boots.length && !duel && t >= 10) this.plantBoots();
       let wink = 0;
       if (id === 'shade') {
-        if (!duel && t >= 10) this.plantBoots();
         const cross = duel ? beat(t, 1.42, 1.67, 1.71, 1.94) : 0;
         const sweep = duel ? beat(t, 3.82, 4.38, 4.58, 5.05) : flourish;
         j.torso.rotateY(-.4 * cross + (duel ? .52 : -.39) * sweep);

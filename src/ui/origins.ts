@@ -118,9 +118,10 @@ export const origins: Readonly<Record<string, Origin>> = {
     before: 'One letter waited for years. Its address? The Moon.',
     after: 'Comet built a rocket and finished the route.',
     paint: on => at(285,95,1,'<circle r="83" fill="#fff6cf"/><path fill="#eedaa4" d="M0-76A80 80 0 0 1 0 76Q122-9 0-76"/>')
-      + (on ? motion('drifter',at(146,215,1.36,rocket+'<path fill="#ffcf45" d="M-15 43H15L0 179Z"/><path fill="white" d="M-9 43H9L0 105Z"/>',41)) : '')
+      + (on ? '<g class="bf-mail-rocket">' + rocket + '<path fill="#ffcf45" d="M-15 43H15L0 179Z"/><path fill="white" d="M-9 43H9L0 105Z"/></g>' : '')
+      + (on ? '<g class="bf-delivery">' : '')
       + at(on ? 266 : 140,on ? 85 : 224,on ? .48 : 1.1,
-        '<rect x="-88" y="-54" width="176" height="108" rx="9" fill="#fff4c9"/><path stroke="#eb5363" stroke-width="8" d="M-84-49L0 12L84-49" fill="none"/><circle r="17" fill="#e33044"/>'+spark, -12),
+        '<rect x="-88" y="-54" width="176" height="108" rx="9" fill="#fff4c9"/><path stroke="#eb5363" stroke-width="8" d="M-84-49L0 12L84-49" fill="none"/><circle r="17" fill="#e33044"/>'+spark, -12) + (on ? '</g>' : ''),
   },
   rex: {
     place: 'Clock Garden',

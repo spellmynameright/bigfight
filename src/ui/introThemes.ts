@@ -1,3 +1,4 @@
+import { relicScenes } from './introLandmarks';
 import type { PlateTheme } from '../stages/plates';
 import { poseFall, poseFightStance, poseIdle, poseJump, poseLanding, poseRun, type Pose } from '../rigs/poses';
 
@@ -10,7 +11,7 @@ interface IntroTheme {
   seconds: number;
   // Fractions of the entrance, before the first hit. The pose functions share scratch storage.
   arrive?: (p: number) => { pose: Pose; yaw: number };
-  scenery?: () => string;
+  scenery: () => string;
 }
 
 // Coordinates share the model's square frame. Keep the centre clear for the live rig.
@@ -29,25 +30,25 @@ const flake = `<g fill="none" stroke="#eeffff" stroke-width="3">${repeat(6, i =>
 const arc = (d: string, color: string) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="16" opacity=".6"/><path d="${d}" fill="none" stroke="white" stroke-width="5"/>`;
 
 // The dockyard, garden and winter legends each borrow a different light from their home stage.
-function relic(title: string, world: PlateTheme, ink: string, light: string, seconds: number): IntroTheme {
-  return { title, world, ink, light, seconds };
+function relic(id: keyof typeof relicScenes, title: string, world: PlateTheme, ink: string, light: string, seconds: number): IntroTheme {
+  return { title, world, ink, light, seconds, scenery: () => relicScenes[id] };
 }
 
 const relics = {
-  rustyPistol: relic('Grandpa’s Star', 'kiteport', '#2d1838', '#ffce67', .94),
-  practiceSword: relic('Eleven Names', 'peak', '#102942', '#a8ffda', .71),
-  laserRifle: relic('Prism Tower', 'rooftop', '#201456', '#f778ed', .47),
-  rocketLauncher: relic('Skyfall', 'finale', '#121646', '#73cfff', .78),
-  energyKatana: relic('Twin Moons', 'moonspire', '#210e49', '#c895ff', .58),
-  thunderHammer: relic('Echo Cave', 'cavern', '#210d3d', '#ffcc3e', 1.1),
-  stickyBomb: relic('Bubble Trouble', 'kiteport', '#44143e', '#ff659d', .82),
-  mineLayer: relic('Midnight Garden', 'clockgarden', '#122d38', '#bef16a', .93),
-  lightningStaff: relic('Spark Bloom', 'peak', '#141548', '#ffee64', .49),
-  freezeWand: relic('The Last Snowflake', 'ice', '#102a60', '#89efff', .92),
-  fireWave: relic('Ember Coast', 'volcano', '#380d31', '#ff8137', .66),
-  blackHoleOrb: relic('Lost Stars', 'moonspire', '#130d36', '#d68aff', 1.18),
-  magmaCannon: relic('Mount Rumble', 'volcano', '#330926', '#ff523f', 1),
-  frostSaber: relic('Northern Lights', 'ice', '#0e2141', '#67ffe5', .84),
+  rustyPistol: relic('rustyPistol', 'Grandpa’s Star', 'kiteport', '#2d1838', '#ffce67', .94),
+  practiceSword: relic('practiceSword', 'Eleven Names', 'peak', '#102942', '#a8ffda', .71),
+  laserRifle: relic('laserRifle', 'Prism Tower', 'rooftop', '#201456', '#f778ed', .47),
+  rocketLauncher: relic('rocketLauncher', 'Skyfall', 'finale', '#121646', '#73cfff', .78),
+  energyKatana: relic('energyKatana', 'Twin Moons', 'moonspire', '#210e49', '#c895ff', .58),
+  thunderHammer: relic('thunderHammer', 'Echo Cave', 'cavern', '#210d3d', '#ffcc3e', 1.1),
+  stickyBomb: relic('stickyBomb', 'Bubble Trouble', 'kiteport', '#44143e', '#ff659d', .82),
+  mineLayer: relic('mineLayer', 'Midnight Garden', 'clockgarden', '#122d38', '#bef16a', .93),
+  lightningStaff: relic('lightningStaff', 'Spark Bloom', 'peak', '#141548', '#ffee64', .49),
+  freezeWand: relic('freezeWand', 'The Last Snowflake', 'ice', '#102a60', '#89efff', .92),
+  fireWave: relic('fireWave', 'Ember Coast', 'volcano', '#380d31', '#ff8137', .66),
+  blackHoleOrb: relic('blackHoleOrb', 'Lost Stars', 'moonspire', '#130d36', '#d68aff', 1.18),
+  magmaCannon: relic('magmaCannon', 'Mount Rumble', 'volcano', '#330926', '#ff523f', 1),
+  frostSaber: relic('frostSaber', 'Northern Lights', 'ice', '#0e2141', '#67ffe5', .84),
 };
 
 
