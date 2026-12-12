@@ -126,7 +126,9 @@ function frameSolo(): void {
   const cap = rail ? top : document.getElementById('label')!.getBoundingClientRect().bottom;
   const bottom = rail ? h : document.getElementById('characterBottom')!.getBoundingClientRect().top;
   const room = Math.max(1, bottom - cap);
-  const pixels = Math.min(room * 0.75, w * (rail ? 0.39 : 0.89));
+  // Leave room for Shade's outstretched blades as the model turns on narrow phones.
+  const widthLimit = chr === 'shade' ? 0.74 : 0.89;
+  const pixels = Math.min(room * 0.75, w * (rail ? 0.39 : widthLimit));
   const distance = LAB_HEIGHT * h / (2 * pixels * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   const middle = cap + room * (rail ? 0.447 : 0.47);
   if (ARENA_PRESENTATION) {
@@ -138,8 +140,6 @@ function frameSolo(): void {
   camera.setViewOffset(w, h, 0, h / 2 - middle, w, h);
   canvas.style.setProperty('--spot', middle + 'px');
 }
-resize();
-window.addEventListener('resize', resize);
 
 // ---------------------------------------------------------------------------
 // State
@@ -149,6 +149,8 @@ let chr: CharId = ALL_CHARS.includes(initialFighter as CharId) ? initialFighter 
 let rig: LabRig | null = null;
 const wrap = new THREE.Group();
 scene.add(wrap);
+resize();
+window.addEventListener('resize', resize);
 
 let t = 0;
 let running = false;
