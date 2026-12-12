@@ -36,10 +36,6 @@ const SIZES = [
   { name: 'desk', width: 1920, height: 1080, dpr: 1, quality: 'high' },
   { name: 'phone', width: 844, height: 390, dpr: 2, touch: true, quality: 'mobile' },
 ];
-// A level on each stage, and the four boss levels.
-const STAGE_LEVELS = [['rooftop', 1], ['cavern', 2], ['graveyard', 3], ['ghostship', 5], ['peak', 9], ['finale', 11], ['volcano', 13], ['icekingdom', 14]];
-const BOSS_LEVELS = [['skeletonKing', 4], ['giantGhost', 8], ['giantEagle', 12], ['lavaGolem', 16]];
-
 const gpuArgs = process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=gl'];
 const browser = await chromium.launch({ args: ['--mute-audio', '--enable-gpu', '--ignore-gpu-blocklist', ...gpuArgs] });
 let failed = false;
@@ -56,8 +52,15 @@ for (const size of SIZES) {
   await page.waitForFunction(() => window.__bf?.game?.renderer, null, { timeout: 60000 });
   await page.waitForTimeout(800);
   await page.evaluate(installHarness);
+  // A level on every stage, plus each campaign boss.
+  const { stages, bosses } = await page.evaluate(() => {
+    const levels = window.__bf.data.LEVELS;
+    const first = new Map();
+    for (const { id, stageId } of levels) if (!first.has(stageId)) first.set(stageId, id);
+    return { stages: [...first], bosses: levels.filter(l => l.bossId).map(l => [l.bossId, l.id]) };
+  });
   if (parts.includes('safe')) {
-    for (const [stage, level] of STAGE_LEVELS) {
+    for (const [stage, level] of stages) {
       const row = await page.evaluate(([level, quality, oldLook]) => window.__cover.safe(level, quality, oldLook), [level, size.quality, oldLook]);
       save(row, `safe-${stage}-${size.name}`);
       rows.push({ part: 'safe', stage, size: size.name, ...row });
@@ -65,7 +68,7 @@ for (const size of SIZES) {
     }
   }
   if (parts.includes('cover')) {
-    for (const [boss, level] of BOSS_LEVELS) {
+    for (const [boss, level] of bosses) {
       const row = await page.evaluate(([level, quality]) => window.__cover.cover(level, quality), [level, size.quality]);
       save(row, `cover-${boss}-${size.name}`);
       rows.push({ part: 'cover', boss, size: size.name, ...row });

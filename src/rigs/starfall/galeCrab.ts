@@ -2,11 +2,11 @@ import { smoothstep } from '../../core/math';
 import type { Palette } from '../../data/types';
 import { gold, ink, joint, pearl, sides, type Frame, type Part, type Studio } from './studio';
 
-const coral = 0xff584b, garnet = 0xb51e48, tangerine = 0xff9555;
+const coral = 0xff7961, garnet = 0xf04464, tangerine = 0xffb451;
 
 export function galeCrab(a: Studio, root: Part, { core, glow, accent }: Palette) {
   const body = joint(root, 'carapace', 0, 1.4);
-  a.oval(body, core, [0, 0.22, -0.3], [1.52, 1.13, 0.91]);
+  a.oval(body, garnet, [0, 0.22, -0.3], [1.52, 1.13, 0.91]);
   a.oval(body, coral, [0, 0, 0.16], [1.4, 0.84, 0.86]);
   a.oval(body, tangerine, [0, -0.2, 0.51], [1.13, 0.59, 0.58], true);
   const head = joint(body, 'crab-mask', 0, 0.15, 0.85);
@@ -48,7 +48,7 @@ export function galeCrab(a: Studio, root: Part, { core, glow, accent }: Palette)
     const leg = joint(root, 'walking-leg', s * (0.52 + 0.35 * i), 0.93, 0.52 - i * 0.53);
     a.cord(leg, garnet, [[0, 0, 0], [0.45 * s, -0.09, 0], [0.63 * s, -0.54, 0]], 0.17);
     a.oval(leg, coral, [0.41 * s, -0.14, 0], [0.28, 0.26, 0.28]);
-    a.oval(leg, core, [0.67 * s, -0.63, 0], [0.18, 0.32, 0.21]).rotation.z = s * 0.32;
+    a.oval(leg, tangerine, [0.67 * s, -0.63, 0], [0.18, 0.32, 0.21]).rotation.z = s * 0.32;
     return { s, i, leg };
   }));
   const claws = sides.map(s => {

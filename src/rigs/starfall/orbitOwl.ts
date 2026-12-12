@@ -1,7 +1,7 @@
 import type { Palette } from '../../data/types';
 import { gold, jade, joint, pearl, rose, sides, type Frame, type Part, type Studio } from './studio';
 
-const dusk = 0x493494, violet = 0x8d69e4, cloud = 0xbacfff, amber = 0xf79532;
+const dusk = 0x6951c6, violet = 0xa381ff, cloud = 0xbacfff, amber = 0xf79532;
 
 export function orbitOwl(a: Studio, root: Part, { core, glow, accent }: Palette) {
   const body = joint(root, 'mantle', 0, 2.16);

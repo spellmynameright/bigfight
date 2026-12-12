@@ -127,8 +127,8 @@ function wing(w, color) {
     + repeat(2, i => at(i ? w : 0, 0, i ? '-1 1' : 1, path('M63 33L160 61L121 33Z', '#fffac9')));
 }
 export const decks = [['sea-wing', 550, wing(550, silk)], ['sun-wing', 460, wing(460, coral)]];
-export const top = box(0, 0, 300, 300, '#162955') + repeat(6, i => at(0, 50 * i, 1,
-  box(0, 1, 300, 46, i % 2 ? '#243d68' : '#1c365a') + box(0, 1, 300, 4, '#42708b')
-  + line('M12 28Q82 37 187 22T286 31M26 17H97M145 37H222', '#12284c', 3)
+export const top = box(0, 0, 300, 300, '#101b43') + repeat(6, i => at(0, 50 * i, 1,
+  box(0, 1, 300, 46, i % 2 ? '#1b2c52' : '#172549') + box(0, 1, 300, 4, '#396482')
+  + line('M12 28Q82 37 187 22T286 31M26 17H97M145 37H222', '#0d1939', 3)
   + at(50 + i * 89 % 210, 0, 1, box(0, 0, 5, 50, '#192a50') + oval(-11, 24, 5, 5, '#9a8682'))));
 export const mist = 0x86bfe3;

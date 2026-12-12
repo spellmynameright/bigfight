@@ -13,7 +13,7 @@ if (process.argv[2] === 'readability') {
   process.exit(0);
 }
 const url=process.argv[2]??'http://localhost:5192/bigfight/';
-const browser=await chromium.launch();
+const browser=await chromium.launch({args:['--mute-audio','--enable-gpu','--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])]});
 const page=await browser.newPage({viewport:{width:1280,height:720}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 mkdirSync('background-lab/campaign-captures',{recursive:true});
@@ -21,7 +21,9 @@ const result=[];
 try {
 await page.goto(url);await page.waitForFunction(()=>window.bigfight);
 await page.evaluate(()=>window.bigfight.stop());
-for(let level=1;level<=16;level++){
+const levels = await page.evaluate(async (base) => (await import(`${base}src/data/levels.ts`)).LEVELS.map(l => l.id), new URL(url).pathname);
+assert.ok(levels.length > 0);
+for(const level of levels){
  await page.evaluate(async({level,base})=>{const g=window.bigfight;const{GameplayScreen}=await import(`${base}src/screens/GameplayScreen.ts`);g.screens.replace(new GameplayScreen({levelId:level,characterId:'volt',seed:12345}));},{level,base:new URL(url).pathname});
  await page.waitForFunction(()=>window.bigfight.renderer.scene.getObjectByName('generated-scenery')?.userData.ready);
  const state=await page.evaluate(()=>{const g=window.bigfight;for(let i=0;i<240;i++)g.screens.update(1/60);g.screens.render(1);g.renderer.render(1/60);const s=g.renderer.scene.getObjectByName('generated-scenery');return {layers:s.children.length,fallback:g.renderer.scene.getObjectByName('procedural-scenery-fallback').visible,sceneryGroups:g.renderer.scene.children.flatMap(c=>c.children??[]).filter(c=>c.name==='generated-scenery').length}});
@@ -51,7 +53,7 @@ await page.waitForTimeout(400);
 assert.equal(await page.evaluate(()=>window.bigfight.renderer.scene.children.flatMap(c=>c.children??[]).filter(c=>c.name==='generated-scenery').length),1);
 assert.deepEqual(errors,[]);
 writeFileSync('background-lab/campaign-captures/check-results.json',JSON.stringify({levels:result,errors,cameraCoverage:'passed: 3 viewports x 2 tiers x 3 camera extremes',failedLoad:'fallback retained',lateLoad:'disposed stage stayed removed'},null,2));
-console.log('16 campaign levels, stage replacement, camera coverage, both quality tiers, failed load, and late disposal: passed.');
+console.log(result.length, 'campaign levels, stage replacement, camera coverage, both quality tiers, failed load, and late disposal: passed.');
 } finally {await browser.close()}
 
 /**

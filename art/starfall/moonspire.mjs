@@ -110,8 +110,8 @@ export const decks = [
   ['transit', 900, arc(900, at(0, 0, 0.5, lens()))],
   ['crown', 650, arc(650, at(0, 0, 1.15, crescent(), -50))],
 ];
-export const top = box(0, 0, 300, 300, '#252454') + repeat(3, i => repeat(3, j =>
+export const top = box(0, 0, 300, 300, '#111139') + repeat(3, i => repeat(3, j =>
   at(i * 100 + 50, j * 100 + 50, 1,
-    box(-48, -48, 96, 96, '#383476', 9) + ring(39, '#343067', '#575497', 3)
-    + star(0, 0, 27, '#515399') + ring(6, '#7898c3'))));
+    box(-48, -48, 96, 96, '#242450', 9) + ring(39, '#1b1c45', '#423e7d', 3)
+    + star(0, 0, 27, '#404684') + ring(6, '#648bb8'))));
 export const mist = 0x524695;
