@@ -1851,11 +1851,19 @@ async function keyboardWalk(page) {
   const first = focused();
   const reached = new Set(first === null ? [] : [first]);
   const queue = [...reached];
+  const mapStart = document.querySelector('.bf-node-selected')?.dataset.level;
+  const reverse = { ArrowLeft: 'ArrowRight', ArrowRight: 'ArrowLeft', ArrowUp: 'ArrowDown', ArrowDown: 'ArrowUp' };
   while (queue.length > 0) {
     const from = queue.shift();
     for (const arrow of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
       focus(from);
       press(arrow);
+      // Crossing worlds replaces every stop. Walk back along the same road
+      // before exploring the remaining buttons of the original map.
+      if (mapStart && !document.querySelector(`.bf-node[data-level="${mapStart}"]`)) {
+        press(reverse[arrow]);
+        if (focused() !== from) return ['cannot return to the same stop after crossing worlds'];
+      }
       const at = focused();
       if (at !== null && !reached.has(at)) {
         reached.add(at);
