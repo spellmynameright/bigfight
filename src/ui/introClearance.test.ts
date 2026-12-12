@@ -1,3 +1,4 @@
+import { duels } from './originDuels';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -135,18 +136,18 @@ test('action scenes keep the demonstrator’s hands clear throughout the shot', 
   try {
     const { ACTION_SECONDS, WeaponShow, takes } = await import('./weaponShow');
     const failures = [];
-    for (const item of [...WEAPONS, 'shade' as const]) {
+    for (const item of [...WEAPONS, ...Object.keys(duels)]) {
       const show = new WeaponShow(item, new THREE.PerspectiveCamera(26, 2, .1, 100), DEFAULT_FX_SETTINGS, false);
       try {
         const hero = show['hero'];
         const inspect = inspectArms(hero.def.id, hero.rig);
-        const duration = item === 'shade' ? 5 : takes[item.id]!.seconds ?? ACTION_SECONDS;
+        const duration = typeof item === 'string' ? 5 : takes[item.id]!.seconds ?? ACTION_SECONDS;
         for (let n = 0; n < duration * 60; n++) {
           show.update(1/60);
           let fault;
           show.draw(() => { fault = inspect(); });
           if (fault) {
-            failures.push([hero.def.id, item === 'shade' ? 'duel' : item.id, n, fault]);
+            failures.push([hero.def.id, typeof item === 'string' ? 'duel' : item.id, n, fault]);
             break;
           }
         }

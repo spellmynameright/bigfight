@@ -187,3 +187,41 @@ test('Shade plants his boots on the reward card without changing his hovering ga
     }
   }
 });
+
+test('every rescue stops each attacker on the scored contacts without taking a hit', async () => {
+  const { duels } = await import('./originDuels');
+  for (const [id, duel] of Object.entries(duels)) {
+    if (id === 'shade') continue; // The bridge also has camera cues between contacts.
+    const camera = new THREE.PerspectiveCamera(26, 844 / 390, .1, 100);
+    const contacts: number[] = [];
+    const cleared: string[] = [];
+    let time = 0;
+    const off = events.on('hit', h => {
+      assert.ok(h.victimKind, id + ' took a hit');
+      contacts.push(time);
+      if (h.launched) cleared.push(h.victimKind);
+    });
+    try {
+      const still = new WeaponShow(id, camera, DEFAULT_FX_SETTINGS, true);
+      still.dispose();
+      assert.deepEqual(contacts, [], id + ' must be silent in reduced motion');
+      for (const hz of [30, 60, 120]) {
+        const fight = new WeaponShow(id, camera, DEFAULT_FX_SETTINGS, false);
+        contacts.length = cleared.length = 0;
+        try {
+          for (let n = 1; n <= 5 * hz; n++) {
+            time = n / hz;
+            fight.update(1 / hz);
+            if (n % 5 === 0) fight.draw(() => fight.scene.updateMatrixWorld());
+          }
+          assert.deepEqual(cleared, duel.rushes.map(r => r[0]), id);
+          assert.equal(contacts.length, duel.pulses.length - 1, id);
+          for (const [i, at] of contacts.entries()) {
+            const beat = 5 * duel.pulses[i]! / duel.pulses[contacts.length]!;
+            assert.ok(Math.abs(at - beat) <= 1 / hz + .001, id + ' missed beat ' + i + ' at ' + hz);
+          }
+        } finally { fight.dispose(); }
+      }
+    } finally { off(); }
+  }
+});

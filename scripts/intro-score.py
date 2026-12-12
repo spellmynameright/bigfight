@@ -9,7 +9,7 @@ import numpy as np
 from scipy.signal import butter, fftconvolve, sosfilt
 
 RATE = 44100
-BAR = 2.5  # Two bars per story panel. The title lands at the start of bar five.
+BAR = 2.5  # Two bars per story panel, plus two for each confrontation.
 OUT = Path(__file__).resolve().parents[1] / "public/music/intros"
 
 # Tonic, pulses per bar, featured instrument, answering voice, rhythm section,
@@ -73,10 +73,25 @@ MAJOR = {"rustyPistol", "practiceSword", "rocketLauncher", "stickyBomb", "lightn
 TAU = 2 * np.pi
 
 
+# Two bars in each hero's own meter. Each pair is a scored contact
+# (eighth note, pitch). Leave room for the release back into the rescue.
+FIGHTS = {
+    "volt":  ([0, -5, 3, -2], [(2, 7), (4, 19), (10, 10), (12, 14), (15, 19)]),
+    "grim":  ([0, -2, -5, -2], [(2, 0), (3, 3), (5, 7), (8, 5), (10, 12)]),
+    "ace":   ([-5, 0, 2, -5], [(3, 7), (6, 10), (12, 15), (16, 19)]),
+    "blaze": ([0, 3, -4, -2], [(2, 0), (3, 7), (5, 15), (10, 10), (12, 7)]),
+    "nova":  ([0, 4, 5, 7], [(3, 7), (5, 14), (8, 24)]),
+    "titan": ([0, 0, -2, -5], [(4, 0), (7, 6), (13, 12)]),
+    "rex":   ([0, 3, 5, -2], [(2, 3), (5, 10), (12, 7), (17, 15)]),
+    "frost": ([5, 0, 2, 7], [(4, 11), (8, 19)]),
+}
+
+
 def arrange(name):
     key, beats, lead, reply, drums, roots, call, answer = SCORES[name]
     rng = np.random.default_rng(key * 103 + beats)
-    mix = np.zeros((int(RATE * 16), 2))
+    fight = FIGHTS.get(name)
+    mix = np.zeros((int(RATE * (21 if fight else 16)), 2))
     beat = BAR / beats
 
     def place(at, wave, amp, pan=0):
@@ -130,8 +145,38 @@ def arrange(name):
         y += rng.normal(0, .11+hiss, len(t))*np.exp(-t*(65 if not hiss else 20))
         place(at, y*np.minimum(1,t*680), amp, pan)
 
+    if fight:
+        bass, strikes = fight
+        start = 1.5 * BAR
+        for i, root in enumerate(bass):
+            at = start + i * BAR / 2
+            note(at, root - 12, BAR * .46, "bass", .34)
+            note(at, root + 7, BAR * .49, "strings", .13, .35)
+            for j in range(beats):
+                when = at + j * beat / 2
+                if drums == "gallop" and j % 3 == 2:
+                    hit(when - beat / 6, 108, .24, .4)
+                if drums == "drive" or j % 2 == 0:
+                    hit(when, 58 if not j else 138, .37 if not j else .18, -.26, .14)
+                pitch = root + (0, 7, 12, 19, 12, 7)[j]
+                note(when, pitch, beat * .39, reply, .19, (-1)**j * .53)
+        for i, (pulse, pitch) in enumerate(strikes):
+            at = start + pulse * beat / 2
+            last = i == len(strikes) - 1
+            if last:
+                t = np.arange(int(RATE * .58)) / RATE
+                air = sosfilt(butter(2, [.02, .38], btype="bandpass", output="sos"), rng.normal(size=len(t)))
+                place(at - .58, air * (t / .58)**3, .18)
+            hit(at, 41 if last else 73, .79 if last else .6, 0, .55)
+            note(at, pitch, beat * (1.57 if last else .59), lead, .48)
+            note(at, pitch - 12, beat * .83, "horn", .21, -.24)
+            note(at + .064, pitch + 12, beat * .48, reply, .13, .31)
+
+    def timeline(at):
+        return at + 2 * BAR if fight and at >= 1.5 * BAR else at
+
     for bar, root in enumerate(roots):
-        start = bar*BAR
+        start = timeline(bar*BAR)
         third = 4 if (root in (0, 5, 7)) == (name in MAJOR) else 3
         chord = [root, root+7, root+12+third, root+19]
         for i, n in enumerate(chord):
@@ -141,7 +186,7 @@ def arrange(name):
             for j in range(2*beats):
                 n = chord[[0, 1, 2, 3, 2, 1][j % 6]]
                 if drums == "drive" or j % 2 == 0 or bar == 3:
-                    note(start+j*beat/2, n, beat*.44, "glass" if drums == "waltz" else "silk",
+                    note(timeline(bar*BAR+j*beat/2), n, beat*.44, "glass" if drums == "waltz" else "silk",
                          (.075 if bar == 1 else .14)*(1-.08*j if bar == 5 else 1), (-1)**(j//2)*.48)
         if bar < 5:
             phrase = (call if bar in (0, 2, 4) else answer).split()
@@ -149,7 +194,7 @@ def arrange(name):
                 if pitch == ".":
                     continue
                 dur = next((k for k in range(j+1,len(phrase)) if phrase[k] != "."), len(phrase))-j
-                at = start+j*beat/2
+                at = timeline(bar*BAR+j*beat/2)
                 n = int(pitch)
                 note(at, n, dur*beat*.46, reply if bar == 2 else lead, .4, -.1)
                 if bar >= 3:
@@ -160,7 +205,7 @@ def arrange(name):
         hit(start, 49, .38 if bar < 2 else .67)
         if 1 <= bar <= 4:
             for j in range(1, beats):
-                at = start+j*beat
+                at = timeline(bar*BAR+j*beat)
                 if drums == "wood":
                     hit(at+beat*.5, 145 if j%2 else 97, .32, (-1)**j*.42)
                 elif drums == "gallop":
@@ -175,10 +220,11 @@ def arrange(name):
         if bar in (1, 3):
             t = np.arange(int(RATE*1.48))/RATE
             air = sosfilt(butter(2, [.018,.28], btype="bandpass", output="sos"), rng.normal(size=len(t)))
-            place(start+BAR-1.48, air*(t/1.48)**3, .17)
-            place(start+BAR, air*np.exp(-4*t), .21)
+            end = timeline((bar+1)*BAR)
+            place(end-1.48, air*(t/1.48)**3, .17)
+            place(end, air*np.exp(-4*t), .21)
             for j in range(4):
-                hit(start+BAR-beat*(1-j/4), 85-j*6, .17+.06*j, (j-2)*.25)
+                hit(end-beat*(1-j/4), 85-j*6, .17+.06*j, (j-2)*.25)
     # A short stereo room and a tempo-locked cross echo. Ring out before the menu comes back.
     delay = round(beat*.75*RATE)
     mix[delay:] += mix[:-delay, ::-1] * .16

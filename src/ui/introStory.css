@@ -272,7 +272,8 @@
   animation: none;
   filter: none;
 }
-[data-chapter="action"] .bf-origin > svg,
+.bf-origin > svg.bf-action-set,
+[data-chapter="action"] .bf-origin > svg:not(.bf-action-set),
 [data-chapter="action"] .bf-origin-halo::before { display: none; }
 [data-chapter="action"] .bf-origin-halo {
   background: radial-gradient(ellipse at 44% 68%, var(--light), transparent 64%);
@@ -298,13 +299,15 @@
 [data-chapter="action"] .bf-origin-overlay {
   background: linear-gradient(#07051cec, transparent 27% 77%, #080618f5 86%, #080618);
 }
-[data-chapter="action"] .bf-origin-caption {
-  font: italic 900 min(8.8dvh, 8vw)/1 var(--display);
-  text-transform: uppercase;
-  letter-spacing: .025em;
-  color: white;
-  text-shadow: 0 .06em 0 var(--deep), 0 .11em 0 #080420;
-  animation: bf-line-in .3s ease-out both;
+[data-chapter="action"] .bf-origin > svg.bf-action-set {
+  display: block;
+  left: 54%;
+  top: 39%;
+  width: 92dvh;
+  height: 92dvh;
+  opacity: .65;
+  mask-image: radial-gradient(ellipse, black 37%, transparent 73%);
+  animation: bf-location 3.75s ease-out both;
 }
 [data-chapter="action"] .bf-origin-place {
   color: var(--light);
@@ -552,3 +555,30 @@
 }
 [data-intro="miniDragon"] .bf-origin > :not(svg) { display: none; }
 .bf-market-intro[data-intro="miniDragon"] .bf-intro-hero { animation: none; }
+
+[data-chapter="duel"]:not([data-intro="shade"]) .bf-origin-near { opacity: .25; }
+[data-chapter="duel"]:not([data-intro="shade"]) .bf-origin::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 49%, #17133344, transparent 71%);
+}
+.bf-steam { animation: bf-steam 1.84s linear infinite; }
+@keyframes bf-steam {
+  from { translate: 0 0; opacity: .86; }
+  to { translate: 133px -97px; opacity: 0; }
+}
+.bf-spokes { animation: bf-spokes .7s linear infinite; }
+@keyframes bf-spokes { to { rotate: -360deg; } }
+[data-chapter="turn"] .bf-spokes { animation: bf-spokes .95s ease-out both; }
+[data-chapter="turn"] .bf-cell { animation: bf-lamp-on .48s ease-out backwards; }
+.bf-drain { stroke-dasharray: 49 670; animation: bf-drain 1.48s ease-in infinite; }
+@keyframes bf-drain { to { stroke-dashoffset: -719; } }
+.bf-aurora { animation: bf-aurora 3.4s ease-in-out infinite alternate; }
+@keyframes bf-aurora { to { translate: 0 78px; } }
+.bf-ripple { animation: bf-ripple 1.8s ease-in-out infinite alternate; }
+@keyframes bf-ripple { to { translate: -43px 3px; } }
+.bf-orbit { animation: bf-orbit 3s linear infinite; }
+@keyframes bf-orbit { to { stroke-dashoffset: -216; } }
+.bf-clockwork { animation: bf-spokes 36s linear infinite; }
+.bf-calm :is(.bf-steam,.bf-spokes,.bf-drain,.bf-aurora,.bf-ripple,.bf-orbit,.bf-clockwork) { animation: none; }

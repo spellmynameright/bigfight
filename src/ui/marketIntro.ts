@@ -1,3 +1,4 @@
+import { duels } from './originDuels';
 import { landings } from './introLandmarks';
 import { IntroActing } from './introActing';
 import { dragonFlight } from './kiteport';
@@ -209,6 +210,8 @@ export class MarketIntro {
       if (this.pivot) this.pivot.visible = true;
       else this.stage.setFightersVisible(true);
     };
+    const duel = duels[item.id];
+    const cut = item.id === 'shade' ? REVEAL / 2 : 3.75;
     this.story = new IntroStory(root, item.id, calm, () => {
       this.age = 0;
       endFight();
@@ -218,27 +221,29 @@ export class MarketIntro {
       done.focus({ preventScroll: true });
     }, close, take && {
       seconds: take.seconds ?? ACTION_SECONDS,
-      name: characterById(take.star).name,
-      title: item.name,
+      name: item.name,
+      title: take.goal,
       start: () => {
         if (this.pivot) this.pivot.visible = false;
         this.show = new WeaponShow(weaponById(item.id), this.stage.camera, settings, calm);
         this.stage.scene.add(this.show.scene);
         this.render();
       },
-    }, item.id === 'shade' ? {
+    }, duel && {
+      at: cut, line: duel.line,
       start: () => {
         this.stage.setFightersVisible(false);
-        this.show = new WeaponShow('shade', this.stage.camera, settings, calm);
+        this.show = new WeaponShow(item.id, this.stage.camera, settings, calm);
         this.stage.scene.add(this.show.scene);
         this.render();
       },
-      end: () => {
+      end: t => {
         endFight();
-        this.stage.restartEntrance(REVEAL / 2);
+        this.age = t;
+        this.stage.restartEntrance(t);
         this.stage.update(0);
       },
-    } : undefined, this.dragon && {
+    }, this.dragon && {
       mouth: this.dragon.mouth,
       still: t => {
         const frame = storyFrame(item.id, t);

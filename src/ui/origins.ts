@@ -35,8 +35,13 @@ const house = `<path d="M-41 31V-4H-54L0-47L25-27V-42H36V-16L56-4H41V31Z"/><path
 const fire = `<path fill="#ff4724" d="M0 38Q-48 33-33-25L-22-7Q2-38-8-63Q24-46 23-14L34-24Q52 32 0 38Z"/>
   <path fill="#ffe04a" d="M0 38Q-30 36-21-9L-12 3L7-36Q5-20 19-4Q36 30 0 38Z"/>
   <path fill="#fffddf" d="M0 38Q-14 30-10 14L-4 19L5-7Q26 29 0 38Z"/>`;
-const chick = `<path d="M-23 14Q-36 6-40-8L-24-2Q-26-32 0-32Q24-32 24-4L41-12Q38 7 23 15Q20 32 0 32T-23 14"/>
-  <ellipse fill="#fff9e7" cy="13" rx="15" ry="16"/>${eyes}<path fill="#ffa539" d="M-7 0H7L0 7Z"/>`;
+const chick = `<g stroke="#17203e" stroke-width="2.6" stroke-linejoin="round">
+  <path fill="#ffa33f" d="M-10 24L-21 32H-4L0 26L5 32H22L9 22Z"/>
+  <path fill="#263761" d="M-23 14Q-36 6-40-8L-24-2Q-26-32-4-32L-8-39L7-32Q24-29 24-4L41-12Q38 7 23 15Q20 32 0 32T-23 14"/>
+  <path fill="#fff8dc" stroke="none" d="M0-12C-8-24-22-13-17 1C-10 8-20 25 0 27C20 25 10 8 17 1C22-13 8-24 0-12"/>
+  <path d="M-10-5V-1M10-5V-1" stroke-width="5" stroke-linecap="round"/>
+  <path fill="#ffac43" d="M-7 1H7L0 8Z"/>
+  <path stroke="#ff8d89" stroke-linecap="round" d="M-16 3h4M12 3h4"/></g>`;
 const rocket = `<path d="M-17 7Q-44 22-40 53L0 32L40 53Q44 22 17 7" fill="#ff4653"/>
   <path fill="#fff7db" d="M-17 35Q-35-31 0-68Q35-31 17 35Z"/><path d="M-19-34Q-12-58 0-68Q12-58 19-34Z" fill="#ff4653"/>
   <circle r="14"/><circle r="9" fill="#38dffc"/><path d="M-16 35H16V44H-16Z"/>`;
@@ -55,6 +60,21 @@ const miner = (i: number, free: boolean) => `
     <circle cy="-22" r="10" fill="#fff8ad"/><circle cy="-23" r="5" fill="white" stroke="none"/>
     ${free && i === 1 ? '<path d="M-16 6q5-12 10 0M6 6q5-12 10 0" fill="none" stroke="#fffbd0" stroke-linecap="round"/>' : eyes}
   </g>`;
+const passenger = (safe: boolean, hat: string) => `<circle r="11" fill="#32233f"/>
+  <path fill="${hat}" d="M-14-4L-8-6L-6-13H7L9-6L15-4V-2H-14Z"/>
+  ${safe ? '<path d="M-6 3q2-5 4 0M2 3q2-5 4 0" stroke="#fff8d5" fill="none" stroke-width="2"/>' :
+    '<path d="M-4 0V4M4 0V4" stroke="#fff" stroke-width="3"/><circle cy="7" r="2" fill="#fff"/>'}
+  <path d="M-13 18Q-11 8 0 10Q11 8 13 18Z" fill="#372442"/>`;
+const engine = (safe: boolean) => `
+  <path fill="#422748" stroke="#251933" stroke-width="5" d="M-17 225V182H6L-6 134H48L35 181H99V114H196V243H-27Z"/>
+  <path d="M5 181H100V197H5ZM91 104H204V119H91ZM-6 134H48V144H-6Z" fill="#d95345"/>
+  <path d="M-20 222H195M21 181V213M68 181V213M87 119H208" stroke="#ffbd56" stroke-width="6"/>
+  <path fill="#ffda73" d="M112 130H141V171H112ZM152 130H181V171H152Z"/>
+  ${at(126,153,1,passenger(safe,'#ee6760'))}${at(166,153,1,passenger(safe,'#43bce6'))}
+  <path fill="#fdf1b2" opacity=".38" d="M-11 191L-123 171V223L-11 204Z"/>${lit('<circle cx="-10" cy="197" r="11" fill="#fff6ad"/>')}
+  ${row(3,i=>at(24+68*i,243,1,'<circle r="33"/><circle r="23" fill="#976167"/><path class="bf-spokes" d="M-23 0H23M0-23V23M-16-16L16 16M16-16L-16 16" stroke="#352540" stroke-width="5"/><circle r="8"/>'))}
+  <path d="M20 243H162" stroke="#f68750" stroke-width="6" stroke-linecap="round"/>
+  ${row(4,i=>motion('steam',at(21,122,.6+i*.08,'<circle r="17" fill="#ffebd5"/>'),-i*.46))}`;
 const ridge = '<path d="M-60 340L27 304L66 307L159 273L232 300L316 284L479 342V475H-60Z"/>';
 const waves = '<path d="M-20 308Q84 339 187 311T420 312V460H-20Z"/>';
 const motion = (name: string, art: string, delay = 0) =>
@@ -97,9 +117,7 @@ export const origins: Readonly<Record<string, Origin>> = {
     before: 'The townspeople were riding home when the train’s brakes failed.',
     after: 'Ace saved them with his lasso. The townspeople made him sheriff.',
     paint: on => `<path d="M-40 277H440V293H-40ZM0 290L100 413H132L36 290M340 290L275 426H309L372 290"/>
-      <g class="bf-train" transform="translate(${on ? 86 : 187} 0)"><path d="M-17 225V182H6L-6 134H48L35 181H99V114H196V243H-27Z"/>
-      <path fill="#ffda73" d="M112 130H141V171H112ZM152 130H181V171H152Z"/><circle cx="-10" cy="197" r="11" fill="#fff6ad"/>
-      ${row(3,i=>at(24+68*i,243,1,'<circle r="33"/><circle r="19" fill="#976167"/><circle r="8"/>'))}</g>
+      <g class="bf-train" transform="translate(${on ? 86 : 187} 0)">${engine(on)}</g>
       ${on ? '<path fill="none" stroke="#ffde81" stroke-width="6" d="M-99 192Q214 84 168 180T108 175L-49 242"/>'+lit(at(213,84,1.2,'<path fill="#ffcf44" d="M0-57L16-17L61-15L27 13L36 55L0 32L-36 55L-27 13L-61-15L-16-17Z"/>'+spark)) : ''}`,
   },
   blaze: {
@@ -108,6 +126,9 @@ export const origins: Readonly<Record<string, Origin>> = {
     after: 'He shared it until every house was warm again.',
     paint: on => row(5,i => at(20+i*92,250+Math.cos(i*3)*24,.88,
       `<path d="M-59 123V0H-77L0-65L29-42V-74H48V-23L76 0H60V123Z"/>
+       <path fill="${on ? '#c55b42' : '#50426f'}" d="M-77 0L0-65L76 0H47L0-38L-47 0Z"/>
+       <path fill="#e2f2ff" d="M-80 0L0-69L79 0L62-4L44-20L33-20L0-52L-39-18L-57-13Z"/>
+       <rect x="-15" y="53" width="30" height="52" rx="9" fill="${on ? '#ff9940' : '#3b315c'}"/>
        <path class="bf-hearth" style="animation-delay:${i*.23}s" fill="${on ? '#ffdf61' : '#584870'}" d="M-33 17H-14V41H-33ZM-6 17H13V41H-6ZM21 17H40V41H21Z"/>
        ${on ? '<path d="M38-84Q-23-107 20-143T11-197Q87-161 48-131T38-84" fill="#fff4ce" opacity=".6"/>' : ''}`))
       + ridge + lit(at(194, on ? 126 : 145, on ? 1.26 : .57, fire)),
@@ -121,7 +142,7 @@ export const origins: Readonly<Record<string, Origin>> = {
       return `<path stroke="#fffac2" stroke-width="2" fill="none" stroke-dasharray="${on ? '0' : '6 9'}" d="M${points.join(' ')}"/>
         ${points.map(([x,y],i)=>at(x!,y!,i===3 ? 1.58 : .51,i===3&&on ? motion('replace-star',lit(star),2.42) : i===3 ? '<circle r="19" stroke="#fff" stroke-dasharray="4 6" fill="none"/>' : lit(star))).join('')}
         <path d="M-68 310Q5 288 55 308T155 308T255 308T355 308T488 308V460H-68Z" fill="#1b3b6b"/>
-        <g class="bf-homeward">${at(on ? 318 : 138,295,.91,boat,on ? -4 : -18)}</g>
+        <g class="bf-homeward">${at(on ? 318 : 138,295,1.04,boat+at(20,-9,.73,passenger(on,'#ff5940')),on ? -4 : -18)}</g>
         ${on ? at(410,282,.84,house) : at(215,282,.77,lit(star))}`;
     },
   },
@@ -137,7 +158,10 @@ export const origins: Readonly<Record<string, Origin>> = {
     after: 'Titan lifted the door and held it for the last little bot.',
     paint: on => `<path d="M-10 360V51L56 8H344L410 51V360H359V70H41V360Z"/>
       <path fill="#ffb340" d="M43 68H357V345H43Z"/>
-      ${row(3,i=>motion('evacuate',at(95+i*104,267,i ? 1.14 : .88,bot),1.04+(2-i)*.5))}
+      ${row(3,i=>motion('evacuate',at(95+i*104,267,i ? 1.14 : .88,`<g color="#363451" fill="#232242">${bot}
+        <rect x="-29" y="-26" width="58" height="46" rx="14" fill="${['#ff6548','#71f8d8','#92aaff'][i]}" stroke="#252241" stroke-width="4"/>
+        <rect x="-23" y="-15" width="46" height="29" rx="10"/>${eyes}
+        <path d="M-8 26H8" stroke="#53ffdb" stroke-width="5"/></g>`),1.04+(2-i)*.5))}
       ${motion('gate',at(0,on ? -240 : -32,1,`<path fill-rule="evenodd" d="M38 12H362V364H38Z M56 258H344V319H56Z"/>
         <rect x="56" y="258" width="288" height="61" fill="#b0faff" fill-opacity=".1" stroke="#526486" stroke-width="6"/>
         ${row(5,i=>`<path stroke="#526486" stroke-width="5" d="M41 ${68+40*i}H359"/>`)}
@@ -148,8 +172,8 @@ export const origins: Readonly<Record<string, Origin>> = {
     place: 'Starfall Post Office',
     before: '“I miss you, Mom.” The letter was addressed to the Moon.',
     after: 'Comet flew it there. Mom wrote back, “I miss you too!”',
-    paint: on => at(285,95,1,'<circle r="83" fill="#fff6cf"/><path fill="#eedaa4" d="M0-76A80 80 0 0 1 0 76Q122-9 0-76"/>')
-      + at(290,91,.84,house) + (on ? motion('delivery', at(308,34,.66,heart)) : '')
+    paint: on => at(285,95,1,'<circle r="83" fill="#fff6cf"/><g fill="#f2dfa7"><circle cx="-39" cy="-40" r="13"/><circle cx="-52" cy="-17" r="6"/><circle cx="3" cy="48" r="14"/></g><path fill="#eedaa4" d="M0-76A80 80 0 0 1 0 76Q122-9 0-76"/>')
+      + at(290,91,.84,house + at(0,2,.58,passenger(on,'#fc6794'))) + (on ? motion('delivery', at(308,34,.66,heart)) : '')
       + (on ? '<g class="bf-mail-rocket">' + rocket + '<path fill="#ffcf45" d="M-15 43H15L0 179Z"/><path fill="white" d="M-9 43H9L0 105Z"/></g>' : '')
       + (on ? '<g class="bf-delivery">' : '')
       + at(on ? 318 : 140,on ? 111 : 224,on ? .52 : 1.1,
@@ -160,7 +184,9 @@ export const origins: Readonly<Record<string, Origin>> = {
     before: 'An egg was tangled in the vines. It squeaked.',
     after: 'Rex bit through the vines. The chick looked up at him.',
     closingCall: { line: 'Mama!', delay: 2.06, x: 74, y: 16 },
-    paint: on => `${ridge}<ellipse cx="210" cy="223" rx="102" ry="118" fill="#e8fba9"/>
+    paint: on => `${ridge}<ellipse cx="210" cy="223" rx="102" ry="118" fill="#e8fba9" stroke="#27384c" stroke-width="6"/>
+      <path fill="#99cc78" d="M231 112Q345 213 247 308L204 340Q392 309 283 144Z"/>
+      ${row(5,i=>at(150+i*26,248+i*37%60,.75+i%2*.46,'<ellipse rx="11" ry="15" fill="#7bb97d"/>',i*23))}
       ${on ? motion('hatch',at(217,138,2.1,chick))+'<path fill="#e8fba9" d="M113 202L151 169L187 211L234 177L259 212L300 179V249H114Z"/>' :
         '<path d="M204 103L227 142L197 155L233 201" stroke="currentColor" stroke-width="6" fill="none"/>'}
       ${row(on ? 2 : 5,i=>`<path d="M-18 ${366-i*55}Q180 ${i%2 ? 460-i*40 : 204-i*42} 423 ${320-i*52}" fill="none" stroke="currentColor" stroke-width="12"/><path fill="#3b9736" d="M80 ${352-i*52}q-24-38-53-14q14 37 53 14Z"/>`)}`,

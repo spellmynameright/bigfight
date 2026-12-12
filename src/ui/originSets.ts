@@ -50,28 +50,55 @@ const sparks = line(11, n => {
     </g>`;
 });
 
+const powerCell = (on: boolean) => group(1216,312,1,`
+  <path d="M-73 356V-71H-31V-97H31V-71H73V356Z" fill="#161638" stroke="#535c97" stroke-width="8"/>
+  <rect x="-56" y="-53" width="112" height="172" rx="12" fill="#1e2044" stroke="${on ? '#b0fff8' : '#ff566a'}" stroke-width="7"/>
+  ${line(5,i=>`<rect x="-43" y="${86-i*31}" width="86" height="23" rx="4" class="bf-cell" style="animation-delay:${i*.12}s" fill="${on ? '#60fff4' : i ? '#34305e' : '#ff455a'}"/>`)}
+  <path d="M14-42L-32 43H-2L-16 99L34 18H6Z" fill="#fff99d" stroke="#262452" stroke-width="6"/>
+  <path d="M-53 157H53M-53 183H53M-53 209H53" stroke="#55517a" stroke-width="10"/>
+  ${on ? '' : line(3,i=>`<path d="M-16 10Q-192 ${-260+i*119} -494 ${26+i*91}" fill="none" stroke="#84f9ff" class="bf-drain" style="animation-delay:-${i*.27}s" stroke-width="7"/>`)}
+`);
+const mine = paired(`<path fill="#291937" d="M0 0H521L405 71L382 202L322 77L123 194L64 323L0 266Z"/>
+  <path d="M32 73Q220 209 504 92" fill="none" stroke="#221536" stroke-width="7"/>
+  ${line(4,i=>group(117+i*98,119+Math.sin(i)*17,.79,
+    '<path d="M0 1V36" stroke="#231a40" stroke-width="6"/><path d="M-17 32H17L23 76H-22Z" fill="#eb7640" stroke="#321b43" stroke-width="6"/><rect class="bf-lit" x="-9" y="41" width="18" height="26" fill="#ffe897"/>'))}`);
+const westernSky = `<g fill="#d67664">${line(6,i=>group(i*307,530,.76+i%4*.17,
+  '<path d="M-211 22L-93-52L-66-182L-47-194L-34-270H51L74-195L111-178L132-65L219 26Z"/>'))}</g>
+  <g fill="#f7b574">${clouds}</g>`;
+const aurora = line(11,i=>`<path class="bf-aurora" style="animation-delay:-${i*.3}s" d="M0 ${141+i*9}C350 348 742 -196 1060 83S1390 196 1620 99"
+  stroke="${i<6?'#72fff3':'#d4b0ff'}" opacity="${.35-i*.024}" stroke-width="12" fill="none"/>`);
+const nightSea = `<path d="M0 572Q110 544 213 580T416 579T631 559T820 591V678H0Z" fill="#1b3b6b"/>
+  ${line(14,i=>`<path class="bf-ripple" d="M${i*233%736} ${601+i*31%53}h${45+i*3}" stroke="#74d8fb" opacity=".57" stroke-width="5"/>`)}`;
+const orbit = line(3,i=>`<path class="bf-orbit" style="animation-delay:-${i*.7}s" d="M891 423Q${1010+i*123} 30 1282 150" stroke="#fff6a8" stroke-dasharray="9 18" stroke-width="4" fill="none"/>`);
+const clockwork = paired(line(2,i=>group(i*201-35,441+i*140,1.03-i*.35,
+  `<g class="bf-clockwork" opacity=".55" stroke="#829b56" fill="none"><circle r="189" stroke-width="42" stroke-dasharray="34 32"/>
+    <circle r="162" stroke-width="19"/><circle r="63" stroke-width="18"/>
+    ${line(8,j=>`<path transform="rotate(${45*j})" stroke-width="17" d="M0 63V159"/>`)}</g>`)));
+const graves = paired(`<path d="M0 603H311M0 559H311" stroke="#201330" stroke-width="12"/>
+  ${line(7,i=>group(i*47,553+Math.sin(i)*19,1,'<path d="M-7 117V-12L-20-8L0-47L20-8L7-12V117Z"/>'))}`);
+
 const panels: Record<string, (art: string, on: boolean) => string> = {
-  volt: (art,on) => skyline(on) + group(831,94,1.49,art) + (on ? sparks : ''),
+  volt: (art,on) => skyline(on) + group(831,94,1.49,art) + powerCell(on) + (on ? sparks : ''),
   kaze: art => `<g class="bf-cloudbank">${clouds}</g>
     <path fill="#152742" d="M0 473L274 271L430 444L572 373L1023 703H0Z"/>
     <path fill="#adffe1" d="M0 473L274 271L430 444L271 339L170 392L236 336Z"/>${art}`,
-  grim: (art,on) => group(724,45,1.89,art) + frame + (on ? fragments : ''),
-  ace: (art,on) => `<circle cx="1180" cy="362" r="224" fill="#ffcf88"/>
+  grim: (art,on) => mine + group(724,45,1.89,art) + frame + (on ? fragments : ''),
+  ace: (art,on) => `<circle cx="1180" cy="362" r="224" fill="#ffcf88"/>${westernSky}
     <path d="M0 528L203 433L224 252H381L447 492L676 571L1479 336L1600 452V711H0Z" fill="#873557"/>
     ${group(828,93,1.7,art)}
     <path d="M0 558H1600V590H0Z"/>${line(9,i=>group(i*200,576,1,'<path d="M-93 0H-62L0 66L62 0H93L11 94H-11Z"/>'))}
     ${on ? '<path class="bf-catch" d="M643 458Q941 494 992 414T935 395Q861 472 1047 480" stroke="#ffed9d" fill="none" stroke-width="9"/>' : ''}`,
   blaze: (art,on) => `<g fill="#3a2949">${firs}</g>${group(666,119,1.76,art)}
     ${line(38,i=>group(i*191%1600,i*103%570,1,`<circle class="bf-ash" style="animation-delay:-${i*.47}s" r="${i%5+2}" fill="${on?'#ffe27b':'#fff'}"/>`))}`,
-  nova: art => stars + group(643,90,1.71,art),
-  comet: art => stars + group(792,56,1.59,art),
+  nova: art => stars + nightSea + group(643,90,1.71,art),
+  comet: art => stars + orbit + group(792,56,1.59,art),
   titan: art => gantry + group(678,42,1.85,art),
-  rex: art => branches + group(783,110,1.65,art),
-  frost: art => ice + `<path fill="#3264a4" d="M0 477H1600V699H0Z"/>
+  rex: art => clockwork + branches + group(783,110,1.65,art),
+  frost: art => aurora + ice + `<path fill="#3264a4" d="M0 477H1600V699H0Z"/>
     ${line(22,i=>`<path d="M${i*197%1600} ${511+i*37%168}h${22+i*73%163}" stroke="#8aedff" stroke-width="4"/>`)}` + group(732,140,1.54,art),
   zapDrone: (art,on) => skyline(on) + group(724,97,1.82,art),
   ghostBuddy: (art,on) => `<circle cx="1124" cy="383" r="252" fill="#ffceaa"/><g fill="#392462">${firs}</g>`
-    + group(704,110,1.86,art) + (on ? echoes : ''),
+    + graves + group(704,110,1.86,art) + (on ? echoes : ''),
 };
 
 export function stageOrigin(id: string, art: string, on: boolean) {

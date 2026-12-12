@@ -1,5 +1,5 @@
 import { directRescue } from './cloudPeak';
-import { landings } from './introLandmarks';
+import { landings, relicScenes } from './introLandmarks';
 import { directFlight } from './kiteport';
 import { events } from '../core/events';
 import { HELD_PRESS } from '../input/menuKeys';
@@ -10,7 +10,7 @@ import { stageOrigin } from './originSets';
 import { origins } from './origins';
 import './introStory.css';
 
-// The shrine fight inserts an extra shot between the two story panels.
+// A fight pauses the rescue for one shot. The hero resumes the interrupted gesture afterwards.
 const SHOT = 5;
 export const REVEAL = 2 * SHOT;
 
@@ -33,7 +33,7 @@ export class IntroStory {
   constructor(private root: HTMLElement, private id: string, private calm: boolean,
     private reveal: () => void, close: () => void,
     private action?: { seconds: number; title: string; name: string; start: () => void },
-    private duel?: { start: () => void; end: () => void },
+    private duel?: { at: number; line: string; start: () => void; end: (t: number) => void },
     private dragon?: { mouth: () => { x: number; y: number }; still: (t: number) => void }) {
     this.origin = origins[id]!;
     this.actor = root.querySelector<HTMLElement>('.bf-intro-hero')!;
@@ -47,6 +47,13 @@ export class IntroStory {
     this.plate.setAttribute('viewBox', wide ? '0 0 1600 900' : '0 0 400 400');
     if (wide) this.plate.setAttribute('preserveAspectRatio', 'none');
     world.append(this.plate);
+    if (action) {
+      const backdrop = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      backdrop.setAttribute('viewBox', '0 0 600 600');
+      backdrop.classList.add('bf-action-set');
+      backdrop.innerHTML = relicScenes[id as keyof typeof relicScenes];
+      world.append(backdrop);
+    }
     el('div', 'bf-origin-near', world);
     const ground = el('div', 'bf-origin-ground', world);
     const floor = landings[id];
@@ -114,7 +121,7 @@ export class IntroStory {
     if (this.flight && this.dragon) this.flight(t, this.dragon.mouth(), innerWidth / innerHeight);
   }
 
-  private direct(t = this.duel && this.time >= REVEAL ? this.time - SHOT : this.time): void {
+  private direct(t = this.time): void {
     const { x, y, size, alpha, cutIn, accent } = storyFrame(this.id, t);
     const portrait = size >= 1.32;
     this.actor.classList.toggle('bf-tight', portrait);
@@ -206,31 +213,34 @@ export class IntroStory {
   private confront(): void {
     this.clearShot();
     this.root.dataset.chapter = 'duel';
-    this.caption.textContent = 'Two raiders tried to put out the lights.';
+    this.caption.textContent = this.duel!.line;
     this.duel!.start();
   }
 
   update(dt: number): void {
     const previous = this.time;
     this.time += dt;
-    if (this.time >= this.duration) this.finish();
-    else if (this.duel && this.time >= SHOT) {
-      if (this.time < REVEAL) {
-        if (previous < SHOT) this.confront();
-      } else {
-        if (previous < REVEAL) {
-          this.duel.end();
-          this.panel(true);
-        }
-        this.direct();
+    if (this.time >= this.duration) return this.finish();
+    let t = this.time;
+    if (this.duel && t >= this.duel.at) {
+      if (previous < this.duel.at) this.confront();
+      t -= SHOT;
+      if (t < this.duel.at) return;
+      if (previous < this.duel.at + SHOT) {
+        this.duel.end(t);
+        this.root.dataset.chapter = 'origin';
       }
-    } else if (previous < REVEAL && this.time >= REVEAL) this.playAction(false);
-    else if (this.time < REVEAL) {
-      if (previous < SHOT && this.time >= SHOT) this.panel(true);
-      const call = this.time < SHOT ? this.origin.openingCall : this.origin.closingCall;
-      if (call && this.call.hidden && this.time % SHOT >= call.delay) this.say(call.line);
-      this.direct();
+      // Keep the stakes on screen until the saving move lands.
+      if (t < SHOT) return this.direct(t);
     }
+    if (t >= REVEAL) {
+      if (previous < REVEAL) this.playAction(false);
+      return;
+    }
+    if (t >= SHOT && this.root.dataset.chapter !== 'turn') this.panel(true);
+    const call = t < SHOT ? this.origin.openingCall : this.origin.closingCall;
+    if (call && this.call.hidden && t % SHOT >= call.delay) this.say(call.line);
+    this.direct(t);
   }
 
   private advance(): void {
@@ -241,7 +251,7 @@ export class IntroStory {
       else this.panel(true);
     } else if (this.calm && this.duel && this.time < REVEAL) {
       this.time = REVEAL;
-      this.duel.end();
+      this.duel.end(SHOT);
       this.panel(true);
     } else if (this.calm && this.action && this.time < REVEAL) {
       this.playAction();

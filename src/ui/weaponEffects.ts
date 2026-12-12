@@ -1,3 +1,4 @@
+import { duels } from './originDuels';
 import type { EventBus } from '../core/events';
 import type { WeaponDef } from '../data/types';
 import type { ProjectileThreat } from '../entities/Projectile';
@@ -6,8 +7,8 @@ import { blankSpec, Shape, type FxSpec } from '../render/fx/FxField';
 import { fxTime } from '../render/fx/fxClock';
 
 // Extra strokes for the close-up, drawn in the fight's existing ink layers.
-export function weaponEffects(weapon: WeaponDef | 'shade', fx: FxDirector, bus: EventBus) {
-  const { id, color } = weapon === 'shade' ? { id: weapon, color: 0xd363ff } : weapon;
+export function weaponEffects(weapon: WeaponDef | string, fx: FxDirector, bus: EventBus) {
+  const { id, color } = typeof weapon === 'string' ? { id: weapon, color: duels[weapon]!.color } : weapon;
   const ink = (shape: Shape, x: number, y: number, w: number, h: number, life: number,
     style: Partial<FxSpec>, front = false) => {
     const field = front ? fx.front : fx.back;
@@ -42,7 +43,7 @@ export function weaponEffects(weapon: WeaponDef | 'shade', fx: FxDirector, bus: 
       }
       return;
     }
-    if (id === 'thunderHammer' || id === 'lightningStaff') {
+    if (id === 'thunderHammer' || id === 'lightningStaff' || (id === 'volt' && launched)) {
       // Forks break out from the column on the same frame the opponent takes the hit.
       ink(Shape.Beam, x, y + 1.8, 1.2, 5, .35, { color: 0xffdc46 });
       for (const side of [-1, 1]) {
@@ -55,7 +56,39 @@ export function weaponEffects(weapon: WeaponDef | 'shade', fx: FxDirector, bus: 
         }
       }
     }
-    if (weapon.ability.freezeTime) {
+    if (typeof weapon === 'string') {
+      const side = Math.sign(dir.x);
+      if (id === 'rex') {
+        for (let i = -1; i <= 1; i++) ink(Shape.Trail, pos.x, pos.y + i * .19, .36, .09, .16,
+          { rot: -.68 * side, w1: launched ? 2.9 : 1.6, h1: .015, color2: 0xfffc9a }, true);
+      }
+      if (!launched) return;
+      if (id === 'grim' || id === 'titan') {
+        ink(Shape.Ring, x, .08, .8, .25, .38, { w1: 6, h1: .7, color2: 0xffedac });
+        for (let j = -4; j <= 4; j++) {
+          ink(Shape.Debris, x + j * .22, .04, .24, .19, .63, {
+            vx: j * .74, vy: 6 - Math.abs(j) + Math.sin(j * 3.6), gravity: 19, extra: j * 4,
+            color: id === 'grim' ? 0xcf85ff : 0x8bdfff, w1: .04, h1: .02,
+          });
+        }
+      }
+      if (id === 'ace' || id === 'nova') {
+        const nova = id === 'nova';
+        ink(Shape.Star, pos.x, pos.y, .33, .33, .27,
+          { param: nova ? 4 : 5, color: 0xfff5b6, color2: color, w1: 2.05, h1: 2.05 });
+        for (const sign of [1, -1]) ink(Shape.Arc, pos.x, pos.y, 1, .6, .4,
+          { w1: 4, h1: nova ? 1.03 : 2.8, rot: sign * .57, extra: .9, param: 4.5 });
+      }
+      if (id === 'blaze') {
+        for (let j = 0; j < 13; j++) {
+          ink(Shape.Spark, pos.x, pos.y, .74, .19, .48, {
+            vx: side * (2 + j % 4), vy: 2 + 4 * Math.sin(j * 2.4), gravity: -2,
+            color: j % 3 ? 0xff5e26 : 0xffdc58, w1: .03, h1: .01,
+          }, j % 3 === 0);
+        }
+      }
+    }
+    if (typeof weapon === 'string' ? id === 'frost' : weapon.ability.freezeTime) {
       for (let i = -3; i <= 3; i++) {
         const h = y * (i % 2 ? 1.9 : 2.65);
         ink(Shape.Debris, x + i * .24, h * .35, .08, .05, .93, {

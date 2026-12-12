@@ -23,6 +23,7 @@ import { Trails } from '../render/Trails';
 import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
+import { duels, fightInputs, fightTick } from './originDuels';
 import { PoseFollow } from './poseFollow';
 import { weaponEffects } from './weaponEffects';
 
@@ -36,37 +37,36 @@ interface Take {
 }
 
 export const ACTION_SECONDS = 3.75;
-export const takes: Record<string, Take> = {
-  rustyPistol: { star: 'ace', foes: [['captain', 4.3]], speed: .24 },
-  practiceSword: { star: 'kaze', foes: [['skeleton', 1.8]], speed: .14 },
-  laserRifle: { star: 'titan', foes: [['skeleton', 3.4], ['captain', 4.95]], speed: .2 },
-  rocketLauncher: { star: 'comet', foes: [['captain', 4.5], ['slime', 5.65]], speed: .46 },
-  energyKatana: { star: 'shade', foes: [['skeleton', 2], ['ghost', 3.75]], speed: .14 },
-  thunderHammer: { star: 'grim', foes: [['magmaSlime', 2.2]], speed: .27 },
-  stickyBomb: { star: 'rex', foes: [['captain', 5.65]], speed: .55, approachFrame: 64 },
-  mineLayer: { star: 'titan', foes: [['skeleton', 4.1]], speed: .59, approachFrame: 43 },
-  lightningStaff: { star: 'volt', foes: [['ghost', 3.5], ['skeleton', 5]], speed: .27 },
-  freezeWand: { star: 'frost', foes: [['magmaSlime', 4]], speed: .32 },
-  fireWave: { star: 'blaze', foes: [['frostGhost', 3.6], ['skeleton', 5.1]], speed: .38 },
-  blackHoleOrb: { star: 'nova', foes: [['ghost', 3.25], ['skeleton', 4.75]], speed: .63, seconds: 5.6 },
-  magmaCannon: { star: 'grim', foes: [['captain', 4.85], ['slime', 6]], speed: .42 },
-  frostSaber: { star: 'kaze', foes: [['captain', 1.94], ['slime', 3.6]], speed: .14 },
+export const takes: Record<string, Take & { goal: string }> = {
+  rustyPistol: { goal: 'Ace kept a bandit from taking Grandpa’s star.',
+    star: 'ace', foes: [['captain', 4.3]], speed: .24 },
+  practiceSword: { goal: 'Kaze showed the new kid a move to try.',
+    star: 'kaze', foes: [['skeleton', 1.8]], speed: .14 },
+  laserRifle: { goal: 'Titan drove the raiders away from the mirrors.',
+    star: 'titan', foes: [['skeleton', 3.4], ['captain', 4.95]], speed: .2 },
+  rocketLauncher: { goal: 'Comet cleared the roof for Grandpa’s show.',
+    star: 'comet', foes: [['captain', 4.5], ['slime', 5.65]], speed: .46 },
+  energyKatana: { goal: 'Shade cleared the pier for the ferry.',
+    star: 'shade', foes: [['skeleton', 2], ['ghost', 3.75]], speed: .14 },
+  thunderHammer: { goal: 'Grim kept a lava slime away from the rain cloud.',
+    star: 'grim', foes: [['magmaSlime', 2.2]], speed: .27 },
+  stickyBomb: { goal: 'Rex chased a candy thief away from the cart.',
+    star: 'rex', foes: [['captain', 5.65]], speed: .55, approachFrame: 64 },
+  mineLayer: { goal: 'Titan caught a thief sneaking into the bakery.',
+    star: 'titan', foes: [['skeleton', 4.1]], speed: .59, approachFrame: 43 },
+  lightningStaff: { goal: 'Volt kept the fireflies safe from two hungry pests.',
+    star: 'volt', foes: [['ghost', 3.5], ['skeleton', 5]], speed: .27 },
+  freezeWand: { goal: 'Frost stopped a lava slime from melting her snowflake.',
+    star: 'frost', foes: [['magmaSlime', 4]], speed: .32 },
+  fireWave: { goal: 'Blaze drove the raiders away from the turtles.',
+    star: 'blaze', foes: [['frostGhost', 3.6], ['skeleton', 5.1]], speed: .38 },
+  blackHoleOrb: { goal: 'Nova drew the raiders away from the baby stars.',
+    star: 'nova', foes: [['ghost', 3.25], ['skeleton', 4.75]], speed: .63, seconds: 5.6 },
+  magmaCannon: { goal: 'Grim cleared the path to the water pipes.',
+    star: 'grim', foes: [['captain', 4.85], ['slime', 6]], speed: .42 },
+  frostSaber: { goal: 'Kaze kept the way home clear for the skaters.',
+    star: 'kaze', foes: [['captain', 1.94], ['slime', 3.6]], speed: .14 },
 };
-
-const shrineFight: Take = { star: 'shade', foes: [['skeleton', 3.2], ['captain', -3.25]], speed: 1 };
-
-// Map score beats at 144 bpm to simulation ticks. Keep the recovery in slow motion.
-const shrineKeys = [[0, 0], [1, 14], [2, 25], [3, 39], [4, 48], [6, 73], [7, 84], [8, 98], [9, 105], [12, 124]] as const;
-function shrineTick(time: number): number {
-  const beat = time * 2.4;
-  const keys = shrineKeys;
-  for (let i = 1; i < keys.length; i++) {
-    const [start, from] = keys[i - 1]!;
-    const [end, to] = keys[i]!;
-    if (beat <= end) return THREE.MathUtils.lerp(from, to, (beat - start) / (end - start));
-  }
-  return keys[keys.length - 1]![1];
-}
 
 /** A self-contained fight driven by the same inputs and hit resolver as a match. */
 export class WeaponShow {
@@ -93,18 +93,22 @@ export class WeaponShow {
   private impact = Infinity;
   private released = false;
 
-  constructor(private weapon: WeaponDef | 'shade', private camera: THREE.PerspectiveCamera, settings: FxSettings, calm: boolean) {
+  constructor(private weapon: WeaponDef | string, private camera: THREE.PerspectiveCamera, settings: FxSettings, calm: boolean) {
     this.previousPosition = camera.position.clone();
-    this.take = weapon === 'shade' ? shrineFight : takes[weapon.id]!;
+    const duel = typeof weapon === 'string' ? duels[weapon]! : undefined;
+    this.take = typeof weapon === 'string'
+      ? { star: weapon, foes: duel!.rushes.map(([kind, x]) => [kind, x]), speed: 1 }
+      : takes[weapon.id]!;
     const def = characterById(this.take.star);
     const hero = this.hero = new Fighter(def, 'player', buildCharacterRig(def));
     hero.slotIndex = 0;
-    if (weapon !== 'shade') hero.equipWeapon(weapon, buildWeaponModel(weapon));
-    if (weapon === 'shade') {
-      this.acting = new IntroActing(weapon, hero.rig);
-      // Let a finisher carry the raider clear of the bridge. Match balance stays untouched.
-      this.hits.tuneImpact = (_, box, kb) => box.def.id === 'shadeFinisher'
-        ? { knockback: kb * 2.15, angle: 31, showcase: false } : undefined;
+    if (typeof weapon !== 'string') hero.equipWeapon(weapon, buildWeaponModel(weapon));
+    else {
+      hero.facing = this.take.foes[0]![1] < 0 ? -1 : 1;
+      if (weapon === 'shade') this.acting = new IntroActing(weapon, hero.rig);
+      // Carry the opponent clear before the rescue resumes. Match balance stays untouched.
+      this.hits.tuneImpact = (_, box, kb) => /(Finisher|Air|Break)$/.test(box.def.id)
+        ? { knockback: kb * 2.15, angle: weapon === 'shade' ? 31 : Math.min(78, Math.max(19, box.def.angleDeg)), showcase: false } : undefined;
     }
     this.cast = [hero, ...this.take.foes.map(([kind, x]) => {
       const enemy = enemyById(kind);
@@ -139,7 +143,7 @@ export class WeaponShow {
     const bus = calm ? new EventBus() : events;
     this.lens = new CameraRig(camera, { settings: () => view });
     this.fx = new FxDirector(this.scene, {
-      camera: this.lens, localSlot: 0, settings: () => view, teamColor: () => weapon === 'shade' ? 0xe594ff : weapon.color, vibrate: null, bus,
+      camera: this.lens, localSlot: 0, settings: () => view, teamColor: () => typeof weapon === 'string' ? duel!.color : weapon.color, vibrate: null, bus,
     });
     this.motion = new MotionFx(this.fx);
     this.accents = weaponEffects(weapon, this.fx, bus);
@@ -162,8 +166,8 @@ export class WeaponShow {
 
   update(dt: number): void {
     this.elapsed += dt;
-    if (this.weapon === 'shade') {
-      this.bank = (1 + shrineTick(this.elapsed) - this.frame) * TIMESTEP;
+    if (typeof this.weapon === 'string') {
+      this.bank = (1 + fightTick(duels[this.weapon]!, this.elapsed) - this.frame) * TIMESTEP;
     } else {
       const after = this.elapsed - this.impact;
       const speed = this.frame < 23 ? .68 : after < 0 ? this.take.speed
@@ -176,24 +180,11 @@ export class WeaponShow {
     }
   }
 
-  private shrineInputs(): void {
-    const { hero, frame, cast } = this;
-    const first = cast[1]!;
-    const second = cast[2]!;
-    first.intents.moveX = first.damage ? 0 : -1;
-    first.intents.attackPressed = frame === 11;
-    second.intents.moveX = frame >= 17 && !second.damage ? 1 : 0;
-    second.intents.attackPressed = frame === 69;
-    hero.intents.moveX = frame < 10 ? 1 : frame >= 51 && frame < 70 ? -1 : 0;
-    hero.intents.aimX = frame < 51 ? 1 : -1;
-    hero.intents.attackPressed = frame >= 10 && frame < 41 || frame >= 69 && frame < 104;
-  }
-
   private step(): void {
     const { ctx, cast, hero, shots } = this;
     this.tween.capture();
     this.hits.beginStep();
-    if (this.weapon === 'shade') this.shrineInputs();
+    if (typeof this.weapon === 'string') fightInputs(duels[this.weapon]!, this.frame, cast);
     else hero.intents.weaponPressed = this.frame === 23;
     const bodies = [];
     for (const f of cast) {
@@ -212,7 +203,7 @@ export class WeaponShow {
     ctx.trails.update(TIMESTEP);
     ctx.particles.update(TIMESTEP);
     const flight = shots.threats;
-    if (this.weapon !== 'shade' && this.weapon.ability.projectile?.sticky && flight.length) this.released = true;
+    if (typeof this.weapon !== 'string' && this.weapon.ability.projectile?.sticky && flight.length) this.released = true;
     this.accents.flight(flight, this.frame);
     this.motion.update(cast, flight, TIMESTEP);
     this.fx.update(TIMESTEP);
@@ -243,6 +234,26 @@ export class WeaponShow {
       const height = Math.max(3.55, 5.8 / camera.aspect) - .55 * close - .48 * impact;
       camera.position.set(x, height * .26 + .44, height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
       camera.lookAt(x, height * .26, 0);
+      return;
+    }
+    if (typeof this.weapon === 'string') {
+      const { rushes, pulses, frames } = duels[this.weapon]!;
+      const beat = 5 / pulses[pulses.length - 1]!;
+      const second = rushes[1];
+      // Lead the turn into the next approach, then settle back on the rescuer.
+      const turn = second ? THREE.MathUtils.smoothstep(elapsed,
+        pulses[frames.findIndex(f => f > second[3]) - 1]! * beat,
+        pulses[frames.findIndex(f => f > second[3])]! * beat) : 0;
+      const side = THREE.MathUtils.lerp(Math.sign(rushes[0]![1]), Math.sign(second?.[1] ?? 0), turn);
+      const finish = pulses[pulses.length - 2]! * beat;
+      const strike = Math.exp(-((elapsed - finish) ** 2) * 15);
+      const settle = THREE.MathUtils.smoothstep(elapsed, finish + .24, 5);
+      const open = 1 - THREE.MathUtils.smoothstep(elapsed, 0, pulses[0]! * beat);
+      const x = this.hero.group.position.x + side * (.7 + open * .55 - settle * .58);
+      const height = Math.max(5.5 / camera.aspect, this.hero.body.height * 1.67, 3.5)
+        + open * .52 - strike * .34 - settle * .37;
+      camera.position.set(x, height * .245 + .49, height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+      camera.lookAt(x, height * .245, 0);
       return;
     }
     const end = this.take.foes[this.take.foes.length - 1]![1];

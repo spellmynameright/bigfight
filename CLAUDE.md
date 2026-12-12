@@ -48,6 +48,8 @@ their picks, THEN port to the game. Don't restyle live game code on taste-guesse
 ## Origins
 - Every backstory shows someone giving or receiving kindness. Show who needs help,
   what the character does and how it turns out, as in Shade and Mini Dragon.
+- Use Shade’s rescue as the standard. Most fighters should fight to protect
+  someone or clear a specific obstacle. Show why the fight matters and what it changes.
 - Make the payoff clear on a first viewing. Show the problem, identify the speaker
   and give their reaction time to land after the action, even with sound off.
 - Hands and cuffs must stay clear of faces and bodies throughout intros. Check the
