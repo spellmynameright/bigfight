@@ -98,10 +98,10 @@
   background: white;
   animation: bf-intro-twinkle 2.4s ease-in-out infinite backwards;
 }
-.bf-intro-star:nth-last-child(4) { left: 14%; top: 22%; animation-delay: .32s; }
-.bf-intro-star:nth-last-child(3) { left: 21%; top: 18%; width: 4%; background: var(--sun); animation-delay: .41s; }
-.bf-intro-star:nth-last-child(2) { right: 12%; bottom: 24%; width: 5%; animation-delay: .72s; }
-.bf-intro-star:last-child { right: 18%; bottom: 17%; background: var(--sun); animation-delay: .6s; }
+.bf-intro-star:nth-last-of-type(4) { left: 14%; top: 22%; animation-delay: .32s; }
+.bf-intro-star:nth-last-of-type(3) { left: 21%; top: 18%; width: 4%; background: var(--sun); animation-delay: .41s; }
+.bf-intro-star:nth-last-of-type(2) { right: 12%; bottom: 24%; width: 5%; animation-delay: .72s; }
+.bf-intro-star:last-of-type { right: 18%; bottom: 17%; background: var(--sun); animation-delay: .6s; }
 .bf-market-intro .bf-intro-copy {
   position: relative;
   width: 94%;
@@ -141,6 +141,7 @@
 }
 .bf-intro-short { font-size: min(15vw, 26dvh); }
 .bf-intro-line {
+  text-wrap: balance;
   margin: .4em 0 0;
   font: 700 clamp(15px, 2.16vw, 4.4dvh)/1.16 var(--text-font);
   text-shadow: 0 .09em .15em var(--night);
