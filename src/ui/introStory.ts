@@ -32,6 +32,7 @@ export class IntroStory {
   private readonly point = new Vector3();
   private siphons: SVGPathElement[][] = [];
   private recharge?: SVGGraphicsElement | null;
+  private wires: SVGPathElement[] = [];
   private rocket?: SVGGraphicsElement | null;
   private rescue?: ReturnType<typeof directRescue>;
   private flight?: ReturnType<typeof directFlight>;
@@ -131,6 +132,19 @@ export class IntroStory {
     if (this.flight && this.dragon) this.flight(t, this.dragon.mouth(), innerWidth / innerHeight);
   }
 
+  // The live actor is framed in a square measured in viewport heights.
+  // Convert the projected knuckle into the stretched skyline's coordinates.
+  aimCharge(hand: Vector3, t: number): void {
+    const frame = storyFrame('volt', t);
+    const x = frame.x * 16 + hand.x * 800 * frame.size * innerHeight / innerWidth;
+    const y = frame.y * 9 - hand.y * 450 * frame.size;
+    const span = 1216 - x;
+    const corner = (u: number, rise: number) => `L${x + span*u} ${y + (337-y)*u + rise}`;
+    const path = `M${x} ${y}` + corner(.32,-45) + corner(.23,33) + corner(.63,-38)
+      + corner(.54,39) + corner(.83,-27) + corner(.8,18) + 'L1216 337';
+    for (const wire of this.wires) wire.setAttribute('d', path);
+  }
+
   connectGrid(show: WeaponShow): void {
     this.siphons.forEach((pair, i) => {
       const live = show.trackOpponent(i, this.point);
@@ -190,6 +204,7 @@ export class IntroStory {
     if (this.id === 'volt') {
       this.siphons = Array.from(this.plate.querySelectorAll('.bf-siphon'), g => Array.from(g.querySelectorAll('path')));
       this.recharge = this.plate.querySelector('.bf-recharge');
+      this.wires = Array.from(this.plate.querySelectorAll('.bf-recharge path'));
     }
     if (this.id === 'kaze') {
       this.rescue = directRescue(this.plate);
@@ -242,7 +257,7 @@ export class IntroStory {
   private confront(): void {
     this.clearShot();
     this.root.dataset.chapter = 'duel';
-    this.caption.textContent = this.duel!.line;
+    if (this.caption.textContent !== this.duel!.line) this.caption.textContent = this.duel!.line;
     this.duel!.start();
   }
 
@@ -256,11 +271,14 @@ export class IntroStory {
       this.wipe.style.transform = `translateX(${-100 * (left / .23) ** 2}%) skewX(-21deg)`;
     }
     let t = this.time;
+    if (this.id === 'volt' && previous < 2.5 && t >= 2.5 && this.duel) this.caption.textContent = this.duel.line;
     if (this.duel && t >= this.duel.at) {
       if (previous < this.duel.at) this.confront();
       t -= SHOT;
       if (t < this.duel.at) {
-        if (t >= this.duel.at - .48 && this.id !== 'shade' && this.caption.textContent) this.caption.textContent = '';
+        if (t >= this.duel.at - .48 && this.id !== 'shade' && this.caption.textContent === this.duel.line) {
+          this.caption.textContent = this.id === 'volt' ? 'One last spark...' : '';
+        }
         return;
       }
       if (previous < this.duel.at + SHOT) {

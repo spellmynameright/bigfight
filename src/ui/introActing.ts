@@ -144,6 +144,7 @@ export class IntroActing {
   private readonly mouth?: THREE.Object3D;
   private readonly boots: { node: THREE.Object3D; bounds: THREE.Box3; sole: THREE.Vector3 }[] = [];
   private readonly parts;
+  private readonly palm = new THREE.Vector3();
   private readonly sword?: THREE.Object3D;
 
   constructor(private readonly id: string, private readonly rig: Rig, private readonly comboEnd = 0,
@@ -204,6 +205,14 @@ export class IntroActing {
       host.style.setProperty('--foot-' + i, `${(50 + sole.x * 50).toFixed(2)}% ${(50 - sole.y * 50).toFixed(2)}%`);
       host.style.setProperty('--weight-' + i, weight.toFixed(2));
     }
+  }
+
+  // Sample inside draw, after the shoulder, elbow and clearance pass.
+  chargePoint(camera: THREE.Camera): THREE.Vector3 {
+    const arm = this.rig.joints.foreArmL;
+    arm.updateWorldMatrix(true, false);
+    camera.updateMatrixWorld();
+    return this.palm.set(0, -.71, .11).applyMatrix4(arm.matrixWorld).project(camera);
   }
 
   draw(t: number, render: () => void, duel = false) {
@@ -311,6 +320,9 @@ export class IntroActing {
         const guardWidth = .4 * beat(t, 10.8, 11.54, 12.67, 13.12);
         j.armL.rotateOnWorldAxis(up, -guardWidth - .95 * beat(t, 11.8, 12.01, 12.13, 12.32));
         j.armR.rotateOnWorldAxis(up, guardWidth);
+        const open = beat(t, 12.15, 12.36, 12.52, 12.73);
+        j.armR.rotateX(.48 * open);
+        j.armL.rotateX(.35 * open);
       }
       clearIntroArms(id, this.rig);
       render();

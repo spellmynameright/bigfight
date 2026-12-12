@@ -118,3 +118,16 @@ test('Kaze reaches the falling chick before the updraft carries it home', () => 
   assert.equal(home.hug, 1);
   assert.equal(home.flutter, 0);
 });
+
+test('the rooftop goes dark before Volt enters and he holds his reach through the recharge', () => {
+  for (const t of frames.filter(t => t <= .75)) {
+    const shot = storyFrame('volt', t);
+    assert.ok(shot.y + 32 * shot.size < 0, 'Volt was already visible during the outage');
+  }
+  for (const t of frames.filter(t => t >= 4.65 && t <= 5.4)) {
+    const shot = storyFrame('volt', t);
+    assert.ok(shot.yaw > 1 && shot.x < 50, 'Volt turned away from the battery');
+    const pose = storyPose('volt', t);
+    assert.ok(pose.armL!.z! > 1.5 && pose.foreArmL!.z! < 0, 'the charging arm folded back in');
+  }
+});

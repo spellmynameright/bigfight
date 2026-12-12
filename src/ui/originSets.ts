@@ -58,11 +58,11 @@ const powerCell = (on: boolean) => group(1216,312,1,`
   <path d="M-53 157H53M-53 183H53M-53 209H53" stroke="#55517a" stroke-width="10"/>
 `);
 // Two neighbours run onto the balcony once the lights reach their apartment.
-const neighbours = group(956,561,1,`
+const neighbours = (on: boolean, occupied = on) => group(967,561,1,`
   <path fill="#161638" stroke="#6658b0" stroke-width="7" d="M-140 142V-161H132V142Z"/>
-  <path fill="#ffe593" stroke="#ffaf57" stroke-width="7" d="M-116 60V-137H108V60Z"/>
-  <path d="M-116-63H108M-13-137V60" stroke="#bc6254" stroke-width="9"/>
-  ${line(2,i=>group(i?52:-55, i?28:5, i ? .74 : 1,`
+  <path fill="${on ? '#ffe593' : '#22224d'}" stroke="${on ? '#ffaf57' : '#403971'}" stroke-width="7" d="M-116 60V-137H108V60Z"/>
+  <path d="M-116-63H108M-13-137V60" stroke="${on ? '#bc6254' : '#403971'}" stroke-width="9"/>
+  ${!occupied ? '' : line(2,i=>group(i?52:-55, i?28:5, i ? .74 : 1,`
     <g class="bf-neighbour" style="animation-delay:${1.16+i*.18}s" fill="#211940">
       <path d="M-41 66Q-39-16-12-20H12Q44-12 42 66Z"/>
       <circle cy="-45" r="36"/>
@@ -76,14 +76,14 @@ const neighbours = group(956,561,1,`
   <path d="M-156 49H153V136H-156Z" fill="#151437"/><path d="M-156 49H153" stroke="#52efff" stroke-width="11"/>
   <path d="M-149 72H145" stroke="#6451ac" stroke-width="8"/>`);
 const grid = (on: boolean) => `<g>${skyline(on)}</g>
-  ${on ? sparks : `<g class="bf-failure">${skyline(true)}</g>`}
   ${powerCell(on)}
-  ${on ? neighbours : ''}
+  ${neighbours(on)}
+  ${on ? sparks : `<g class="bf-failure">${skyline(true)}${powerCell(true)}${neighbours(true, false)}</g>`}
   ${on ? '' : line(2,()=>`<g class="bf-siphon" fill="none" stroke-linecap="round">
     <path stroke="#f16aff" stroke-width="12"/><path stroke="#fff4b1" stroke-width="6" pathLength="100"/></g>`)}
   <g class="bf-recharge" fill="none" stroke-linejoin="round" stroke-linecap="round">
-    <path pathLength="100" d="M560 362L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#25f2ff" stroke-width="32"/>
-    <path pathLength="100" d="M560 362L769 301L718 386L942 282L892 369L1050 310L1026 367L1216 337" stroke="#fffbd3" stroke-width="12"/>
+    <path pathLength="100" stroke="#25f2ff" stroke-width="32"/>
+    <path pathLength="100" stroke="#fffbd3" stroke-width="12"/>
   </g>`;
 const mine = paired(`<path fill="#291937" d="M0 0H521L405 71L382 202L322 77L123 194L64 323L0 266Z"/>
   <path d="M32 73Q220 209 504 92" fill="none" stroke="#221536" stroke-width="7"/>

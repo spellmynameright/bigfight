@@ -580,7 +580,13 @@
 @keyframes bf-greet { from { translate: 0 160px; } }
 @keyframes bf-wave { from { rotate: -19deg; } to { rotate: 18deg; } }
 .bf-calm :is(.bf-neighbour,.bf-hello) { animation: none; }
-.bf-failure { animation: bf-blackout .96s ease-in both; }
+[data-intro="volt"] .bf-story-shadow {
+  top: 74%;
+  background: radial-gradient(closest-side, #020518 39%, #03051ba6 68%, transparent);
+}
+[data-intro="volt"][data-chapter="duel"] .bf-origin-place { opacity: 0; }
+[data-intro="volt"][data-chapter="duel"] .bf-intro-hero { mask-image: linear-gradient(black 74%, transparent 81%); }
+.bf-failure { animation: bf-blackout .75s ease-in both; }
 @keyframes bf-blackout {
   0%, 46% { opacity: 1; }
   66% { opacity: .25; }

@@ -4,7 +4,7 @@ import { poseFall, poseJump, poseLanding, poseRun, type Pose } from '../rigs/pos
 // Play the action on the score clock. Positions are percentages of the picture,
 // measured at the actor's feet. A cut changes the lens without sliding the actor.
 type Gesture = 'run' | 'leap' | 'fall' | 'land' | 'listen' | 'lift' | 'brace' | 'look' |
-  'point' | 'wave' | 'gather' | 'release' | 'stomp' | 'reach' | 'bow' | 'salute' | 'guard' | 'scan' | 'draw' | 'fan' | 'watch' | 'coil' | 'fly' | 'bank';
+  'point' | 'spark' | 'wave' | 'gather' | 'release' | 'stomp' | 'reach' | 'bow' | 'salute' | 'guard' | 'scan' | 'draw' | 'fan' | 'watch' | 'coil' | 'fly' | 'bank';
 type Key = [time: number, gesture: Gesture, x: number, feet: number, size: number, yaw: number, cut?: boolean];
 type Track = { keys: Key[]; accent: number; color: string };
 
@@ -33,10 +33,10 @@ const tracks: Record<string, Track> = {
   volt: {
     accent: 5, color: '#5eefff',
     keys: [
-      [0,'fall',28,3,.85,1], [.58,'land',28,75,.85,1], [.95,'look',28,75,.85,.61],
+      [0,'fall',28,-16,.85,1], [.84,'fall',28,-16,.85,1], [1.39,'land',28,75,.85,1], [1.63,'look',28,75,.85,.61],
       [1.82,'gather',28,75,.85,.16], [2.5,'gather',49,116,1.68,-.26,true], [3.67,'look',49,117,1.7,-.43],
       [3.75,'run',46,75,.94,-.82,true], [4.07,'gather',34,75,.93,-.4],
-      [4.36,'coil',34,75,.93,.83], [4.94,'release',34,75,.93,.98], [5.6,'bow',34,75,.93,.7],
+      [4.16,'coil',34,75,.93,.83], [4.53,'spark',34,75,.93,1.12], [5.48,'spark',34,75,.93,1.12], [5.89,'bow',34,75,.93,.7],
       [6.2,'look',34,75,.93,.82], [6.94,'bow',33,75,.93,.76], [7.76,'wave',32,75,.93,.41],
       [9.04,'wave',32,75,.93,.35], [9.75,'look',32,75,.93,.24],
     ],
@@ -231,6 +231,7 @@ const acting: Partial<Record<Gesture, Acting>> = {
   lift: [.09,.26,0, 1.95,2.08,.21,.17,-.36,.07],
   brace: [.22,-.4,-.27, .81,1.05,1.23,1.04,.59,.46],
   look: [.08,.24,.24, -.29,.21,.23,.4,.24,.12],
+  spark: [-.23,.14,-.21, 1.97,-.35,-.72,.64,.19,.33],
   wave: [.06,.15,.28, -.21,.31,.52,.11,.43,.19],
   point: [.06,.19,.18, -.62,1.71,.75,.08,.33,.23],
   gather: [-.26,-.28,-.17, .61,.61,1.42,1.42,-.23,.54],

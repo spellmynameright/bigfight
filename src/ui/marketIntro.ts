@@ -331,6 +331,9 @@ export class MarketIntro {
       const time = this.story.active ? this.age : REVEAL + this.age;
       this.acting.draw(time, () => {
         this.effects?.draw(time);
+        if (this.root.dataset.intro === 'volt' && time >= 4.5 && time < 5.6) {
+          this.story.aimCharge(this.acting!.chargePoint(this.stage.camera), time);
+        }
         if (this.dragon && this.story.active) this.story.aimFlight();
         this.stage.render(true);
       });

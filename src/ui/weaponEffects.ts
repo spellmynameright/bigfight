@@ -45,7 +45,8 @@ export function weaponEffects(weapon: WeaponDef | string, fx: FxDirector, bus: E
     }
     if (id === 'thunderHammer' || id === 'lightningStaff' || (id === 'volt' && launched)) {
       // Forks break out from the column on the same frame the opponent takes the hit.
-      ink(Shape.Beam, x, y + 1.8, 1.2, 5, .35, { color: 0xffdc46 });
+      if (id === 'volt') ink(Shape.Beam, pos.x, pos.y + .95, .74, 3.1, .23, { color: 0xffdc46 });
+      else ink(Shape.Beam, x, y + 1.8, 1.2, 5, .35, { color: 0xffdc46 });
       for (const side of [-1, 1]) {
         let last = pos.x;
         for (let i = 0; i < 8; i++) {

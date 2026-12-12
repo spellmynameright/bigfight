@@ -9,13 +9,14 @@ interface Duel {
   // Music pulses and simulation ticks of the contacts, then the end of recovery.
   pulses: number[];
   frames: number[];
+  recovery?: { from: number; speed: number };
 }
 
 export const duels: Record<string, Duel> = {
   volt: {
     line: 'Two ghosts were draining the city’s last battery.',
-    color: 0x45ecff, rushes: [['ghost', 2.7, 0, 0, 10, 1], ['frostGhost', -3.39, 7, 39, 57, 0]],
-    pulses: [2, 4, 10, 12, 15, 20], frames: [15, 27, 62, 73, 90, 125],
+    color: 0x45ecff, rushes: [['ghost', 2.50, 0, 0, 10, 1], ['frostGhost', -3.12, 7, 39, 57, 0]],
+    pulses: [2, 4, 10, 12, 15, 20], frames: [15, 27, 62, 73, 90, 125], recovery: { from: 27, speed: .85 },
   },
   grim: {
     line: 'Lava slimes blocked the way to the miners.',
@@ -84,7 +85,12 @@ export function fightTick(duel: Duel, time: number): number {
   let from = 0, start = 0;
   for (const [i, end] of pulses.entries()) {
     const to = frames[i]!;
-    if (pulse <= end) return from + (to - from) * (pulse - start) / (end - start);
+    if (pulse <= end) {
+      const p = (pulse - start) / (end - start);
+      // Get the feet back under a flying kick before the turn. Preserve both contacts.
+      const lead = duel.recovery?.from === from ? duel.recovery.speed : 0;
+      return from + (to - from) * p * (1 + lead * (1 - p));
+    }
     from = to;
     start = end;
   }

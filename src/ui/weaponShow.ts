@@ -107,8 +107,14 @@ export class WeaponShow {
       hero.facing = this.take.foes[0]![1] < 0 ? -1 : 1;
       if (weapon === 'shade') this.acting = new IntroActing(weapon, hero.rig);
       // Carry the opponent clear before the rescue resumes. Match balance stays untouched.
-      this.hits.tuneImpact = (_, box, kb) => /(Finisher|Air|Break)$/.test(box.def.id)
-        ? { knockback: kb * 2.15, angle: weapon === 'shade' ? 31 : Math.min(78, Math.max(19, box.def.angleDeg)), showcase: false } : undefined;
+      this.hits.tuneImpact = (_, box, kb) => {
+        if (!/(Finisher|Air|Break)$/.test(box.def.id)) {
+          // Volt's opening taps keep the ghosts within reach of the next blow.
+          return weapon === 'volt' ? { knockback: kb * .64, showcase: false } : undefined;
+        }
+        const angle = weapon === 'shade' ? 31 : weapon === 'volt' ? 36 : Math.min(78, Math.max(19, box.def.angleDeg));
+        return { knockback: kb * 2.15, angle, showcase: false };
+      };
     }
     this.cast = [hero, ...this.take.foes.map(([kind, x]) => {
       const enemy = enemyById(kind);
