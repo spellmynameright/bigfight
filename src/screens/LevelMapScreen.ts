@@ -20,7 +20,15 @@ import { icon } from '../ui/icons';
 import { calmMotion, counter, formatClock, formatCount, menuButton, menuRoot, topBar } from '../ui/menuKit';
 import { lockedPress } from '../ui/motion';
 import { bossPortrait, characterPortrait, photoInto } from '../ui/portraits';
+import type { BossArrival } from '../ui/bossArrival';
+import { BossClearScreen } from './BossClearScreen';
 import type { Screen } from './Screen';
+
+export interface MapArrival {
+  level: number;
+  rewards: () => void;
+  reveal?: BossArrival;
+}
 
 const MAP_DIR = `${import.meta.env.BASE_URL}menus/map/`;
 const skyUrl = (starfall: boolean): string => MAP_DIR + (starfall ? 'starfall.svg' : 'sky.webp');
@@ -72,6 +80,7 @@ export class LevelMapScreen implements Screen {
   constructor(
     private readonly callbacks: {
       onPickLevel: (levelId: number) => void;
+      arrival?: MapArrival;
       onBack: () => void;
     },
   ) {}
@@ -82,7 +91,12 @@ export class LevelMapScreen implements Screen {
     const root = menuRoot(game, 'bf-map-screen', 'finale');
     this.root = root;
     const { right, bar } = topBar(root, { title: 'CAMPAIGN', onBack: this.callbacks.onBack, backLabel: 'Back to pick your fight' });
-    const counters = el('div', 'bf-counters', right);
+    const { arrival } = this.callbacks;
+    const counters = arrival ? el('button', 'bf-counters bf-map-rewards', right) : el('div', 'bf-counters', right);
+    if (arrival) {
+      counters.addEventListener('click', arrival.rewards);
+      el('span', 'bf-map-rewards-label', counters).textContent = 'REWARDS';
+    }
     const stars = starTotals(game.save);
     counter(counters, 'gold', formatCount(game.save.gold), 'Gold');
     counter(counters, 'star', `${stars.earned}/${stars.possible}`, 'Stars');
@@ -110,10 +124,13 @@ export class LevelMapScreen implements Screen {
     this.resize.observe(view);
     this.cardEl = el('aside', 'bf-level-card', body);
     this.cardEl.dataset.content = '';
-    this.openWorld(game, openingLevel(game.save));
+    this.openWorld(game, arrival?.level ?? openingLevel(game.save));
     root.addEventListener(MENU_MOVE, this.onMove);
     root.addEventListener('focusin', this.onFocusIn);
     events.emit('music', { mood: 'menu' });
+    if (arrival?.reveal) {
+      game.screens.push(new BossClearScreen(arrival.reveal, () => game.screens.pop(), root));
+    }
   }
 
   /** Both the travel button and the road crossing the boundary land here. */

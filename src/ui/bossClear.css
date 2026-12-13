@@ -1,0 +1,100 @@
+.bf-menu.bf-boss-clear {
+  background: #201641;
+  color: var(--paper);
+  padding: 0;
+  z-index: 4;
+}
+.bf-boss-clear > * { animation: none; }
+.bf-clear-sky, .bf-boss-clear canvas, .bf-clear-words {
+  position: absolute; inset: 0; height: 100%; width: 100%; pointer-events: none;
+}
+.bf-clear-sky {
+  background: linear-gradient(#211558ad, #35368d30 46%, #1c123ae6), url('/menus/map/sky.webp') center / cover;
+}
+.bf-clear-night {
+  background: linear-gradient(#10082a69, #26134f10 49%, #100b32de), url('/menus/map/starfall.svg') center / cover;
+}
+.bf-clear-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  text-transform: uppercase;
+  font: italic 900 min(6vw, 10dvh)/1 var(--display);
+}
+.bf-clear-words h1 {
+  position: absolute;
+  top: max(5%, var(--safe-t));
+  margin: 0;
+  white-space: nowrap;
+  color: #ffdf56;
+  font: inherit;
+  font-size: 1.12em;
+  -webkit-text-stroke: .135em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: .015em .064em 0 #df7737, .03em .12em 0 var(--ink);
+  rotate: -2deg;
+}
+.bf-clear-words strong {
+  position: absolute;
+  top: 75%;
+  background: linear-gradient(180deg,#4964e8,#2434ab);
+  border: .075em solid var(--ink);
+  padding: .1em .9em .16em;
+  font-size: .77em;
+  box-shadow: inset 0 .066em #91caff, 0 .066em var(--ink);
+  rotate: -1.7deg;
+  transform: skew(-9deg);
+  color: #fffdf4;
+  -webkit-text-stroke: .09em #171439;
+  paint-order: stroke fill;
+  text-shadow: .03em .065em #171439;
+}
+.bf-clear-words span {
+  position: absolute;
+  top: 89.5%;
+  font: 850 clamp(13px,min(2.15vw,3.6dvh),55px)/1.12 var(--text-font);
+  text-shadow: 0 .1em .15em var(--ink);
+  -webkit-text-stroke: .18em var(--ink);
+  paint-order: stroke fill;
+}
+.bf-boss-clear .bf-clear-go {
+  position: absolute;
+  bottom: calc(var(--safe-b) + 3dvh);
+  right: calc(var(--safe-r) + 2.6vw);
+  min-height: max(40px,7.1dvh);
+  font-size: clamp(15px,3dvh,38px);
+  padding: .35em .95em;
+}
+.bf-map-screen .bf-map-rewards {
+  position: relative;
+  padding: 0 0 1.2em;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: clamp(11px,1.2vw,21px);
+  cursor: pointer;
+}
+.bf-map-rewards-label {
+  position: absolute;
+  bottom: -.25em;
+  left: 50%;
+  translate: -50% 0;
+  padding: 0 .9em;
+  border-radius: 1em;
+  color: var(--ink);
+  background: #ffda55;
+  box-shadow: 0 0 0 2px var(--ink);
+  font-weight: 900;
+}
+@media (max-aspect-ratio: 6/5) {
+  .bf-clear-words { font-size: 8vw; }
+  .bf-clear-words h1 { top: 14%; }
+  .bf-clear-words strong { top: 68%; }
+  .bf-clear-words span { top: 80%; font-size: 3.3vw; }
+}
+@media (max-width: 760px) and (min-aspect-ratio: 6/5) {
+  .bf-boss-clear[data-reward=world] .bf-clear-words span {
+    font-size: min(2.1vw, 3.75dvh);
+  }
+}

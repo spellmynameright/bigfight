@@ -116,6 +116,25 @@ async function campaign(level, lose = false) {
     } else controls.querySelector('[data-back]').click();
     check(!document.querySelector('.bf-encore'), 'Story did not close');
     equal(localStorage.getItem(SAVE_KEY), paid, 'Story changed the reward');
+    const reveal = document.querySelector('.bf-boss-clear');
+    check(reveal, 'Missing boss victory transition');
+    const target = first && id < LEVELS.length ? id + 1 : id;
+    equal(reveal.dataset.reward, !first ? 'replay' : id === LEVELS.length ? 'complete'
+      : id === WORLD_ONE_END ? 'world' : 'level', 'Map reward');
+    if (manual) {
+      for (let i = 0; i < 480; i++) screens.update(TIMESTEP);
+      check(reveal.isConnected, 'Reduced motion waits for the player');
+    }
+    if (first) {
+      for (let i = 0; i < 480 && reveal.isConnected; i++) screens.update(TIMESTEP);
+    } else reveal.querySelector('[data-back]').click();
+    check(!reveal.isConnected, 'Boss transition did not close');
+    const map = document.querySelector('.bf-map-screen');
+    equal(Number(map.querySelector('.bf-node-selected').dataset.level), target, 'Returned to the right tile');
+    equal(map.classList.contains('bf-starfall'), target > WORLD_ONE_END, 'Returned to the right world');
+    check(!map.inert && !map.querySelector('.bf-node-selected.bf-node-locked'), 'Map ready to play');
+    map.querySelector('.bf-map-rewards').click();
+    equal(localStorage.getItem(SAVE_KEY), paid, 'Review paid twice');
   } else check(!screens.top.cast, 'Unexpected story');
   if (manual) game.save.settings.reducedMotion = reduced;
   const { header, payouts, onNext } = screens.top.options;

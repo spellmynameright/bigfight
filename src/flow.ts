@@ -2,7 +2,8 @@ import type { Game } from './Game';
 import { levelById } from './data/levels';
 import { MODES } from './data/modes';
 import { LAUNCHPAD, stageById } from './data/stages';
-import { afterBoss } from './screens/BossStoryScreen';
+import { bossArrival } from './ui/bossArrival';
+import { afterRunBoss, BossStoryScreen } from './screens/BossStoryScreen';
 import { bankOutcome, startBossRush, startEndless, startLaunch, startLesson, startQuick, startRoad, startWild,
   type ModeHooks, type ModeRequest } from './flowModes';
 import { FighterPageScreen } from './screens/FighterPageScreen';
@@ -22,7 +23,7 @@ import { takeCoopResultsReload } from './screens/online/CoopResultsScreen';
 import { CharacterSelectScreen } from './screens/CharacterSelectScreen';
 import { ControlsScreen } from './screens/ControlsScreen';
 import { GameplayScreen, type LevelEndResult } from './screens/GameplayScreen';
-import { LevelMapScreen } from './screens/LevelMapScreen';
+import { LevelMapScreen, type MapArrival } from './screens/LevelMapScreen';
 import { MarketScreen } from './screens/MarketScreen';
 import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { PauseOverlay } from './screens/PauseOverlay';
@@ -165,7 +166,7 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
     betweenLegs: (info, proceed) => {
       const next = new LegBreakScreen(info, proceed, hub);
       breakScreen = next;
-      afterBoss(game, info.previous.victory, () => game.screens.replace(next));
+      afterRunBoss(game, info.previous.victory, () => game.screens.replace(next));
     },
     onFinish: (outcome) => {
       if (paid) return;
@@ -174,7 +175,7 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
       const payouts = bankOutcome(game, outcome);
       // The results wipe the fight's last picture away: keep it before the fight leaves.
       if (!outcome.victory) keepLastFrame(game);
-      afterBoss(game, outcome.victory, () => game.screens.replace(new ResultsScreen({
+      afterRunBoss(game, outcome.victory, () => game.screens.replace(new ResultsScreen({
         header: modeResultsHeader(mode, outcome, { records: game.save.records, payouts, oldQuickBest }),
         payouts,
         outcome,
@@ -229,10 +230,11 @@ export function goReplayLab(game: Game): void {
   game.screens.replace(new ReplayLabScreen());
 }
 
-export function goLevelMap(game: Game): void {
+export function goLevelMap(game: Game, arrival?: MapArrival): void {
   game.screens.replace(
     new LevelMapScreen({
       onPickLevel: (levelId) => goCharacterSelect(game, levelId),
+      arrival,
       onBack: () => goModeSelect(game),
     }),
   );
@@ -352,6 +354,10 @@ function handleLevelEnd(
   if (!result.victory) keepLastFrame(game);
   // A revisit reads the original receipt. It cannot run applyFight or persist again.
   const { levelId } = result;
+  const victory = result.victory;
+  const arrival = victory && bossArrival(victory.bossId, payouts);
+  const route = arrival && { level: arrival.destination, rewards: () => review(characterId) };
+  const map = () => goLevelMap(game, route);
   const frames = result.stats.frames;
   const review: ReviewLevel = selection => {
     game.screens.replace(new ResultsScreen({
@@ -359,9 +365,10 @@ function handleLevelEnd(
       frames, payouts,
       onNext: hasNext ? () => goCharacterSelect(game, levelId + 1, selection, review) : undefined,
       onRetry: () => startLevel(game, levelId, characterId, weaponId),
-      onMap: () => goLevelMap(game),
-      onMarket: () => game.screens.replace(new MarketScreen(() => goLevelMap(game))),
+      onMap: map,
+      onMarket: () => game.screens.replace(new MarketScreen(map)),
     }));
   };
-  afterBoss(game, result.victory, () => review(characterId));
+  if (!victory || !route) return review(characterId);
+  game.screens.replace(new BossStoryScreen(victory, () => goLevelMap(game, { ...route, reveal: arrival })));
 }

@@ -1,3 +1,5 @@
+import { BossClearScreen } from '../BossClearScreen';
+import { bossArrival } from '../../ui/bossArrival';
 import type { BossVictory } from '../../match/bossVictory';
 import { BossStoryScreen } from '../BossStoryScreen';
 import type { RoomPlayer } from '../../../shared/protocol';
@@ -65,10 +67,14 @@ export class CoopResultsScreen implements Screen {
   enter(game: Game): void {
     try { sessionStorage.setItem(RELOAD_KEY, __BUILD_ID__); } catch { /* Storage can be disabled. */ }
     game.input.setGameplayControlsActive(false);
-    if (this.content.victory) {
-      game.screens.push(new BossStoryScreen(this.content.victory, () => {
+    const { victory, payouts } = this.content;
+    if (victory) {
+      game.screens.push(new BossStoryScreen(victory, () => {
         game.screens.pop();
-        this.showResults(game);
+        game.screens.push(new BossClearScreen(bossArrival(victory.bossId, payouts), () => {
+          game.screens.pop();
+          this.showResults(game);
+        }));
       }));
     } else this.showResults(game);
   }

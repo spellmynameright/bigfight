@@ -1,3 +1,5 @@
+import { BossClearScreen } from './BossClearScreen';
+import { bossArrival } from '../ui/bossArrival';
 import { events } from '../core/events';
 import { characterById } from '../data/characters';
 import { bossById } from '../data/enemies';
@@ -13,9 +15,11 @@ import { menuButton, menuRoot, calmMotion } from '../ui/menuKit';
 import type { Screen } from './Screen';
 import '../ui/bossStory.css';
 
-export function afterBoss(game: Game, victory: BossVictory | undefined, next: () => void) {
-  if (victory) game.screens.replace(new BossStoryScreen(victory, next));
-  else next();
+export function afterRunBoss(game: Game, victory: BossVictory | undefined, next: () => void) {
+  if (!victory) return next();
+  game.screens.replace(new BossStoryScreen(victory, () => {
+    game.screens.replace(new BossClearScreen(bossArrival(victory.bossId), next));
+  }));
 }
 
 /** Only a settled victory enters here. Leaving for another screen cancels the continuation. */

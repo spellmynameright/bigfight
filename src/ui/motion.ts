@@ -136,7 +136,8 @@ function arrive(root: HTMLElement): void {
  * before the new screen, which stays the last thing in #ui.
  */
 function leave(ui: HTMLElement, root: HTMLElement): void {
-  if (calm()) return;
+  // A story disposes its cast on exit. Never fade an empty stage over the victory animation.
+  if (calm() || root.matches('.bf-encore, .bf-boss-clear')) return;
   const styles = pageStyles();
   if (!styles) return;
   root.classList.remove('bf-arriving');

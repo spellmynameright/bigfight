@@ -289,8 +289,13 @@ async function coopPass(boss = false) {
       const balance = await saveBalance(page);
       assert(balance.levels === 4 && balance.receipts.length === 1, name + ' did not bank the victory first');
       await picture(page, 'story-' + name);
-      if (i === 0) await buttonText(page, 'SKIP').click();
-      else await page.reload({ waitUntil: 'domcontentloaded' });
+      if (i === 0) {
+        await buttonText(page, 'SKIP').click();
+        const reveal = page.locator('.bf-boss-clear[data-reward="level"]');
+        await reveal.waitFor();
+        await reveal.getByText('Level 5 unlocked!', { exact: true }).waitFor();
+        assert(!await page.locator('.bf-map-screen').count(), 'Co-op left the room for the solo map');
+      } else await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('.bf-coop-results').waitFor();
       assert(!await page.locator('.bf-encore').count(), name + ' repeated the story');
       assert(JSON.stringify(await saveBalance(page)) === JSON.stringify(balance), name + ' was paid twice');
