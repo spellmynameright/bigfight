@@ -226,7 +226,7 @@ export function storyFrame(id: string, t: number) {
 // and hand off to the live locomotion rig during a run, jump or landing.
 type Acting = [lean: number, look: number, turn: number, left: number, right: number,
   elbowL: number, elbowR: number, spread: number, knees: number, step?: number];
-const acting: Partial<Record<Gesture, Acting>> = {
+const acting = {
   scan: [.03,.04,.18, -.39,.22,.47,.61,.48,.18],
   draw: [-.19,.15,-.17, -.56,.31,.75,.76,.71,.54],
   fan: [-.08,.12,-.1, -.21,.27,.19,.58,1.15,.37],
@@ -246,7 +246,9 @@ const acting: Partial<Record<Gesture, Acting>> = {
   guard: [-.22,.19,-.28, 1.07,-.89,1.48,.95,.57,.47],
   salute: [-.48,-.14,.06, .48,-.36,1.65,.51,.29,.21],
   coil: [-.38,.24,-.35, -.51,-.72,.74,.61,.37,.89],
-};
+} satisfies Partial<Record<Gesture, Acting>>;
+
+export type ActingGesture = keyof typeof acting;
 
 export function storyPose(id: string, t: number): Pose {
   const { a, b, p } = segment(tracks[id]!.keys, t);
@@ -286,11 +288,15 @@ export function storyPose(id: string, t: number): Pose {
   if (a[1] === 'leap') return poseJump(elapsed);
   if (a[1] === 'fall') return poseFall(elapsed);
   if (a[1] === 'land') return poseLanding(elapsed);
-  const start = acting[a[1]]!;
-  const target = acting[b[1]] ?? start;
+  return gesturePose(a[1] as ActingGesture, b[1], p, t);
+}
+
+export function gesturePose(from: ActingGesture, to: Gesture, p: number, t: number) {
+  const start: Acting = acting[from];
+  const target: Acting = acting[to as ActingGesture] ?? start;
   const v = (i: number, delay = 0) => mix(start[i] ?? 0, target[i] ?? 0, ease(unit((p - delay) / (1 - delay))));
   const step = v(9);
-  const wave = a[1] === 'wave' ? (b[1] === 'wave' ? 1 : 1 - ease(p)) : b[1] === 'wave' ? ease(p) : 0;
+  const wave = from === 'wave' ? (to === 'wave' ? 1 : 1 - ease(p)) : to === 'wave' ? ease(p) : 0;
   return {
     dance: true, torso: { z: v(0), y: -.28 * v(2) }, head: { z: v(1), y: v(2) },
     armL: { z: v(3,.08), x: -v(7) },
@@ -298,5 +304,5 @@ export function storyPose(id: string, t: number): Pose {
     foreArmL: { z: v(5,.17) }, foreArmR: { z: v(6,.13), x: wave * (.94 + .27 * Math.sin((t - 7.76) * 9)) },
     legL: { z: v(8) + step }, legR: { z: v(8) * .8 },
     shinL: { z: -1.61 * v(8) - .61 * step }, shinR: { z: -1.51 * v(8) },
-  };
+  } satisfies Pose;
 }

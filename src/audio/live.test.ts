@@ -10,6 +10,7 @@ import {
   hashLines, LIVE_CASES, recordEngine, recordRecipes, recordTunes, Stage, FakeContext,
   type EngineCase, type LiveFixture,
 } from './scoreRecorder';
+import { bossStories } from '../ui/bossStories';
 import { Sfx } from './sfx';
 
 /**
@@ -136,14 +137,26 @@ test('a new moment that borrows a live sound borrows one no louder than a light 
   }
 });
 
+const storyCases = [...new Set(Object.values(bossStories).flatMap(s => s.sounds.map(([, cue]) => cue)))]
+  .map(cue => ({ name: cue, event: 'storyCue', payload: { cue } }));
+
+test('each boss story sound plays on the effects bus and respects the volume setting', async () => {
+  const heard = await playCases(storyCases);
+  const silent = await playCases(storyCases, () => ({ ...DEFAULT_SETTINGS, volSfx: 0 }));
+  for (const { name } of storyCases) {
+    assert.ok(heard[name]!.some(line => line.includes('.start(')), name);
+    assert.deepEqual(silent[name], [], name);
+  }
+});
+
 test('every event of the game is either a live sound or a listed new moment', () => {
   const live = new Set(LIVE_CASES.map((item) => item.event));
-  const listed = new Set(NEW_MOMENTS.map((item) => item.event));
+  const listed = new Set([...NEW_MOMENTS, ...storyCases].map((item) => item.event));
   const all: Record<keyof GameEvents, true> = {
     hit: true, ko: true, jump: true, land: true, attackStart: true, respawn: true, shoot: true, explosion: true,
     loot: true, crateLanded: true, powerup: true, waveCleared: true, levelCleared: true, levelFailed: true,
     bossSpawned: true, bossDefeated: true, bossHp: true, ui: true, characterIntro: true, music: true, announce: true, screenShake: true,
-    showCue: true, warningMarks: true, motion: true, bossMove: true, starfallArrival: true,
+    storyCue: true, showCue: true, warningMarks: true, motion: true, bossMove: true, starfallArrival: true,
   };
   for (const event of Object.keys(all)) assert.ok(live.has(event) || listed.has(event), `${event} is covered`);
   for (const [kind, sound] of Object.entries(UI_SOUND)) {

@@ -1,0 +1,101 @@
+.bf-menu.bf-encore {
+  --night: #191632;
+  --floor: 73%;
+  padding: 0;
+  color: #fffdf4;
+  background: var(--night);
+}
+.bf-encore .bf-scene-shade {
+  background: radial-gradient(ellipse at 50% 53%, transparent 44%, #14112e99 95%),
+    linear-gradient(#16113299, transparent 33% 60%, #17153799);
+}
+.bf-encore-stage { position: absolute; inset: 4% 0 16%; animation: none; }
+.bf-encore-floor {
+  position: absolute;
+  inset: calc(var(--floor) - 5%) -5% 0;
+  border-top: .42dvh solid color-mix(in srgb, var(--accent) 64%, white);
+  background:
+    repeating-linear-gradient(110deg, transparent 0 9vw, #17122d28 9.1vw 9.4vw),
+    linear-gradient(color-mix(in srgb, var(--accent) 45%, #292451), var(--night) 53%);
+  transform: perspective(34dvh) rotateX(18deg);
+  transform-origin: top;
+  box-shadow: 0 -.38dvh 0 var(--night);
+  animation: none;
+}
+.bf-encore-head {
+  position: absolute;
+  inset: calc(var(--safe-t) + 3dvh) calc(var(--safe-r) + 3vw) auto calc(var(--safe-l) + 3vw);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2vw;
+}
+.bf-encore-head h1 {
+  margin: 0;
+  color: var(--accent);
+  font: italic 900 clamp(18px,min(4.7vw,6.7dvh),78px)/.98 var(--display);
+  text-transform: uppercase;
+  paint-order: stroke fill;
+  -webkit-text-stroke: .13em var(--night);
+  text-shadow: .04em .1em 0 var(--night);
+  rotate: -2deg;
+}
+.bf-encore-controls { display: flex; gap: max(6px,1vw); }
+.bf-encore-controls .bf-btn {
+  font-size: clamp(15px,3.5dvh,32px);
+  padding: .3em .74em;
+  min-height: max(40px,7.4dvh);
+  min-width: max(40px,7.4dvh);
+}
+.bf-encore-controls .bf-btn:first-child { padding: .35em; }
+.bf-encore-controls .bf-btn:not(.bf-btn-go) { background: #191632e8; border-color: #fff9; color: white; }
+.bf-encore-caption {
+  position: absolute;
+  bottom: calc(var(--safe-b) + 2.6dvh);
+  left: 50%;
+  translate: -50% 0;
+  width: min(86%,132dvh);
+  box-sizing: border-box;
+  padding: 2.7dvh 3.4vw 1.85dvh;
+  background: #15132ff2;
+  border: max(2px,.4dvh) solid #fffbe8;
+  box-shadow: .55dvh .75dvh 0 #100d27;
+  border-radius: 2dvh;
+  text-align: center;
+  font: 800 clamp(16px,min(3.1vw,4.8dvh),56px)/1.12 var(--text-font);
+}
+.bf-encore-caption p { margin: 0; text-wrap: balance; }
+.bf-encore-caption strong {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  translate: -50% -66%;
+  rotate: -2deg;
+  padding: .14em .85em .18em;
+  font: italic 900 .87em/1 var(--display);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--night);
+  background: var(--accent);
+  border: .1em solid var(--night);
+  box-shadow: 0 .1em 0 var(--night);
+  transform: skew(-8deg);
+}
+.bf-encore[data-speaker=hero] strong { left: 22%; background:#8bf0ff; }
+.bf-encore[data-speaker=boss] strong { left: 78%; }
+.bf-encore-caption::after {
+  content: ''; position: absolute; bottom: -.45dvh; left: 4%; width: 92%; height: .65dvh;
+  background: var(--accent); transform: scaleX(var(--progress)); transform-origin: left;
+}
+@media (max-aspect-ratio: 1/1) {
+  .bf-encore-head { flex-direction: column; gap: 3dvh; }
+  .bf-encore-head h1 { font-size: min(8.5vw,6dvh); }
+  .bf-encore-stage { inset: 21% 0 23%; }
+  .bf-menu.bf-encore { --floor: 71%; }
+  .bf-encore-caption { font-size: min(5vw,4dvh); width: 92%; bottom: calc(var(--safe-b) + 5dvh); }
+  .bf-encore-controls .bf-btn { font-size: min(5vw,3dvh); }
+}
+
+/* Keep the distant scenery and floor in the same shot as the actors. */
+.bf-encore-close .bf-scene { transform: scale(1.23); transform-origin: 26% 63%; }
+.bf-encore-close .bf-encore-floor { transform: perspective(34dvh) rotateX(18deg) scale(1.4); transform-origin: 30% 0; }

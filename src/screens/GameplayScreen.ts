@@ -29,6 +29,7 @@ import {
 } from '../match/practice';
 import { Coach } from '../ui/coach';
 import { LaunchReadout } from '../ui/launchReadout';
+import { bossVictory, type BossVictory } from '../match/bossVictory';
 import { fightOutcome, type FightOutcome } from '../match/outcome';
 import { buildIntentSources } from '../match/sources';
 import { endlessLaunchBonus, endlessPrewarm, endlessRosterThreat, endlessStockBonus, generateEndlessWave, waveEnemyPool } from '../match/waves';
@@ -101,6 +102,7 @@ type BossDropPickupManager = {
 };
 
 export type LevelEndResult = {
+  victory?: BossVictory;
   won: boolean;
   goldEarned: number;
   materialsEarned: Partial<Record<MaterialId, number>>;
@@ -1514,6 +1516,9 @@ export class GameplayScreen implements Screen {
     if (!this.level) return;
 
     const result = !this.levelWon && this.lostResult ? this.lostResult : this.levelResult();
+    // Only local presentation needs the cast. The shared co-op receipt stays identical on every device.
+    const victory = bossVictory(this.level.bossId, result.won, result.stats.bossDefeated, this.fighterLooks[this.localSlot]!);
+    if (victory) result.victory = victory;
     if (this.opts.onOutcome) {
       const practice = this.matchState.practice;
       const mode = practice?.kind === 'launch' ? 'launch' : this.opts.fightMode ?? 'campaign';

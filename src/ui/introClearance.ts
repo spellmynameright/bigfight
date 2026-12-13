@@ -30,7 +30,7 @@ const rotation = new Quaternion();
 // Swing the intact arm out along a single arc, keeping the wrist and grip
 // attached. Searching this arc avoids flipping sides when a fist crosses
 // the centre of the head. Clear poses pass through without any rotation.
-export function clearIntroArms(id: string, rig: Rig) {
+export function clearIntroArms(id: string, rig: Rig, headMargin = 0) {
   const fit = fits[id];
   if (!fit) return;
   const [head, chest, glove, sleeve] = fit;
@@ -40,7 +40,7 @@ export function clearIntroArms(id: string, rig: Rig) {
   j.head.updateWorldMatrix(true, false);
   relative.multiplyMatrices(inverse, j.head.matrixWorld);
   face.set(0, head[0], head[1]).applyMatrix4(relative);
-  const radius = head[2] * relative.getMaxScaleOnAxis();
+  const radius = (head[2] + headMargin) * relative.getMaxScaleOnAxis();
   body.set(0, chest[0], chest[1]);
   for (const side of [-1, 1]) {
     const arm = side < 0 ? j.armL : j.armR;

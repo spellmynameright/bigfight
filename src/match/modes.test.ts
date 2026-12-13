@@ -21,6 +21,7 @@ import {
   advanceBossRush, advanceRoad, beginBossRush, beginRoad, bossRushLegs, planBossRushLeg, planEndless,
   planQuick, planRoadLeg, planWild, wildUnlockLevel, type ModeRequest,
 } from './modePlans';
+import { bossVictory } from './bossVictory';
 import { fightOutcome, runOutcome } from './outcome';
 import { timedPlacements } from './rules';
 import { buildIntentSources } from './sources';
@@ -439,4 +440,21 @@ test('run outcomes retain losing-leg rewards and total the stats from every figh
   assert.equal(end.stats.frames, 90);
   assert.equal(end.stats.bossDefeated, true);
   assert.deepEqual(end.legs, [first, second]);
+});
+
+test('only the last won boss fight supplies a story, with the look from that fight', () => {
+  const player = { ...quick().players[0]!, characterId: 'kaze', skin: 'kaze_leaf' };
+  const victory = bossVictory('giantEagle', true, true, player);
+  assert.equal(bossVictory(undefined, true, true, player), undefined);
+  assert.equal(bossVictory('giantEagle', false, true, player), undefined);
+  assert.equal(bossVictory('giantEagle', true, false, player), undefined);
+  player.characterId = 'volt';
+  player.skin = 'volt_pink';
+  assert.deepEqual(victory, { bossId: 'giantEagle', characterId: 'kaze', skin: 'kaze_leaf' });
+  const stats = fightStats(createMatchState(2, 3));
+  const result = { levelId: 12, goldEarned: 50, materialsEarned: {}, stats };
+  const win = fightOutcome('bossRush', player, { ...result, won: true, victory });
+  const loss = fightOutcome('bossRush', player, { ...result, won: false });
+  assert.deepEqual(runOutcome([loss, win], true).victory, victory);
+  assert.equal(runOutcome([win, loss], false).victory, undefined);
 });

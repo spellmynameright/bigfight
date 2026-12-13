@@ -65,6 +65,9 @@ async function campaign(level, lose = false) {
   const first = !lose && before < id;
   const gold = game.save.gold;
   await preloadStage(stageId, id);
+  const reduced = game.save.settings.reducedMotion;
+  const manual = bossId && !first && !lose && id === WORLD_ONE_END;
+  if (manual) game.save.settings.reducedMotion = true;
   flow.startLevel(game, id, hero.characterId, hero.weaponId);
   equal(screens.top.island?.kind, islandRoute(stageId, id)?.event, 'Campaign stage event');
   let coins = 0;
@@ -72,6 +75,28 @@ async function campaign(level, lose = false) {
   let fight;
   try { fight = finish(screens.top, lose); } finally { off(); }
   equal([fight.stage, fight.bossId, fight.waves], [stageId, bossId, lose ? 1 : level.waves.length], 'Campaign');
+  if (bossId && !lose) {
+    const story = screens.top;
+    equal([story.cast?.bossId, story.cast?.characterId, story.cast?.skin],
+      [bossId, hero.characterId, game.save.skins[hero.characterId]], 'Winner in boss story');
+    const paid = localStorage.getItem(SAVE_KEY);
+    equal(JSON.parse(paid).levelsBeaten, first ? id : before, 'Saved before the story');
+    const controls = document.querySelector('.bf-encore-controls');
+    controls.querySelector('[data-menu-first]').click();
+    equal(story.index, 1, 'Next line');
+    controls.querySelector('[aria-label="Replay story"]').click();
+    equal(story.index, 0, 'Replayed from the start');
+    if (first) {
+      for (let i = 0; i < 960 && screens.top === story; i++) screens.update(TIMESTEP);
+    } else if (manual) {
+      for (let i = 0; i < 965; i++) screens.update(TIMESTEP);
+      equal(story.index, 0, 'Reduced motion waits for the player');
+      for (let i = 0; i < 5; i++) controls.querySelector('[data-menu-first]').click();
+    } else controls.querySelector('[data-back]').click();
+    check(!document.querySelector('.bf-encore'), 'Story did not close');
+    equal(localStorage.getItem(SAVE_KEY), paid, 'Story changed the reward');
+  } else check(!screens.top.cast, 'Unexpected story');
+  if (manual) game.save.settings.reducedMotion = reduced;
   const { header, payouts, onNext } = screens.top.options;
   equal([header.mode, header.levelId, header.won, Boolean(onNext)],
     ['campaign', id, !lose, !lose && id < LEVELS.length], 'Results and Next');
@@ -150,6 +175,7 @@ export async function offline({ id, roadSeed }) {
     const { legs, outcome } = await run(startRoad, { seed: roadSeed, difficulty: 'normal' }, 6);
     equal([legs[3].match.mode, legs[3].stage, legs[5].stage, legs[5].bossId, outcome.mode, outcome.won, outcome.skillX10],
       ['teams', stageId, stageId, bossId, 'road', true, 70], 'Road team leg and final');
+    equal(outcome.victory?.bossId, bossId, 'Road victory');
     checks.push('Road ' + bossId);
   }
   if (id === LEVELS.length) {
@@ -157,6 +183,7 @@ export async function offline({ id, roadSeed }) {
     const course = LEVELS.filter(l => l.bossId).concat(level);
     equal(legs.map(l => [l.stage, l.bossId, l.match.stocks, l.match.rules.bossHealthScale]),
       course.map((l, i) => [l.stageId, l.bossId, Math.min(3 + i, 5), i === 7 ? 1.3 : 0.75]), 'Rush course');
+    equal(outcome.legs.map(leg => leg.victory?.bossId), course.map(l => l.bossId), 'Rush stories');
     const records = game.save.records;
     equal([outcome.mode, outcome.won, outcome.bossesBeaten, outcome.runFrames, records.bossRushCourse, records.bossRushFrames],
       ['bossRush', true, 8, outcome.stats.frames, 8, outcome.stats.frames], 'Rush record');

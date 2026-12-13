@@ -1,3 +1,4 @@
+import type { BossVictory } from './bossVictory';
 import type { FightMode } from '../data/modes';
 import type { MaterialId } from '../data/types';
 import type { FightStats, SlotStats } from './MatchState';
@@ -23,6 +24,7 @@ export interface FightOutcome {
   bossesBeaten?: number;
   runFrames?: number;
   legs?: FightOutcome[];
+  victory?: BossVictory;
 }
 
 export function fightOutcome(
@@ -36,6 +38,7 @@ export function fightOutcome(
   if ('levelId' in result) {
     return {
       ...common, won: result.won, goldEarned: result.goldEarned, materialsEarned: result.materialsEarned,
+      ...(result.victory && { victory: result.victory }),
       ...(mode === 'campaign' ? { levelId: result.levelId } : {}),
       ...(mode === 'endless' ? { wave: match.wavesCleared } : {}),
     };
@@ -58,6 +61,7 @@ export function runOutcome(legs: readonly [FightOutcome, ...FightOutcome[]], won
     const b = leg.stats;
     return {
       ...run,
+      victory: leg.victory,
       won,
       goldEarned: run.goldEarned + leg.goldEarned,
       materialsEarned: materials,

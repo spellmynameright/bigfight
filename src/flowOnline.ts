@@ -5,6 +5,7 @@ import { coopPayouts, refreshOnlineSave } from './core/save';
 import type { Game } from './Game';
 import { LEVELS, WORLD_ONE_END } from './data/levels';
 import { stageById } from './data/stages';
+import { bossVictory } from './match/bossVictory';
 import { versusGoldFor } from './match/rules';
 import { withOnlineSkins } from './net/onlineSkins';
 import { applyFight } from './progress/apply';
@@ -82,7 +83,8 @@ class OnlineFlow {
 
   private startMatch(match: OnlineMatchReady): void {
     if (this.closed || this.activeMatch?.launch.matchId === match.launch.matchId) return;
-    this.activeMatch = match;
+    const config = withOnlineSkins(match.config, match.launch.players);
+    this.activeMatch = { ...match, config };
     this.pendingResult = null;
     this.localVersusResult = null;
     this.finishSent = false;
@@ -90,7 +92,7 @@ class OnlineFlow {
     this.matchUnsubscribe = this.session.onMatch((event) => this.handleMatchEvent(event));
 
     const screen = new NetMatchScreen({
-      match: withOnlineSkins(match.config, match.launch.players),
+      match: config,
       localSlot: match.localSlot,
       transport: match.transport,
       startEpochMs: match.launch.startAt,
@@ -258,9 +260,16 @@ class OnlineFlow {
       else if (counts) note = 'This win counts on your map.';
       const current = this.state?.room;
       if (this.closed || current?.phase !== 'results' || current.matchId !== match.matchId) return;
+      const active = this.activeMatch;
+      const fighter = active?.launch.matchId === match.matchId
+        ? active.config.players.find(p => p.slot === active.localSlot) : undefined;
       this.openResults(new CoopResultsScreen({
         title: locked ? 'LEVEL LOCKED' : stopped ? 'FIGHT STOPPED' : finale ? 'YOU DID IT!' : summary?.won ? 'LEVEL BEATEN!' : 'TRY AGAIN!',
         won: !locked && summary?.won === true,
+        // A refresh returns to the receipt, without repeating the story.
+        victory: !stopped && !locked && fighter
+          ? bossVictory(level.bossId, result.won, result.bossDefeated, fighter)
+          : undefined,
         levelName: level.name,
         theme: stageById(level.stageId).theme,
         players: match.players,

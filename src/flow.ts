@@ -2,6 +2,7 @@ import type { Game } from './Game';
 import { levelById } from './data/levels';
 import { MODES } from './data/modes';
 import { LAUNCHPAD, stageById } from './data/stages';
+import { afterBoss } from './screens/BossStoryScreen';
 import { bankOutcome, startBossRush, startEndless, startLaunch, startLesson, startQuick, startRoad, startWild,
   type ModeHooks, type ModeRequest } from './flowModes';
 import { FighterPageScreen } from './screens/FighterPageScreen';
@@ -162,8 +163,9 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
   const hooks: ModeHooks = {
     onPause: () => game.screens.push(new PauseOverlay({ onQuit: hub })),
     betweenLegs: (info, proceed) => {
-      breakScreen = new LegBreakScreen(info, proceed, hub);
-      game.screens.replace(breakScreen);
+      const next = new LegBreakScreen(info, proceed, hub);
+      breakScreen = next;
+      afterBoss(game, info.previous.victory, () => game.screens.replace(next));
     },
     onFinish: (outcome) => {
       if (paid) return;
@@ -171,15 +173,15 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
       const oldQuickBest = game.save.records.quickBest;
       const payouts = bankOutcome(game, outcome);
       // The results wipe the fight's last picture away: keep it before the fight leaves.
-      keepLastFrame(game);
-      game.screens.replace(new ResultsScreen({
+      if (!outcome.victory) keepLastFrame(game);
+      afterBoss(game, outcome.victory, () => game.screens.replace(new ResultsScreen({
         header: modeResultsHeader(mode, outcome, { records: game.save.records, payouts, oldQuickBest }),
         payouts,
         outcome,
         onRetry: retry,
         onMap: hub,
         onMarket: () => game.screens.replace(new MarketScreen(hub)),
-      }));
+      })));
     },
   };
   const start = () => {
@@ -347,7 +349,7 @@ function handleLevelEnd(
   const won = result.won;
   const hasNext = won && isCampaignLevelOpen(result.levelId + 1, save);
   // The results wipe the fight's last picture away: keep it before the fight leaves.
-  keepLastFrame(game);
+  if (!result.victory) keepLastFrame(game);
   // A revisit reads the original receipt. It cannot run applyFight or persist again.
   const { levelId } = result;
   const frames = result.stats.frames;
@@ -361,5 +363,5 @@ function handleLevelEnd(
       onMarket: () => game.screens.replace(new MarketScreen(() => goLevelMap(game))),
     }));
   };
-  review(characterId);
+  afterBoss(game, result.victory, () => review(characterId));
 }

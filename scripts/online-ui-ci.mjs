@@ -46,6 +46,7 @@ try {
   if (ARTIFACTS) await mkdir(ARTIFACTS, { recursive: true });
   if (!ONLY || ONLY === 'versus') await versusPass();
   if (!ONLY || ONLY === 'coop' || ONLY === 'drop') await coopPass();
+  if (!ONLY || ONLY === 'boss') await coopPass(true);
   if (!ONLY || ONLY === 'rollback') await rollbackPass();
   if (!ONLY || ONLY === 'version') await versionPass();
 } catch (error) {
@@ -248,18 +249,18 @@ async function versionPass() {
   console.log('PASS  new page shows the update message when an old server refuses it');
 }
 
-async function coopPass() {
+async function coopPass(boss = false) {
   const host = await makePlayer('HOST', {
     viewport: { width: 1920, height: 1080 },
     save: {
-      gold: 17, levelsBeaten: 1, mastery: { volt: 660 }, skins: { volt: 'volt_pink' }, lessonDone: true,
+      gold: 17, levelsBeaten: boss ? 3 : 1, mastery: { volt: 660 }, skins: { volt: 'volt_pink' }, lessonDone: true,
       claimed: [2, 3, 4, 5, 6].map((level) => `mastery:volt:${level}`),
     },
   });
   const guest = await makePlayer('GUEST', {
     viewport: { width: 844, height: 390 }, touch: true,
     save: {
-      gold: 34, mastery: { kaze: 150 }, skins: { kaze: 'kaze_lime' }, lessonDone: true,
+      gold: 34, levelsBeaten: boss ? 3 : 0, mastery: { kaze: 150 }, skins: { kaze: 'kaze_lime' }, lessonDone: true,
       claimed: ['mastery:kaze:2', 'mastery:kaze:3'],
     },
   });
@@ -275,6 +276,31 @@ async function coopPass() {
 
   await roomSetting(host.page, 'MODE').selectOption('coop');
   await roomSetting(host.page, 'STOCKS').selectOption('1');
+  if (boss) {
+    await roomSetting(host.page, 'LEVEL').selectOption('4');
+    await startFight(host, guest);
+    await Promise.all(players.map(([, player]) => rigFight(player.page, 'win')));
+    await Promise.all(players.map(async ([name, player], i) => {
+      const { page } = player;
+      await page.locator('.bf-encore[data-boss="skeletonKing"]').waitFor({ timeout: softwareCI ? 90_000 : 40_000 });
+      const cast = await page.evaluate(() => window.bigfight.screens.top.cast);
+      assert(cast.characterId === ['volt', 'kaze'][i] && cast.skin === ['volt_pink', 'kaze_lime'][i],
+        name + ' saw the wrong fighter or skin after the boss');
+      const balance = await saveBalance(page);
+      assert(balance.levels === 4 && balance.receipts.length === 1, name + ' did not bank the victory first');
+      await picture(page, 'story-' + name);
+      if (i === 0) await buttonText(page, 'SKIP').click();
+      else await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.bf-coop-results').waitFor();
+      assert(!await page.locator('.bf-encore').count(), name + ' repeated the story');
+      assert(JSON.stringify(await saveBalance(page)) === JSON.stringify(balance), name + ' was paid twice');
+    }));
+    await sameRoom(host, guest, code);
+    await host.context.close();
+    await guest.context.close();
+    console.log('PASS  boss win showed each local fighter and skin, banked once and returned both players after skip and reload');
+    return;
+  }
   if (ONLY === 'drop') {
     await roomSetting(host.page, 'LEVEL').selectOption('2');
     await checkDrop(host, guest, code, await saveBalance(guest.page));
@@ -484,6 +510,9 @@ async function rigFight(page, scenario, eliminateAt = 0) {
       blastStep(game, mob);
     };
     screen.update = (game, dt) => {
+      if (scenario === 'win' && screen.boss?.alive && screen.boss.damage < screen.boss.defeatThreshold) {
+        screen.boss.body.pos.y = screen.stage.def.blast.bottom - 10;
+      }
       if (scenario === 'lose' && screen.matchState.frame === eliminateAt) {
         for (const fighter of screen.players) fighter.body.pos.y = screen.stage.def.blast.bottom - 100;
       }

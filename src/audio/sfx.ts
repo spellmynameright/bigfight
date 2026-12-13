@@ -4,6 +4,7 @@ import { clamp } from '../core/math';
 export type LiveUiKind = 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock';
 export const STARFALL_BOSSES = ['Gale Crab', 'Bell Bloom', 'Orbit Owl'] as const;
 export type StarfallCue = typeof STARFALL_BOSSES[number] | 'arrival' | 'finale';
+export type StoryCue = 'drum' | 'highBell' | 'lowBell' | 'pop' | 'twinkle' | 'flutter' | 'breeze';
 type StarfallWarning = 'galeCrabSkitter' | 'bellBloomPeal' | 'orbitOwlEclipse';
 type UiKind = LiveUiKind;
 type SourceNode = AudioBufferSourceNode | OscillatorNode;
@@ -374,6 +375,46 @@ export class Sfx {
     if (!this.canSchedule()) return 0;
     this.scheduleArp([784, 1047], 0.08, 0.12, 0.075);
     return 0.24;
+  }
+
+  /** One note at a time, so that skipping the story leaves no future notes queued. */
+  story(cue: StoryCue): number {
+    const when = this.ctx.currentTime + .001;
+    let length = 0;
+    const tone = (startFreq: number, endFreq: number, duration: number, peak: number, attack = .004) => {
+      this.scheduleTone({ type: 'sine', startFreq, endFreq, duration, peak, when, attack });
+      length = Math.max(length, duration);
+    };
+    switch (cue) {
+      case 'drum':
+        tone(245, 92, .15, .17);
+        tone(490, 166, .06, .05);
+        break;
+      case 'lowBell':
+      case 'highBell': {
+        const hz = cue === 'highBell' ? 880 : 440;
+        tone(hz, hz, .57, .095);
+        tone(hz * 2.72, hz * 2.72, .2, .032);
+        tone(hz * 4.07, hz * 4.07, .09, .015);
+        break;
+      }
+      case 'pop':
+        tone(310, 1350, .12, .16);
+        tone(140, 75, .09, .14);
+        break;
+      case 'twinkle':
+        tone(1318, 1321, .34, .07);
+        tone(1976, 1980, .23, .044);
+        break;
+      case 'flutter':
+        tone(740, 1480, .18, .086, .035);
+        break;
+      case 'breeze':
+        tone(392, 988, .53, .076, .135);
+        tone(784, 1976, .46, .035, .11);
+        break;
+    }
+    return length;
   }
 
   /** Short accents over the existing tunes. Keep all layers on the same audio clock. */

@@ -1,3 +1,5 @@
+import type { BossVictory } from '../../match/bossVictory';
+import { BossStoryScreen } from '../BossStoryScreen';
 import type { RoomPlayer } from '../../../shared/protocol';
 import { events } from '../../core/events';
 import type { StageTheme } from '../../data/types';
@@ -16,6 +18,7 @@ export interface CoopResultsContent {
   title: string;
   won: boolean;
   levelName: string;
+  victory?: BossVictory;
   /** The level's painted stage, behind everything. */
   theme: StageTheme;
   /** Everyone in the room, each in the look they chose. */
@@ -61,8 +64,17 @@ export class CoopResultsScreen implements Screen {
 
   enter(game: Game): void {
     try { sessionStorage.setItem(RELOAD_KEY, __BUILD_ID__); } catch { /* Storage can be disabled. */ }
-    const { content } = this;
     game.input.setGameplayControlsActive(false);
+    if (this.content.victory) {
+      game.screens.push(new BossStoryScreen(this.content.victory, () => {
+        game.screens.pop();
+        this.showResults(game);
+      }));
+    } else this.showResults(game);
+  }
+
+  private showResults(game: Game): void {
+    const { content } = this;
     this.calm = calmMotion(game);
     const root = menuRoot(game, `bf-results-screen bf-show-screen bf-show-headline bf-coop-results ${content.won ? 'bf-results-won' : 'bf-results-lost'}`, content.theme);
     this.root = root;

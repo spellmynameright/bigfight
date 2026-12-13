@@ -237,6 +237,9 @@ export class AudioEngine implements IAudio {
         this.sfx?.starfall(attackId);
       }
     });
+    events.on('storyCue', ({ cue }) => {
+      if (!this._muted && this.mix?.volSfx) this.playSfx('normal', sfx => sfx.story(cue));
+    });
     events.on('characterIntro', ({ id, offset }) => { this.music?.characterIntro(id, offset); });
     events.on('music', ({ mood }) => {
       // Each fight opens with battle music. Visiting the map or retrying

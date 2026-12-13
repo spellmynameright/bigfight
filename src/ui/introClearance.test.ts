@@ -1,3 +1,6 @@
+import { BOSSES } from '../data/enemies';
+import { actInStory } from './bossStoryStage';
+import { bossStories, STORY_SECONDS } from './bossStories';
 import { duels, duelTime } from './originDuels';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -212,4 +215,29 @@ test('action scenes keep hands clear and preserve actor placement through the ca
     if (previous === undefined) delete browser.document;
     else browser.document = previous;
   }
+});
+
+test('every winning fighter clears the face and chest in each boss story', () => {
+  const failures: string[] = [];
+  for (const { id: characterId } of CHARACTERS) {
+    const rig = buildApprovedRig(subjectById(characterId), 1.8, { look: castLook(characterId) });
+    try {
+      actInStory(rig, { characterId, bossId: BOSSES[0]!.id }, 0);
+      const inspect = inspectArms(characterId, rig);
+      for (const { id: bossId } of BOSSES) {
+        const times = bossStories[bossId].actions.map(([time]) => time);
+        // Sample the transitions too. The elbow can swing through a face between two clear poses.
+        for (let frame = 0; frame <= STORY_SECONDS * 60; frame++) times.push(frame / 60);
+        for (const time of times) {
+          actInStory(rig, { characterId, bossId }, time);
+          const fault = inspect();
+          if (fault) {
+            failures.push([characterId, bossId, time, fault].join(' '));
+            break;
+          }
+        }
+      }
+    } finally { rig.dispose(); }
+  }
+  assert.deepEqual(failures, []);
 });

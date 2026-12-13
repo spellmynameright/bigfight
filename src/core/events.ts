@@ -1,4 +1,5 @@
 import type { BossId, MaterialId, PowerupId, StageTheme, Vec2 } from '../data/types';
+import type { StoryCue } from '../audio/sfx';
 import type { AnnouncerId } from '../audio/announcer';
 import type { WarningShape } from '../render/warningMarks';
 
@@ -54,6 +55,7 @@ export interface GameEvents {
       | 'tab' | 'card' | 'toggleOn' | 'toggleOff' | 'locked' | 'tick' | 'trophy' | 'prize';
     step?: number;
   };
+  storyCue: { cue: StoryCue };
   characterIntro: { id: string | null; offset?: number };
   /** Music mood change request. Battle provides the stage and local perspective. */
   music: {
