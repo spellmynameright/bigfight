@@ -17,6 +17,11 @@ concurrency:
 jobs:
   validate:
     runs-on: ${{ vars.GARRISON_RUNNER || vars.HEAVY_RUNNER || vars.LHS_RUNNER || 'ubuntu-latest' }}
+    # Only the public game can use the standard hosted fallback. Without a configured
+    # runner a private release stays off the server, which requires validate to pass.
+    if: >-
+      (github.repository == 'spellmynameright/bigfight' && github.event.repository.visibility == 'public') ||
+      (vars.GARRISON_RUNNER || vars.HEAVY_RUNNER || vars.LHS_RUNNER || 'ubuntu-latest') != 'ubuntu-latest'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,7 +42,7 @@ jobs:
       - run: npx playwright install chromium
         if: runner.environment == 'self-hosted'
       - run: npm run check
-      - run: node --import tsx --test src/mockup/styles/motion.test.ts src/rigs/ApprovedRig.test.ts
+      - run: node --import tsx --test src/mockup/styles/motion.test.ts src/rigs/ApprovedRig.test.ts scripts/release-check.test.mjs
       - run: npm run server:test
       - run: npm run net:unit
       - run: npm run net:test

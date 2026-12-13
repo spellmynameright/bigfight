@@ -55,7 +55,7 @@ Before production, check the [release instructions](docs/releasing.md) and run t
 ```sh
 npm run release:check
 npm run check
-node --import tsx --test src/mockup/styles/motion.test.ts src/rigs/ApprovedRig.test.ts
+node --import tsx --test src/mockup/styles/motion.test.ts src/rigs/ApprovedRig.test.ts scripts/release-check.test.mjs
 npm run server:test
 npm run net:unit
 npm run net:test

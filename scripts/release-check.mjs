@@ -2,6 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { data, Evaluator, Lexer, Parser } from '@actions/expressions';
+import { parse } from 'yaml';
 
 const repo = 'spellmynameright/bigfight';
 
@@ -11,44 +13,38 @@ function api(path, ...options) {
   }));
 }
 
-export function runnerPlan(workflow, repository, variables) {
-  // Only interpret the single validate job's ordered list of runner variables.
-  const match = workflow.match(/^  validate:\s*\n    runs-on: \$\{\{ (.+) \}\}$/m);
-  if (!match || repository.full_name !== repo || repository.default_branch !== 'main') {
-    throw new Error('Release target or workflow changed. Check the validation job before pushing.');
+// Evaluate the job's real condition and runner expression with the push event's fields.
+export function validationRunner(workflow, repository, variables) {
+  const job = parse(workflow).jobs.validate;
+  const github = { repository: repository.full_name, event: { repository } };
+  const vars = Object.fromEntries(variables.map(({ name, value }) => [name, value]));
+  const context = JSON.parse(JSON.stringify({ github, vars }), data.reviver);
+  function evaluate(expression) {
+    const source = expression.trim().replace(/^\$\{\{|\}\}$/g, '').trim();
+    const { tokens } = new Lexer(source).lex();
+    const ast = new Parser(tokens, ['github', 'vars'], []).parse();
+    return new Evaluator(ast, context).evaluate().coerceString();
   }
-  const choices = match[1].split(/\s*\|\|\s*/);
-  const fallback = choices.pop();
-  if (fallback !== "'ubuntu-latest'" || !choices.every(v => /^vars\.[A-Z_]+$/.test(v))) {
-    throw new Error('Unknown runner selection. Check the validation job before pushing.');
-  }
-  let plan = { label: 'ubuntu-latest', source: 'workflow fallback' };
-  for (const choice of choices) {
-    const name = choice.slice(5);
-    const label = variables.find(v => v.name.toUpperCase() === name)?.value;
-    if (label) {
-      plan = { label, source: name };
-      break;
-    }
-  }
-  if (plan.label === 'ubuntu-latest' && repository.visibility !== 'public') {
-    throw new Error('The repository is not confirmed public. GitHub-hosted validation may incur charges.');
-  }
-  return plan;
+  if (job.if === false || (typeof job.if === 'string' && evaluate(job.if) !== 'true')) return null;
+  return evaluate(job['runs-on']);
 }
 
 function check() {
   const workflow = readFileSync(new URL('../.github/workflows/validate.yml', import.meta.url), 'utf8');
   const repository = api('');
+  if (repository.full_name !== repo || repository.default_branch !== 'main') {
+    throw new Error('The production repository or branch changed. Check the release target.');
+  }
   if (api('/actions/workflows/validate.yml').state !== 'active') {
     throw new Error('Validate main is disabled. Production waits for a successful validate job.');
   }
   const variables = api('/actions/variables?per_page=100', '--paginate', '--slurp')
-    .flatMap(page => page.variables);
-  const { label, source } = runnerPlan(workflow, repository, variables);
-  console.log(`${repo} (${repository.visibility}), validate on main: ${label} via ${source}.`);
-  if (label === 'ubuntu-latest') {
-    console.log('Standard GitHub-hosted runner for a public repository.');
+    .flatMap(page => page.variables).filter(v => v.name.endsWith('_RUNNER'));
+  const label = validationRunner(workflow, repository, variables);
+  if (!label) throw new Error('Validation would skip. Configure an isolated self-hosted runner before releasing.');
+  console.log(`${repo} (${repository.visibility}), validate on main: ${label}.`);
+  if (label === 'ubuntu-latest' && repository.visibility === 'public') {
+    console.log('Approved for free standard GitHub-hosted validation while this repository is public.');
   } else {
     console.log('Confirm the runner is approved and available before pushing.');
   }
