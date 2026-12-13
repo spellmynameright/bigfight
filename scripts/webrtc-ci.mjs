@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const PORT = 4175;
-const server = spawn('npx', ['vite', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -12,7 +12,12 @@ let output = '';
 server.stdout.on('data', (chunk) => { output += chunk.toString(); });
 server.stderr.on('data', (chunk) => { output += chunk.toString(); });
 
-const browser = await chromium.launch();
+// Chromium can return no host candidates on a runner without a default
+// route. Allow loopback and expose interfaces only to this test origin
+// using a synthetic media device. The peers still use real data channels.
+const browser = await chromium.launch({ args: [
+  '--mute-audio', '--allow-loopback-in-peer-connection', '--use-fake-device-for-media-stream',
+] });
 let failed = false;
 try {
   await waitForServer();
@@ -20,8 +25,9 @@ try {
   page.on('console', (message) => {
     if (message.type() === 'warning' || message.type() === 'error') console.error(message.text());
   });
-  await page.goto(`http://127.0.0.1:${PORT}/bigfight/`, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => window.bigfight?.stop());
+  const origin = `http://127.0.0.1:${PORT}`;
+  await page.context().grantPermissions(['microphone', 'local-network-access'], { origin });
+  await page.goto(`${origin}/bigfight/scripts/network-ci.html`);
   const report = await page.evaluate(async () => {
     const { WebRtcMeshTransport } = await import('/bigfight/src/net/webrtc.ts');
     const { HybridMeshTransport } = await import('/bigfight/src/net/hybrid.ts');

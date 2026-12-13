@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const VITE_PORT = 4176;
-const vite = spawn('npx', ['vite', '--host', '127.0.0.1', '--port', String(VITE_PORT), '--strictPort'], {
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(VITE_PORT), '--strictPort'], {
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const backend = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], {
@@ -18,14 +18,13 @@ vite.stderr.on('data', (chunk) => { viteOutput += chunk.toString(); });
 backend.stdout.on('data', (chunk) => { backendOutput += chunk.toString(); });
 backend.stderr.on('data', (chunk) => { backendOutput += chunk.toString(); });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--mute-audio'] });
 let failed = false;
 try {
   const backendPort = await waitForBackend();
   await waitForVite();
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${VITE_PORT}/bigfight/`, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => window.bigfight?.stop());
+  await page.goto(`http://127.0.0.1:${VITE_PORT}/bigfight/scripts/network-ci.html`);
   const report = await page.evaluate(async (socketUrl) => {
     const { LobbySocket } = await import('/bigfight/src/net/LobbySocket.ts');
     const states = [];

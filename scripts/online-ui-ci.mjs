@@ -13,8 +13,13 @@ const ONLY = process.env.BIGFIGHT_ONLINE_CASE;
 const ORIGIN = `http://127.0.0.1:${VITE_PORT}`;
 const SOCKET = `ws://127.0.0.1:${BACKEND_PORT}/ws`;
 const BASE = `${ORIGIN}/bigfight/`;
+// Two simultaneous SwiftShader clients share the CI CPU. Keep both CSS
+// viewports and real input paths, but use smaller backing buffers and the
+// game's mobile graphics setting. Keep normal resolution for visual captures.
+const softwareCI = process.platform === 'linux' && process.env.CI === 'true' && !ARTIFACTS;
 const backend = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], {
-  env: { ...process.env, PORT: String(BACKEND_PORT), RECONNECT_GRACE_MS: '4000', MATCH_COUNTDOWN_MS: '1000' },
+  // Use production grace and countdown on CI so a cold page can reconnect.
+  env: { ...process.env, PORT: String(BACKEND_PORT), RECONNECT_GRACE_MS: softwareCI ? '30000' : '4000', MATCH_COUNTDOWN_MS: softwareCI ? '3000' : '1000' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(VITE_PORT), '--strictPort'], {
@@ -146,7 +151,8 @@ function assert(condition, message) {
 }
 
 async function makePage({ touch = false, viewport = { width: 667, height: 375 }, oldServer = false } = {}) {
-  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: 'block',
+    deviceScaleFactor: softwareCI ? 0.25 : 1 });
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
     return url.origin === ORIGIN ? route.continue() : route.abort();
@@ -177,11 +183,31 @@ async function makePage({ touch = false, viewport = { width: 667, height: 375 },
     });
   });
   const page = await context.newPage();
+  if (softwareCI) await page.addInitScript(() => {
+    // Submit a sample of frames to SwiftShader, including each new screen.
+    // Keep the game loop, scene updates, rollback and both input streams live.
+    function onBoot() {
+      const game = window.bigfight;
+      if (!game) return requestAnimationFrame(onBoot);
+      const render = game.renderer.render.bind(game.renderer);
+      let previous, count = 0;
+      game.renderer.render = (dt) => {
+        const top = game.screens.top;
+        const scene = top?.inner ?? top;
+        if (scene !== previous || ++count >= 30) {
+          previous = scene;
+          count = 0;
+          render(dt);
+        }
+      };
+    }
+    requestAnimationFrame(onBoot);
+  });
   if (touch) {
     const device = await context.newCDPSession(page);
     await device.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   }
-  page.setDefaultTimeout(8_000);
+  page.setDefaultTimeout(softwareCI ? 30_000 : 8_000);
   page.on('pageerror', (error) => { failed = true; console.error(error); });
   return { context, page, wire };
 }
@@ -192,11 +218,11 @@ async function makePlayer(nickname, options = {}) {
   await page.addInitScript((name) => {
     localStorage.setItem('bigfight_online_nickname', name);
   }, nickname);
-  if (options.save) await page.addInitScript((seed) => {
+  if (options.save || softwareCI) await page.addInitScript((seed) => {
     if (!localStorage.getItem('bigfight_save_v1')) {
       localStorage.setItem('bigfight_save_v1', JSON.stringify({ version: 2, ...seed }));
     }
-  }, options.save);
+  }, softwareCI ? { ...options.save, settings: { quality: 'mobile' } } : options.save);
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await openOnline(page);
   await page.locator('input[aria-label="Your nickname"]').fill(nickname);
@@ -204,7 +230,9 @@ async function makePlayer(nickname, options = {}) {
 }
 
 async function openOnline(page) {
-  await page.locator('.bf-title-screen').click();
+  // Cold Vite module transforms and first WebGL shader compilation can
+  // outlast the normal interaction budget on a software renderer.
+  await page.locator('.bf-title-screen').click({ timeout: 30_000 });
   const skip = page.getByText('SKIP', { exact: true });
   const online = page.getByText('ONLINE', { exact: true });
   if (await skip.or(online).first().textContent() === 'SKIP') await skip.click();
@@ -356,10 +384,10 @@ async function checkDrop(host, guest, code, before) {
   await startFight(host, guest);
   await Promise.all([host, guest].map(({ page }) => rigFight(page, 'drop')));
   await Promise.all([host, guest].map(({ page }) => page.waitForFunction(() =>
-    window.bigfight?.screens.top?.inner?.matchState.frame > 390, null, { timeout: 14_000 })));
+    window.bigfight?.screens.top?.inner?.matchState.frame > 390, null, { timeout: softwareCI ? 45_000 : 14_000 })));
   await host.context.close();
   await guest.page.getByText('HOST is reconnecting…', { exact: true }).waitFor();
-  await guest.page.getByRole('heading', { name: 'FIGHT STOPPED' }).waitFor();
+  await guest.page.getByRole('heading', { name: 'FIGHT STOPPED' }).waitFor({ timeout: softwareCI ? 40_000 : 8_000 });
   const stopped = await saveBalance(guest.page);
   assert(stopped.gold > before.gold && stopped.parts.slimeGoo > (before.parts.slimeGoo ?? 0), 'a stopped fight lost confirmed drops');
   await picture(guest.page, 'drop-guest');
@@ -458,7 +486,7 @@ async function waitForEnding(page, won) {
     const inner = window.bigfight?.screens.top?.inner;
     return inner?.levelEnding && inner.levelWon === won && (won || inner.players.every((fighter) => fighter.stocks === 0))
       && inner.matchState.fightFrames;
-  }, won, { timeout: won ? 18_000 : 9_000 });
+  }, won, { timeout: softwareCI ? 60_000 : won ? 18_000 : 9_000 });
   return frame.jsonValue();
 }
 
