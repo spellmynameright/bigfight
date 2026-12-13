@@ -91,18 +91,45 @@ async function campaign(level, lose = false) {
     const frames = Math.round(seconds / TIMESTEP);
     if (first) {
       let panel = -1;
+      const illustrated = shot => shot === 'then' || shot === 'now';
+      const art = document.querySelector('.bf-encore-memory');
+      const camera = story.stage.stage.camera;
+      const checkIris = () => {
+        check(!art.hidden && getComputedStyle(art).maskImage !== 'none', 'Soft storybook reveal');
+      };
+      let lastPosition;
       for (let i = 1; i < frames; i++) {
         screens.update(TIMESTEP);
+        const next = lines[story.index + 1];
+        const until = Math.round(((next?.[0] ?? seconds) - story.time) / TIMESTEP);
+        const age = Math.round(story.shotAge / TIMESTEP);
+        if ((until === 10 && illustrated(next?.[3])) || (age === 10 && illustrated(lines[story.index - 1]?.[3]))) {
+          screens.render(1);
+          checkIris();
+        }
+        if (age === 40 && !illustrated(lines[story.index][3])) {
+          screens.render(1);
+          check(art.hidden, 'Illustration cleared after the transition');
+        }
+        if (next && until === 1 && !illustrated(next[3]) && !illustrated(lines[story.index][3])) {
+          screens.render(1);
+          lastPosition = camera.position.clone();
+        }
         if (panel === story.index) continue;
         panel = story.index;
         screens.render(1);
         const [, , line, shot] = lines[panel];
-        const art = document.querySelector('.bf-encore-memory');
         const caption = document.querySelector('.bf-encore-caption');
-        const memory = shot === 'then' || shot === 'now';
-        check(art.hidden !== memory && caption.hidden === !line, 'Story cut and caption');
+        const memory = illustrated(shot);
+        const returning = illustrated(lines[panel - 1]?.[3]);
+        check(art.hidden === !(memory || returning) && caption.hidden === !line, 'Story cut and caption');
+        if (lastPosition) {
+          check(camera.position.distanceTo(lastPosition) < 0.02, 'Continuous camera at line change');
+          lastPosition = undefined;
+        }
         if (memory) {
-          check(getComputedStyle(art).opacity === '1', 'Cutaway visible on the first frame');
+          check(getComputedStyle(art).opacity === '1' && getComputedStyle(art).maskImage === 'none',
+            'Cutaway visible on the first frame');
           const pixel = art.getContext('2d').getImageData(art.width / 2, art.height / 2, 1, 1);
           check(pixel.data[3] === 255, 'Storybook frame drawn');
         }

@@ -5,7 +5,7 @@ import { buildBossRig } from '../rigs/bossBuilders';
 import { buildEnemyRig, type MobRig } from '../rigs/enemyBuilders';
 import type { Rig } from '../rigs/FighterRig';
 import { poseIdle, poseRecover } from '../rigs/poses';
-import { actingAt, bossStories, panelAt } from './bossStories';
+import { actingAt, bossStories, panelAt, type Shot } from './bossStories';
 import { BossStoryProps, firstFlight } from './bossStoryProps';
 import { clearIntroArms } from './introClearance';
 import { MenuStage } from './menuStage';
@@ -148,6 +148,24 @@ function fit(rig: MobRig, height: number, width: number, yaw: number) {
   return -box.min.y * scale;
 }
 
+// Bias the frame toward the speaker without cutting away the listener.
+const angles = {
+  wide: { x: 0, height: 3.78, lift: 0 },
+  hero: { x: -0.32, height: 3.29, lift: 0.09 },
+  boss: { x: 0.48, height: 3.24, lift: 0.16 },
+  action: { x: 0.12, height: 3.42, lift: 0.04 },
+};
+
+function angle(shot: Shot) {
+  return shot === 'then' || shot === 'now' ? undefined : angles[shot];
+}
+
+// Fit both endpoints before moving so the camera doesn't reverse direction
+// halfway through a pan on narrow screens.
+function fitHeight(view: typeof angles.wide, aspect: number) {
+  return Math.max(view.height, (6.85 + 2 * Math.abs(view.x)) / aspect);
+}
+
 export class BossStoryStage {
   private readonly stage: MenuStage;
   private readonly hero: Rig;
@@ -167,7 +185,7 @@ export class BossStoryStage {
   private time = 0;
 
   constructor(
-    host: HTMLElement,
+    private host: HTMLElement,
     private cast: BossVictory,
     private calm: boolean,
   ) {
@@ -372,20 +390,20 @@ export class BossStoryStage {
     const shot = script.lines[first]![3];
     // The camera move belongs to the shot, even when the speaker changes.
     while (first > 0 && script.lines[first - 1]![3] === shot) first--;
-    const start = script.lines[first]![0];
-    if (shot === 'then' || shot === 'now') return;
+    const target = angle(shot);
+    if (!target) return;
     stage.measure();
     const camera = stage.camera;
-    const focus = this.calm ? 0 : ease(time - start, 0, 4);
-    const left = shot === 'hero',
-      right = shot === 'boss';
-    this.boss.root.visible = this.shadows[1]!.visible = !left;
-    this.hero.root.visible = this.shadows[0]!.visible = !right;
-    const zoom = right ? 0.805 : left ? 0.73 : shot === 'action' ? 0.935 : 1;
-    const height = Math.max(3.65, 7.37 / camera.aspect) * (1 - 0.035 * focus) * zoom;
+    const prior = script.lines[first - 1];
+    const from = (prior && angle(prior[3])) ?? target;
+    const age = time - script.lines[first]![0];
+    const blend = this.calm ? 1 : ease(age, 0, 0.72 + Math.abs(target.x - from.x) * 0.4);
+    const x = THREE.MathUtils.lerp(from.x, target.x, blend);
+    const height = THREE.MathUtils.lerp(fitHeight(from, camera.aspect), fitHeight(target, camera.aspect), blend);
     const distance = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    const x = left ? -0.82 : right ? 1.04 : shot === 'action' ? 0.12 : 0;
-    const y = 0.36 * height + (right ? 0.18 : left ? 0.09 : 0);
+    const y = 0.36 * height + THREE.MathUtils.lerp(from.lift, target.lift, blend);
+    const zoom = angles.wide.height / THREE.MathUtils.lerp(from.height, target.height, blend);
+    this.host.parentElement!.style.setProperty('--backdrop', `translateX(${-9 * x}%) scale(${zoom})`);
     camera.position.set(x, y + 0.46, distance);
     camera.lookAt(x, y, 0);
     stage.render();

@@ -130,9 +130,7 @@
   pointer-events: none;
 }
 .bf-encore-head, .bf-encore-caption { z-index: 1; }
-.bf-encore[data-shot=hero] { --focus: 24%; }
-.bf-encore[data-shot=boss] { --focus: 76%; }
-.bf-encore:is([data-shot=hero], [data-shot=boss]) .bf-scene {
-  transform: scale(1.28);
-  transform-origin: var(--focus) 63%;
+.bf-encore .bf-scene {
+  transform: var(--backdrop);
+  transform-origin: center 63%;
 }

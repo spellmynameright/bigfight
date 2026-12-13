@@ -40,11 +40,15 @@ export class MemoryStage {
     this.c = this.canvas.getContext('2d')!;
   }
 
-  draw(shot: Shot, age: number, calm: boolean) {
+  draw(shot: Shot, age: number, calm: boolean, reveal = 1) {
     const canvas = this.canvas;
     const hidden = shot !== 'then' && shot !== 'now';
     if (canvas.hidden !== hidden) canvas.hidden = hidden;
     if (hidden) return;
+    // Match the map iris, using an ellipse so the art fills wide phones too.
+    const radius = 120 * reveal;
+    canvas.style.maskImage = reveal >= 1 ? 'none'
+      : `radial-gradient(ellipse farthest-corner, black ${radius - 20}%, transparent ${radius}%)`;
     this.saved = shot === 'now';
     this.t = calm ? 2.4 : age;
     const ratio = Math.min(2, devicePixelRatio || 1);

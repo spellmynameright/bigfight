@@ -265,7 +265,7 @@ export class BossStoryProps {
     const rays = this.star(lamp, light, 0.68);
     rays.position.z = -0.27;
     this.moves.push(t => {
-      const lit = ease(t, 26.45, 26.9);
+      const lit = ease(t, 27.3, 28.1);
       lamp.position.set(-0.78 + 0.84 * ease(t, 27.4, 29.3), 0.3 + lit * (1.34 + 0.08 * Math.sin(t * 4)), 0.37);
       const since = t - (t >= 24.7 ? 24.7 : 22.7);
       const wobble = since < 0 ? 0 : 0.39 * Math.sin(13 * since) * Math.exp(-4 * since);

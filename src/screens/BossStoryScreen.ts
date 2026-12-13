@@ -1,3 +1,4 @@
+import { MathUtils } from 'three';
 import { BossClearScreen } from './BossClearScreen';
 import { bossArrival } from '../ui/bossArrival';
 import { events } from '../core/events';
@@ -113,13 +114,16 @@ export class BossStoryScreen implements Screen {
             : story.guest!.name;
       this.line.textContent = line;
       this.advance.querySelector('.bf-btn-label')!.textContent = i === story.lines.length - 1 ? 'DONE' : 'NEXT';
-      this.root.style.setProperty('--progress', String((i + 1) / story.lines.length));
     }
     if (!dt && (!this.calm || !time)) events.emit('characterIntro', { id: bossId, offset: time });
     const frame = this.calm ? start + (end - start) * 0.62 : time;
     this.shotAge = frame - start;
     this.stage.pose(frame, dt, speaker);
-    if (!this.calm) this.root.style.setProperty('--curtain', String(Math.max(0, 1 - (story.seconds - time) / 0.22)));
+    this.root.style.setProperty('--progress', String(this.calm ? (i + 1) / story.lines.length : time / story.seconds));
+    if (!this.calm) {
+      const edge = Math.min(time, story.seconds - time);
+      this.root.style.setProperty('--curtain', String(1 - MathUtils.smoothstep(edge, 0, 0.32)));
+    }
     this.root.style.setProperty('--dawn', String(Math.max(0, Math.min(1, (frame - story.payoff + 6) / 8))));
   }
 
@@ -130,8 +134,23 @@ export class BossStoryScreen implements Screen {
   }
 
   render() {
-    const shot = bossStories[this.cast.bossId].lines[this.index]![3];
-    this.memory.draw(shot, this.shotAge, this.calm);
+    const { lines } = bossStories[this.cast.bossId];
+    const shot = lines[this.index]![3];
+    // The illustration covers the entire cut. Let its first and last frames
+    // overlap the live stage without stealing time from the animated story.
+    const next = lines[this.index + 1];
+    const previous = lines[this.index - 1];
+    const fade = 0.54;
+    if (this.calm || shot === 'then' || shot === 'now') {
+      this.memory.draw(shot, this.shotAge, this.calm);
+    } else if (next && next[0] - this.time < fade) {
+      this.memory.draw(next[3], 0, false, 1 - MathUtils.smoothstep(next[0] - this.time, 0, fade));
+    } else if (previous && this.shotAge < fade) {
+      const duration = lines[this.index]![0] - previous[0];
+      this.memory.draw(previous[3], duration, false, 1 - MathUtils.smoothstep(this.shotAge, 0, fade));
+    } else {
+      this.memory.draw(shot, this.shotAge, false);
+    }
     this.stage.render();
   }
 
