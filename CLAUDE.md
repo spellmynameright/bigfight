@@ -50,6 +50,11 @@ Visual redesigns go mockup-first: build options in the Character Lab (`/mockup.h
 their picks, THEN port to the game. Don't restyle live game code on taste-guesses.
 
 ## Origins
+- Every boss story teaches kids to take responsibility. Show why the boss acted that way,
+  who it hurt and what the boss regrets. Let the boss own the mistake, apologize to the
+  people they hurt and choose a concrete way to make amends. The fighter or a smaller
+  character can point out the harm and help solve the problem. Show the boss following
+  through and making a better choice, even if the feeling that started it is still there.
 - Every backstory shows someone giving or receiving kindness. Show who needs help,
   what the character does and how it turns out, as in Shade and Mini Dragon.
 - Use Shade’s rescue as the standard. Most fighters should fight to protect
