@@ -122,7 +122,7 @@ export const bossStories: Record<BossId, Script> = {
       [11.4, 'boss', 'It’s my birthday. I thought everyone forgot.', 'boss', 'listen'],
       [15.6, 'boss', 'I made the fog so no one would see me cry.', 'wide', 'bow'],
       [19.4, 'guest', 'You can cry in front of me. I’m your friend.', 'hero', 'look'],
-      [23.3, 'guest', 'That ferry’s full of your birthday guests!', 'wide', 'scan'],
+      [23.3, 'guest', 'Your friends on that ferry planned a surprise party!', 'wide', 'scan'],
       [27.3, 'hero', 'I’ve got the light. Can you clear the fog?', 'action', 'spark'],
       [31, 'boss', 'My fog trapped you! I’m sorry, everyone!', 'boss', 'brace'],
       [34.6, 'boss', 'Follow my lights! I’ll guide you in!', 'wide', 'lift'],
