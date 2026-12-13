@@ -25,13 +25,14 @@ export const duels: Record<string, Duel> = {
   grim: {
     line: 'Lava slimes blocked the way to the miners.',
     color: 0xffb541, rushes: [['magmaSlime', 2.85, 0, 0, 12, 0], ['magmaSlime', 7.65, 13, 80, 94, -1]],
-    pulses: [2, 3, 5, 8, 10, 12], frames: [19, 36, 56, 101, 121, 157],
+    pulses: [2, 3, 5, 8, 10, 12], frames: [19, 36, 56, 101, 124, 160],
     easeIntoHit: { 3: .65, 8: .45 },
   },
   ace: {
     line: 'The bandits who cut the brakes blocked Ace’s way.',
-    color: 0xffd15a, rushes: [['captain', -3.2, 0, 0, 10, -1], ['skeleton', 3.35, 19, 44, 62, 1]],
-    pulses: [3, 6, 12, 16, 24], frames: [14, 28, 66, 79, 117],
+    color: 0xffd15a, rushes: [['captain', -3.2, 0, 0, 10, -1], ['skeleton', 3.35, 28, 53, 71, 1]],
+    pulses: [3, 6, 12, 16, 24], frames: [14, 31, 75, 88, 126],
+    easeIntoHit: { 12: .42 },
   },
   blaze: {
     line: 'Ice ghosts swooped in to snuff out the last ember.',
@@ -58,13 +59,13 @@ export const duels: Record<string, Duel> = {
   rex: {
     line: 'Two hungry slimes thought the egg was breakfast.',
     color: 0xadf948, rushes: [['slime', -3.2, 0, 0, 11, 1], ['slime', 2.22, 12, 44, 64, -1]],
-    pulses: [2, 5, 12, 17, 24], frames: [17, 32, 70, 85, 128],
+    pulses: [2, 5, 12, 17, 24], frames: [17, 32, 70, 88, 131],
     easeIntoHit: { 2: .5 },
   },
   frost: {
     line: 'A lava slime was melting the ice under the chick!',
     color: 0x90faff, rushes: [['magmaSlime', 3.8, 0, 0, 16, -1]],
-    pulses: [4, 8, 12], frames: [23, 41, 82],
+    pulses: [4, 8, 12], frames: [23, 44, 85],
   },
 };
 

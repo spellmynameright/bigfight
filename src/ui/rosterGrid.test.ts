@@ -9,4 +9,3 @@ test('a locked tile says how to get it in a few words', () => {
   assert.equal(howToGet('Craft it in the Market'), 'MARKET');
   assert.equal(howToGet(undefined), 'LOCKED');
 });
-

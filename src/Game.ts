@@ -56,7 +56,7 @@ export class Game {
     });
 
     if (location.search.includes('replaylab')) goReplayLab(this);
-    else if (import.meta.env.VITE_ARENA_PREVIEW === '1' && new URLSearchParams(location.search).get('intro') === 'all') {
+    else if (new URLSearchParams(location.search).get('intro') === 'all') {
       this.screens.replace(new OriginGallery());
     } else goTitle(this);
     this.stopLoop = startLoop(

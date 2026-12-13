@@ -7,12 +7,11 @@ import { ControlsScreen } from './screens/ControlsScreen';
 import { NetMatchScreen } from './screens/NetMatchScreen';
 
 document.documentElement.classList.toggle('bf-arena', ARENA_PRESENTATION);
-// The family can try the Lab cast in a full match without changing a save,
-// the default roster, or the Lab's side-by-side comparison.
+// Load the cast before the first menu portrait. The original models remain
+// available if the model download fails, without touching player progress.
 async function start() {
   const params = new URLSearchParams(location.search);
-  const previewCast = import.meta.env.VITE_ARENA_PREVIEW === '1' && !params.has('original');
-  if (ARENA_PRESENTATION && (previewCast || params.has('cast'))) {
+  if (ARENA_PRESENTATION && !params.has('original')) {
     const status = document.createElement('div');
     status.className = 'bf-cast-loading';
     status.setAttribute('role', 'status');
@@ -28,7 +27,7 @@ async function start() {
       retry.onclick = () => location.reload();
       const regular = document.createElement('a');
       params.delete('cast');
-      if (previewCast) params.set('original', '1');
+      params.set('original', '1');
       regular.href = '?' + params;
       regular.textContent = 'Play with original models';
       status.append(retry, regular);

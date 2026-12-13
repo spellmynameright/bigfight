@@ -19,7 +19,7 @@ const sections = [
 ] as const;
 const playlist = sections.flatMap(section => section.items.map(item => ({ section, item })));
 
-// Only mounted by the private preview. A single screen owns the current replay,
+// The shareable playlist owns one replay at a time,
 // even during Watch All. No purchases, copied game state or stacked canvases.
 export class OriginGallery implements Screen {
   private root!: HTMLElement;

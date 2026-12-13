@@ -16,7 +16,7 @@ let viteOutput = '';
 vite.stdout.on('data', (chunk) => { viteOutput += chunk.toString(); });
 vite.stderr.on('data', (chunk) => { viteOutput += chunk.toString(); });
 
-const browser = await chromium.launch({ args: ['--mute-audio'] });
+const browser = await chromium.launch({ args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])] });
 let failed = false;
 try {
   await waitForVite();
@@ -63,6 +63,7 @@ try {
     // Past the 3-2-1-GO freeze every fight opens with (the fight's own frame count).
     for (let i = 0; i < 600 && !(S.matchState?.frame > 190); i++) step();
     const me = S.players?.[0];
+    const model = me?.rig?.root.name;
     const from = me?.body?.pos?.x;
     want.moveX = 1;
     for (let i = 0; i < 60; i++) step();
@@ -75,10 +76,11 @@ try {
     B.flow.goLevelMap(g);
     g.screens.replace(new B.MarketScreen(() => B.flow.goLevelMap(g)));
     step();
-    return { missing, fighter: !!me, from, to, ended };
+    return { missing, fighter: !!me, model, from, to, ended };
   });
   assert(seen.missing.length === 0, `every handle the director uses is there (missing: ${seen.missing.join(', ')})`);
   assert(seen.fighter && typeof seen.from === 'number', 'a fight starts with the fighter on stage');
+  assert(seen.model === 'approved-volt.cast', `a normal campaign uses the new cast (got ${seen.model})`);
   assert(seen.to > seen.from + 0.5, `the fighter runs right when the pad says so (${seen.from?.toFixed(2)} -> ${seen.to?.toFixed(2)})`);
   assert(seen.ended === null, 'four seconds in, the fight has not ended');
   if (failed) throw new Error('the page threw while being filmed');

@@ -1,6 +1,5 @@
 /**
- * Volt, NEW look modelled in Blender (Lab and opt-in playtest, awaiting the family's
- * sign-off).
+ * Volt, modelled in Blender for the game and Character Lab.
  *
  * The parts are hand-modelled, one rigid piece per joint, in
  * `../models/volt-modelled.glb`: each piece's origin sits on its joint's pivot
@@ -11,7 +10,7 @@
  * sculpture's flat finishes with the NEW look's gold and cyan.
  *
  * The model is read once (`loadVoltModelled`) before the first build; the
- * Motion Review waits for it. Ordinary matches skip this download.
+ * game and Motion Review share the same loader.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';

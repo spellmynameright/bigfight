@@ -113,7 +113,12 @@ export class WeaponShow {
     this.take = typeof weapon === 'string'
       ? { star: weapon, foes: duel!.rushes.map(([kind, x]) => [kind, x]), speed: 1 }
       : takes[weapon.id]!;
-    const def = characterById(this.take.star);
+    const fighter = characterById(this.take.star);
+    // A scripted up follow-up is a leaping finisher. Keep the aerial move
+    // and its timing here while player inputs use the grounded launcher.
+    const def = duel && fighter.routes
+      ? { ...fighter, routes: { ...fighter.routes, rise: fighter.routes.air } }
+      : fighter;
     const hero = this.hero = new Fighter(def, 'player', buildCharacterRig(def));
     hero.slotIndex = 0;
     if (typeof weapon !== 'string') hero.equipWeapon(weapon, buildWeaponModel(weapon));
