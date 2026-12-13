@@ -53,7 +53,7 @@ export const bossStories: Record<BossId, Story> = {
       ['guest', 'I’m flying! Look, no... feet!'],
       ['boss', 'Perfect landing. Now teach me that loop!'],
     ],
-    actions: [[0,'look'],[2,'listen'],[4,'listen'],[5,'watch'],[6.3,'point'],[7.1,'coil'],[7.55,'release'],[8.05,'coil'],[8.6,'reach'],[10,'look'],[11.8,'point'],[13.3,'wave'],[15,'watch']],
+    actions: [[0,'look'],[2,'listen'],[4,'listen'],[5,'watch'],[6.3,'point'],[7.1,'coil'],[7.55,'release'],[8.05,'coil'],[8.6,'reach'],[10,'look'],[11.8,'point'],[13.3,'wave'],[14.1,'point'],[15.1,'wave']],
     sounds: [[8.9, 'flutter'], [9.22, 'flutter'], [10.79, 'twinkle']],
     payoff: 9.8,
   },

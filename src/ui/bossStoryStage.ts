@@ -50,6 +50,8 @@ function flyPico(bird: MobRig, t: number) {
   const landing = hop(t, 12.46, 12.94);
   const dip = hop(t, 8.12, 8.75) + landing;
   const flare = hop(t, 11.88, 12.7);
+  const proud = ease(t, 12.9, 13.65);
+  const answer = hop(t, 13.55, 14.15) + 0.8 * hop(t, 14.15, 14.8);
   const spread = ease(t, 8.26, 8.75) - ease(t, 12.65, 13.45);
   const flap = Math.sin(19 * (t - 8.47));
   const joints = bird.joints;
@@ -59,6 +61,8 @@ function flyPico(bird: MobRig, t: number) {
       0.66 * spread +
       0.64 * spread * flap * (1 - flare) +
       0.73 * flare +
+      0.94 * proud +
+      0.37 * answer +
       tryFlapping * (0.58 + 0.32 * Math.sin(18 * t));
     for (const side of [-1, 1]) {
       const wing = side === -1 ? joints.armL : joints.armR;
@@ -69,11 +73,11 @@ function flyPico(bird: MobRig, t: number) {
       if (foot) foot.rotation.x = 0.75 * lift - 0.72 * dip;
     }
     joints.head?.rotation.set(
-      0.18 * nerves + 0.13 * Math.sin(13 * t) * nerves - 0.23 * lift,
+      (0.18 + 0.13 * Math.sin(13 * t)) * nerves - 0.23 * lift - 0.3 * proud + 0.25 * answer,
       -0.3 + 0.27 * Math.sin(t * 3.4) * nerves + 0.54 * ease(t, 12.7, 13.8),
       0.28 * Math.sin(5 * t) * nerves,
     );
-    if (joints.torso) joints.torso.rotation.x = 0.32 * dip + 0.2 * lift - 0.21 * flare;
+    if (joints.torso) joints.torso.rotation.x = 0.32 * dip + 0.2 * lift - 0.21 * flare - 0.1 * proud;
   }
   // Roll about the bird's chest in screen space. Its local origin is at its feet.
   const pivot = 0.33;
@@ -155,8 +159,9 @@ export class BossStoryStage {
     const age = t - payoff;
     this.time = t;
     const beat = this.calm ? 0 : Math.sin(t * 4);
-    const teach = bossId === 'giantEagle' ? hop(t, 7.14, 8.04) : 0;
-    const turn = ease(t, 13, 15);
+    const eagle = bossId === 'giantEagle';
+    const teach = eagle ? hop(t, 7.14, 8.04) : 0;
+    const turn = eagle ? 0 : ease(t, 13, 15);
     const hero = this.hero;
     hero.update(dt);
     hero.root.rotation.y = -0.46 - 0.71 * turn + 0.05 * beat;
@@ -168,17 +173,12 @@ export class BossStoryStage {
     const happy = ease(age, 0.25, 1);
     const fly = bossId === 'giantGhost' || bossId === 'orbitOwl';
     boss.update(dt);
-    boss.setPose(age < 0.25 ? poseIdle(t) : showVictory(age - 0.25), dt ? 0.16 : 1);
-    boss.root.rotation.y = -2.25 + 0.31 * turn;
-    boss.root.rotation.z = (1 - happy) * 0.035 + (speaker === 'boss' ? 0.025 : 0.009) * beat;
-    boss.root.position.set(
-      bossId === 'orbitOwl' ? 2.12 : 1.92,
-      this.ground + (fly ? 0.16 + 0.07 * beat : 0.17 * hop(age, 0.47, 1.19)),
-      -0.21,
-    );
-    if (bossId === 'giantEagle') {
+    if (eagle) {
+      // Stay planted as Pico flies, then hold the wings open for Pico to copy.
+      boss.setPose(poseIdle(t), 1);
+      boss.root.position.set(1.92, this.ground, -0.21);
       const { lift } = firstFlight(t);
-      const cheer = ease(t, 12.5, 13.4) - ease(t, 14.7, 15.7);
+      const cheer = ease(t, 12.5, 13.4);
       boss.root.rotation.y = -1.96 - 0.22 * lift;
       boss.joints?.head?.rotation.set(
         0.21 - 0.59 * lift + 0.09 * beat * (speaker === 'boss' ? 1 : 0.2),
@@ -189,6 +189,15 @@ export class BossStoryStage {
         const wing = side < 0 ? boss.joints?.armL : boss.joints?.armR;
         wing?.rotation.set(0, side * 0.21, side * (-0.59 + 0.88 * cheer + 0.044 * beat));
       }
+    } else {
+      boss.setPose(age < 0.25 ? poseIdle(t) : showVictory(age - 0.25), dt ? 0.16 : 1);
+      boss.root.rotation.y = -2.25 + 0.31 * turn;
+      boss.root.rotation.z = (1 - happy) * 0.035 + (speaker === 'boss' ? 0.025 : 0.009) * beat;
+      boss.root.position.set(
+        bossId === 'orbitOwl' ? 2.12 : 1.92,
+        this.ground + (fly ? 0.16 + 0.07 * beat : 0.17 * hop(age, 0.47, 1.19)),
+        -0.21,
+      );
     }
     this.shadows[1]!.position.set(boss.root.position.x, 0.025, -0.22);
 
@@ -216,7 +225,7 @@ export class BossStoryStage {
         x = 0.66;
         y = 0.19 * hop(t, 7.3, 8.06) + 0.31 * hop(t, 9.67, 10.27) + 0.19 * hop(t, 10.27, 10.76);
       }
-      guest.root.rotation.y = -1.89 + 0.32 * happy;
+      guest.root.rotation.y = -1.89 + 0.32 * happy + (eagle ? 0.35 * ease(t, 12.9, 13.7) : 0);
       guest.root.position.set(x, y + this.guestGround, z);
       this.shadows[2]!.position.set(shadowX ?? x, 0, z - 0.05);
     }
