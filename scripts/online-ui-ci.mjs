@@ -71,14 +71,19 @@ async function versusPass() {
   await guest.page.getByText('PRACTICE SWORD', { exact: true }).click();
   await guest.page.getByText('LOCK IN ▶', { exact: true }).click();
 
-  await host.page.getByText('GUEST', { exact: true }).waitFor();
-  await host.page.getByText('START MATCH', { exact: true }).waitFor();
-  const lobbyText = await host.page.locator('body').innerText();
-  assert(lobbyText.includes('P3 · OPEN') && lobbyText.includes('P4 · OPEN'), 'open slots missing');
-  assert(lobbyText.includes('VOLT · RUSTY PISTOL'), 'host loadout missing');
-  assert(lobbyText.includes('KAZE · PRACTICE SWORD'), 'guest loadout missing');
-
-  await host.page.getByText('START MATCH', { exact: true }).click();
+  // The seat number and open label are separate elements in each player plate.
+  for (const slot of [2, 3]) {
+    const plate = host.page.locator(`.bf-online-player-plate.is-open[data-slot="${slot}"]`);
+    await plate.getByText('P' + (slot + 1), { exact: true }).waitFor();
+    await plate.getByText('OPEN', { exact: true }).waitFor();
+  }
+  for (const [slot, name, pick] of [[0, 'YOU', 'VOLT · RUSTY PISTOL'], [1, 'GUEST', 'KAZE · PRACTICE SWORD']]) {
+    const plate = host.page.locator(`.bf-online-player-plate[data-slot="${slot}"]`);
+    await plate.getByText(name, { exact: true }).waitFor();
+    await plate.getByText(pick, { exact: true }).waitFor();
+  }
+  await picture(host.page, 'versus-lobby');
+  await startFight(host, guest);
   await Promise.all([waitForTop(host.page, 'NetMatchScreen', 8_000), waitForTop(guest.page, 'NetMatchScreen', 8_000)]);
 
   // The gameplay result rules are tested deterministically elsewhere. This
@@ -484,7 +489,7 @@ async function sameRoom(host, guest, code) {
   for (const [{ page }, names] of [[host, ['YOU', 'GUEST']], [guest, ['HOST', 'YOU']]]) {
     await page.locator('.bf-online-room-tag').filter({ hasText: code }).waitFor();
     for (const [slot, name] of names.entries()) {
-      await page.locator(`[data-slot="${slot}"] .bf-online-plate-name`).getByText(name, { exact: true }).waitFor();
+      await page.locator(`.bf-online-player-plate[data-slot="${slot}"]`).getByText(name, { exact: true }).waitFor();
     }
   }
 }
