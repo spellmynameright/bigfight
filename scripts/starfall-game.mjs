@@ -10,6 +10,7 @@ import { encodeInput, INPUT_BYTES, NetIntentSource } from '../src/net/inputCodec
 import { simPhase } from '../src/net/simPhase.ts';
 import { LoopbackHub } from '../src/net/transport.ts';
 import { preloadStage } from '../src/stages/plates.ts';
+import { bossStories } from '../src/ui/bossStories.ts';
 import { modeAccess } from '../src/ui/modePages.ts';
 
 const { game, flow, GameplayScreen } = window.__bf;
@@ -86,12 +87,32 @@ async function campaign(level, lose = false) {
     equal(story.index, 1, 'Next line');
     controls.querySelector('[aria-label="Replay story"]').click();
     equal(story.index, 0, 'Replayed from the start');
+    const { seconds, lines } = bossStories[bossId];
+    const frames = Math.round(seconds / TIMESTEP);
     if (first) {
-      for (let i = 0; i < 960 && screens.top === story; i++) screens.update(TIMESTEP);
+      let panel = -1;
+      for (let i = 1; i < frames; i++) {
+        screens.update(TIMESTEP);
+        if (panel === story.index) continue;
+        panel = story.index;
+        screens.render(1);
+        const [, , line, shot] = lines[panel];
+        const art = document.querySelector('.bf-encore-memory');
+        const caption = document.querySelector('.bf-encore-caption');
+        const memory = shot === 'then' || shot === 'now';
+        check(art.hidden !== memory && caption.hidden === !line, 'Story cut and caption');
+        if (memory) {
+          check(getComputedStyle(art).opacity === '1', 'Cutaway visible on the first frame');
+          const pixel = art.getContext('2d').getImageData(art.width / 2, art.height / 2, 1, 1);
+          check(pixel.data[3] === 255, 'Storybook frame drawn');
+        }
+      }
+      check(screens.top === story && story.index === lines.length - 1, 'Last line ran short');
+      screens.update(TIMESTEP);
     } else if (manual) {
-      for (let i = 0; i < 965; i++) screens.update(TIMESTEP);
+      for (let i = 0; i <= frames; i++) screens.update(TIMESTEP);
       equal(story.index, 0, 'Reduced motion waits for the player');
-      for (let i = 0; i < 5; i++) controls.querySelector('[data-menu-first]').click();
+      for (let i = 0; i < lines.length; i++) controls.querySelector('[data-menu-first]').click();
     } else controls.querySelector('[data-back]').click();
     check(!document.querySelector('.bf-encore'), 'Story did not close');
     equal(localStorage.getItem(SAVE_KEY), paid, 'Story changed the reward');

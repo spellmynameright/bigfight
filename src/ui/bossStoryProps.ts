@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { Rig } from '../rigs/FighterRig';
 import { makeToonMaterial } from '../render/toon';
 import type { BossId } from '../data/types';
 
@@ -20,21 +22,70 @@ export class BossStoryProps {
 
   constructor(
     id: BossId,
-    payoff: number,
+    private hero: Rig,
+    private boss: T.Group,
     private guest?: T.Group,
   ) {
     this[id]();
-    for (let i = 0; i < 16; i++) {
-      const star = this.star(this.root, i % 2 ? gold : light, 0.04 + 0.02 * (i % 3));
-      const angle = 0.18 + (i % 8) * 0.39;
+  }
+
+  // A ground plane under the entire cast, including the rear feet and the landing spot.
+  floor(accent: string) {
+    const surface = new T.PlaneGeometry(48, 12, 1, 12);
+    const top = new T.Color(accent).lerp(new T.Color(0x292451), 0.72);
+    const bottom = new T.Color(0x191632);
+    const colors: number[] = [];
+    for (let row = 0; row <= 12; row++) {
+      const color = top.clone().lerp(bottom, Math.min(1, row / 3.4));
+      colors.push(...color.toArray(), ...color.toArray());
+    }
+    surface.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+    this.paints.set(-1, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    const floor = this.mesh(this.root, surface, -1, 0, -0.035, 4.55);
+    floor.rotation.x = -Math.PI / 2;
+    this.paints.set(-2, new T.MeshBasicMaterial({ color: accent, toneMapped: false }));
+    this.mesh(this.root, new T.BoxGeometry(48, 0.03, 0.04), -2, 0, -0.026, -1.45);
+    this.paints.set(
+      -3,
+      new T.MeshBasicMaterial({ color: 0x211938, transparent: true, opacity: 0.25, depthWrite: false }),
+    );
+    for (let i = -8; i <= 8; i++) {
+      const seam = this.mesh(this.root, new T.PlaneGeometry(0.012, 8), -3, i, -0.031, 2.55);
+      seam.rotation.x = -Math.PI / 2;
+    }
+  }
+
+  private group(parent: T.Object3D = this.root) {
+    const group = new T.Group();
+    parent.add(group);
+    return group;
+  }
+
+  private wind(start: number, x: number, y: number, drift = -1, rise = 1) {
+    for (let i = 0; i < 6; i++) {
+      const curl = this.path(
+        this.root,
+        i % 2 ? light : teal,
+        0.017,
+        [
+          [0, 0],
+          [-0.32, -0.05],
+          [-0.62, 0.04],
+          [-0.72, 0.2],
+          [-0.64, 0.26],
+          [-0.57, 0.21],
+        ],
+        0.38,
+      );
       this.moves.push(t => {
-        const p = (t - payoff - 0.06 * (i % 4)) / 1.35;
-        star.visible = p > 0 && p < 1;
-        if (!star.visible) return;
-        const r = (i < 8 ? 1.14 : 1.9) * (1 - (1 - p) ** 3);
-        star.position.set(r * Math.cos(angle), 0.87 + r * Math.sin(angle) - 0.8 * p * p, 0.55);
-        star.rotation.z = 4 * p;
-        star.scale.setScalar(arc(p));
+        const p = (t - start - i * 0.19) / 1.08;
+        curl.visible = p > 0 && p < 1;
+        if (!curl.visible) return;
+        curl.position.x = x + p * drift;
+        curl.position.y = y + p * p * rise + (i % 3) * 0.12;
+        curl.scale.setScalar(arc(p));
+        curl.scale.x *= -Math.sign(drift);
+        curl.rotation.z = -0.9 * p;
       });
     }
   }
@@ -110,6 +161,28 @@ export class BossStoryProps {
     }
     this.mesh(drum, new T.CylinderGeometry(0.32, 0.32, 0.02, 28), light, 0, 0.44);
     for (let i = -1; i <= 1; i++) this.star(drum, light, 0.078).position.set(i * 0.19, 0.23, i ? 0.29 : 0.345);
+    const hole = this.group(drum);
+    const print = this.ball(hole, ink, 0.165, 0, 0.45, 0);
+    print.scale.set(0.74, 0.16, 1.12);
+    this.ball(hole, ink, 0.087, 0, 0.45, -0.226).scale.y = 0.28;
+    const patch = this.group();
+    this.mesh(patch, new T.CylinderGeometry(0.34, 0.34, 0.035, 24), 0xc43362);
+    for (let i = 0; i < 14; i++) {
+      const a = (i * Math.PI) / 7;
+      this.ball(patch, gold, 0.022, 0.31 * Math.cos(a), 0.018, 0.31 * Math.sin(a));
+    }
+    this.moves.push(t => {
+      const tilt = ease(t, 6.9, 7.9) - ease(t, 10.2, 11.1);
+      drum.rotation.x = tilt * 1.02;
+      drum.position.y = 0.32 * tilt;
+      drum.position.x = -0.52 * tilt;
+      const mend = ease(t, 31.4, 32.85);
+      patch.visible = mend > 0;
+      patch.position.set(1.52 * (1 - mend), 0.47 + 0.67 * (1 - mend) + 0.62 * arc(mend), 0.52);
+      patch.rotation.z = 1.15 * (1 - mend);
+      patch.scale.x = 0.25 + 0.75 * mend;
+      hole.visible = mend < 1;
+    });
     for (const side of [-1, 1]) {
       const wrist = this.guest?.getObjectByName(side < 0 ? 'wristL' : 'wristR');
       if (!wrist) continue;
@@ -124,7 +197,9 @@ export class BossStoryProps {
       const up = new T.Vector3(0, 1, 0),
         aim = new T.Vector3();
       this.moves.push(t => {
-        const strike = ease(t, 9, 9.55) * Math.max(0, Math.cos((t - 9.6) * 10.65) * side);
+        const strike =
+          (t >= 45.4 ? ease(t, 45.4, 45.65) - ease(t, 46.95, 47.2) : ease(t, 32.8, 33) - ease(t, 38.6, 38.8)) *
+          Math.max(0, Math.cos(((t - (t >= 45.4 ? 45.7 : 33)) * Math.PI) / 0.375) * side);
         stick.position.set(-side * 0.05, -0.09, 0.12);
         wrist.localToWorld(stick.position);
         const hit = Math.asin(T.MathUtils.clamp((0.501 - stick.position.y) / length, -1, 1));
@@ -133,10 +208,37 @@ export class BossStoryProps {
         stick.quaternion.setFromUnitVectors(up, aim.normalize());
       });
     }
-    this.notes(9.6, 0, 0.95);
+    this.notes(33, 0, 0.95);
+    this.notes(45.7, 0, 0.95);
   }
 
   private giantGhost() {
+    const mist = new T.MeshBasicMaterial({ color: 0xb0d9e6, transparent: true, opacity: 0.24, depthWrite: false });
+    this.paints.set(0xb0d9e6, mist);
+    for (let i = 0; i < 18; i++) {
+      const cloud = this.ball(this.root, 0xb0d9e6, 1);
+      this.moves.push(t => {
+        const suck = ease(t, 31 + i * 0.06, 33 + i * 0.07);
+        cloud.visible = suck < 1;
+        cloud.position.set(
+          (1 - suck) * (3.4 * Math.sin(i * 8 + 0.4 * t)) + 1.45 * suck,
+          (1 - suck) * (0.14 + (i % 5) * 0.18) + 1.4 * suck,
+          i % 3 ? -0.7 : 0.85,
+        );
+        cloud.scale.set(1.3 * (1 - suck), 0.13 * (1 - suck), 0.18);
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      const lamp = this.group();
+      this.mesh(lamp, new T.CylinderGeometry(0.115, 0.115, 0.26, 12), gold);
+      for (const sign of [-1, 1]) this.mesh(lamp, new T.CylinderGeometry(0.14, 0.14, 0.05, 12), ink, 0, sign * 0.13);
+      this.star(lamp, light, 0.26).position.z = -0.13;
+      this.moves.push(t => {
+        const p = ease(t, 34.2 + 0.3 * i, 35.2 + 0.3 * i);
+        lamp.scale.setScalar(p);
+        lamp.position.set(1.05 - i * 0.55, 1.55 + 0.56 * p + 0.09 * Math.cos(i + 3 * t), -0.64);
+      });
+    }
     const lamp = new T.Group();
     this.root.add(lamp);
     this.path(lamp, ink, 0.022, [
@@ -162,9 +264,11 @@ export class BossStoryProps {
     const rays = this.star(lamp, light, 0.68);
     rays.position.z = -0.27;
     this.moves.push(t => {
-      const lit = ease(t, 6.8, 7.25);
-      lamp.position.set(-0.78 + 0.84 * ease(t, 7.4, 9.3), 0.3 + lit * (1.34 + 0.08 * Math.sin(t * 4)), 0.37);
-      lamp.rotation.z = 0.16 * Math.sin(4 * t) * lit;
+      const lit = ease(t, 26.45, 26.9);
+      lamp.position.set(-0.78 + 0.84 * ease(t, 27.4, 29.3), 0.3 + lit * (1.34 + 0.08 * Math.sin(t * 4)), 0.37);
+      const since = t - (t >= 24.7 ? 24.7 : 22.7);
+      const wobble = since < 0 ? 0 : 0.39 * Math.sin(13 * since) * Math.exp(-4 * since);
+      lamp.rotation.z = 0.16 * Math.sin(4 * t) * lit + wobble;
       glow.scale.setScalar(lit);
       rays.scale.setScalar(lit * (0.88 + 0.1 * Math.sin(4 * t)));
       rays.rotation.z = t * 0.6;
@@ -172,6 +276,62 @@ export class BossStoryProps {
   }
 
   private giantEagle() {
+    const pile = this.group();
+    pile.position.x = -0.22;
+    this.paints.set(-4, new T.MeshBasicMaterial({ color: ink, transparent: true, opacity: 0.42, depthWrite: false }));
+    const shadow = this.mesh(pile, new T.CircleGeometry(0.54, 32), -4, -0.72, -0.01, -0.08);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.scale.y = 0.64;
+    for (let i = 0; i < 5; i++) {
+      const quilt = this.group(pile);
+      const color = i % 2 ? teal : coral;
+      this.mesh(quilt, new RoundedBoxGeometry(0.78, 0.145, 0.49, 3, 0.07), color);
+      this.path(
+        quilt,
+        light,
+        0.012,
+        [
+          [-0.32, 0.023],
+          [-0.11, 0.008],
+          [0.12, 0.024],
+          [0.32, 0.014],
+        ],
+        0.241,
+      );
+      for (let j = -2; j <= 2; j++) this.star(quilt, light, 0.033).position.set(0.13 * j, -0.02, 0.246);
+      quilt.position.set(-0.72 + 0.048 * Math.cos(i * 3), 0.067 + i * 0.125, -0.18);
+      quilt.rotation.z = 0.046 * Math.sin(5 * i);
+      quilt.rotation.y = 0.1 * Math.sin(i * 6);
+    }
+    for (const side of [-1, 1]) {
+      const mitt = this.group(pile);
+      mitt.position.set(-0.94 + side * 0.078, 0.66, 0.034);
+      mitt.rotation.z = side * 0.24;
+      mitt.rotation.x = -1.05;
+      this.ball(mitt, teal, 0.078).scale.y = 1.38;
+      this.ball(mitt, teal, 0.04, 0.074 * side, -0.03);
+      this.mesh(mitt, new RoundedBoxGeometry(0.13, 0.055, 0.103, 2, 0.02), light, 0, -0.1);
+    }
+    const crest = this.boss.getObjectByName('raptor-head') ?? this.boss;
+    const perch = new T.Vector3();
+    const sock = this.group();
+    this.mesh(sock, new T.CylinderGeometry(0.095, 0.09, 0.3, 12), coral, 0, 0.12);
+    this.mesh(sock, new T.CylinderGeometry(0.111, 0.111, 0.085, 12), light, 0, 0.255);
+    this.ball(sock, coral, 0.105, -0.067, 0).scale.x = 1.64;
+    this.ball(sock, light, 0.091, -0.163, 0);
+    this.moves.push(t => {
+      pile.visible = t < 39.3;
+      const gust = ease(t, 36.8, 39.1);
+      crest.localToWorld(perch.set(0.02, 0.63, 0.115));
+      sock.position.set(pile.position.x - 0.56, 0.735, -0.04).lerp(perch, gust);
+      sock.position.y += 0.87 * arc(gust);
+      sock.position.z += 0.35 * arc(gust);
+      sock.rotation.z = -0.5 + gust * (2 * Math.PI + 0.82) + 0.19 * Math.sin(7 * t) * gust;
+    });
+    this.wind(30.45, 1.26, 0.43);
+    // Pico's first gust catches the sock. The air curls back above the quilts.
+    this.wind(36.13, 0.18, 0.37);
+    this.wind(37.1, -0.91, 1.03, 1.88, 1.44);
     // Each glint hangs for a moment where Pico flew, then fades as the loop closes.
     for (let i = 0; i < 22; i++) {
       const when = 9.35 + i * 0.135;
@@ -179,7 +339,7 @@ export class BossStoryProps {
       const glint = this.star(this.root, i % 2 ? gold : light, 0.092);
       glint.position.set(x, y + 0.3, z - 0.14);
       this.moves.push(t => {
-        const age = t - when;
+        const age = t - 22.2 - when;
         glint.visible = age > 0 && age < 1.32;
         if (!glint.visible) return;
         glint.scale.setScalar(arc(age / 1.32));
@@ -196,12 +356,38 @@ export class BossStoryProps {
     this.mesh(pot, new T.TorusGeometry(0.47, 0.04, 10, 32), ink, 0, 0.42).rotation.x = Math.PI / 2;
     this.star(pot, light, 0.14).position.set(0, 0.24, 0.405);
     const corn = this.ball(pot, gold, 0.155, 0, 0.47);
+    const earth = this.ball(pot, 0x63354e, 0.42, 0, 0.4);
+    earth.scale.y = 0.15;
+    const plant = this.group(pot);
+    plant.position.y = 0.44;
+    this.path(plant, 0x298869, 0.038, [
+      [0, 0],
+      [-0.09, 0.46],
+      [0.04, 0.96],
+      [-0.03, 1.36],
+    ]);
     for (let i = 0; i < 5; i++) {
-      const spark = this.ball(pot, i % 2 ? gold : coral, 0.05);
+      const sign = i % 2 ? -1 : 1;
+      const leaf = this.ball(plant, i % 2 ? 0x42ce73 : 0x87e446, 0.17, 0.2 * sign, 0.37 + i * 0.21);
+      leaf.scale.set(1.7, 0.55, 0.67);
+      leaf.rotation.z = 0.64 * sign;
+    }
+    const flame = this.group();
+    this.ball(flame, coral, 0.128).scale.y = 1.28;
+    this.ball(flame, gold, 0.085, 0, -0.022, 0.068).scale.y = 1.25;
+    this.mesh(flame, new T.ConeGeometry(0.109, 0.24, 12), coral, 0, 0.148);
+    this.moves.push(t => {
+      const warmth = ease(t, 31.4, 32.14) - ease(t, 33.5, 34.3);
+      flame.position.set(0.61, 1.15 + 0.041 * Math.sin(t * 7), 0.03);
+      flame.scale.setScalar(warmth * (0.85 + 0.14 * Math.sin(t * 16)));
+      flame.rotation.z = 0.14 * Math.sin(19 * t);
+    });
+    for (let i = 0; i < 9; i++) {
+      const spark = this.star(this.root, i % 2 ? gold : coral, 0.06);
       this.moves.push(t => {
-        const p = (t - 7.48 - 0.24 * i) / 0.93;
-        spark.visible = p >= 0 && p < 1;
-        if (spark.visible) spark.position.set(0.95 * (1 - p), 0.46 + 0.34 * arc(p), 0.05);
+        const p = (t - 31.68 - i * 0.13) / 0.98;
+        spark.visible = p > 0 && p < 1;
+        if (spark.visible) spark.position.set(0.61 - 0.94 * p, 1.15 - 0.69 * p + 0.21 * arc(p), 0.51);
       });
     }
     const puff = new T.Group();
@@ -218,13 +404,18 @@ export class BossStoryProps {
       );
     }
     this.moves.push(t => {
-      corn.visible = t < 9.7;
-      corn.position.y = 0.47 + 0.043 * ease(t, 7.4, 9.7) * Math.sin(t * 35);
-      puff.visible = !corn.visible;
-      const launch = ease(t, 9.7, 11.2);
-      puff.position.y = 0.53 + 1.45 * arc(launch) + 0.41 * launch + 0.16 * arc(ease(t, 11.2, 11.66));
-      puff.rotation.z = launch * 6.28;
-      puff.scale.setScalar(ease(t, 9.7, 9.86));
+      const sow = ease(t, 29.6, 32.24);
+      corn.visible = sow < 1;
+      corn.position.set(0.98 * (1 - sow), 0.7 + 0.65 * arc(sow) - 0.33 * sow, 0.04);
+      corn.scale.setScalar(1 - 0.75 * sow);
+      const grow = ease(t, 33, 35.8);
+      plant.scale.setScalar(grow);
+      plant.rotation.z = 0.1 * Math.sin(t * 4);
+      const launch = ease(t, 45.84, 47.34);
+      puff.visible = launch > 0;
+      puff.position.set(0.94, 0.49 + 0.72 * arc(launch), 0.27);
+      puff.rotation.z = 6.28 * launch;
+      puff.scale.setScalar(0.46 * ease(t, 45.84, 45.98));
     });
   }
 
@@ -249,59 +440,128 @@ export class BossStoryProps {
         [a, b],
       ]);
     });
-    this.path(kite, ink, 0.018, [
-      [0, -0.53],
-      [0.18, -0.81],
-      [0, -1.09],
-    ]);
-    this.mesh(kite, new T.BoxGeometry(0.45, 0.29, 0.06), ink, 0, -1.14);
-    this.mesh(kite, new T.BoxGeometry(0.41, 0.25, 0.06), light, 0, -1.14, 0.01);
+    const face = this.group(kite);
+    face.position.set(0, 0.04, 0.06);
+    this.ball(face, coral, 0.166).scale.set(1.3, 0.78, 0.42);
+    for (const side of [-1, 1]) {
+      this.ball(face, ink, 0.068, 0.086 * side, 0.08, 0.056);
+      this.ball(face, light, 0.044, 0.086 * side, 0.08, 0.088);
+      this.ball(face, ink, 0.024, 0.086 * side, 0.08, 0.119);
+      this.ball(face, coral, 0.08, 0.24 * side, 0.024, 0.03);
+    }
     this.path(
-      kite,
-      coral,
-      0.018,
+      face,
+      ink,
+      0.014,
       [
-        [-0.19, -1.04],
-        [0, -1.18],
-        [0.19, -1.04],
+        [-0.05, -0.026],
+        [0, -0.059],
+        [0.06, -0.026],
       ],
-      0.05,
+      0.077,
     );
-    this.star(kite, coral, 0.08).position.set(0, -1.16, 0.08);
-    this.moves.push(t => {
-      const rise = ease(t, 10.05, 11.65),
-        away = ease(t, 11.5, 16);
-      kite.position.set(
-        -0.45 + 0.49 * rise + 1.95 * away,
-        1.24 + 0.83 * rise + 1.67 * away + 0.055 * Math.sin(5 * t),
-        0.28 - 2 * away,
+    const loop = this.mesh(this.root, new T.TorusGeometry(0.21, 0.024, 8, 32), gold);
+    const cord = this.mesh(this.root, new T.CylinderGeometry(0.015, 0.015, 1, 8), ink);
+    const palm = this.boss.getObjectByName('back-claw')!.getObjectByName('palm')!;
+    const silk = this.boss.getObjectByName('kite-streamer')!;
+    const hand = this.hero.joints.foreArmR;
+    const anchor = new T.Vector3(),
+      tip = new T.Vector3(),
+      direction = new T.Vector3();
+    const up = new T.Vector3(0, 1, 0);
+    this.wind(35.45, 1.19, 0.64);
+    this.wind(37.15, 1.19, 0.68);
+    for (let i = 0; i < 3; i++) {
+      const ribbon = this.path(
+        this.root,
+        i % 2 ? teal : coral,
+        0.04,
+        [
+          [0, 0],
+          [0.18, 0.07],
+          [0.29, -0.06],
+          [0.4, 0],
+        ],
+        0.22,
       );
-      kite.rotation.z = 0.32 * (1 - rise) + 0.18 * Math.sin(t * 4);
-      kite.scale.setScalar(1 - 0.66 * away);
-      kite.scale.x *= 0.36 + 0.64 * ease(t, 9.4, 10.4);
+      this.moves.push(t => {
+        const p = ease(t, 31.5 + i * 0.32, 33.6 + i * 0.32);
+        ribbon.visible = p > 0 && p < 1;
+        ribbon.position.set(1.28 - 1.9 * p, 1.72 - 1.52 * p + 0.22 * Math.sin(9 * p), 0.33);
+        ribbon.rotation.z = t * 3;
+      });
+    }
+    this.moves.push(t => {
+      const inspect = ease(t, 17.4, 20.75);
+      const rise = ease(t, 35.2, 38.6);
+      kite.position.set(
+        -0.49 + 0.39 * inspect + 0.33 * rise + 0.1 * Math.sin(t * 3) * rise,
+        0.56 + 0.51 * inspect + 1.01 * rise + 0.06 * Math.sin(5 * t),
+        0.22,
+      );
+      kite.rotation.z = 0.69 * (1 - inspect) + 0.14 * Math.sin(t * 4);
+      kite.scale.setScalar(1 - 0.26 * rise);
+      kite.scale.x *= 0.42 + 0.58 * inspect;
+      silk.visible = t < 32;
+      const grip = ease(t, 34.4, 36.9);
+      hand.getWorldPosition(anchor);
+      palm.getWorldPosition(tip);
+      anchor.lerp(tip, grip);
+      loop.visible = cord.visible = t >= 33.35;
+      loop.position.copy(anchor);
+      loop.position.z += 0.2;
+      loop.rotation.x = 0.52;
+      loop.scale.setScalar(0.75 + 0.24 * grip);
+      kite.localToWorld(tip.set(0, -0.56, 0));
+      direction.subVectors(tip, loop.position);
+      cord.scale.y = direction.length();
+      cord.position.lerpVectors(tip, loop.position, 0.5);
+      cord.quaternion.setFromUnitVectors(up, direction.normalize());
     });
   }
 
   private bellBloom() {
-    for (const side of [-1, 1]) {
-      const bell = new T.Group();
-      this.root.add(bell);
-      bell.position.set(side * 0.39, 1.93, 0);
-      this.ball(bell, ink, 0.085);
-      this.ball(bell, gold, 0.225, 0, -0.25);
-      this.mesh(bell, new T.CylinderGeometry(0.22, 0.29, 0.29, 24), gold, 0, -0.41);
-      this.mesh(bell, new T.CylinderGeometry(0.31, 0.31, 0.065, 24), ink, 0, -0.56);
-      this.ball(bell, coral, 0.09, 0, -0.64);
-      this.moves.push(t => {
-        const first = side < 0 ? 3.9 : 5;
-        const swing = (s: number) => (s < 0 ? 0 : Math.sin(12 * s) * Math.exp(-1.74 * s));
-        bell.rotation.z = side * (0.54 * swing(t - first) + 0.75 * swing(t - 10.4));
-      });
-    }
+    const bell = this.group();
+    this.ball(bell, ink, 0.054);
+    this.ball(bell, gold, 0.165, 0, -0.18);
+    this.mesh(bell, new T.CylinderGeometry(0.16, 0.22, 0.19, 24), gold, 0, -0.3);
+    this.mesh(bell, new T.CylinderGeometry(0.24, 0.24, 0.052, 24), ink, 0, -0.4);
+    this.ball(bell, coral, 0.064, 0, -0.47);
+    this.path(
+      bell,
+      ink,
+      0.015,
+      [
+        [-0.06, -0.4],
+        [0.02, -0.32],
+        [-0.045, -0.26],
+        [0.02, -0.18],
+      ],
+      0.21,
+    );
+    const stand = this.group();
+    this.path(stand, ink, 0.034, [
+      [-0.64, 0],
+      [-0.64, 1.09],
+      [-0.32, 1.39],
+      [0, 1.24],
+      [0, 1.13],
+    ]);
+    this.mesh(stand, new T.CylinderGeometry(0.12, 0.19, 0.075, 24), gold, -0.64, 0.04);
+    this.moves.push(t => {
+      const hit = t - 33.24;
+      bell.position.set(0, 1.13, 0);
+      bell.rotation.z = hit < 0 ? 0.035 * Math.sin(t * 3) : Math.sin(hit * 14) * Math.exp(-1.65 * hit);
+      const voice = t < 2 ? Math.sin(20 * t) * 0.43 : t < 30.5 && t > 28 ? Math.sin(6 * t) * 0.26 : 0;
+      for (const name of ['echo-vine', 'lead-vine']) {
+        const cup = this.boss.getObjectByName(name)?.getObjectByName('conducting-bell');
+        if (cup) cup.rotation.z = voice;
+      }
+    });
     for (let i = 0; i < 7; i++) {
       const x = (i - 3) * 0.33,
         y = 0.29 + 0.18 * (i % 3);
-      this.path(this.root, 0x298869, 0.03, [
+      const stem = this.path(this.root, 0x298869, 0.03, [
         [x, 0],
         [x, y - 0.015],
       ]);
@@ -311,42 +571,86 @@ export class BossStoryProps {
       for (let j = 0; j < 6; j++)
         this.ball(flower, i % 2 ? 0xfe82ba : light, 0.102, 0.125 * Math.sin(j * 1.047), 0.125 * Math.cos(j * 1.047));
       this.ball(flower, gold, 0.099, 0, 0, 0.08);
-      this.moves.push(t => flower.scale.setScalar(0.28 + 0.72 * ease(t, 10.4 + i * 0.29, 10.9 + i * 0.29)));
+      this.moves.push(t => {
+        const jump = i === 3 ? arc(ease(t, 32.74, 33.74)) : 0;
+        flower.position.y = y + 0.28 * jump;
+        stem.scale.y = flower.position.y / y;
+        flower.scale.setScalar(0.32 + 0.68 * ease(t, i === 3 ? 33.24 : 44.8, i === 3 ? 33.8 : 45.6));
+      });
     }
-    this.notes(10.4, 0, 1.25);
+    this.notes(33.24, 0, 0.73);
   }
 
   private orbitOwl() {
+    // The little light from Owl’s sleeve becomes the point of the compass.
     const points: Point[] = [
-      [0, 1.6],
-      [-0.78, 2.15],
-      [-0.94, 1.52],
-      [0, 0.69],
-      [0.94, 1.52],
-      [0.78, 2.15],
-      [0, 1.6],
+      [-0.42, 1.5],
+      [-1.17, 1.96],
+      [-0.68, 0.92],
+      [0, 0.53],
+      [0.68, 0.92],
+      [1.17, 1.96],
+      [0, 2.45],
     ];
-    points.slice(0, -1).forEach(([x, y], i) => {
-      const star = this.star(this.root, gold, 0.19);
-      this.star(star, light, 0.12).position.z = 0.01;
-      const [a, b] = points[i + 1]!;
-      const thread = this.path(this.root, light, 0.018, [
-        [0, 0],
-        [a - x, b - y],
-      ]);
-      thread.position.set(x, y, -0.12);
+    const colors = [0xffda61, 0x78f5ee, 0xffe185, 0xff8764, 0x70f2ed, 0xffaed9, 0xf4d7ff];
+    const stars = points.map(([x, y], i) => {
+      const star = this.star(this.root, colors[i]!, i === 6 ? 0.219 : 0.153);
+      this.star(star, light, 0.087).position.z = 0.014;
       this.moves.push(t => {
-        const p = ease(t, 10 + i * 0.16, 11.3 + i * 0.16),
-          theta = t * 1.4 + (i * Math.PI) / 3;
+        const little = i === 6;
+        const appear = little
+          ? ease(t, 11.6, 12.1)
+          : i === 0
+            ? ease(t, 33.2, 33.9)
+            : ease(t, 39.7 + i * 0.26, 40.3 + i * 0.26);
+        const rise = ease(t, 39.65 + i * 0.34, 40.9 + i * 0.44);
+        const catchIt = ease(t, 22, 24.6);
+        const link = ease(t, 33.2, 35.3);
+        const sx = little ? 1.27 - 1.26 * catchIt : i === 0 ? -0.77 : 1.7;
+        const sy = little ? 1.06 - 0.24 * catchIt + 0.86 * link : i === 0 ? 1.6 : 1.14;
         star.position.set(
-          x * p + 0.37 * (1 - p) * Math.cos(theta),
-          y * p + (0.66 + 0.32 * Math.sin(theta)) * (1 - p),
-          0.26,
+          sx + (x - sx) * rise - 0.52 * arc(rise),
+          sy + (y - sy) * rise + 0.37 * arc(rise) + 0.055 * Math.sin(4 * t + i),
+          0.42,
         );
-        star.rotation.z = theta * (1 - p);
-        thread.scale.setScalar(ease(t, 12.1 + i * 0.26, 12.4 + i * 0.26));
+        star.scale.setScalar(appear * (little ? 1 - 0.58 * catchIt + 0.67 * link : 1));
+        star.rotation.z = 0.13 * Math.sin(3 * t + i) + rise * Math.PI * 2;
       });
+      return star;
     });
+    for (const [i, j] of [
+      [0, 6],
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [4, 5],
+      [5, 6],
+      [3, 6],
+    ] as const) {
+      const thread = this.mesh(this.root, new T.CylinderGeometry(0.012, 0.012, 1, 8), light);
+      const dir = new T.Vector3(),
+        up = new T.Vector3(0, 1, 0);
+      this.moves.push(t => {
+        const a = stars[i]!.position,
+          b = stars[j]!.position;
+        const start = i === 0 && j === 6 ? 34.4 : 41.3 + 0.4 * Math.min(i, 5);
+        const p = ease(t, start, start + 0.4);
+        thread.visible = p > 0;
+        dir.subVectors(b, a);
+        thread.scale.y = dir.length() * p;
+        thread.position.lerpVectors(a, b, 0.5 * p);
+        thread.position.z -= 0.02;
+        thread.quaternion.setFromUnitVectors(up, dir.normalize());
+      });
+    }
+    for (let i = 0; i < 36; i++) {
+      const spark = this.star(this.root, i % 2 ? gold : light, 0.028 + 0.018 * (i % 3));
+      this.moves.push(t => {
+        spark.position.set(3.8 * Math.sin(23 * i), 1.15 + 1.7 * Math.abs(Math.cos(8 * i)), -0.82);
+        spark.scale.setScalar(ease(t, 41 + i * 0.08, 42 + i * 0.08) * (0.78 + 0.46 * Math.sin(3 * t + i)));
+      });
+    }
   }
 
   draw(t: number) {
@@ -364,9 +668,9 @@ export function firstFlight(time: number) {
   const loop = ease(time, 9.02, 12.16) * Math.PI * 2;
   const lift = ease(time, 8.66, 9.43) - ease(time, 11.94, 12.56);
   return {
-    x: 0.79 * Math.sin(loop),
+    x: 0.79 * Math.sin(loop) + 0.31 * ease(time, 10.7, 12.54),
     y: (1 - Math.cos(loop)) * 0.66 + 0.53 * lift + 0.038 * Math.sin(19 * time) * lift,
-    z: -0.45 * Math.sin(loop),
+    z: 0.48 * lift - 0.45 * Math.sin(loop),
     roll: loop,
     lift,
   };

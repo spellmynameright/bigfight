@@ -1,6 +1,6 @@
 import { BOSSES } from '../data/enemies';
 import { actInStory } from './bossStoryStage';
-import { bossStories, STORY_SECONDS } from './bossStories';
+import { bossStories } from './bossStories';
 import { duels, duelTime } from './originDuels';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -227,7 +227,7 @@ test('every winning fighter clears the face and chest in each boss story', () =>
       for (const { id: bossId } of BOSSES) {
         const times = bossStories[bossId].actions.map(([time]) => time);
         // Sample the transitions too. The elbow can swing through a face between two clear poses.
-        for (let frame = 0; frame <= STORY_SECONDS * 60; frame++) times.push(frame / 60);
+        for (let frame = 0; frame <= bossStories[bossId].seconds * 60; frame++) times.push(frame / 60);
         for (const time of times) {
           actInStory(rig, { characterId, bossId }, time);
           const fault = inspect();

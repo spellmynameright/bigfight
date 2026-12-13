@@ -4,7 +4,7 @@ import { clamp } from '../core/math';
 export type LiveUiKind = 'move' | 'confirm' | 'back' | 'buy' | 'error' | 'unlock';
 export const STARFALL_BOSSES = ['Gale Crab', 'Bell Bloom', 'Orbit Owl'] as const;
 export type StarfallCue = typeof STARFALL_BOSSES[number] | 'arrival' | 'finale';
-export type StoryCue = 'drum' | 'highBell' | 'lowBell' | 'pop' | 'twinkle' | 'flutter' | 'breeze';
+export type StoryCue = 'bonk' | 'drum' | 'highBell' | 'lowBell' | 'pop' | 'twinkle' | 'flutter' | 'breeze';
 type StarfallWarning = 'galeCrabSkitter' | 'bellBloomPeal' | 'orbitOwlEclipse';
 type UiKind = LiveUiKind;
 type SourceNode = AudioBufferSourceNode | OscillatorNode;
@@ -386,6 +386,11 @@ export class Sfx {
       length = Math.max(length, duration);
     };
     switch (cue) {
+      case 'bonk':
+        tone(314, 288, .34, .18);
+        tone(727, 690, .13, .1);
+        tone(1020, 982, .055, .055);
+        break;
       case 'drum':
         tone(245, 92, .15, .17);
         tone(490, 166, .06, .05);

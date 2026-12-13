@@ -1,6 +1,5 @@
 .bf-menu.bf-encore {
   --night: #191632;
-  --floor: 73%;
   padding: 0;
   color: #fffdf4;
   background: var(--night);
@@ -10,16 +9,17 @@
     linear-gradient(#16113299, transparent 33% 60%, #17153799);
 }
 .bf-encore-stage { position: absolute; inset: 4% 0 16%; animation: none; }
+.bf-encore-stage::after {
+  content: '';
+  position: absolute;
+  inset: 87% 0 0;
+  background: linear-gradient(transparent, var(--night));
+  pointer-events: none;
+}
 .bf-encore-floor {
   position: absolute;
-  inset: calc(var(--floor) - 5%) -5% 0;
-  border-top: .42dvh solid color-mix(in srgb, var(--accent) 64%, white);
-  background:
-    repeating-linear-gradient(110deg, transparent 0 9vw, #17122d28 9.1vw 9.4vw),
-    linear-gradient(color-mix(in srgb, var(--accent) 45%, #292451), var(--night) 53%);
-  transform: perspective(34dvh) rotateX(18deg);
-  transform-origin: top;
-  box-shadow: 0 -.38dvh 0 var(--night);
+  inset: 74% 0 0;
+  background: linear-gradient(transparent, var(--night) 30%);
   animation: none;
 }
 .bf-encore-head {
@@ -91,11 +91,30 @@
   .bf-encore-head { flex-direction: column; gap: 3dvh; }
   .bf-encore-head h1 { font-size: min(8.5vw,6dvh); }
   .bf-encore-stage { inset: 21% 0 23%; }
-  .bf-menu.bf-encore { --floor: 71%; }
   .bf-encore-caption { font-size: min(5vw,4dvh); width: 92%; bottom: calc(var(--safe-b) + 5dvh); }
   .bf-encore-controls .bf-btn { font-size: min(5vw,3dvh); }
 }
 
-/* Keep the distant scenery and floor in the same shot as the actors. */
-.bf-encore-close .bf-scene { transform: scale(1.23); transform-origin: 26% 63%; }
-.bf-encore-close .bf-encore-floor { transform: perspective(34dvh) rotateX(18deg) scale(1.4); transform-origin: 30% 0; }
+/* The air clears during the repair. Keep the cast in front of the light. */
+.bf-encore .bf-scene-shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#152043cc, #23154a73 66%, #121538bb);
+  opacity: calc(1 - var(--dawn));
+}
+.bf-encore-caption, .bf-encore-memory { animation: none; }
+.bf-encore-memory {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.bf-encore-head, .bf-encore-caption { z-index: 1; }
+.bf-encore[data-shot=hero] { --focus: 24%; }
+.bf-encore[data-shot=boss] { --focus: 76%; }
+.bf-encore:is([data-shot=hero], [data-shot=boss]) .bf-scene {
+  transform: scale(1.28);
+  transform-origin: var(--focus) 63%;
+}

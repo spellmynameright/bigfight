@@ -5,7 +5,8 @@ import { LEVELS } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { Game } from '../Game';
 import type { BossVictory } from '../match/bossVictory';
-import { bossStories, LINE_SECONDS, panelAt, STORY_SECONDS } from '../ui/bossStories';
+import { bossStories, panelAt } from '../ui/bossStories';
+import { MemoryStage } from '../ui/bossMemories';
 import { BossStoryStage } from '../ui/bossStoryStage';
 import { el } from '../ui/dom';
 import { menuButton, menuRoot, calmMotion } from '../ui/menuKit';
@@ -21,11 +22,13 @@ export function afterBoss(game: Game, victory: BossVictory | undefined, next: ()
 export class BossStoryScreen implements Screen {
   private root!: HTMLElement;
   private stage!: BossStoryStage;
+  private memory!: MemoryStage;
   private speaker!: HTMLElement;
   private line!: HTMLElement;
   private advance!: HTMLButtonElement;
   private calm = false;
   private time = 0;
+  private shotAge = 0;
   private index = -1;
   private closed = false;
 
@@ -48,6 +51,7 @@ export class BossStoryScreen implements Screen {
     const host = el('div', 'bf-encore-stage', root);
     host.setAttribute('aria-hidden', 'true');
     this.stage = new BossStoryStage(host, this.cast, this.calm);
+    this.memory = new MemoryStage(root, bossId);
     const head = el('header', 'bf-encore-head', root);
     el('h1', '', head).textContent = story.title;
     const controls = el('div', 'bf-encore-controls', head);
@@ -57,7 +61,7 @@ export class BossStoryScreen implements Screen {
       'NEXT',
       () => {
         if (this.index === story.lines.length - 1) this.finish();
-        else this.seek((this.index + 1) * LINE_SECONDS, 0);
+        else this.seek(story.lines[this.index + 1]![0], 0);
       },
       { tone: 'go', parent: controls },
     );
@@ -89,11 +93,13 @@ export class BossStoryScreen implements Screen {
       }
     }
     this.time = time;
-    const i = panelAt(time);
-    const [speaker, line] = story.lines[i]!;
+    const i = panelAt(story, time);
+    const [start, speaker, line, shot] = story.lines[i]!;
+    const end = story.lines[i + 1]?.[0] ?? story.seconds;
     if (this.index !== i) {
       this.index = i;
-      this.root.classList.toggle('bf-encore-close', !this.calm && i === 1);
+      this.root.dataset.shot = shot;
+      this.line.parentElement!.hidden = !line;
       this.root.dataset.speaker = speaker;
       this.speaker.textContent =
         speaker === 'hero'
@@ -105,17 +111,22 @@ export class BossStoryScreen implements Screen {
       this.advance.querySelector('.bf-btn-label')!.textContent = i === story.lines.length - 1 ? 'DONE' : 'NEXT';
       this.root.style.setProperty('--progress', String((i + 1) / story.lines.length));
     }
-    if (!dt) events.emit('characterIntro', { id: characterId, offset: time });
-    this.stage.pose(this.calm ? time + 1.96 : time, dt, speaker);
+    if (!dt && (!this.calm || !time)) events.emit('characterIntro', { id: bossId, offset: time });
+    const frame = this.calm ? start + (end - start) * 0.62 : time;
+    this.shotAge = frame - start;
+    this.stage.pose(frame, dt, speaker);
+    this.root.style.setProperty('--dawn', String(Math.max(0, Math.min(1, (frame - story.payoff + 6) / 8))));
   }
 
   update(_game: Game, dt: number) {
     if (this.calm || this.closed || dt <= 0) return;
-    if (this.time + dt >= STORY_SECONDS - 1e-8) this.finish();
+    if (this.time + dt >= bossStories[this.cast.bossId].seconds - 1e-8) this.finish();
     else this.seek(this.time + dt, dt);
   }
 
   render() {
+    const shot = bossStories[this.cast.bossId].lines[this.index]![3];
+    this.memory.draw(shot, this.shotAge, this.calm);
     this.stage.render();
   }
 

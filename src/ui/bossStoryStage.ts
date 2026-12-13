@@ -4,8 +4,7 @@ import type { BossVictory } from '../match/bossVictory';
 import { buildBossRig } from '../rigs/bossBuilders';
 import { buildEnemyRig, type MobRig } from '../rigs/enemyBuilders';
 import type { Rig } from '../rigs/FighterRig';
-import { poseIdle } from '../rigs/poses';
-import { showVictory } from '../show/poses';
+import { poseIdle, poseRecover } from '../rigs/poses';
 import { actingAt, bossStories, panelAt } from './bossStories';
 import { BossStoryProps, firstFlight } from './bossStoryProps';
 import { clearIntroArms } from './introClearance';
@@ -18,22 +17,55 @@ const hop = (t: number, a: number, b: number) => {
   return 4 * p * (1 - p);
 };
 
+function danceStep(t: number) {
+  if (t < 33 || (t > 38.5 && t < 45.7)) return 0;
+  const phase = (t < 39 ? t - 33 : t - 45.7) % 1.5;
+  return hop(phase, 0, 0.32) * 0.55 + hop(phase, 0.375, 0.7) * 0.55 + hop(phase, 0.79, 1.49);
+}
+
+function approach(bossId: BossVictory['bossId'], t: number) {
+  // Two short steps toward the shared prop and back, planted while they work.
+  let start: number;
+  switch (bossId) {
+    case 'giantGhost':
+      start = 25;
+      break;
+    case 'lavaGolem':
+      start = 26;
+      break;
+    case 'galeCrab':
+      start = 31;
+      break;
+    case 'orbitOwl':
+      start = 31.5;
+      break;
+    default:
+      return 0;
+  }
+  return ease(t, start, start + 0.88) - ease(t, start + 5, start + 5.88);
+}
+
 export function actInStory(hero: Rig, { bossId, characterId }: BossVictory, time: number) {
   const { from, to, amount } = actingAt(bossId, time);
   // The near glove must stay below the face in profile, even when pointing up.
   const pose = gesturePose(from, to, amount, time);
   pose.armL.z = Math.min(pose.armL.z, 1.13);
-  const speaking = bossStories[bossId].lines[panelAt(time)]?.[0] === 'hero';
+  const speaking = bossStories[bossId].lines[panelAt(bossStories[bossId], time)]?.[1] === 'hero';
   pose.head.z += speaking ? 0.058 * Math.sin(10 * time) : 0.029 * Math.sin(3 * time);
   pose.torso.z += 0.021 * Math.sin(3.8 * time);
   if (bossId === 'giantEagle') {
-    const jump = hop(time, 7.14, 8.04);
-    pose.head.z += 0.37 * firstFlight(time).lift;
+    const jump = hop(time, 29.34, 30.24);
+    pose.head.z += 0.37 * firstFlight(time - 22.2).lift;
     pose.armL.z -= 1.85 * jump;
     pose.legL.z += 0.58 * jump;
     pose.shinL.z -= 0.81 * jump;
     pose.shinR.z -= 0.4 * jump;
   }
+  const stride = Math.sin(approach(bossId, time) * Math.PI * 2);
+  pose.legL.z += 0.28 * stride;
+  pose.legR.z -= 0.28 * stride;
+  pose.shinL.z -= 0.32 * Math.max(0, stride);
+  pose.shinR.z -= 0.32 * Math.max(0, -stride);
   hero.setPose(pose, 1);
   // The rig restores its built-in props on each pose. Leave both hands free for acting.
   hero.root.traverse(node => {
@@ -45,10 +77,11 @@ export function actInStory(hero: Rig, { bossId, characterId }: BossVictory, time
 /** Fold the primaries at rest, tuck the feet on takeoff and flare before touchdown. */
 function flyPico(bird: MobRig, t: number) {
   const { x, y, z, roll, lift } = firstFlight(t);
-  const nerves = hop(t, 3.3, 5.9);
-  const tryFlapping = hop(t, 4.27, 5.32);
-  const landing = hop(t, 12.46, 12.94);
+  const nerves = hop(t, -15.2, -11.6) + hop(t, -4, -0.1);
+  const tryFlapping = hop(t, -3.75, -2.2) + hop(t, 4.27, 5.32);
+  const landing = hop(t, 12.46, 13.17);
   const dip = hop(t, 8.12, 8.75) + landing;
+  bird.root.scale.y = bird.root.scale.x * (1 - 0.21 * dip + 0.06 * hop(t, 13.17, 13.52));
   const flare = hop(t, 11.88, 12.7);
   const proud = ease(t, 12.9, 13.65);
   const answer = hop(t, 13.55, 14.15) + 0.8 * hop(t, 14.15, 14.8);
@@ -63,6 +96,7 @@ function flyPico(bird: MobRig, t: number) {
       0.73 * flare +
       0.94 * proud +
       0.37 * answer +
+      0.61 * hop(t, 13.83, 15.18) * Math.sin(18 * t) +
       tryFlapping * (0.58 + 0.32 * Math.sin(18 * t));
     for (const side of [-1, 1]) {
       const wing = side === -1 ? joints.armL : joints.armR;
@@ -75,7 +109,7 @@ function flyPico(bird: MobRig, t: number) {
     joints.head?.rotation.set(
       (0.18 + 0.13 * Math.sin(13 * t)) * nerves - 0.23 * lift - 0.3 * proud + 0.25 * answer,
       -0.3 + 0.27 * Math.sin(t * 3.4) * nerves + 0.54 * ease(t, 12.7, 13.8),
-      0.28 * Math.sin(5 * t) * nerves,
+      0.28 * Math.sin(5 * t) * nerves + 0.22 * hop(t, 23.25, 25.8),
     );
     if (joints.torso) joints.torso.rotation.x = 0.32 * dip + 0.2 * lift - 0.21 * flare - 0.1 * proud;
   }
@@ -132,7 +166,7 @@ export class BossStoryStage {
     private calm: boolean,
   ) {
     const { characterId, bossId, skin } = cast;
-    const { guest, payoff } = bossStories[bossId];
+    const { guest } = bossStories[bossId];
     this.stage = new MenuStage(host, { calm, aimedOutside: true });
     this.hero = this.stage.fighter(characterId, { skin, already: true, ring: false, pose: 'idle' });
     this.boss = buildBossRig(bossId, bossById(bossId));
@@ -143,11 +177,13 @@ export class BossStoryStage {
       this.guestGround = fit(this.guest, guest.id === 'skeleton' ? 1.12 : 0.72, 1.05, -1.85);
       this.stage.scene.add(this.guest.root);
     }
-    this.props = new BossStoryProps(bossId, payoff, this.guest?.root);
+    this.props = new BossStoryProps(bossId, this.hero, this.boss.root, this.guest?.root);
     this.stage.scene.add(this.props.root);
+    this.props.floor(bossStories[bossId].accent);
     for (const radius of [0.68, 1, ...(guest ? [0.4] : [])]) {
       const shadow = new THREE.Mesh(this.disc, this.shadow);
-      shadow.scale.set(radius, radius * 0.17, 1);
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.scale.set(radius, radius * 0.67, 1);
       this.stage.scene.add(shadow);
       this.shadows.push(shadow);
     }
@@ -160,14 +196,20 @@ export class BossStoryStage {
     this.time = t;
     const beat = this.calm ? 0 : Math.sin(t * 4);
     const eagle = bossId === 'giantEagle';
-    const teach = eagle ? hop(t, 7.14, 8.04) : 0;
-    const turn = eagle ? 0 : ease(t, 13, 15);
+    const teach = eagle ? hop(t, 29.34, 30.24) : 0;
+    const step = hop(t, payoff - 6, payoff + 4);
+    const travel = approach(bossId, t);
+    const footfall = Math.abs(Math.sin(travel * 2 * Math.PI));
+    const low = 1 - ease(t, 0, 2.1);
+    const respond = speaker === 'boss' ? beat : Math.sin(2 * t);
+    const speaking = speaker === 'boss' ? 1 : 0.3;
     const hero = this.hero;
     hero.update(dt);
-    hero.root.rotation.y = -0.46 - 0.71 * turn + 0.05 * beat;
-    hero.root.position.set(-1.83, 0.61 * teach, 0);
+    hero.root.rotation.y = -0.46 + 0.22 * step + 0.05 * beat;
+    const skip = bossId === 'skeletonKing' ? danceStep(t) : 0;
+    hero.root.position.set(-1.83 + 0.42 * travel, 0.61 * teach + 0.15 * skip + 0.045 * footfall, 0);
     actInStory(hero, this.cast, t);
-    this.shadows[0]!.position.set(-1.83, 0, -0.1);
+    this.shadows[0]!.position.set(hero.root.position.x, 0, -0.1);
 
     const boss = this.boss;
     const happy = ease(age, 0.25, 1);
@@ -177,27 +219,96 @@ export class BossStoryStage {
       // Stay planted as Pico flies, then hold the wings open for Pico to copy.
       boss.setPose(poseIdle(t), 1);
       boss.root.position.set(1.92, this.ground, -0.21);
-      const { lift } = firstFlight(t);
-      const cheer = ease(t, 12.5, 13.4);
+      const { lift } = firstFlight(t - 22.2);
+      const cheer = ease(t, 30, 31.2);
+      const confess = hop(t, 10.6, 14.5) + hop(t, 18.6, 22.2);
+      const offer = hop(t, 25.4, 28.6);
+      const search = hop(t, 43, 45.7);
+      const settle = ease(t, 36.6, 39.2);
+      const beatWings = Math.sin(8.7 * (t - 30.23)) * hop(t, 30.1, 34.9);
       boss.root.rotation.y = -1.96 - 0.22 * lift;
       boss.joints?.head?.rotation.set(
-        0.21 - 0.59 * lift + 0.09 * beat * (speaker === 'boss' ? 1 : 0.2),
-        -0.26,
-        0.06 * beat,
+        0.21 +
+          0.25 * low +
+          0.32 * confess -
+          0.16 * offer -
+          0.59 * lift -
+          0.41 * hop(t, 45.6, 48) +
+          0.09 * beat * (speaker === 'boss' ? 1 : 0.2),
+        -0.26 + 0.45 * Math.sin(4 * t) * search,
+        0.06 * beat + 0.17 * confess - 0.21 * offer + 0.19 * hop(t, 45.6, 47.8),
       );
       for (const side of [-1, 1]) {
         const wing = side < 0 ? boss.joints?.armL : boss.joints?.armR;
-        wing?.rotation.set(0, side * 0.21, side * (-0.59 + 0.88 * cheer + 0.044 * beat));
+        wing?.rotation.set(
+          0,
+          side * 0.21,
+          side *
+            (-0.59 +
+              0.88 * cheer +
+              0.052 * beat +
+              0.53 * beatWings +
+              0.47 * offer -
+              0.39 * settle +
+              0.29 * Math.sin(6 * t) * hop(t, 35, 37.7) +
+              0.21 * search),
+        );
       }
     } else {
-      boss.setPose(age < 0.25 ? poseIdle(t) : showVictory(age - 0.25), dt ? 0.16 : 1);
-      boss.root.rotation.y = -2.25 + 0.31 * turn;
-      boss.root.rotation.z = (1 - happy) * 0.035 + (speaker === 'boss' ? 0.025 : 0.009) * beat;
-      boss.root.position.set(
-        bossId === 'orbitOwl' ? 2.12 : 1.92,
-        this.ground + (fly ? 0.16 + 0.07 * beat : 0.17 * hop(age, 0.47, 1.19)),
-        -0.21,
-      );
+      boss.setPose(low > 0 ? poseRecover(0.7 * (1 - low)) : poseIdle(t), 1);
+      const nod = 0.06 * respond * speaking;
+      const head = boss.joints?.head;
+      if (head) head.rotation.x = 0.19 * (1 - happy) + nod;
+      boss.root.rotation.y = -2.25 + 0.13 * happy + 0.05 * respond;
+      boss.root.rotation.z = (1 - happy) * 0.03 + nod * 0.36;
+      const drift = fly ? 0.16 + 0.07 * beat : 0;
+      boss.root.position.set(bossId === 'orbitOwl' ? 2.12 : 1.92, this.ground + drift, -0.21);
+      if (bossId === 'skeletonKing') {
+        const oops = danceStep(t);
+        boss.root.position.y += 0.2 * oops;
+        boss.root.rotation.z += 0.22 * oops;
+        if (boss.joints?.legL) boss.joints.legL.rotation.x += 0.58 * oops;
+        if (boss.joints?.armL) boss.joints.armL.rotation.z -= 0.97 * oops + 0.68 * hop(t, 31, 34);
+      } else if (bossId === 'giantGhost') {
+        const inhale = hop(t, 31, 34.7);
+        boss.root.position.y += 0.29 * inhale;
+        boss.root.rotation.y -= 0.39 * inhale;
+        if (head) head.rotation.x -= 0.43 * inhale;
+      } else if (bossId === 'lavaGolem') {
+        const plant = ease(t, 27.5, 31.7) - ease(t, 33.6, 35.5);
+        const reach = hop(t, 20.8, 23.4) + plant;
+        boss.root.rotation.z += 0.14 * reach;
+        boss.root.position.x -= 0.18 * plant;
+        if (boss.joints?.torso) boss.joints.torso.rotation.z += 0.3 * plant;
+        if (boss.joints?.armL) boss.joints.armL.rotation.z -= 0.86 * reach;
+        if (boss.joints?.foreArmL) boss.joints.foreArmL.rotation.z += 0.76 * plant;
+        if (head) head.rotation.x += 0.28 * reach;
+      } else if (bossId === 'galeCrab') {
+        const tie = hop(t, 30, 34.25);
+        const wind = hop(t, 34.4, 37.25) + 0.58 * hop(t, 37.25, 39.8);
+        boss.root.rotation.y += 0.31 * tie - 0.26 * wind;
+        this.turn('back-claw', -0.56 * tie - 0.47 * wind);
+        this.turn('great-claw', 0.74 * wind);
+        this.turn('fish-kite', -0.43 * wind);
+      } else if (bossId === 'bellBloom') {
+        this.turn('echo-vine', -0.65 * hop(t, 27.75, 29.1));
+        this.turn('lead-vine', 0.64 * hop(t, 29, 30.3));
+        this.turn('flower', 0.32 * hop(t, 21, 25) + 0.35 * hop(t, 30, 34.7));
+      } else {
+        const open = ease(t, 39.4, 41.6);
+        const rest = ease(t, 54.5, 56.55);
+        const wings = -0.58 * (1 - open) + 0.58 * open + 0.1 * beat - 0.94 * rest;
+        if (head) head.rotation.x += 0.42 * rest;
+        for (const name of ['eye-left', 'eye-right']) {
+          const eye = boss.root.getObjectByName(name);
+          if (eye) eye.scale.y *= 1 - 0.94 * rest;
+        }
+        boss.root.position.y -= drift * rest;
+        this.turn('wing-left', -wings);
+        this.turn('wing-right', wings);
+        this.turn('outer-orbit', -Math.PI * 4 * ease(t, 39, 44));
+        boss.root.position.y += 0.23 * hop(t, 39, 45);
+      }
     }
     this.shadows[1]!.position.set(boss.root.position.x, 0.025, -0.22);
 
@@ -213,39 +324,57 @@ export class BossStoryStage {
         x = 0.035 * Math.sin((age < 0 ? 21 : 10.65) * t);
         y = 0.08 * Math.abs(Math.sin(5.325 * age)) * happy;
       } else if (bossId === 'giantGhost') {
-        x = 0.13 + 1.13 * ease(t, 8.6, 11.25);
-        y = 0.22 + 0.08 * beat + 0.28 * ease(t, 8.7, 10.8);
-        z = 0.74;
+        const bump = hop(t, 22.13, 23.27) + hop(t, 24.13, 25.27);
+        x = -5 + 5.13 * ease(t, 17.5, 21) + 0.56 * ease(t, 33.6, 36.6) - 0.45 * bump;
+        guest.root.rotation.z = 0.32 * bump;
+        y = 0.22 + 0.08 * beat + 0.28 * ease(t, 33.6, 36.6);
+        z = 0.45;
       } else if (bossId === 'giantEagle') {
-        const flight = flyPico(guest, t);
+        const flight = flyPico(guest, t - 22.2);
         ({ x, y, z, shadowX } = flight);
-        const radius = 0.4 - 0.16 * flight.lift;
-        this.shadows[2]!.scale.set(radius, 0.17 * radius, 1);
+        const radius = 0.4 - 0.09 * flight.lift;
+        this.shadows[2]!.scale.set(radius, 0.67 * radius, 1);
+      } else if (bossId === 'orbitOwl') {
+        x = -0.34 - 0.61 * ease(t, 32, 36) + 0.52 * ease(t, 44, 49);
+        y = 0.12 + 0.06 * beat + 0.2 * hop(t, 44, 49);
+        z = 0.5;
       } else {
         x = 0.66;
-        y = 0.19 * hop(t, 7.3, 8.06) + 0.31 * hop(t, 9.67, 10.27) + 0.19 * hop(t, 10.27, 10.76);
+        y = 0.19 * hop(t, 18, 19) + 0.31 * hop(t, 33.6, 34.2) + 0.19 * hop(t, 34.2, 34.75);
       }
-      guest.root.rotation.y = -1.89 + 0.32 * happy + (eagle ? 0.35 * ease(t, 12.9, 13.7) : 0);
+      guest.root.rotation.y = -1.89 + 0.32 * happy + (eagle ? 0.35 * ease(t, 35.1, 35.9) : 0);
       guest.root.position.set(x, y + this.guestGround, z);
       this.shadows[2]!.position.set(shadowX ?? x, 0, z - 0.05);
     }
     this.props.draw(t);
   }
 
+  private turn(name: string, delta: number) {
+    const joint = this.boss.root.getObjectByName(name);
+    if (joint) joint.rotation.z += delta;
+  }
+
   render() {
     const { stage, time } = this;
+    const script = bossStories[this.cast.bossId];
+    let first = panelAt(script, time);
+    const shot = script.lines[first]![3];
+    // The camera move belongs to the shot, even when the speaker changes.
+    while (first > 0 && script.lines[first - 1]![3] === shot) first--;
+    const start = script.lines[first]![0];
+    if (shot === 'then' || shot === 'now') return;
     stage.measure();
     const camera = stage.camera;
-    const focus = this.calm ? 0 : ease(time, 0, 3) - ease(time, 6, 8);
-    // Cut in for the reply. Keep the speaker and the object of their attention together.
-    const reply = !this.calm && panelAt(time) === 1;
-    this.boss.root.visible = this.shadows[1]!.visible = !reply;
-    const guest = this.guest && this.cast.bossId !== 'lavaGolem';
-    const zoom = reply ? (guest ? 0.72 : 0.78) : 1;
-    const height = Math.max(3.65, 7.37 / camera.aspect) * (1 - 0.055 * focus) * zoom;
+    const focus = this.calm ? 0 : ease(time - start, 0, 4);
+    const left = shot === 'hero',
+      right = shot === 'boss';
+    this.boss.root.visible = this.shadows[1]!.visible = !left;
+    this.hero.root.visible = this.shadows[0]!.visible = !right;
+    const zoom = right ? 0.805 : left ? 0.73 : shot === 'action' ? 0.935 : 1;
+    const height = Math.max(3.65, 7.37 / camera.aspect) * (1 - 0.035 * focus) * zoom;
     const distance = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    const x = reply ? (guest ? -0.9 : -0.64) : 0.13 * focus;
-    const y = 0.36 * height + (reply ? 0.09 : 0);
+    const x = left ? -0.82 : right ? 1.04 : shot === 'action' ? 0.12 : 0;
+    const y = 0.36 * height + (right ? 0.18 : left ? 0.09 : 0);
     camera.position.set(x, y + 0.46, distance);
     camera.lookAt(x, y, 0);
     stage.render();
