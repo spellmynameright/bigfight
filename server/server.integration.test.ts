@@ -147,6 +147,44 @@ test('real websocket clients can discover, join, and resume the same room', asyn
   assert.equal((await fetch(`http://127.0.0.1:${launched.port}/%ZZ`)).status, 400);
 });
 
+test('an early countdown timer still starts the same match for both players at the deadline', async (t) => {
+  // Wake the server early once, leaving the clock and the real sockets untouched.
+  const early = `
+    const schedule = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms > 1100 && ms <= 1250) {
+        globalThis.setTimeout = schedule;
+        return schedule(fn, 50, ...args);
+      }
+      return schedule(fn, ms, ...args);
+    };
+  `;
+  const { child, port } = await launchServer({
+    MATCH_COUNTDOWN_MS: '1250',
+    NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(early).toString('base64'),
+  });
+  t.after(() => stopServer(child));
+  const { client: host } = await connect(port, 'release-test');
+  const { client: guest } = await connect(port, 'release-test');
+  t.after(() => { host.socket.close(); guest.socket.close(); });
+  host.send({ t: 'createRoom', nickname: 'Alpha', visibility: 'public' });
+  const created = await host.waitFor((m): m is RoomMessage => m.t === 'room');
+  guest.send({ t: 'joinRoom', nickname: 'Bravo', roomId: created.room.id });
+  host.send({ t: 'setPlayer', characterId: 'volt', ready: true });
+  guest.send({ t: 'setPlayer', characterId: 'kaze', ready: true });
+  await host.waitFor(m => m.t === 'room' && m.room.players.length === 2 && m.room.players.every(p => p.ready));
+  host.send({ t: 'startMatch' });
+  const countdown = await host.waitFor(m => m.t === 'countdown');
+  assert.equal(countdown.t, 'countdown');
+  const starts = await Promise.all([host, guest].map(async client => {
+    const start = await client.waitFor(m => m.t === 'matchStart', 3_000);
+    assert.equal(start.t, 'matchStart');
+    assert.ok(Date.now() >= countdown.endsAt);
+    return start.match.matchId;
+  }));
+  assert.equal(starts[0], starts[1]);
+});
+
 test('Starfall stays selected across an eligible join and closes on a save reset over WebSocket', async (t) => {
   const launched = await launchServer();
   t.after(() => stopServer(launched.child));

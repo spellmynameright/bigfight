@@ -382,8 +382,14 @@ function syncCountdown(room: RoomState): void {
       publishToRoom(updated, { t: 'matchStart', match });
       publishRoom(updated);
       publishRoomLists();
-    } catch {
+    } catch (error) {
       const updated = rooms.get(room.id);
+      // A timer can wake before the wall-clock deadline. Keep the original
+      // deadline and only rearm a countdown that the room still owns.
+      if (error instanceof RoomError && error.code === 'invalidPhase' && updated?.phase === 'countdown') {
+        syncCountdown(updated);
+        return;
+      }
       if (updated) publishRoom(updated);
       publishRoomLists();
     }
