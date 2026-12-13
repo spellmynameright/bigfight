@@ -59,6 +59,11 @@ test('popcorn bursts one kernel per sound, lands and resets on replay', () => {
       assert.equal(heights(at + 1 / 60).length, i + 1);
     }
     assert.deepEqual(heights(field), []);
+    // Advancing at 60 Hz can leave the clock just short of the cut back from the field.
+    let t = 0;
+    while (panelAt(bossStories.lavaGolem, t) < lines.length - 2) t += 1 / 60;
+    props.draw(t);
+    assert.ok(props.root.getObjectByName('picnic-corn')?.visible, 'the cob must be visible on the first picnic frame');
     for (const [i, [at]] of pops.entries()) {
       assert.equal(heights(at - 1 / 60).length, i);
       const justPopped = heights(at + 1 / 60);

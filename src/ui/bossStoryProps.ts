@@ -421,6 +421,7 @@ export class BossStoryProps {
 
   private harvest(pot: T.Group) {
     const crop = this.group(pot);
+    crop.name = 'picnic-corn';
     const cob = this.group(crop);
     cob.position.set(-0.03, 1.57, 0.1);
     this.ball(cob, 0xd58023, 0.16).scale.y = 1.84;
@@ -430,7 +431,7 @@ export class BossStoryProps {
       husk.rotation.z = -side * 0.59;
     }
     this.moves.push(t => {
-      crop.visible = t >= 42;
+      crop.visible = t + 1e-8 >= 42; // Same cut tolerance as panelAt.
     });
     harvestPops.forEach((pop, i) => {
       const y = (2 - i) * 0.107;
