@@ -13,6 +13,9 @@ spec; when a "bug report" describes intended-but-confusing behavior, fix the *co
 - The trailer is filmed from main: `?trailer` hands an outside director the game's handles
   (`src/trailer.ts`; nothing without it). `npm run trailer:test` (in `validate`) steps a fight
   through them as the director does; a change that breaks it breaks the trailer.
+- Before release work, run `npm run release:check` to identify the repository visibility and
+  runner for `validate`. Check the result against the applicable runner policy. See
+  [Releasing](docs/releasing.md) for the local checks and how to verify the live commit.
 - **Deploy = `git push`** (main → the `validate` workflow → the host that serves
   playbigfight.com, which checks for a new commit every five minutes and builds and swaps in
   one whose `validate` passed). Verify with

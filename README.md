@@ -50,15 +50,18 @@ waits for the `validate` workflow to pass on it, then builds `server/Dockerfile`
 commit and swaps it in.
 `https://playbigfight.com/version.json` reports the commit being served.
 
-Before production, run the full local gate:
+Before production, check the [release instructions](docs/releasing.md) and run the local checks:
 
 ```sh
+npm run release:check
 npm run check
+node --import tsx --test src/mockup/styles/motion.test.ts src/rigs/ApprovedRig.test.ts
 npm run server:test
 npm run net:unit
 npm run net:test
 npm run net:lobby-test
 npm run net:ui-test
+npm run trailer:test
 node scripts/replay-ci.mjs
 ```
 

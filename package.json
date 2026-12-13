@@ -7,6 +7,7 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
+    "release:check": "node scripts/release-check.mjs",
     "check": "tsc --noEmit && node scripts/check-determinism.mjs && tsx --test \"src/render/**/*.test.ts\" \"src/combat/**/*.test.ts\" \"src/audio/**/*.test.ts\" \"src/stages/**/*.test.ts\" \"src/ai/**/*.test.ts\" \"src/progress/**/*.test.ts\" \"src/core/**/*.test.ts\" \"src/data/**/*.test.ts\" \"src/match/**/*.test.ts\" \"src/input/**/*.test.ts\" \"src/ui/**/*.test.ts\" \"src/show/**/*.test.ts\" \"src/rigs/**/*.test.ts\"",
     "server:dev": "tsx watch server/main.ts",
     "server:start": "tsx server/main.ts",
