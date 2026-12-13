@@ -117,7 +117,7 @@ export const bossStories: Record<BossId, Script> = {
     payoff: 31,
     lines: [
       [0, 'boss', 'Go away! My lighthouse stays dark!', 'wide', 'brace'],
-      [3.7, 'guest', 'Help! That ferry can’t find the island!', 'then', 'scan'],
+      [3.7, 'guest', 'Help! The ferry can’t dock in this fog!', 'then', 'scan'],
       [7.3, 'hero', 'Why did you cover the island in fog?', 'hero', 'point'],
       [11.4, 'boss', 'It’s my birthday. I thought everyone forgot.', 'boss', 'listen'],
       [15.6, 'boss', 'I made the fog so I could be alone.', 'wide', 'bow'],
