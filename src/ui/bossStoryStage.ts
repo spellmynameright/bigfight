@@ -174,6 +174,7 @@ export class BossStoryStage {
   private readonly props: BossStoryProps;
   private readonly ground: number;
   private readonly guestGround: number = 0;
+  private readonly guestScale: number = 1;
   private readonly shadow = new THREE.MeshBasicMaterial({
     color: 0x170f37,
     transparent: true,
@@ -199,6 +200,7 @@ export class BossStoryStage {
     if (guest) {
       this.guest = buildEnemyRig(enemyById(guest.id));
       this.guestGround = fit(this.guest, guest.id === 'skeleton' ? 1.12 : 0.72, 1.05, -1.85);
+      this.guestScale = this.guest.root.scale.x;
       this.stage.scene.add(this.guest.root);
     }
     this.props = new BossStoryProps(bossId, this.hero, this.boss.root, this.guest?.root);
@@ -354,9 +356,14 @@ export class BossStoryStage {
         y = 0.08 * Math.abs(Math.sin(5.325 * age)) * happy;
       } else if (bossId === 'giantGhost') {
         const bump = hop(t, 22.13, 23.27) + hop(t, 24.13, 25.27);
-        x = -5 + 5.13 * ease(t, 17.5, 21) + 0.56 * ease(t, 33.6, 36.6) - 0.45 * bump;
-        guest.root.rotation.z = 0.32 * bump;
-        y = 0.22 + 0.08 * beat + 0.28 * ease(t, 33.6, 36.6);
+        // Boo floats down between the listeners, clear of the fighter and the lamp.
+        const arrive = ease(t, 17.85, 19.85);
+        const guide = ease(t, 33.6, 36.6);
+        guest.root.scale.setScalar(this.guestScale * ease(arrive, 0, 0.33));
+        x = 0.13 + 0.13 * guide - 0.41 * bump + 0.36 * Math.sin(arrive * Math.PI);
+        guest.root.rotation.z = 0.32 * bump - 0.18 * Math.sin(arrive * Math.PI * 2);
+        y = 0.22 + 0.08 * beat + 0.14 * guide + 3.25 * (1 - arrive);
+        this.shadows[2]!.scale.set(0.4 * arrive, 0.268 * arrive, 1);
         z = 0.45;
       } else if (bossId === 'giantEagle') {
         const flight = flyPico(guest, t - 22.2);

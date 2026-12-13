@@ -96,6 +96,7 @@ async function campaign(level, lose = false) {
       const camera = story.stage.stage.camera;
       const checkIris = () => {
         check(!art.hidden && getComputedStyle(art).maskImage !== 'none', 'Soft storybook reveal');
+        check(getComputedStyle(story.line.parentElement).opacity === '0', 'Clear the stage caption under the illustration');
       };
       let lastPosition;
       for (let i = 1; i < frames; i++) {
@@ -110,6 +111,7 @@ async function campaign(level, lose = false) {
         if (age === 40 && !illustrated(lines[story.index][3])) {
           screens.render(1);
           check(art.hidden, 'Illustration cleared after the transition');
+          check(getComputedStyle(story.line.parentElement).opacity === '1', 'Stage caption returned');
         }
         if (next && until === 1 && !illustrated(next[3]) && !illustrated(lines[story.index][3])) {
           screens.render(1);

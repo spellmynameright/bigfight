@@ -116,7 +116,7 @@ export const bossStories: Record<BossId, Script> = {
     seconds: 48,
     payoff: 31,
     lines: [
-      [0, 'boss', 'Please... don’t look at me.', 'wide', 'brace'],
+      [0, 'boss', 'Please... don’t look at me.', 'wide', 'listen'],
       [3.7, 'guest', 'Help! The ferry can’t dock in this fog!', 'then', 'scan'],
       [7.3, 'hero', 'Why did you cover the island in fog?', 'hero', 'point'],
       [11.4, 'boss', 'It’s my birthday. I thought everyone forgot.', 'boss', 'listen'],
@@ -135,7 +135,7 @@ export const bossStories: Record<BossId, Script> = {
       [26.85, 'spark'],
       [27.8, 'lift'],
       [29.4, 'reach'],
-      [30.9, 'brace'],
+      [30.9, 'watch'],
       [33.7, 'coil'],
       [34.8, 'release'],
       [36, 'wave'],

@@ -8,13 +8,17 @@ import { LEVELS } from '../data/levels';
 import { stageById } from '../data/stages';
 import type { Game } from '../Game';
 import type { BossVictory } from '../match/bossVictory';
-import { bossStories, panelAt } from '../ui/bossStories';
+import { bossStories, panelAt, type Shot } from '../ui/bossStories';
 import { MemoryStage } from '../ui/bossMemories';
 import { BossStoryStage } from '../ui/bossStoryStage';
 import { el } from '../ui/dom';
 import { menuButton, menuRoot, calmMotion } from '../ui/menuKit';
 import type { Screen } from './Screen';
 import '../ui/bossStory.css';
+
+function illustrated(shot?: Shot) {
+  return shot === 'then' || shot === 'now';
+}
 
 export function afterRunBoss(game: Game, victory: BossVictory | undefined, next: () => void) {
   if (!victory) return next();
@@ -140,17 +144,28 @@ export class BossStoryScreen implements Screen {
     // overlap the live stage without stealing time from the animated story.
     const next = lines[this.index + 1];
     const previous = lines[this.index - 1];
-    const fade = 0.54;
-    if (this.calm || shot === 'then' || shot === 'now') {
+    const duration = 0.46;
+    const remaining = next ? next[0] - this.time : Infinity;
+    let opacity = 1;
+    if (this.calm || illustrated(shot)) {
       this.memory.draw(shot, this.shotAge, this.calm);
-    } else if (next && next[0] - this.time < fade) {
-      this.memory.draw(next[3], 0, false, 1 - MathUtils.smoothstep(next[0] - this.time, 0, fade));
-    } else if (previous && this.shotAge < fade) {
-      const duration = lines[this.index]![0] - previous[0];
-      this.memory.draw(previous[3], duration, false, 1 - MathUtils.smoothstep(this.shotAge, 0, fade));
+      if (!this.calm) opacity = MathUtils.smoothstep(Math.min(this.shotAge, remaining), 0, 0.1);
     } else {
-      this.memory.draw(shot, this.shotAge, false);
+      const entering = next && illustrated(next[3]) && remaining < duration;
+      const leaving = previous && illustrated(previous[3]) && this.shotAge < duration;
+      if (entering || leaving) {
+        const edge = entering ? remaining : this.shotAge;
+        const art = entering ? next : previous!;
+        const age = entering ? 0 : lines[this.index]![0] - art[0];
+        const reveal = 1 - MathUtils.smoothstep(edge, 0, duration);
+        this.memory.draw(art[3], age, false, reveal);
+        // Clear the outgoing speaker before the illustration covers the cast.
+        opacity = 1 - MathUtils.smoothstep(reveal, 0.08, 0.46);
+      } else {
+        this.memory.draw(shot, this.shotAge, false);
+      }
     }
+    this.line.parentElement!.style.opacity = String(opacity);
     this.stage.render();
   }
 

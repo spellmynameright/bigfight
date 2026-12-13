@@ -237,7 +237,8 @@ export class BossStoryProps {
       this.moves.push(t => {
         const p = ease(t, 34.2 + 0.3 * i, 35.2 + 0.3 * i);
         lamp.scale.setScalar(p);
-        lamp.position.set(1.05 - i * 0.55, 1.55 + 0.56 * p + 0.09 * Math.cos(i + 3 * t), -0.64);
+        const arch = 0.36 * Math.sin(i * Math.PI / 4);
+        lamp.position.set(1 - i * 0.55, 1.86 + (0.35 + arch) * p + 0.05 * Math.cos(i + 3 * t), -0.64);
       });
     }
     const lamp = new T.Group();
@@ -266,7 +267,12 @@ export class BossStoryProps {
     rays.position.z = -0.27;
     this.moves.push(t => {
       const lit = ease(t, 27.3, 28.1);
-      lamp.position.set(-0.78 + 0.84 * ease(t, 27.4, 29.3), 0.3 + lit * (1.34 + 0.08 * Math.sin(t * 4)), 0.37);
+      const guide = ease(t, 33.7, 35.4);
+      lamp.position.set(
+        -0.78 + 0.84 * ease(t, 27.4, 29.3) - 0.59 * guide,
+        0.3 + lit * (1.34 + 0.08 * Math.sin(t * 4)) - 0.22 * guide,
+        0.37,
+      );
       const since = t - (t >= 24.7 ? 24.7 : 22.7);
       const wobble = since < 0 ? 0 : 0.39 * Math.sin(13 * since) * Math.exp(-4 * since);
       lamp.rotation.z = 0.16 * Math.sin(4 * t) * lit + wobble;
