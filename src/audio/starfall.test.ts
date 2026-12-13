@@ -47,6 +47,22 @@ function notes(lines: string[]): number[] {
   });
 }
 
+for (const mood of ['menu', 'victory'] as const) {
+  test('the boss medal starts music immediately over the previous bar before ' + mood, () =>
+    fight(async (_capture, _engine, _settings, stage) => {
+      events.emit('music', { mood: 'victory' });
+      await stage.advance(7.1);
+      stage.begin(3);
+      events.emit('music', { mood, bossClear: true });
+      await stage.advance(0.14);
+      const first = notes(stage.end()).map(Math.round);
+      assert.ok(first.includes(659), 'opening E5 on the medal');
+      stage.begin(4);
+      await stage.advance(1.8);
+      assert.ok(new Set(notes(stage.end())).size >= 5, 'music continues into the star flight');
+    }));
+}
+
 function assertEffect(lines: string[]): void {
   const starts = lines.filter((line) => line.includes('.start('));
   assert.ok(starts.length > 0, 'scheduled a cue');

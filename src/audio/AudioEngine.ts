@@ -241,7 +241,7 @@ export class AudioEngine implements IAudio {
       if (!this._muted && this.mix?.volSfx) this.playSfx('normal', sfx => sfx.story(cue));
     });
     events.on('characterIntro', ({ id, offset }) => { this.music?.characterIntro(id, offset); });
-    events.on('music', ({ mood }) => {
+    events.on('music', ({ mood, bossClear }) => {
       // Each fight opens with battle music. Visiting the map or retrying
       // reuses the same arrival, even if Next skipped the map the first time.
       if (mood === 'battle') {
@@ -250,7 +250,7 @@ export class AudioEngine implements IAudio {
         }
       }
       const live = moodFor(mood);
-      if (live) this.setMood(live);
+      if (live) this.setMood(live, bossClear);
     });
     events.on('announce', ({ id }) => {
       const line = liveLine(id);
@@ -286,10 +286,10 @@ export class AudioEngine implements IAudio {
     }, (duration + 0.12) * 1000);
   }
 
-  private setMood(mood: LiveMood): void {
+  private setMood(mood: LiveMood, bossClear = false): void {
     this.pendingMood = mood;
     if (!this.music || !this.ctx || this.ctx.state !== 'running') return;
-    this.music.setMood(mood);
+    this.music.setMood(mood, bossClear);
   }
 
   private playAnnouncer(id: LiveLine): void {

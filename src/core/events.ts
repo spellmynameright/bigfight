@@ -60,6 +60,7 @@ export interface GameEvents {
   /** Music mood change request. Battle provides the stage and local perspective. */
   music: {
     mood: 'menu' | 'battle' | 'boss' | 'victory' | 'defeat' | 'results' | 'off';
+    bossClear?: boolean;
     theme?: StageTheme;
     localSlot?: number;
     panExtent?: number;

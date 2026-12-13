@@ -119,6 +119,7 @@ export class BossStoryScreen implements Screen {
     const frame = this.calm ? start + (end - start) * 0.62 : time;
     this.shotAge = frame - start;
     this.stage.pose(frame, dt, speaker);
+    if (!this.calm) this.root.style.setProperty('--curtain', String(Math.max(0, 1 - (story.seconds - time) / 0.22)));
     this.root.style.setProperty('--dawn', String(Math.max(0, Math.min(1, (frame - story.payoff + 6) / 8))));
   }
 

@@ -32,6 +32,15 @@ const G: Chord = { root: -2, tones: [-2, 2, 5] };
 const E: Chord = { root: -5, tones: [-5, -1, 2] };
 const EM: Chord = { root: -5, tones: [-5, -2, 2] };
 
+// An eighth-note pickup on the medal, an ascent to the lock, then an answer on the map.
+// Pitches are semitones above A3. A rest lets the previous note ring out.
+const CLEAR_PHRASE = [
+  [AM, [19, 15, 12, null, 15, 19, 22, 24]],
+  [C, [22, 27, null, 22, 19, null, 15, 19]],
+  [F, [20, null, 15, 17, 20, 24, null, 20]],
+  [F, [19, 17, 15, null, 12, null, null, null]],
+] as const;
+
 const MOODS: Record<PlayableMood, MoodConfig> = {
   menu: {
     bpm: 100,
@@ -71,6 +80,7 @@ export class Music {
   private activeGain: GainNode | null = null;
   private nextStepTime = 0;
   private moodStep = 0;
+  private bossClear = false;
   private paused = true;
   private arpPattern: readonly number[] = [0, 1, 2, 1, 0, 2, 1, 2];
 
@@ -99,7 +109,13 @@ export class Music {
   /**
    * Queues a mood change and crossfades it on a bar boundary.
    */
-  setMood(mood: Mood): void {
+  setMood(mood: Mood, bossClear = false): void {
+    if (bossClear && this.ctx.state === 'running') {
+      // A story ends on its own clock, often halfway through a silent victory hold.
+      this.nextStepTime = this.ctx.currentTime + 0.02;
+      this.applyMood(mood, this.nextStepTime, true);
+      return;
+    }
     if (mood === this.pendingMood) return;
     if (mood === this.currentMood && this.pendingMood === null) return;
 
@@ -141,10 +157,11 @@ export class Music {
     }
   }
 
-  private applyMood(mood: Mood, when: number): void {
+  private applyMood(mood: Mood, when: number, bossClear = false): void {
     this.pendingMood = null;
+    this.bossClear = bossClear;
     const oldMood = this.currentMood;
-    const fadeSeconds = this.barSeconds(oldMood === 'off' ? mood : oldMood);
+    const fadeSeconds = bossClear ? 0.12 : this.barSeconds(oldMood === 'off' ? mood : oldMood);
     const oldGain = this.activeGain;
 
     if (oldGain) {
@@ -166,7 +183,12 @@ export class Music {
     this.arpPattern = this.createArpPattern(mood);
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(MIN_GAIN, when);
-    gain.gain.exponentialRampToValueAtTime(this.moodLevel(mood), when + fadeSeconds);
+    if (bossClear) {
+      const bar = this.barSeconds(mood);
+      gain.gain.linearRampToValueAtTime(1.8, when + fadeSeconds);
+      gain.gain.setValueAtTime(1.8, when + bar * 3);
+      gain.gain.exponentialRampToValueAtTime(this.moodLevel(mood), when + bar * CLEAR_PHRASE.length);
+    } else gain.gain.exponentialRampToValueAtTime(this.moodLevel(mood), when + fadeSeconds);
     gain.connect(this.intro?.backing ?? this.bus);
     this.activeGain = gain;
   }
@@ -176,6 +198,22 @@ export class Music {
     const stepInBar = step % STEPS_PER_BAR;
     const beatStep = stepInBar % STEPS_PER_BEAT;
     const stepDuration = this.stepSeconds(mood);
+    const phrase = this.bossClear && CLEAR_PHRASE[Math.floor(step / STEPS_PER_BAR)];
+    if (phrase) {
+      const [harmony, melody] = phrase;
+      if (stepInBar === 0) this.schedulePad(harmony, when, this.barSeconds(mood), mood);
+      if (beatStep === 0) {
+        this.scheduleKick(when, 0.095);
+        this.scheduleBass(harmony, when, stepDuration * 4, 0.082);
+      }
+      if (beatStep === 2) this.scheduleHat(when, 0.022);
+      const tone = melody[stepInBar / 2];
+      if (tone != null) {
+        this.scheduleChime(this.noteFrequency(tone), when, stepDuration * 6, 0.12);
+        this.scheduleChime(this.noteFrequency(tone - 12), when + 0.018, stepDuration * 5, 0.075);
+      }
+      return;
+    }
     const chord = this.chordFor(mood, step);
 
     if (mood === 'victory' && step >= STEPS_PER_BAR * 2) {

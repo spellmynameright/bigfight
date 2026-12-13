@@ -127,7 +127,7 @@ export class LevelMapScreen implements Screen {
     this.openWorld(game, arrival?.level ?? openingLevel(game.save));
     root.addEventListener(MENU_MOVE, this.onMove);
     root.addEventListener('focusin', this.onFocusIn);
-    events.emit('music', { mood: 'menu' });
+    if (!arrival?.reveal) events.emit('music', { mood: 'menu' });
     if (arrival?.reveal) {
       game.screens.push(new BossClearScreen(arrival.reveal, () => game.screens.pop(), root));
     }
@@ -516,8 +516,8 @@ function islandBrief(card: HTMLElement, level: LevelDef, medal: LevelMedal | und
     icon('trophy', 'bf-icon', prize);
     el('span', '', prize).textContent = `Best ${formatClock(medal.bestFrames * TIMESTEP)}`;
   } else if (level.unlocks?.stageId) {
-    icon('lock', 'bf-icon', prize);
-    el('span', '', prize).textContent = `Unlock ${stage.name}`;
+    icon('trophy', 'bf-icon', prize);
+    el('span', '', prize).textContent = 'Win this arena for other modes';
   } else {
     icon('gold', 'bf-icon', prize);
     el('span', '', prize).textContent = `Win ${level.goldReward} gold`;

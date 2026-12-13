@@ -1,11 +1,11 @@
 .bf-menu.bf-boss-clear {
-  background: #201641;
+  background: #191632;
   color: var(--paper);
   padding: 0;
   z-index: 4;
 }
 .bf-boss-clear > * { animation: none; }
-.bf-clear-sky, .bf-boss-clear canvas, .bf-clear-words {
+.bf-clear-scene, .bf-clear-sky, .bf-boss-clear canvas, .bf-clear-words {
   position: absolute; inset: 0; height: 100%; width: 100%; pointer-events: none;
 }
 .bf-clear-sky {
@@ -52,19 +52,23 @@
 }
 .bf-clear-words span {
   position: absolute;
-  top: 89.5%;
-  font: 850 clamp(13px,min(2.15vw,3.6dvh),55px)/1.12 var(--text-font);
+  top: 88%;
+  font: 900 clamp(14px,min(2.65vw,4.2dvh),64px)/1.12 var(--text-font);
+  background: #191632eb;
+  border-radius: 1em;
+  padding: .27em .8em;
   text-shadow: 0 .1em .15em var(--ink);
   -webkit-text-stroke: .18em var(--ink);
   paint-order: stroke fill;
 }
+.bf-clear-words span:empty { display: none; }
 .bf-boss-clear .bf-clear-go {
   position: absolute;
   bottom: calc(var(--safe-b) + 3dvh);
   right: calc(var(--safe-r) + 2.6vw);
-  min-height: max(40px,7.1dvh);
-  font-size: clamp(15px,3dvh,38px);
-  padding: .35em .95em;
+  min-height: max(44px,9dvh);
+  font-size: clamp(18px,4.4dvh,64px);
+  padding: .35em .8em;
 }
 .bf-map-screen .bf-map-rewards {
   position: relative;
@@ -87,14 +91,21 @@
   box-shadow: 0 0 0 2px var(--ink);
   font-weight: 900;
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  .bf-boss-clear .bf-clear-go {
+    min-width: 86px;
+    min-height: 48px;
+    font-size: max(21px, 4.8dvh);
+  }
+  .bf-clear-words span {
+    top: 87%;
+    padding: .21em .65em;
+    font-size: max(17px, 4.6dvh);
+  }
+}
 @media (max-aspect-ratio: 6/5) {
   .bf-clear-words { font-size: 8vw; }
   .bf-clear-words h1 { top: 14%; }
   .bf-clear-words strong { top: 68%; }
   .bf-clear-words span { top: 80%; font-size: 3.3vw; }
-}
-@media (max-width: 760px) and (min-aspect-ratio: 6/5) {
-  .bf-boss-clear[data-reward=world] .bf-clear-words span {
-    font-size: min(2.1vw, 3.75dvh);
-  }
 }

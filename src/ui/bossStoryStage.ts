@@ -48,7 +48,8 @@ function approach(bossId: BossVictory['bossId'], t: number) {
 export function actInStory(hero: Rig, { bossId, characterId }: BossVictory, time: number) {
   const { from, to, amount } = actingAt(bossId, time);
   // The near glove must stay below the face in profile, even when pointing up.
-  const pose = gesturePose(from, to, amount, time);
+  const settle = bossId === 'lavaGolem' ? ease(time, 46.64, 47.49) : 0;
+  const pose = settle ? gesturePose('wave', 'watch', settle, time) : gesturePose(from, to, amount, time);
   pose.armL.z = Math.min(pose.armL.z, 1.13);
   const speaking = bossStories[bossId].lines[panelAt(bossStories[bossId], time)]?.[1] === 'hero';
   pose.head.z += speaking ? 0.058 * Math.sin(10 * time) : 0.029 * Math.sin(3 * time);
@@ -60,6 +61,11 @@ export function actInStory(hero: Rig, { bossId, characterId }: BossVictory, time
     pose.legL.z += 0.58 * jump;
     pose.shinL.z -= 0.81 * jump;
     pose.shinR.z -= 0.4 * jump;
+  }
+  if (bossId === 'lavaGolem') {
+    // Follow the popcorn up, then drop the waving hand and lean in to check on Ember.
+    pose.head.z += 0.28 * hop(time, 45.94, 47.19) - 0.18 * settle;
+    pose.torso.z -= 0.16 * settle;
   }
   const stride = Math.sin(approach(bossId, time) * Math.PI * 2);
   pose.legL.z += 0.28 * stride;
@@ -282,7 +288,12 @@ export class BossStoryStage {
         if (boss.joints?.torso) boss.joints.torso.rotation.z += 0.3 * plant;
         if (boss.joints?.armL) boss.joints.armL.rotation.z -= 0.86 * reach;
         if (boss.joints?.foreArmL) boss.joints.foreArmL.rotation.z += 0.76 * plant;
-        if (head) head.rotation.x += 0.28 * reach;
+        const surprise = hop(t, 45.92, 46.66);
+        const peer = ease(t, 46.6, 47.46);
+        if (head) head.rotation.x += 0.28 * reach - 0.39 * surprise + 0.45 * peer;
+        if (boss.joints?.torso) boss.joints.torso.rotation.z += 0.19 * peer - 0.21 * surprise;
+        if (boss.joints?.armL) boss.joints.armL.rotation.z += 0.24 * surprise;
+        if (boss.joints?.armR) boss.joints.armR.rotation.z -= 0.62 * surprise;
       } else if (bossId === 'galeCrab') {
         const tie = hop(t, 30, 34.25);
         const wind = hop(t, 34.4, 37.25) + 0.58 * hop(t, 37.25, 39.8);

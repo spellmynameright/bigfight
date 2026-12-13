@@ -60,7 +60,7 @@ export class VictoryRoad {
     c.scale(unit, unit);
     c.lineCap = c.lineJoin = 'round';
 
-    const travel = this.end ? ease(t, 1.36, 0.68) : 0;
+    const travel = this.end ? ease(t, 1.26, 0.87) : 0;
     const opened = ease(t, 2.68, 0.21);
     const focus = 205 * opened * travel;
     c.save();
@@ -79,8 +79,8 @@ export class VictoryRoad {
     c.restore();
 
     if (this.end && travel > 0) {
-      this.land(this.start, -205, travel, false);
-      this.land(this.end, 205, travel, !opened);
+      this.land(this.start, -205, travel, 1);
+      this.land(this.end, 205, travel, 0.57 + 0.43 * opened);
       this.bridge(t, travel);
       this.destination(t, travel, opened);
     }
@@ -169,12 +169,12 @@ export class VictoryRoad {
     c.restore();
   }
 
-  private land(art: HTMLImageElement, x: number, p: number, locked: boolean) {
+  private land(art: HTMLImageElement, x: number, p: number, brightness: number) {
     if (!art.naturalWidth) return;
     const c = this.ctx;
     c.save();
-    c.globalAlpha = p * (locked ? 0.57 : 1);
-    c.drawImage(art, x - 168, -117 + (1 - p) * 140, 336, 336);
+    c.globalAlpha = p * brightness;
+    c.drawImage(art, x - 168, -117 + (1 - p) * 65, 336, 336);
     c.restore();
   }
 

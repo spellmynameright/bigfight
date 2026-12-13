@@ -411,11 +411,13 @@ export class BossStoryProps {
       const grow = ease(t, 33, 35.8);
       plant.scale.setScalar(grow);
       plant.rotation.z = 0.1 * Math.sin(t * 4);
-      const launch = ease(t, 45.84, 47.34);
+      const launch = T.MathUtils.clamp((t - 45.84) / 1.37, 0, 1);
+      const bounce = arc(T.MathUtils.clamp((t - 47.21) / 0.34, 0, 1));
       puff.visible = launch > 0;
-      puff.position.set(0.94, 0.49 + 0.72 * arc(launch), 0.27);
+      const drift = 0.52 * launch * launch + 0.1 * ease(t, 47.21, 47.55);
+      puff.position.set(0.91 + drift, 0.5 - 0.32 * launch + 0.91 * arc(launch) + 0.11 * bounce, 0.27);
       puff.rotation.z = 6.28 * launch;
-      puff.scale.setScalar(0.46 * ease(t, 45.84, 45.98));
+      puff.scale.setScalar(0.33 * ease(t, 45.84, 45.98));
     });
   }
 

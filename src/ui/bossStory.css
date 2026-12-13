@@ -4,6 +4,13 @@
   color: #fffdf4;
   background: var(--night);
 }
+.bf-encore::after {
+  content: '';
+  position: absolute; inset: 0; z-index: 10;
+  background: var(--night);
+  opacity: var(--curtain, 0);
+  pointer-events: none;
+}
 .bf-encore .bf-scene-shade {
   background: radial-gradient(ellipse at 50% 53%, transparent 44%, #14112e99 95%),
     linear-gradient(#16113299, transparent 33% 60%, #17153799);
@@ -86,6 +93,17 @@
 .bf-encore-caption::after {
   content: ''; position: absolute; bottom: -.45dvh; left: 4%; width: 92%; height: .65dvh;
   background: var(--accent); transform: scaleX(var(--progress)); transform-origin: left;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .bf-encore-controls .bf-btn {
+    min-width: 46px;
+    min-height: 46px;
+    font-size: max(18px, 3.8dvh);
+  }
+  .bf-encore-caption {
+    font-size: max(18px, 4.8dvh);
+    width: min(91%, 164dvh);
+  }
 }
 @media (max-aspect-ratio: 1/1) {
   .bf-encore-head { flex-direction: column; gap: 3dvh; }
