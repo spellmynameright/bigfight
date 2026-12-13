@@ -2,6 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Rig } from '../rigs/FighterRig';
 import { makeToonMaterial } from '../render/toon';
+import { harvestPops, stompPops } from './bossStories';
 import type { BossId } from '../data/types';
 
 const ink = 0x302245,
@@ -377,32 +378,27 @@ export class BossStoryProps {
     this.ball(flame, gold, 0.085, 0, -0.022, 0.068).scale.y = 1.25;
     this.mesh(flame, new T.ConeGeometry(0.109, 0.24, 12), coral, 0, 0.148);
     this.moves.push(t => {
-      const warmth = ease(t, 31.4, 32.14) - ease(t, 33.5, 34.3);
-      flame.position.set(0.61, 1.15 + 0.041 * Math.sin(t * 7), 0.03);
-      flame.scale.setScalar(warmth * (0.85 + 0.14 * Math.sin(t * 16)));
+      // Carry the flame over Ember, then warm the soil beside the seed.
+      const drift = ease(t, 31.6, 32.78);
+      const warmth = ease(t, 31.4, 31.88) - ease(t, 33.1, 33.56);
+      flame.position.set(0.96 - 1.05 * drift, 1.03 + 0.49 * arc(drift) - 0.37 * drift, 0.48);
+      flame.scale.setScalar(warmth * (0.76 + 0.1 * Math.sin(t * 16)));
       flame.rotation.z = 0.14 * Math.sin(19 * t);
     });
     for (let i = 0; i < 9; i++) {
       const spark = this.star(this.root, i % 2 ? gold : coral, 0.06);
       this.moves.push(t => {
-        const p = (t - 31.68 - i * 0.13) / 0.98;
+        const p = (t - 31.6 - i * 0.09) / 1.28;
         spark.visible = p > 0 && p < 1;
-        if (spark.visible) spark.position.set(0.61 - 0.94 * p, 1.15 - 0.69 * p + 0.21 * arc(p), 0.51);
+        if (spark.visible) spark.position.set(0.96 - 1.29 * p, 1.03 - 0.57 * p + 0.59 * arc(p), 0.51);
       });
     }
-    const puff = new T.Group();
-    pot.add(puff);
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4;
-      this.ball(
-        puff,
-        i % 3 ? 0xffeac3 : 0xffcb6a,
-        0.26 + 0.06 * (i % 2),
-        0.29 * Math.sin(a),
-        0.26 * Math.cos(a),
-        0.18 * Math.sin(i),
-      );
-    }
+    const spilled = this.group(pot);
+    this.moves.push(t => { spilled.visible = t < 3; });
+    stompPops.forEach((pop, i) => {
+      this.popKernel(spilled, 1.87 + i * 0.31, 0.075, 0.15, pop, i);
+    });
+    this.harvest(pot);
     this.moves.push(t => {
       const sow = ease(t, 29.6, 32.24);
       corn.visible = sow < 1;
@@ -410,14 +406,66 @@ export class BossStoryProps {
       corn.scale.setScalar(1 - 0.75 * sow);
       const grow = ease(t, 33, 35.8);
       plant.scale.setScalar(grow);
-      plant.rotation.z = 0.1 * Math.sin(t * 4);
-      const launch = T.MathUtils.clamp((t - 45.84) / 1.37, 0, 1);
-      const bounce = arc(T.MathUtils.clamp((t - 47.21) / 0.34, 0, 1));
-      puff.visible = launch > 0;
-      const drift = 0.52 * launch * launch + 0.1 * ease(t, 47.21, 47.55);
-      puff.position.set(0.91 + drift, 0.5 - 0.32 * launch + 0.91 * arc(launch) + 0.11 * bounce, 0.27);
-      puff.rotation.z = 6.28 * launch;
-      puff.scale.setScalar(0.33 * ease(t, 45.84, 45.98));
+      plant.rotation.z = 0.1 * Math.sin(t * 4) * (1 - ease(t, 38, 42));
+      // After the watering scene, Golem uses the same small flame to cook for everyone.
+      if (t >= 42) {
+        const first = harvestPops[0]!.at;
+        const last = harvestPops[harvestPops.length - 1]!.at;
+        const cook = ease(t, first - 1.1, first);
+        const row = ease(t, first, last);
+        flame.position.set(1.19 - 1.55 * cook, 1.02 + 0.81 * cook + 0.38 * arc(cook) - 0.43 * row, 0.79);
+        flame.scale.setScalar((cook - ease(t, last, last + 0.22)) * (0.7 + 0.1 * Math.sin(t * 19)));
+      }
+    });
+  }
+
+  private harvest(pot: T.Group) {
+    const crop = this.group(pot);
+    const cob = this.group(crop);
+    cob.position.set(-0.03, 1.57, 0.1);
+    this.ball(cob, 0xd58023, 0.16).scale.y = 1.84;
+    for (const side of [-1, 1]) {
+      const husk = this.ball(cob, 0x55bb47, 0.1, side * 0.15, -0.21);
+      husk.scale.set(0.76, 2.1, 0.75);
+      husk.rotation.z = -side * 0.59;
+    }
+    this.moves.push(t => {
+      crop.visible = t >= 42;
+    });
+    harvestPops.forEach((pop, i) => {
+      const y = (2 - i) * 0.107;
+      for (const side of [-1, 1]) this.ball(cob, gold, 0.064, side * 0.103, y, 0.08);
+      this.popKernel(crop, cob.position.x, cob.position.y + y, cob.position.z + 0.155, pop, i);
+    });
+  }
+
+  private popKernel(
+    batch: T.Group, x: number, y: number, z: number,
+    { at, land, flight }: (typeof harvestPops)[number], index: number,
+  ) {
+    const kernel = this.ball(batch, 0xffdd44, 0.067, x, y, z);
+    const puff = this.group(batch);
+    puff.name = 'popcorn';
+    this.ball(puff, 0xffbc47, 0.095);
+    for (let j = 0; j < 5; j++) {
+      const a = j * Math.PI * 0.4;
+      this.ball(puff, j % 2 ? light : 0xfff6dc, 0.091, 0.08 * Math.sin(a), 0.08 * Math.cos(a), 0.052 * Math.sin(j * 4));
+    }
+    const shadow = this.ball(batch, ink, 0.15);
+    this.moves.push(t => {
+      const age = t - at;
+      kernel.visible = age < 0;
+      kernel.scale.setScalar(1 + 0.45 * ease(age, -0.13, 0));
+      puff.visible = shadow.visible = age >= 0;
+      if (!puff.visible || !batch.visible) return;
+      const p = Math.min(1, age / flight);
+      const bounce = arc(T.MathUtils.clamp((age - flight) / 0.27, 0, 1));
+      const height = T.MathUtils.lerp(y, 0.162, p) + 3.2 * flight * flight * p * (1 - p) + 0.135 * bounce;
+      puff.position.set(T.MathUtils.lerp(x, land, p), height, z + (0.44 + (index % 2) * 0.17) * p);
+      puff.rotation.z = Math.sign(land - x) * (2 * Math.PI * p + 0.34 * bounce);
+      puff.scale.setScalar(0.52 + 0.48 * ease(age, 0, 0.07) + 0.32 * arc(ease(age, 0, 0.16)));
+      shadow.position.set(puff.position.x, 0.004, puff.position.z);
+      shadow.scale.set(1, 0.025, 0.62).multiplyScalar(1 - 0.28 * height);
     });
   }
 

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Group, Vector3 } from 'three';
 import { BOSSES } from '../data/enemies';
+import { subjectById } from '../mockup/styles/catalog';
+import { buildApprovedRig } from '../rigs/ApprovedRig';
+import { BossStoryProps } from './bossStoryProps';
 import { actingAt, bossStories, panelAt } from './bossStories';
 
 for (const { id } of BOSSES) {
@@ -30,3 +34,44 @@ for (const { id } of BOSSES) {
     assert.ok(Number.isFinite(actingAt(id, story.seconds).amount));
   });
 }
+
+test('popcorn bursts one kernel per sound, lands and resets on replay', () => {
+  const { seconds, lines, sounds } = bossStories.lavaGolem;
+  const start = lines[lines.length - 1]![0];
+  const pops = sounds.filter(([at, cue]) => at >= start && cue === 'pop');
+  assert.ok(pops.length > 1, 'expected a burst of popcorn at supper');
+  const hero = buildApprovedRig(subjectById('volt'), 1.8);
+  const props = new BossStoryProps('lavaGolem', hero, new Group());
+  try {
+    const heights = (time: number) => {
+      props.draw(time);
+      const result: number[] = [];
+      props.root.traverseVisible(node => {
+        if (node.name === 'popcorn') result.push(node.getWorldPosition(new Vector3()).y);
+      });
+      return result;
+    };
+    const field = lines.find(([, , , shot]) => shot === 'then')![0];
+    const stomps = sounds.filter(([at, cue]) => at < field && cue === 'pop');
+    assert.ok(stomps.length > 1, 'the hot footprints should pop before the flashback');
+    for (const [i, [at]] of stomps.entries()) {
+      assert.equal(heights(at - 1 / 60).length, i);
+      assert.equal(heights(at + 1 / 60).length, i + 1);
+    }
+    assert.deepEqual(heights(field), []);
+    for (const [i, [at]] of pops.entries()) {
+      assert.equal(heights(at - 1 / 60).length, i);
+      const justPopped = heights(at + 1 / 60);
+      assert.equal(justPopped.length, i + 1);
+      assert.ok(justPopped[i]! > 1);
+    }
+    const settled = heights(seconds - 0.2);
+    assert.equal(settled.length, pops.length);
+    assert.ok(settled.every(y => y > 0 && y < 0.2));
+    assert.deepEqual(heights(start), []);
+    assert.deepEqual(heights(seconds - 0.2), settled);
+  } finally {
+    props.dispose();
+    hero.dispose();
+  }
+});
