@@ -354,9 +354,20 @@ async function coopPass() {
 
   // Reload the guest in results. A new page receives the server's settled
   // result and shows it again without reapplying any part of the save.
+  const guestId = guest.wire.received.findLast(m => m.t === 'welcome')?.playerId;
+  const beforeReload = guest.wire.received.length;
+  const reloadingAt = Date.now();
   await guest.page.reload({ waitUntil: 'domcontentloaded' });
-  await openOnline(guest.page);
-  await guest.page.getByRole('heading', { name: 'TRY AGAIN!' }).waitFor();
+  const title = guest.page.locator('.bf-title-screen');
+  const restored = guest.page.getByRole('heading', { name: 'TRY AGAIN!' });
+  await restored.or(title).first().waitFor();
+  assert(!await title.isVisible(), 'a results reload must reconnect before the title and hub load');
+  const received = guest.wire.received.slice(beforeReload);
+  assert(guestId && received.some(m => m.t === 'welcome' && m.playerId === guestId),
+    'the reloaded guest must resume the same player slot');
+  assert(received.some(m => m.t === 'room' && m.room.code === code &&
+    m.room.completedCoop?.match.matchId === loss.match.matchId), 'guest must receive the same settled match again');
+  console.log(`  guest resumed the settled match in ${Date.now() - reloadingAt}ms`);
   assert(JSON.stringify(await saveBalance(guest.page)) === JSON.stringify(lost[1]), 'opening results after reconnect paid loot twice');
   await sameRoom(host, guest, code);
   console.log('PASS  reloaded results bank once and both players rejoin the same private room');

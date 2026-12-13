@@ -31,6 +31,21 @@ export interface CoopResultsContent {
 
 /** Each fighter's plinth against the full plinth: smaller, so the team stands taller. */
 const PLINTH = 0.6;
+const RELOAD_KEY = 'bigfight_coop_results';
+
+// A slow title and hub can consume the room's reconnect window. Only a
+// refresh of this tab on the same build should return directly to Online.
+// The server still owns the result and the normal lobby token owns the slot.
+export function takeCoopResultsReload(): boolean {
+  try {
+    const build = sessionStorage.getItem(RELOAD_KEY);
+    sessionStorage.removeItem(RELOAD_KEY);
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return navigation?.type === 'reload' && build === __BUILD_ID__;
+  } catch {
+    return false;
+  }
+}
 
 /** The whole team celebrates beside the local player’s share of the rewards. */
 export class CoopResultsScreen implements Screen {
@@ -45,6 +60,7 @@ export class CoopResultsScreen implements Screen {
   constructor(private readonly content: CoopResultsContent) {}
 
   enter(game: Game): void {
+    try { sessionStorage.setItem(RELOAD_KEY, __BUILD_ID__); } catch { /* Storage can be disabled. */ }
     const { content } = this;
     game.input.setGameplayControlsActive(false);
     this.calm = calmMotion(game);
@@ -143,6 +159,7 @@ export class CoopResultsScreen implements Screen {
   }
 
   exit(): void {
+    try { sessionStorage.removeItem(RELOAD_KEY); } catch { /* Storage can be disabled. */ }
     this.stage?.dispose();
     this.stage = null;
     this.stageHost = null;

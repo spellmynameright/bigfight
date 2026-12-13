@@ -17,6 +17,7 @@ import { modeAccess, modeResultsHeader, wildChoices, type OfflineMode } from './
 import { isCampaignLevelOpen, isModeUnlocked } from './progression';
 import { applyFight } from './progress/apply';
 import { startOnlineFlow } from './flowOnline';
+import { takeCoopResultsReload } from './screens/online/CoopResultsScreen';
 import { CharacterSelectScreen } from './screens/CharacterSelectScreen';
 import { ControlsScreen } from './screens/ControlsScreen';
 import { GameplayScreen, type LevelEndResult } from './screens/GameplayScreen';
@@ -39,15 +40,20 @@ import { preloadStage, stageDecoded } from './stages/plates';
  */
 
 export function goTitle(game: Game): void {
+  if (!game.screens.top && takeCoopResultsReload()) return goOnline(game);
   // Tap through the title, THEN pick how you want to fight (Ryder's flow) —
   // the title itself stays clean, no floating buttons.
   game.screens.replace(new TitleScreen(() => game.save.lessonDone ? goModeSelect(game) : goLessonOffer(game)));
   warmSetupFighter(game.save);
 }
 
+function goOnline(game: Game): void {
+  startOnlineFlow(game, () => goModeSelect(game));
+}
+
 // The hub draws a card only for a mode with a route here.
 registerModeRoute('campaign', (game) => goLevelMap(game));
-registerModeRoute('online', (game) => startOnlineFlow(game, () => goModeSelect(game)));
+registerModeRoute('online', goOnline);
 for (const id of Object.keys(MODES) as (keyof typeof MODES)[]) {
   if (id !== 'campaign' && id !== 'online') registerModeRoute(id, (game) => openModeSetup(game, id));
 }
