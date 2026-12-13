@@ -51,8 +51,6 @@ export interface ResultsOptions {
   payouts: readonly Payout[];
   /** What a score mode's run reached: waves, bosses, road score. */
   outcome?: Pick<FightOutcome, 'wave' | 'bossesBeaten' | 'skillX10'>;
-  /** The weapon the fighter held, so they hold it on both sides of the wipe. */
-  weaponId?: string;
   onNext?: () => void;
   onRetry?: () => void;
   /** Back to the map (campaign) or the hub (every other mode). */
@@ -223,15 +221,13 @@ export class ResultsScreen implements Screen {
     fighterBox.setAttribute('aria-hidden', 'true');
     el('div', 'bf-rs-burst', fighterBox);
     this.stageHost = el('div', 'bf-rs-stage', fighterBox);
-    // Keep the loadout so the fighter's default props stay stowed through the dance.
-    const weaponId = this.options.weaponId ?? null;
     // The room over the head follows the fighter's own height, so a small fighter stands as large as a tall one.
     const tall = fighter.proportions.height / 1.8;
-    this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fov: 12, fitStand: true, drawsPast: true, movesInside: true, headRoom: (weaponId ? 0.88 : 0.84) * tall });
+    this.stage = new MenuStage(this.stageHost, { calm: this.calm, span: 1.6, fov: 12, fitStand: true, drawsPast: true, movesInside: true, headRoom: 0.84 * tall });
     this.wearing = game.save.skins[fighter.id];
     this.fighterOpts = top.celebrate
-      ? { pose: 'victory', danceId: equippedDance(game.save), skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
-      : { pose: 'goodSport', skin: this.wearing, weaponId, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: 1 };
+      ? { pose: 'victory', danceId: equippedDance(game.save), skin: this.wearing, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: FIGHT_VICTORY_TIME - STAGE_RAISE_TIME }
+      : { pose: 'goodSport', skin: this.wearing, ring: true, turn: -0.2, plinth: 0.6, plinthHeight: 0.58, already: true, phase: 1 };
     this.stage.fighter(fighter.id, this.fighterOpts);
 
     // The right part: purse, title, the chips' row and the beat area.

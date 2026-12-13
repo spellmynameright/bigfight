@@ -238,7 +238,8 @@ export class TouchInput {
 
   /** Weapon recharge sweep: 0 ready, 1 just used. Writes only when the sweep visibly moves. */
   setWeaponCooldown(frac: number): void {
-    const step = Math.round(Math.min(1, Math.max(0, frac)) * 48);
+    // Never light the ready button while even one recharge tick remains.
+    const step = Math.ceil(Math.min(1, Math.max(0, frac)) * 48);
     if (step === this.cooldownStep) return;
     this.cooldownStep = step;
     const btn = this.buttons.get('weapon');

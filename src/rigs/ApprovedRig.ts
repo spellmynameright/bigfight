@@ -428,6 +428,9 @@ export class ApprovedRig implements Rig {
       this.poseRoot.position.set(0, 0, 0);
       this.poseRoot.scale.set(1, 1, 1);
     }
+    // The countdown and results can pose a fighter directly while the
+    // simulation is paused on its last hit. Never carry that prop forward.
+    if (this.weaponSocket.children.length && this.sideOnFighter() && pose.motion?.kind !== 'attack') this.weaponSocket.visible = false;
     this.aimTurn(pose.motion);
     // The old studies have no good-sport move: a legacy rig bows from the joint values.
     const motion = this.legacy && pose.motion?.kind === 'goodSport' ? undefined : pose.motion;
@@ -566,12 +569,13 @@ export class ApprovedRig implements Rig {
     input.stride = study === 'run' ? motionPhase(studyTime, motionDuration('run', this.subject)) : 0;
     // A combo owns its entire body arc. Starting from the attack study here
     // would add its lunge and shoulder twist a second time.
-    if (motion.comboId) this.concept.animate(0, 'ready');
+    const authored = !!(motion.comboId || motion.weaponMove);
+    if (authored) this.concept.animate(0, 'ready');
     else this.concept.animate(studyTime, study);
     if (study === 'jump') this.groundJumpStudy(studyTime);
     if (kind === 'attack') this.applyAttackVariant(motion.poseId, pose, phase!);
     const overlay = computeOverlay(this.overlay, this.persona, input);
-    if (motion.comboId) {
+    if (authored) {
       overlay.boost = 1;
       overlay.lean *= .35;
       overlay.torso.yaw *= .3;
@@ -601,7 +605,7 @@ export class ApprovedRig implements Rig {
     }
     // A swing on the ground (no climb or fall) keeps its feet down too.
     this.grounded = GROUND_KINDS.has(kind) || (kind === 'attack' && input.vy === 0);
-    this.plantMode = motion.comboId && this.grounded && this.persona.hover === 0 ? 'feet'
+    this.plantMode = authored && this.grounded && this.persona.hover === 0 ? 'feet'
       : kind === 'ko' ? (defeatOnFloor(this.persona) ? 'body' : 'none')
       : KNEEL_KINDS.has(kind) && this.persona.hover === 0 ? 'feet' : 'none';
   }
@@ -1042,7 +1046,7 @@ export class ApprovedRig implements Rig {
       return;
     }
     if (this.subject.family !== 'fighter') return;
-    if (pose.motion?.comboId) {
+    if (pose.motion?.comboId || pose.motion?.weaponMove) {
       // Preserve each sculpture's face and secondary animation. The authored
       // limbs and waist replace the study's repeated attack, before the overlay.
       for (const name of ['armL','armR','foreArmL','foreArmR','legL','legR','shinL','shinR','head'] as const) {
@@ -1055,7 +1059,7 @@ export class ApprovedRig implements Rig {
       const v = pose.motion.phase ?? 0;
       const drive = ease((v - .10) / .18) * (1 - ease((v - .58) / .26));
       const lead = poseId === 'jab1' ? -1 : poseId === 'jab2' ? 1 : 0;
-      if (!this.legacy && poseId !== 'kick' && poseId !== 'spin') {
+      if (pose.motion.comboId && !this.legacy && poseId !== 'kick' && poseId !== 'spin') {
         const reach = drive * (this.subject.id === 'titan' ? .10 : this.style === 'wildform' ? .37 : .29);
         if (lead <= 0) this.joints.armR.scale.y *= 1 + reach;
         if (lead >= 0) this.joints.armL.scale.y *= 1 + reach;
@@ -1086,7 +1090,7 @@ export class ApprovedRig implements Rig {
       const turn = pose.hips?.z ?? phase * Math.PI * 2;
       this.hipsControl.rotation.x = -turn;
       // Fold the carrying arm in on the way over, then open it out on landing.
-      if (this.weaponSocket.children.length) {
+      if (this.weaponSocket.visible && this.weaponSocket.children.length) {
         const tuck = (1 - Math.cos(turn)) * 0.5;
         this.joints.armR.rotateX(0.56 * tuck);
         this.joints.foreArmR.rotateX(0.32 * tuck);
@@ -1375,7 +1379,7 @@ export class ApprovedRig implements Rig {
   }
 
   private refreshEquipment(): void {
-    const equipped = this.weaponSocket.children.length > 0;
+    const equipped = this.sideOnFighter() || this.weaponSocket.children.length > 0;
     for (const prop of this.intrinsicEquipment) prop.visible = !equipped;
   }
 

@@ -500,7 +500,7 @@ export const WEAPONS: readonly WeaponDef[] = [
         gravityScale: 1,
         lifetime: 3,
         radius: 0.34,
-        visual: 'orb',
+        visual: 'magma',
         color: 0xff6a2e,
         explodeRadius: 2.6,
         trailColor: 0xffa03c,

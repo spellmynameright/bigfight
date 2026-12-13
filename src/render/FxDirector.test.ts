@@ -557,3 +557,14 @@ test('vertical hits leave the space between the fighters clear on either side', 
     fx.dispose();
   }
 });
+
+test('a blade and its wave landing on the same tick have separate damage numbers', () => {
+  const { bus, fx } = setup();
+  try {
+    fx.update(DT);
+    bus.emit('hit', hit({ damage: 13 }));
+    bus.emit('hit', hit({ damage: 6 }));
+    const pos = fx.numbers.mesh.geometry.getAttribute('iPos');
+    assert.ok(Math.abs(pos.getX(2) - pos.getX(0)) > pos.getW(0), 'wave covers blade damage');
+  } finally { fx.dispose(); }
+});

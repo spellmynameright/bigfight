@@ -142,8 +142,8 @@ export class MotionFx {
     const now = this.nowShots;
     let count = 0;
     for (const s of shots) {
-      // A crescent is itself the stroke. The hit already supplies its contact spark.
-      if (s.visual === 'slash' || Math.hypot(s.vx, s.vy) < SHOT_TRAIL_SPEED) continue;
+      // Crescents and lava balls draw their own trails and impact effects.
+      if (s.visual === 'slash' || s.visual === 'magma' || Math.hypot(s.vx, s.vy) < SHOT_TRAIL_SPEED) continue;
       const p = now[count] ?? (now[count] = { x: 0, y: 0, vx: 0, vy: 0, teamId: 0, radius: 0 });
       p.x = s.x;
       p.y = s.y;

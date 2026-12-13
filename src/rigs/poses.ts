@@ -1,5 +1,6 @@
 import { clamp, lerp, smoothstep } from '../core/math';
 import { COMBO_KEYS, HIP_PITCH } from './comboStyles';
+import { WEAPON_KEYS } from './weaponStyles';
 import type { AttackDef } from '../data/types';
 
 // Profile rig faces +X; z = sagittal swing (visible from camera), x = lateral/roll (depth), y = yaw. Author all new poses in this convention.
@@ -26,6 +27,7 @@ export interface PoseMotion {
   poseId?: string;
   /** Authored fighter move, separate from the gameplay action. */
   comboId?: string;
+  weaponMove?: string;
   vertical?: AttackDef['vertical'];
   /** Body velocity in units per second: forward along the facing, and up. */
   vx?: number;
@@ -318,7 +320,7 @@ export function withBody(pose: Pose, vx: number, vy: number, airJump = false): P
 /** Join from the last drawn pose, including a cancelled recovery. Catch
  * up by impact so hitstop never holds a half-extended punch. */
 export function attackBlend(pose: Pose, smooth: number): number {
-  if (!pose.motion?.comboId) return smooth;
+  if (!pose.motion?.comboId && !pose.motion?.weaponMove) return smooth;
   const phase = pose.motion.phase ?? 0;
   const join = smooth * (.56 + .44 * smoothstep(phase / .1));
   const snap = smoothstep((phase - .14) / .16) * (1 - smoothstep((phase - .31) / .23));
@@ -337,6 +339,11 @@ export function poseAttack(poseId: string, phase: number, timing?: Pick<AttackDe
         : 0.65 + 0.35 * (elapsed - timing.windup - timing.active) / Math.max(0.0001, timing.recover);
   }
   const id = timing?.id;
+  if (id && Object.prototype.hasOwnProperty.call(WEAPON_KEYS, id)) {
+    const pose = flowFrames(WEAPON_KEYS[id]!, visualPhase);
+    pose.motion = { kind: 'attack', phase: visualPhase, poseId, weaponMove: id };
+    return pose;
+  }
   if (id && Object.prototype.hasOwnProperty.call(COMBO_KEYS, id)) {
     const keys = COMBO_KEYS[id]!;
     const pose = timing?.vertical || timing?.duck ? flowFrames(keys, visualPhase) : blendFrames(keys, visualPhase);

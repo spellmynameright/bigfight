@@ -170,7 +170,6 @@ function playMode(game: Game, mode: OfflineMode, picks: SetupPicks, request: Mod
         header: modeResultsHeader(mode, outcome, { records: game.save.records, payouts, oldQuickBest }),
         payouts,
         outcome,
-        weaponId: request.weaponId,
         onRetry: retry,
         onMap: hub,
         onMarket: () => game.screens.replace(new MarketScreen(hub)),
@@ -349,7 +348,7 @@ function handleLevelEnd(
   const review: ReviewLevel = selection => {
     game.screens.replace(new ResultsScreen({
       header: { won, characterId, mode: 'campaign', levelId },
-      frames, payouts, weaponId,
+      frames, payouts,
       onNext: hasNext ? () => goCharacterSelect(game, levelId + 1, selection, review) : undefined,
       onRetry: () => startLevel(game, levelId, characterId, weaponId),
       onMap: () => goLevelMap(game),

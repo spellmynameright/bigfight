@@ -35,7 +35,7 @@ export interface GameEvents {
   /** A match fighter came back after a KO. */
   respawn: { slot: number; pos: Vec2; color: number };
   shoot: { kind: string; pos: Vec2; color?: number };
-  explosion: { pos: Vec2; radius: number };
+  explosion: { pos: Vec2; radius: number; magma?: boolean };
   /** Player picked up gold/materials. */
   loot: { gold: number; material?: MaterialId };
   crateLanded: { pos: Vec2 };

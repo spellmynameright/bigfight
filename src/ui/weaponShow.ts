@@ -105,7 +105,6 @@ export class WeaponShow {
   private bank = 0;
   private elapsed = 0;
   private impact = Infinity;
-  private released = false;
 
   constructor(private weapon: WeaponDef | string, private camera: THREE.PerspectiveCamera, settings: FxSettings, private readonly calm: boolean) {
     this.previousPosition = camera.position.clone();
@@ -237,7 +236,6 @@ export class WeaponShow {
     ctx.trails.update(TIMESTEP);
     ctx.particles.update(TIMESTEP);
     const flight = shots.threats;
-    if (typeof this.weapon !== 'string' && this.weapon.ability.projectile?.sticky && flight.length) this.released = true;
     this.accents.flight(flight, this.frame);
     this.motion.update(cast, flight, TIMESTEP);
     this.fx.update(TIMESTEP);
@@ -380,12 +378,6 @@ export class WeaponShow {
     const follow = THREE.MathUtils.smoothstep(elapsed - this.impact, 0, 1.2);
     const finish = this.take.seconds ?? ACTION_SECONDS;
     const close = THREE.MathUtils.smoothstep(elapsed, finish - 1.16, finish - .04);
-    // The thrown item leaves the hand. Bring it back for the closing portrait.
-    if (this.released) {
-      const socket = this.hero.rig.weaponSocket;
-      socket.visible = close > 0;
-      socket.scale.multiplyScalar(Math.min(1, close * 3));
-    }
     // Turn on the way in and out. Keep the original fighting angle through contact.
     this.heroTurn.rotation.y = -.8 * (1 - THREE.MathUtils.smoothstep(elapsed, .12, .79)) - .6 * close;
     const width = end + 2.9 + follow * 1.4;

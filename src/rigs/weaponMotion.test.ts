@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { TIMESTEP } from '../config';
 import { CHARACTERS } from '../data/characters';
 import { POWERUPS } from '../data/powerups';
+import { poseAttack } from './poses';
+import { events } from '../core/events';
 import { WEAPONS } from '../data/weapons';
 import type { WorldCtx } from '../entities/Entity';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -48,10 +50,13 @@ function exerciseRoster(): void {
       actor.afterPhysics(world);
       actor.group.updateMatrixWorld(true);
       const art = actor.rig.weaponSocket.children[0];
+      if (art && actor.state !== 'weaponAbility' && !actor.autoSwingMove) {
+        assert.equal(actor.rig.weaponSocket.visible, false, [def.id, art.name, actor.state].join('/'));
+      }
       if (!art?.visible || !actor.rig.weaponSocket.visible) return;
       // The merged outline stores points in bone space. Measure the solid parts.
-      art.traverse(node => {
-        if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || node.name === 'swing-ribbon') return;
+      art.traverseVisible(node => {
+        if (!(node instanceof THREE.Mesh) || node instanceof THREE.SkinnedMesh || node.userData.weaponEffect || node.name === 'swing-ribbon') return;
         const positions = node.geometry.getAttribute('position');
         for (let i = 0; i < positions.count; i++) {
           vertex.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld);
@@ -68,6 +73,7 @@ function exerciseRoster(): void {
       for (const weapon of WEAPONS) {
         const art = buildWeaponModel(weapon);
         actor.equipWeapon(weapon, art);
+        assert.equal(actor.rig.weaponSocket.visible, false, 'hidden on equip ' + weapon.id);
         for (const facing of [-1, 1] as const) {
           actor.facing = facing;
           actor.weaponCooldown = 0;
@@ -79,6 +85,7 @@ function exerciseRoster(): void {
           input.state.weaponPressed = true;
           tick();
           input.state.weaponPressed = false;
+          assert.ok(actor.rig.weaponSocket.visible && art.visible, tag + ' draw');
           let peak = angle();
           for (let i = 0; !released && i < 40; i++) {
             tick();
@@ -86,7 +93,13 @@ function exerciseRoster(): void {
           }
           assert.ok(released, tag);
           const contact = angle();
-          assert.equal(art.visible, weapon.id !== 'stickyBomb', tag);
+          if (weapon.id === 'magmaCannon') {
+            const mouth = art.localToWorld(new THREE.Vector3(.16, -.8, 0));
+            const shot = weapon.ability.projectile!;
+            const height = actor.body.pos.y + actor.body.height * .62 + shot.speed * TIMESTEP * Math.sin(shot.angleDeg * Math.PI / 180);
+            if (Math.abs(mouth.y - height) > .18) misses.push(tag + ' detached lava ball');
+          }
+          assert.equal(art.visible, !['stickyBomb', 'blackHoleOrb'].includes(weapon.id), tag);
           const ribbon = art.getObjectByName('swing-ribbon');
           if (ribbon) assert.ok(ribbon.visible, tag);
           if (Math.abs(axis().z) > 0.24 || Math.abs(contact) > 0.8) misses.push(tag + ' off line');
@@ -102,10 +115,9 @@ function exerciseRoster(): void {
             if (peak - contact < 0.55 || contact - angle() < 0.32) misses.push(tag + ' no sweep');
           }
           for (let i = 0; actor.currentAttack && i < 70; i++) tick();
-          assert.ok(!actor.currentAttack && art.visible && !ribbon?.visible, tag);
+          assert.ok(!actor.currentAttack && !actor.rig.weaponSocket.visible && !ribbon?.visible, tag);
 
-          // Every route from both sides, including the lowest part of
-          // a dive and the transition back to carrying the item.
+          // The entire combo and all directional routes use the fighter's own moves.
           const routes = def.routes!;
           for (const end of [def.combo[2], ...Object.values(routes)]) {
             const y = end === routes.low || end === routes.dive ? -1 : end === routes.rise || end === routes.sky ? 1 : 0;
@@ -122,19 +134,15 @@ function exerciseRoster(): void {
             input.state.moveY = 0;
             assert.equal(actor.currentAttack, end, tag);
             released = false;
-            let lift = angle();
             for (let i = 0; !released && i < 40; i++) {
               tick();
-              lift = Math.max(lift, angle());
             }
             assert.ok(released, tag);
-            assert.equal(actor.rig.weaponSocket.visible, !weapon.ability.projectile, tag);
-            const overhead: boolean = !!ribbon && ['slam', 'finisher'].includes(end.poseId);
-            assert.equal(!!ribbon?.visible, overhead, tag + ' ' + end.id);
-            if (overhead) assert.ok(lift - angle() > .55, tag + ' ' + end.id + ' travel');
+            assert.equal(actor.rig.weaponSocket.visible, false, tag);
+            assert.ok(!ribbon?.visible, tag + ' ' + end.id);
             for (let i = 0; actor.currentAttack && i < 80; i++) tick();
             for (let i = 0; !actor.body.grounded && i < 60; i++) tick();
-            assert.ok(!actor.currentAttack && actor.rig.weaponSocket.visible && art.visible && !ribbon?.visible, tag);
+            assert.ok(!actor.currentAttack && !actor.rig.weaponSocket.visible && !ribbon?.visible, tag);
           }
           assert.ok(art.getWorldPosition(new THREE.Vector3()).distanceTo(actor.rig.weaponSocket.getWorldPosition(new THREE.Vector3())) < 0.14, tag);
         }
@@ -152,9 +160,10 @@ function exerciseRoster(): void {
           tick();
           input.state.weaponPressed = false;
           for (let i = 0; !released && i < 30; i++) tick();
-          assert.ok(released && art.visible, tag);
+          assert.ok(released && actor.rig.weaponSocket.visible && art.visible, tag);
           assert.ok(new THREE.Vector3(0, -1, 0).transformDirection(art.matrixWorld).x * facing > 0.88, tag);
           for (let i = 0; i < 55; i++) tick();
+          assert.equal(actor.rig.weaponSocket.visible, false, tag);
           assert.equal(actor.rig.weaponSocket.children.length, 1, tag);
           assert.equal(actor.rig.weaponSocket.children[0]!.name, 'weapon:' + WEAPONS[WEAPONS.length - 1]!.id, tag);
         }
@@ -163,3 +172,76 @@ function exerciseRoster(): void {
   }
   assert.equal(misses.length, 0, misses.slice(0, 10).join(', '));
 }
+
+test('every weapon has its own body motion through windup, contact and recovery', () => {
+  const motions = new Set<string>();
+  for (const { id, ability } of WEAPONS) {
+    const { windup, active, recover } = ability;
+    const samples = [windup * .55, windup, windup + active, windup + active + recover * .4].map(t => {
+      const pose = poseAttack(ability.poseId, t / (windup + active + recover), ability);
+      return JSON.stringify([pose.armR, pose.foreArmR, pose.armL, pose.torso, pose.legR]);
+    });
+    assert.equal(new Set(samples).size, samples.length, id + ' holds the same pose');
+    const track = samples.join('/');
+    assert.ok(!motions.has(track), id + ' repeats another weapon');
+    motions.add(track);
+  }
+});
+
+test('equipped blades leave normal combo strokes alone and disappear immediately on interruption', () => {
+  const input = new NetIntentSource();
+  const actor = new Player(CHARACTERS[0]!, input);
+  const room = { stage: { colliders: { solids: [], oneWays: [] } }, requestHitbox() {}, fireProjectile() {} } as unknown as WorldCtx;
+  const strokes: boolean[] = [];
+  const off = events.on('attackStart', e => { if (!e.weapon) strokes.push(!!e.heldSweep); });
+  try {
+    const sword = WEAPONS.find(w => w.id === 'practiceSword')!;
+    actor.equipWeapon(sword, buildWeaponModel(sword));
+    actor.body.grounded = true;
+    input.state.attackPressed = true;
+    for (let i = 0; i < 120 && strokes.length < 3; i++) actor.update(room, TIMESTEP);
+    assert.deepEqual(strokes, [false, false, false]);
+    input.state.attackPressed = false;
+    for (const interrupt of [
+      () => actor.applyFreeze(.6),
+      () => actor.onHit({ damage: 4, kb: 1, hitstun: .16, launched: false, angleRad: 0 }),
+      () => actor.koReset({ x: 0, y: 0 }),
+    ]) {
+      actor.koReset({ x: 0, y: 0 });
+      actor.weaponCooldown = 0;
+      input.state.weaponPressed = true;
+      actor.update(room, TIMESTEP);
+      assert.ok(actor.rig.weaponSocket.visible);
+      interrupt();
+      assert.ok(!actor.rig.weaponSocket.visible);
+    }
+  } finally { off(); actor.dispose(); }
+});
+
+test('weapon explosions open at the impact point, including after view repair', async () => {
+  const { ProjectileManager } = await import('../entities/Projectile');
+  const scene = new THREE.Scene();
+  const shots = new ProjectileManager(scene, 1);
+  const room = { particles: { burst() {} }, requestHitbox() {} } as unknown as WorldCtx;
+  try {
+    for (const { id, ability } of WEAPONS) {
+      const shot = ability.projectile;
+      if (!shot?.explodeRadius) continue;
+      shots.fire({ ...shot, lifetime: TIMESTEP }, 3, 2, 1, 'player', 1, 1, ability);
+      shots.update(room, TIMESTEP, []);
+      for (const repair of [false, true]) {
+        if (repair) shots.reconcileView();
+        scene.updateMatrixWorld(true);
+        const bounds = new THREE.Box3();
+        scene.traverseVisible(node => {
+          if (node instanceof THREE.Mesh) bounds.expandByObject(node, true);
+        });
+        const size = bounds.getSize(new THREE.Vector3());
+        assert.ok(size.x > 0 && size.x < shot.explodeRadius && size.y > size.x * .85, id + ' impact ' + size.toArray());
+        assert.ok(bounds.getCenter(new THREE.Vector3()).distanceTo(new THREE.Vector3(3, 2, .32)) < .01, id);
+      }
+      shots.submitHitboxes(room);
+      shots.update(room, TIMESTEP, []);
+    }
+  } finally { shots.dispose(); }
+});

@@ -209,6 +209,7 @@ export class FxDirector {
       bus.on('waveCleared', () => this.onWaveCleared()),
       bus.on('jump', (e) => this.onJump(e)),
       bus.on('shoot', (e) => this.onShoot(e)),
+      bus.on('explosion', e => { if (e.magma) this.erupt(e); }),
       bus.on('land', (e) => this.onLand(e)),
       bus.on('attackStart', (e) => this.onAttackStart(e)),
       bus.on('respawn', (e) => this.onRespawn(e)),
@@ -763,6 +764,37 @@ export class FxDirector {
       s.color = surface.chip;
       s.color2 = surface.shade;
       s.white = 0;
+      s.seed = this.rand();
+      this.back.spawn(s, now);
+    }
+  }
+
+  private erupt({ pos: { x, y }, radius }: GameEvents['explosion']): void {
+    if (motionReduced(this.settings())) return;
+    const now = fxTime(), s = this.spec;
+    // The ring marks the actual blast. A fan of lava rises behind the
+    // opponent, leaving the hit and the damage number in the foreground.
+    reset(s, Shape.Ring, x, y);
+    s.color = 0xffd22f;
+    s.color2 = 0xff4318;
+    s.white = 0;
+    s.param = .09;
+    s.w0 = s.h0 = .54;
+    s.w1 = s.h1 = radius * 2;
+    s.life = .32;
+    this.back.spawn(s, now);
+    for (let i = -6; i <= 6; i++) {
+      reset(s, i % 2 ? Shape.Spark : Shape.Debris, x, y);
+      s.color = i % 2 ? 0xffcf30 : 0xff6a19;
+      s.color2 = 0x9e231a;
+      s.vx = i * .96;
+      s.vy = 10 - Math.abs(i) + (i % 2);
+      s.gravity = 25;
+      s.extra = i * 2;
+      s.w0 = i % 2 ? .84 : .24;
+      s.h0 = .18;
+      s.w1 = s.h1 = .035;
+      s.life = .56 - Math.abs(i) * .035;
       s.seed = this.rand();
       this.back.spawn(s, now);
     }

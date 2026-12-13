@@ -91,7 +91,8 @@ export interface ProjectileDef {
     | 'feather'
     | 'shockwave'
     | 'slash'
-    | 'flame';
+    | 'flame'
+    | 'magma';
   color: number;
   /** If set, projectile has a hurtbox and can be destroyed by attacks (ghost lasers). */
   hp?: number;

@@ -104,12 +104,14 @@ test('a flying spark leaves a narrow trail even when its area effect will cover 
   assert.ok(width > 0 && width <= spark.flightRadius * 2, String(width));
 });
 
-test('the moving crescent does not leave a second trail and star over the hit', () => {
+test('crescents and lava balls do not leave a second trail and star over the hit', () => {
   const { sink, log } = recorder();
   const fx = new MotionFx(sink);
-  const wave = { ...shot(0, 9), visual: 'slash' as const };
-  fx.update([], [wave], DT);
-  fx.update([], [{ ...wave, x: 9 * DT }], DT);
-  fx.update([], [], DT);
-  assert.deepEqual(log, []);
+  for (const visual of ['slash', 'magma'] as const) {
+    const wave = { ...shot(0, 9), visual };
+    fx.update([], [wave], DT);
+    fx.update([], [{ ...wave, x: 9 * DT }], DT);
+    fx.update([], [], DT);
+    assert.deepEqual(log, [], visual);
+  }
 });

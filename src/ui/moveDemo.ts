@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeWeaponModel } from '../entities/Fighter';
 import { characterById } from '../data/characters';
 import { paletteFor } from '../data/skins';
 import { weaponById } from '../data/weapons';
@@ -9,6 +10,7 @@ import { buildApprovedRig } from '../rigs/ApprovedRig';
 import { buildCharacterRig } from '../rigs/characterBuilders';
 import type { Rig } from '../rigs/FighterRig';
 import { poseAttack, poseFall, poseFightStance, poseIdle, poseJump, poseLanding, poseRun, withBody, type Pose } from '../rigs/poses';
+import { poseHeldArt, prepareHeldArt } from '../rigs/weaponMotion';
 import { buildWeaponModel } from '../rigs/weaponBuilders';
 
 /**
@@ -223,12 +225,16 @@ class Card {
   update(dt: number, still: boolean): void {
     if (!still) this.t = (this.t + dt) % this.loop.seconds;
     const frame = this.loop.at(still ? this.loop.seconds * 0.4 : this.t);
+    const socket = this.rig.weaponSocket;
+    const art = socket.children[0];
+    if (art) socket.visible = frame.pose.motion?.kind === 'attack';
     this.rig.setFacing(frame.facing);
     this.rig.setPose(frame.pose, still ? 1 : 1 - Math.exp(-20 * dt));
     this.holder.position.set(frame.x, frame.y, 0);
     const turn = -TURN * frame.facing;
     this.holder.rotation.y = still ? turn : turn + (this.holder.rotation.y - turn) * Math.exp(-28 * dt);
     this.rig.update(still ? 1 : dt);
+    if (art instanceof THREE.Group && socket.visible) poseHeldArt(this.rig.root, art, frame.pose.motion);
     const key = frame.pressing.join(' ');
     if (key !== this.lit) {
       this.lit = key;
@@ -302,7 +308,9 @@ export class MoveDemos {
     rig.root.scale.setScalar(TALL / Math.max(1.2, def.proportions.height));
     if (move === 'weapon' && this.weaponId) {
       const model = buildWeaponModel(weaponById(this.weaponId));
+      prepareHeldArt(model);
       rig.weaponSocket.add(model);
+      rig.weaponSocket.visible = false;
       this.weapons.push(model);
     }
     const card = new Card(box, move, rig, this.characterId, move === 'weapon' ? this.weaponId : null, onPress, this.cards.length * 0.37);
@@ -392,8 +400,7 @@ export class MoveDemos {
     this.cards.length = 0;
     for (const model of this.weapons) {
       model.removeFromParent();
-      const materials = model.userData.weaponMaterials as THREE.Material[] | undefined;
-      for (const material of materials ?? []) material.dispose();
+      disposeWeaponModel(model);
     }
     for (const prop of this.props) prop.mesh.removeFromParent();
     this.props.length = 0;

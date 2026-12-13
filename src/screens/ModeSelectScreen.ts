@@ -68,8 +68,8 @@ export function warmHubPictures(save: SaveData): void {
 
 /**
  * The hub, "PICK YOUR FIGHT": your own fighter stands large and live at
- * the front, the one you last took into a fight, in the colours you wear
- * and holding the weapon you carried. They breathe and fidget; poked, they
+ * the front, the one you last took into a fight, in your colours.
+ * They breathe and fidget. When poked they
  * dance and the announcer calls their name; their plate opens their page.
  * Beside them, one big illustrated card per way to play, Campaign the
  * biggest, every picture there in the first frame. A card is drawn only for
@@ -153,12 +153,9 @@ export class ModeSelectScreen implements Screen {
     box.style.setProperty('--hero', `#${palette.core.toString(16).padStart(6, '0')}`);
     const host = el('div', 'bf-hub-hero-stage', box);
     this.stage = new MenuStage(host, { calm: calmMotion(game), span: 1.55, drawsPast: true });
-    // A plinth small enough to stay inside the hero's own column: the hero is drawn over the
-    // cards so a swung weapon is never hidden behind one, and only the weapon may cross.
     this.stage.fighter(fighter.id, {
       pose: 'stance',
       skin,
-      weaponId: hero.weaponId,
       plinth: HERO_PLINTH,
       turn: -0.16,
       // No wait: the hero is on the plinth in the hub's first frame.

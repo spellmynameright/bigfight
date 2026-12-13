@@ -9,6 +9,7 @@ import { netIdOf, PROJECTILE_ID_BASE, restoreIdSet, type SimRegistry, type State
 import { Pool } from '../core/pool';
 import type { AttackDef, Faction, Facing, ProjectileDef } from '../data/types';
 import { aabbOverlap } from '../physics/collision';
+import { fxSettings, motionReduced } from '../render/fx/viewSettings';
 import { attachGlow } from '../render/GlowSprites';
 import { makeToonMaterial } from '../render/toon';
 import { applyPresentation } from '../render/presentation';
@@ -50,6 +51,44 @@ const WAVE_RIM = crescent(0.97, 1.25);
 const WAVE_LIGHT = crescent(0.78, 0.97);
 const ARC = new THREE.TorusGeometry(1, 0.09, 8, 24, Math.PI);
 
+const MAGMA_CORE = new THREE.MeshBasicMaterial({ color: 0xffe84d, toneMapped: false });
+// Warp neighbouring plates together, then open seams of varying widths.
+const BASALT = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+const CRUST = new THREE.IcosahedronGeometry(1, 1);
+const crust = CRUST.getAttribute('position');
+const colors: number[] = [];
+for (let i = 0; i < crust.count; i += 3) {
+  const points = [0, 1, 2].map(k => new THREE.Vector3().fromBufferAttribute(crust, i + k));
+  for (const point of points) {
+    const { x, y, z } = point;
+    point.set(x + .32 * y * z, y - .41 * x * z, z + .28 * x * y).normalize();
+  }
+  const centre = new THREE.Vector3().add(points[0]!).add(points[1]!).add(points[2]!).multiplyScalar(1 / 3);
+  const heat = ((i * 13) % 29) / 29;
+  points.forEach((point, k) => {
+    // Break up the triangular grid. Some edges touch, others split open.
+    const gap = ((i * 7 + k * 17) % 31) / 31;
+    point.lerp(centre, gap < .45 ? 0 : gap * .32);
+    colors.push(.075 + heat * heat * .8 + gap * .09, .005 + gap * .12 * heat, .007);
+    crust.setXYZ(i + k, point.x, point.y, point.z);
+  });
+}
+
+CRUST.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+// Three tapered tongues, drawn behind the spinning rock in its travel frame.
+const PLUME = new THREE.BufferGeometry();
+const flamePoints: number[] = [], flameColors: number[] = [];
+for (const [y, tip, length] of [[.5, .95, 2.6], [0, .11, 3.8], [-.49, -.8, 2.75]] as const) {
+  flamePoints.push(-.23, y + .38, -.16, -.23, y - .38, -.16, -length, tip, -.16);
+  flameColors.push(1, .8, .035, 1, 1, .26, .012, 1, 1, .011, 0, .36);
+}
+PLUME.setAttribute('position', new THREE.Float32BufferAttribute(flamePoints, 3));
+PLUME.setAttribute('color', new THREE.Float32BufferAttribute(flameColors, 4));
+const FIRE = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false,
+  side: THREE.DoubleSide, transparent: true, depthWrite: false });
+FIRE.forceSinglePass = true;
+
 const VISUALS: readonly ProjectileVisual[] = [
   'bullet',
   'laser',
@@ -63,6 +102,7 @@ const VISUALS: readonly ProjectileVisual[] = [
   'shockwave',
   'slash',
   'flame',
+  'magma',
 ];
 const STICKY_TRIGGER_RADIUS = 1.2;
 const STICKY_TRIGGER_RADIUS_SQ = STICKY_TRIGGER_RADIUS * STICKY_TRIGGER_RADIUS;
@@ -129,6 +169,8 @@ class ProjectileSlot implements FighterLike {
   private readonly darkMat: THREE.MeshToonMaterial;
   private readonly whiteMat: THREE.MeshToonMaterial;
   private readonly redMat: THREE.MeshToonMaterial;
+  private readonly shell = new THREE.Mesh(CRUST, BASALT);
+  private readonly plume = new THREE.Mesh(PLUME, FIRE);
   private readonly visuals: Record<ProjectileVisual, THREE.Group>;
 
   private visual: ProjectileVisual = 'bullet';
@@ -268,7 +310,8 @@ class ProjectileSlot implements FighterLike {
       this.syncVisual(0);
       this.group.visible = true;
     }
-    events.emit('shoot', { kind: def.visual, pos: { x, y }, color: def.color });
+    // The sound and the release ring still belong to the orb family.
+    events.emit('shoot', { kind: def.visual === 'magma' ? 'orb' : def.visual, pos: { x, y }, color: def.color });
   }
 
   update(ctx: WorldCtx, dt: number, targets: readonly Fighter[]): boolean {
@@ -533,10 +576,12 @@ class ProjectileSlot implements FighterLike {
       this.body.halfW = this.explodeRadius;
       this.body.height = this.explodeRadius * 2;
       this.alreadyHit.clear();
+      const magma = this.visual === 'magma';
       if (!simPhase.resimulating) this.showExplosionVisual();
       events.emit('explosion', {
         pos: { x: this.body.pos.x, y: this.body.pos.y },
         radius: this.explodeRadius,
+        magma,
       });
       if (!simPhase.resimulating) {
         ctx.particles.burst(this.body.pos.x, this.body.pos.y, this.primaryMat.color.getHex(), 32, 8);
@@ -632,10 +677,24 @@ class ProjectileSlot implements FighterLike {
     if (this.visual === 'mine') {
       const blink = Math.sin(this.age * 14) > 0 ? 1 : 0.35; // det-ok: view-only
       this.redMat.color.setRGB(1, 0.12 * blink, 0.18 * blink, THREE.SRGBColorSpace);
+    } else if (this.exploding && this.faction === 'player') {
+      // The impact lasts one tick before the expanding effects take over.
+      // Face it toward the camera. A floor wave here reads as a long bar.
+      this.group.rotation.z = 0;
+      this.visuals.shockwave.rotation.x = -Math.PI / 2;
+      this.group.scale.setScalar(.32);
     } else if (this.visual === 'shockwave' || this.exploding) {
+      this.visuals.shockwave.rotation.x = 0;
       const t = this.exploding ? 1 : Math.min(1, this.age / Math.max(EPSILON, this.lifetime));
       const s = this.exploding ? this.explodeRadius : 0.3 + t * 1.4;
       this.group.scale.set(s, Math.max(0.12, this.radius * 0.55), s);
+    } else if (this.visual === 'magma') {
+      this.group.scale.setScalar(this.radius);
+      const calm = motionReduced(fxSettings());
+      this.shell.rotation.z = calm ? 0 : -this.facing * this.age * 8;
+      this.shell.rotation.x = calm ? 0 : this.age * 4;
+      this.plume.visible = !calm;
+      this.plume.scale.x = Math.min(1, this.age * 9) * (1 + .13 * Math.sin(this.age * 43)); // det-ok: view-only
     } else if (this.visual === 'slash') {
       this.group.scale.setScalar(this.radius);
     } else {
@@ -700,7 +759,9 @@ class ProjectileSlot implements FighterLike {
       this.group.remove(this.glow);
       this.glow = null;
     }
-    if (visual === 'orb' || visual === 'bolt' || visual === 'shockwave') {
+    if (visual === 'magma') {
+      this.glow = attachGlow(this.group, color, 3.8, .64);
+    } else if (visual === 'orb' || visual === 'bolt' || visual === 'shockwave') {
       this.glow = attachGlow(this.group, color, this.radius * (visual === 'shockwave' ? 3.5 : 4), 0.65);
     }
     this.group.scale.set(1, 1, 1);
@@ -762,6 +823,12 @@ class ProjectileSlot implements FighterLike {
     const orb = new THREE.Mesh(SPHERE, this.primaryMat);
     orb.scale.setScalar(0.32);
     visuals.orb.add(orb);
+
+    // Reuse the pool's surfaces. The cracked shell rolls around a hot core
+    // without moving the projectile's centre or changing its collision radius.
+    const core = new THREE.Mesh(SPHERE, MAGMA_CORE);
+    core.scale.setScalar(.865);
+    visuals.magma.add(core, this.shell, this.plume);
 
     for (let i = 0; i < 4; i += 1) {
       const segment = new THREE.Mesh(BOX, this.primaryMat);

@@ -62,8 +62,7 @@ export class CoopResultsScreen implements Screen {
     stageHost.setAttribute('aria-hidden', 'true');
     this.stageHost = stageHost;
     const fighters = content.players.filter((player) => player.characterId);
-    // Side by side, each plinth just clear of the next; the camera fits them all, with every weapon
-    // held out through the victory, and moves over before it makes the team smaller.
+    // Leave a small gap between the team's plinths.
     const gap = 2.15 * PLINTH + 0.1;
     this.stage = new MenuStage(stageHost, { calm: this.calm, span: Math.max(2.2, fighters.length * gap), fitStand: true, drawsPast: true, weaponsInside: true });
     const names = el('ol', 'bf-coop-names', box);
@@ -74,7 +73,6 @@ export class CoopResultsScreen implements Screen {
         turn: fighters.length > 1 ? (x < 0 ? -0.25 : x > 0 ? 0.25 : 0) : -0.2,
         pose: content.won ? 'win' : 'goodSport',
         danceId: player.danceId ?? 'bounce',
-        weaponId: player.weaponId,
         skin: player.skin,
         ring: true,
         plinth: PLINTH,

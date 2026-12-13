@@ -1397,7 +1397,7 @@ export class ShowDirector {
         }
       }
       let held = top;
-      if (rig?.weaponSocket) {
+      if (rig?.weaponSocket?.visible) {
         // What the fighter holds, as it is drawn this frame.
         rig.weaponSocket.updateWorldMatrix(true, true);
         const box = this.heldBox.setFromObject(rig.weaponSocket);

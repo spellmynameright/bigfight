@@ -18,7 +18,7 @@ import type { AttackDef, CharacterDef, Faction, Facing, FighterStateName, Vec2, 
 import { simPhase } from '../net/simPhase';
 import { netIdOf, restoreIdSet, type SimRegistry, type StateIO } from '../net/snapshots';
 import { Body } from '../physics/Body';
-import { addSweep, hasHeldSweep, poseHeldArt } from '../rigs/weaponMotion';
+import { alignRelease, prepareHeldArt, hasHeldSweep, poseHeldArt } from '../rigs/weaponMotion';
 import { FighterRig, type Rig } from '../rigs/FighterRig';
 import {
   attackBlend,
@@ -55,6 +55,7 @@ const ATTACK_CHAIN_RESET = 0.4;
 const FRAME_EPSILON = 1e-9;
 const ATTACK_STOP_ACCEL = FRICTION_GROUND * 2.4;
 const POSE_DAMPING = 24;
+const SHOT_HEIGHT_RATIO = .62;
 /** How much of the struck pose each frozen frame of a hit draws. */
 const HIT_FOLD_BLEND = 0.5;
 /** The colour a fighter flashes when its hit lands. */
@@ -102,7 +103,7 @@ const ATTACK_CODE_SKY = 8;
 const ATTACK_CODE_DIVE = 9;
 
 // Same one-word snapshot slot as the original attack queue.
-enum FollowUp { None, Attack, Jump, JumpAttack }
+enum FollowUp { None, Attack, Jump, JumpAttack, Weapon }
 
 export class Fighter extends Entity {
   readonly def: CharacterDef;
@@ -381,7 +382,10 @@ export class Fighter extends Entity {
   }
 
   update(ctx: WorldCtx, dt: number): void {
-    if (this.weaponCooldown > 0) this.weaponCooldown = Math.max(0, this.weaponCooldown - dt);
+    if (this.weaponCooldown > 0) {
+      this.weaponCooldown -= dt;
+      if (this.weaponCooldown < FRAME_EPSILON) this.weaponCooldown = 0;
+    }
 
     if (this.hitstopTimer > 0) {
       // The contact frames are part of the combo window. Buffer the next
@@ -395,8 +399,7 @@ export class Fighter extends Entity {
       if (!simPhase.resimulating && (this.state === 'hitstun' || this.state === 'launched')) {
         this.stopEmote();
         this.rig.setPose(this.selectPose(this.stateTime), HIT_FOLD_BLEND);
-        const art = this.modelOverride ?? this.weaponModel;
-        if (art) poseHeldArt(this.rig.root, art, undefined, false);
+        this.syncEquipment();
       } else if (!simPhase.resimulating && this.state === 'attack' && this.impactFrames &&
           (this.currentAttack?.vertical || this.currentAttack?.duck)) {
         const progress = Math.max(0, 1 - framesFrozen(this.hitstopTimer) / this.impactFrames);
@@ -410,8 +413,7 @@ export class Fighter extends Entity {
         pose.head!.z! -= bend * .6;
         pose.hips!.z! -= bend * .4;
         this.rig.setPose(pose, .72);
-        const art = this.modelOverride ?? this.weaponModel;
-        if (art) poseHeldArt(this.rig.root, art, pose.motion, false, this.updateShadow(ctx));
+        this.updateShadow(ctx);
       }
       return;
     }
@@ -484,7 +486,7 @@ export class Fighter extends Entity {
         const clearance = this.updateShadow(ctx);
         const art = this.modelOverride ?? this.weaponModel;
         if (art && this.rig.weaponSocket.visible) {
-          poseHeldArt(this.rig.root, art, this.selectPose(this.stateTime).motion, this.currentAttackIsWeapon, clearance);
+          poseHeldArt(this.rig.root, art, this.selectPose(this.stateTime).motion, clearance);
         }
       }
     }
@@ -584,6 +586,7 @@ export class Fighter extends Entity {
     this.stateTime = -this.freezeTimer;
     if (!simPhase.resimulating) {
       this.stopEmote();
+      this.syncEquipment();
       this.rig.flashColor(0x9df3ff, seconds);
     }
   }
@@ -593,10 +596,15 @@ export class Fighter extends Entity {
       this.rig.weaponSocket.remove(this.weaponModel);
       disposeWeaponModel(this.weaponModel);
     }
+    if (this.equippedWeapon !== weapon && this.followUp === FollowUp.Weapon) {
+      this.followUp = FollowUp.None;
+      this.queuedAim = 0;
+    }
     this.equippedWeapon = weapon;
     this.weaponModel = model;
-    addSweep(model);
+    prepareHeldArt(model);
     if (!this.modelOverride) this.rig.weaponSocket.add(model);
+    this.syncEquipment();
     this.weaponCooldown = Math.min(this.weaponCooldown, weapon.cooldown);
   }
 
@@ -613,9 +621,10 @@ export class Fighter extends Entity {
     if (model) {
       if (this.weaponModel) this.rig.weaponSocket.remove(this.weaponModel);
       this.modelOverride = model;
-      addSweep(model);
+      prepareHeldArt(model);
       this.rig.weaponSocket.add(model);
     }
+    this.syncEquipment();
   }
 
   /** Trigger an attack outside the combo system (hammer-mode auto swings). */
@@ -663,6 +672,7 @@ export class Fighter extends Entity {
     this.comboResetTimer = 0;
     this.trail?.setActive(false);
     this.hurtbox.enabled = true;
+    this.syncEquipment();
     this.syncGroupToBody();
   }
 
@@ -742,9 +752,35 @@ export class Fighter extends Entity {
     this.connected = false;
   }
 
+  // A tap reserves the next free frame, never an early combo link. Use
+  // the existing follow-up slot so the first choice and its aim survive rollback.
+  private queueWeapon(): void {
+    if (this.comboQueued || !this.intents.weaponPressed || !this.equippedWeapon ||
+        this.weaponCooldown > 0 || this.autoSwingMove) return;
+    this.followUp = FollowUp.Weapon;
+    this.queuedAim = this.intents.aimX;
+  }
+
+  private releaseQueuedWeapon(): boolean {
+    if (this.followUp !== FollowUp.Weapon) return false;
+    if (!this.equippedWeapon || this.weaponCooldown > 0 || this.autoSwingMove) {
+      this.clearFollowUp();
+      return false;
+    }
+    this.faceAim(this.queuedAim);
+    this.startWeaponAbility(this.equippedWeapon);
+    return true;
+  }
+
   private queueFollowUp(): void {
     const attack = this.currentAttack;
     if (!attack || this.currentAttackIsWeapon) return;
+    // From just before contact through recovery, capped at a quarter
+    // second so an early tap cannot fire long after a heavy attack.
+    const remaining = attack.windup + attack.active + attack.recover - this.attackPhaseTime;
+    if (this.attackPhaseTime + 2 * TIMESTEP + FRAME_EPSILON >= attack.windup && remaining <= 15 * TIMESTEP + FRAME_EPSILON) {
+      this.queueWeapon();
+    }
     if (attack.vertical === 'rise') {
       // A jump can be tapped just before impact. Capture the attack
       // separately so a quick second press survives the hit freeze too.
@@ -869,6 +905,10 @@ export class Fighter extends Entity {
       }
       // (ProjectileManager.fire emits the 'shoot' sfx event per wave.)
     }
+    if (this.followUp === FollowUp.Weapon) {
+      if (clock >= total && !this.releaseQueuedWeapon()) this.endAttack();
+      return;
+    }
     if (attack.vertical === 'rise' && this.connected && this.comboQueued && this.body.grounded &&
         clock >= activeEnd) {
       const aerial = this.followUp === FollowUp.JumpAttack;
@@ -898,8 +938,10 @@ export class Fighter extends Entity {
   }
 
   private updateHitstun(dt: number): void {
+    if (this.stateTime + FRAME_EPSILON >= -5 * TIMESTEP) this.queueWeapon();
     this.stateTime += dt;
-    if (this.stateTime >= 0) {
+    if (this.stateTime + FRAME_EPSILON >= 0) {
+      if (this.releaseQueuedWeapon()) return;
       this.state = this.body.grounded ? 'idle' : 'fall';
       this.stateTime = 0;
     }
@@ -915,9 +957,11 @@ export class Fighter extends Entity {
   }
 
   private updateLanding(dt: number): void {
+    if (this.stateTime + FRAME_EPSILON >= LANDING_LAG - 5 * TIMESTEP) this.queueWeapon();
     this.stateTime += dt;
     this.body.vel.x = moveToward(this.body.vel.x, 0, ATTACK_STOP_ACCEL * dt);
-    if (this.stateTime >= LANDING_LAG) {
+    if (this.stateTime + FRAME_EPSILON >= LANDING_LAG) {
+      if (this.releaseQueuedWeapon()) return;
       this.state = Math.abs(this.intents.moveX) > 0.1 ? 'run' : 'idle';
       this.stateTime = 0;
     }
@@ -1043,7 +1087,7 @@ export class Fighter extends Entity {
       weapon,
       projectile: !!this.currentAttack?.projectile,
       weaponId: weapon ? this.equippedWeapon?.id : undefined,
-      heldSweep: hasHeldSweep(this.modelOverride ?? this.weaponModel, this.currentAttack?.poseId),
+      heldSweep: weapon && hasHeldSweep(this.modelOverride ?? this.weaponModel, this.currentAttack?.poseId),
       color: this.def.palette.accent,
       windup,
     });
@@ -1099,7 +1143,7 @@ export class Fighter extends Entity {
   stopEmote(): void {
     if (!this.emote) return;
     this.emote = null;
-    if (this.rig.weaponSocket) this.rig.weaponSocket.visible = true;
+    this.syncEquipment();
     this.syncGroupToBody();
     this.rig.setFacing(this.facing);
     this.rig.update(0);
@@ -1125,8 +1169,8 @@ export class Fighter extends Entity {
     // While it cannot be hit the fighter stays solid and wears a bright pulsing shell in its own light colour.
     this.rig.setGhostOpacity(1);
     setSafeLook(this.rig.root, this.invulnTimer);
-    this.rig.setPose(pose, blend);
     this.syncEquipment();
+    this.rig.setPose(pose, blend);
     const lift = emote ? (emote.dance.bob?.(time) ?? 0) * 0.5 : 0;
     const clearance = this.updateShadow(ctx, lift);
     this.rig.update(dt);
@@ -1139,7 +1183,10 @@ export class Fighter extends Entity {
       return;
     }
     const art = this.modelOverride ?? this.weaponModel;
-    if (art) poseHeldArt(this.rig.root, art, pose.motion, this.currentAttackIsWeapon, clearance);
+    if (art && this.rig.weaponSocket.visible) {
+      alignRelease(this.rig, art, pose.motion?.phase ?? 0, this.body.height * SHOT_HEIGHT_RATIO);
+      poseHeldArt(this.rig.root, art, pose.motion, clearance);
+    }
   }
 
   /**
@@ -1225,7 +1272,7 @@ export class Fighter extends Entity {
     const projectile = attack.projectile;
     if (!projectile) return;
     const spawnX = this.body.pos.x + this.facing * (this.body.halfW + projectile.radius + 0.2);
-    const spawnY = this.body.pos.y + this.body.height * 0.62;
+    const spawnY = this.body.pos.y + this.body.height * SHOT_HEIGHT_RATIO;
     ctx.fireProjectile(
       projectile,
       this.projectileAttackFor(attack),
@@ -1272,13 +1319,16 @@ export class Fighter extends Entity {
     this.trail = ctx.trails.acquire(this.def.palette.glow, 0.36);
   }
 
-  // Stow ranged gear while the hands are fighting or recoiling. A long
-  // barrel across both silhouettes would hide the point of contact.
+  // The hammer pickup uses a custom attack. A pickup swap during an
+  // existing move must never put the replacement in the old move's hand.
   private syncEquipment(): void {
     const socket = this.rig.weaponSocket;
     if (!socket) return;
-    const handsBusy = this.state === 'attack' || this.state === 'hitstun' || this.state === 'launched';
-    socket.visible = !this.emote && (!handsBusy || !this.equippedWeapon?.ability.projectile || !!this.modelOverride);
+    const art = this.modelOverride ?? this.weaponModel;
+    const using = this.currentAttackIsWeapon && (this.modelOverride
+      ? this.state === 'attack' && this.currentAttack?.id === 'powerupHammerSwing'
+      : this.state === 'weaponAbility' && this.currentAttack === this.equippedWeapon?.ability);
+    socket.visible = !this.emote && (!art || using);
   }
 
   private syncGroupToBody(): void {

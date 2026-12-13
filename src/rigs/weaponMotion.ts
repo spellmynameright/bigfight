@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { lerp, smoothstep } from '../core/math';
 import { fxSettings, motionReduced } from '../render/fx/viewSettings';
+import { weaponAccent } from './weaponAccent';
+import type { Rig } from './FighterRig';
 import type { PoseMotion } from './poses';
 
 /** Angles in the fighter's profile, measured up from forward. The attack clock
@@ -12,10 +14,10 @@ const poses: Record<string, Keys> = {
   frostSaber: [0.65, 1.45, 0.34, -0.38, -0.46],
   thunderHammer: [0.68, 1.97, -0.16, -0.28, -0.25],
   powerupGiantHammer: [0.78, 2.04, 0.03, -0.09, -0.07],
-  rustyPistol: [-0.24, 0.08, 0, 0.16, 0.03],
+  rustyPistol: [-0.24, 0.03, -0.08, 0.24, 0.03],
   laserRifle: [-0.15, 0.06, 0, 0.045, 0],
   rocketLauncher: [-0.12, -0.16, 0, 0.16, 0.02],
-  magmaCannon: [-0.17, 0.1, Math.PI / 6, 0.67, 0.18],
+  magmaCannon: [-0.17, -0.08, 0.15, 0.68, 0.23],
   stickyBomb: [0.14, 1.87, 0.61, -0.14, -0.3],
   mineLayer: [-0.23, 0.34, -0.26, -0.41, -0.31],
   lightningStaff: [0.81, 1.36, 0, 0.12, 0.06],
@@ -34,13 +36,11 @@ function heading(keys: Keys, v: number): number {
   return lerp(settle, rest, smoothstep((v - 0.73) / 0.27));
 }
 
-// The regular combo can also end in an overhead. Keep its own attack clock,
-// and leave kicks, spins and the opposite hand's jab with their original arc.
 type Ribbon = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 const ribbons = new WeakMap<THREE.Group, Ribbon>();
 
 export function hasHeldSweep(model: THREE.Group | null, poseId?: string): boolean {
-  return !!model && ribbons.has(model) && (poseId === 'slam' || poseId === 'finisher' || poseId === 'slash');
+  return !!model && ribbons.has(model) && (poseId === 'slam' || poseId === 'slash');
 }
 
 const z = new THREE.Vector3(0, 0, 1);
@@ -49,35 +49,53 @@ const mount = new THREE.Matrix4();
 const local = new THREE.Matrix4();
 const vertical = new THREE.Vector3();
 
+// Distance from the hand to the shot line at release, in the fighter's frame.
+const releaseLift: Record<string, number> = {
+  rustyPistol: .08, laserRifle: 0, rocketLauncher: .16, magmaCannon: .2,
+  mineLayer: -.12, lightningStaff: 0, freezeWand: 0, powerupFreezeRay: 0,
+};
+const shoulder = new THREE.Vector3();
+const hand = new THREE.Vector3();
+
+/** Bring the wrist to the fixed gameplay release height. Rotate at the
+ * shoulder so short and tall rigs keep their own reach and elbow bend. */
+export function alignRelease(rig: Rig, model: THREE.Group, phase: number, height: number): void {
+  const lift = releaseLift[model.userData.heldId];
+  if (lift === undefined || phase <= .14 || phase >= .64) return;
+  const arm = rig.joints.armR;
+  rig.weaponSocket.updateWorldMatrix(true, false);
+  mount.copy(rig.root.matrixWorld).invert();
+  shoulder.setFromMatrixPosition(arm.matrixWorld).applyMatrix4(mount);
+  hand.setFromMatrixPosition(rig.weaponSocket.matrixWorld).applyMatrix4(mount).sub(shoulder);
+  if (hand.x < .05) return;
+  const reach = Math.hypot(hand.x, hand.y);
+  const target = Math.asin(THREE.MathUtils.clamp((height - lift - shoulder.y) / reach, -1, 1));
+  const correction = THREE.MathUtils.clamp(target - Math.atan2(hand.y, hand.x), -.7, .7);
+  const weight = smoothstep((phase - .14) / .16) * (1 - smoothstep((phase - .37) / .27));
+  parent.identity();
+  for (let node: THREE.Object3D | null = arm; node && node !== rig.root; node = node.parent) {
+    parent.premultiply(node.quaternion);
+  }
+  arm.rotateOnAxis(vertical.copy(z).applyQuaternion(parent.invert()), correction * weight);
+}
+
 /** Keep the grip on the animated hand. Cancel only the inherited rotation,
  * including the wrist flourish, in the fighter's own frame so either facing
  * works and a paused swing needs neither a wall clock nor position history. */
-export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: PoseMotion | undefined, ability: boolean, clearance = 0): void {
+export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: PoseMotion | undefined, clearance = 0): void {
   const id = model.userData.heldId as string | undefined;
   const keys = id && poses[id];
   if (!keys) return;
-  const attacking = motion?.kind === 'attack';
-  const sweep = attacking && hasHeldSweep(model, motion.poseId);
-  const phase = attacking ? motion.phase ?? 0 : 0;
-  // A combo recovers sooner into guard, holding it through the final beat.
-  const v = sweep && !ability && phase > 0.65 ? Math.min(1, 0.65 + (phase - 0.65) * 1.48) : phase;
-  let angle = ability || sweep ? heading(keys, v) : keys[0];
+  const v = motion?.phase ?? 0;
+  const reduced = motionReduced(fxSettings());
+  // Materialize from the grip and draw back into the palm before guard.
+  const size = reduced ? 1 : (.26 + .74 * smoothstep(v / .115)) * (1 - smoothstep((v - .79) / .21));
+  model.scale.setScalar((accents.get(model)?.size ?? 1) * Math.max(.001, size));
+  const sweep = hasHeldSweep(model, motion?.poseId);
+  let angle = heading(keys, v);
   let roll = 0;
-  if (attacking && !ability && !sweep) {
-    // Let a carried item rock with the jab without playing its special move.
-    const extension = smoothstep(v / 0.3) * smoothstep((1 - v) / 0.35);
-    if (motion.poseId === 'uppercut') {
-      angle = lerp(angle, .38 + 1.13 * smoothstep((v - .12) / .42), extension);
-    } else if (motion.poseId === 'spin') {
-      // Turn the guard edge-on through the low part of the somersault.
-      angle = lerp(angle, 0.235, extension);
-      roll = Math.PI * 0.5 * extension;
-    } else {
-      angle += (motion.poseId === 'jab1' ? Math.max(-0.29, -0.25 - angle) : 0.16) * extension;
-    }
-  }
   const hammer = (id === 'thunderHammer' || id === 'powerupGiantHammer') && clearance < 1;
-  const blade = !hammer && attacking && !ability && ribbons.has(model) && clearance < 1;
+  const blade = !hammer && ribbons.has(model) && clearance < 1;
   parent.identity();
   if (hammer || blade) mount.identity();
   for (let node = model.parent; node && node !== root; node = node.parent) {
@@ -96,7 +114,7 @@ export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: Po
     const room = (m[13]! + clearance - .024 - Math.abs(vertical.z) * model.scale.z * depth)
       / Math.max(.001, Math.hypot(vertical.x, vertical.y));
     const width = hammer ? .395 : .14;
-    const drop = model.scale.x * (width * Math.cos(roll) + depth * Math.sin(roll));
+    const drop = model.scale.x * width;
     const reach = .08 + model.scale.y * (hammer ? (room > drop ? 1.014 : .486) : 1.17);
     const floorAngle = Math.atan2(drop, reach) - Math.asin(THREE.MathUtils.clamp(room / Math.hypot(drop, reach), -1, 1));
     angle = Math.max(angle, floorAngle - pitch);
@@ -110,12 +128,12 @@ export function poseHeldArt(root: THREE.Object3D, model: THREE.Group, motion: Po
   if (roll) model.rotateY(roll);
   model.position.set(0, -0.08, 0).applyQuaternion(model.quaternion);
 
-  // A thrown item leaves the hand and is replaced as the recovery ends.
-  const thrown = ability && id === 'stickyBomb' && v >= 0.3 && v < 0.91;
-  model.visible = !thrown;
+  // The projectile owns the picture from release through recovery.
+  model.visible = !((id === 'stickyBomb' || id === 'blackHoleOrb') && v >= .3);
+  accents.get(model)?.animate(v, reduced);
   const ribbon = ribbons.get(model);
   if (ribbon) {
-    ribbon.visible = sweep && v > 0.21 && v < 0.73 && !motionReduced(fxSettings());
+    ribbon.visible = sweep && v > 0.21 && v < 0.73 && !reduced;
     if (ribbon.visible) {
       ribbon.material.opacity = Math.min(smoothstep((v - 0.21) / 0.09), smoothstep((0.73 - v) / 0.19));
     }
@@ -163,7 +181,10 @@ const sweeps: Record<string, [number, number]> = {
   powerupGiantHammer: [0.91, 0xffdf44],
 };
 
-export function addSweep(model: THREE.Group): void {
+const accents = new WeakMap<THREE.Group, { size: number; animate: ReturnType<typeof weaponAccent> }>();
+
+export function prepareHeldArt(model: THREE.Group): void {
+  if (!accents.has(model)) accents.set(model, { size: model.scale.x, animate: weaponAccent(model) });
   const spec = sweeps[model.userData.heldId];
   if (!spec || ribbons.has(model)) return;
   const [length, tint] = spec;

@@ -6,7 +6,7 @@ type Limb = [swing: number, fold: number, flare?: number];
 type Key = { at: number; pose: Pose };
 const rad = Math.PI / 180;
 
-function key(pitch: number, twist: number, right: Limb, left: Limb, step: Limb, trail: Limb, chin = 0): Pose {
+export function key(pitch: number, twist: number, right: Limb, left: Limb, step: Limb, trail: Limb, chin = 0): Pose {
   return {
     torso: { z: -pitch * rad, y: twist * rad },
     head: { z: (pitch * .68 + chin) * rad, y: -twist * .76 * rad, x: twist * .15 * rad },

@@ -198,6 +198,9 @@ export class DamageNumbers {
     const hex = n.tier === 3 ? COLOR_RINGOUT : n.onPlayer ? COLOR_ON_PLAYER : COLOR_ON_MOB;
     this.tmp.setHex(hex, THREE.SRGBColorSpace);
     const drift = n.dirX > 0.2 ? 1 : n.dirX < -0.2 ? -1 : 0;
+    // Compare on the same clock as the float32 birth attribute. Rounding
+    // up by a fraction of a tick must not hide another hit from this frame.
+    const birth = Math.fround(now);
     const nearX = n.viewHeight * .10;
     const nearY = n.viewHeight * .17;
     let x = n.x;
@@ -209,7 +212,7 @@ export class DamageNumbers {
       y = n.y + Math.ceil(lane / 2) * height * .55;
       let occupied = false;
       for (let i = 0; i < this.pos.length; i += 4) {
-        const age = now - this.pos[i + 2]!;
+        const age = birth - this.pos[i + 2]!;
         if (age >= 0 && age < STACK_WINDOW
           && Math.abs(this.pos[i]! - x) < nearX * .97
           && Math.abs(this.pos[i + 1]! - y) < nearY) {
@@ -228,7 +231,7 @@ export class DamageNumbers {
       const o = i * 4;
       this.pos[o] = x;
       this.pos[o + 1] = y;
-      this.pos[o + 2] = now;
+      this.pos[o + 2] = birth;
       this.pos[o + 3] = height;
       this.glyph[o] = digit;
       this.glyph[o + 1] = (digits - 1) / 2 - k;
@@ -252,7 +255,7 @@ export class DamageNumbers {
   liveDigits(now: number): number {
     let n = 0;
     for (let i = 0; i < SLOTS; i += 1) {
-      const age = now - this.pos[i * 4 + 2]!;
+      const age = Math.fround(now) - this.pos[i * 4 + 2]!;
       if (age >= 0 && age <= LIFE) n += 1;
     }
     return n;

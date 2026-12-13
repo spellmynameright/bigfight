@@ -106,7 +106,6 @@ export class OnlineResultsScreen implements Screen {
           scale: PLACE_SCALE[place] ?? 0.8,
           pose: winners.includes(slot) ? 'win' : 'idle',
           danceId: player.danceId ?? 'bounce',
-          weaponId: player.weaponId,
           skin: player.skin,
           plinth: PLINTH,
           turn: place === 0 ? -0.3 : x < 0 ? 0.35 : -0.35,
