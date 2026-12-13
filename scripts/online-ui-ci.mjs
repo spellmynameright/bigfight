@@ -376,10 +376,9 @@ async function lockIn(page, fighter) {
 }
 
 async function startFight(host, guest, beforeOpening) {
-  const ready = guest.page.getByRole('button', { name: 'READY?', exact: true });
-  if (await ready.isVisible()) await ready.click();
-  const hostReady = host.page.getByRole('button', { name: 'READY?', exact: true });
-  if (await hostReady.isVisible()) await hostReady.click();
+  // Locking in sets ready on the server. The waiting screen can render
+  // once before the acknowledgement arrives, so never toggle that first frame.
+  await Promise.all([host, guest].map(({ page }) => buttonText(page, 'READY!').waitFor()));
   await buttonText(host.page, 'START MATCH').click();
   if (beforeOpening) await beforeOpening();
   try {
@@ -492,6 +491,8 @@ async function sameRoom(host, guest, code) {
       await page.locator(`.bf-online-player-plate[data-slot="${slot}"]`).getByText(name, { exact: true }).waitFor();
     }
   }
+  // Returning from results clears both ready flags, unlike the initial lock-in.
+  for (const { page } of [guest, host]) await buttonText(page, 'READY?').click();
 }
 
 function latestCompletion(wire) {
